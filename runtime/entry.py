@@ -104,9 +104,18 @@ def main():
         # This persistent companion container outlives the five GUIs. Existing
         # workstation JACK servers are always reused, never restarted here.
         child=subprocess.Popen(['jackdbus','auto'])
+        stopping=[False]
         def stop_jack(*_):
-            child.terminate()
+            stopping[0]=True
         signal.signal(signal.SIGTERM,stop_jack)
+        while child.poll() is None:
+            if stopping[0]:
+                try:subprocess.run(['jack_control','exit'],timeout=3,check=False)
+                except subprocess.TimeoutExpired:pass
+                try:child.wait(timeout=3)
+                except subprocess.TimeoutExpired:child.kill()
+                break
+            time.sleep(.1)
         raise SystemExit(child.wait())
     if args.app=='self-test':check();return
     if args.app=='folder':folder();return
