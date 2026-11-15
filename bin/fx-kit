@@ -1,0 +1,43 @@
+#!/bin/bash
+set -euo pipefail
+app=${1:-folder}
+case "$app" in folder|self-test|tsmega-kit|tonelib-kit|tlzoom-kit|sonicmaster-kit|glzoom-kit) ;; *) echo 'Applicazione FX-Kit sconosciuta' >&2; exit 2;; esac
+if [[ ! -w /run/fx-kit/docker.sock ]]; then
+    if [[ ${FX_KIT_GROUP:-} == 1 ]]; then
+        echo 'Runtime FX-Kit non disponibile: controllare fx-kit-engine.service.' >&2;exit 1
+    fi
+    export FX_KIT_GROUP=1
+    exec sg fx-kit -c "exec /usr/bin/fx-kit $app"
+fi
+base=/usr/lib/fx-kit
+docker=("$base/engine/docker" --host unix:///run/fx-kit/docker.sock)
+runtime=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+mkdir -p "$runtime/fx-kit"
+uid=$(id -u); gid=$(id -g)
+args=(run --rm --init --user "$uid:$gid" --network host --ipc host --cap-drop ALL --security-opt no-new-privileges --hostname "$(hostname)" --ulimit memlock=-1:-1)
+for group in $(id -G); do args+=(--group-add "$group"); done
+# Only explicitly needed desktop, JACK and MIDI interfaces are shared.
+args+=(--mount "type=bind,src=$HOME,dst=$HOME" --mount "type=bind,src=$runtime,dst=$runtime" --mount type=bind,src=/tmp/.X11-unix,dst=/tmp/.X11-unix)
+if [[ -d /proc/asound ]]; then args+=(--mount type=bind,src=/proc/asound,dst=/proc/asound,readonly); fi
+case "$app" in
+    tsmega-kit|tonelib-kit)
+        if [[ -d /dev/snd ]]; then args+=(--device /dev/snd); fi;;
+    tlzoom-kit|glzoom-kit|sonicmaster-kit)
+        if [[ -c /dev/snd/seq ]]; then args+=(--device /dev/snd/seq); fi;;
+esac
+args+=(-e "HOME=$HOME" -e "USER=${USER:-localuser}" -e "XDG_RUNTIME_DIR=$runtime" -e "DISPLAY=${DISPLAY:-:0}" -e "DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-unix:path=$runtime/bus}")
+if [[ -n ${XAUTHORITY:-} && -f $XAUTHORITY ]]; then
+    args+=(--mount "type=bind,src=$XAUTHORITY,dst=$XAUTHORITY,readonly" -e "XAUTHORITY=$XAUTHORITY")
+fi
+for variable in XDG_CONFIG_HOME XDG_DATA_HOME; do
+    if [[ -n ${!variable:-} ]]; then args+=(-e "$variable=${!variable}"); fi
+done
+image=$(cat "$base/image-name")
+args+=(--label "org.fx-kit.bundle=$image")
+if [[ $app == folder ]]; then rm -f "$runtime/fx-kit/launch-request"; fi
+"${docker[@]}" "${args[@]}" "$image" "$app"
+if [[ $app == folder && -f $runtime/fx-kit/launch-request ]]; then
+    read -r next < "$runtime/fx-kit/launch-request"
+    rm -f "$runtime/fx-kit/launch-request"
+    exec /usr/bin/fx-kit "$next"
+fi

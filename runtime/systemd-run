@@ -1,0 +1,4 @@
+#!/usr/bin/python3
+from units import start
+import sys
+raise SystemExit(start(sys.argv[1:]))

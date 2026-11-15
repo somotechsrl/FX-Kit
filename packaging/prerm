@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+case "$1" in remove|deconfigure)
+    if [ -d /run/systemd/system ]; then
+        systemctl stop fx-kit-engine.service
+        systemctl disable fx-kit-engine.service
+    fi;;
+esac

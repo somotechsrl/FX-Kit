@@ -1,0 +1,330 @@
+{
+  "source": "IntervalsMaster",
+  "patterns": 510,
+  "kits": {
+    "black_pearl": {
+      "label": "Black Pearl",
+      "pitches": [
+        36,
+        37,
+        38,
+        41,
+        42,
+        44,
+        45,
+        46,
+        49,
+        51,
+        53,
+        56
+      ],
+      "velocities": [
+        40,
+        80,
+        120
+      ],
+      "slot": 8,
+      "hold": 5,
+      "metronome": {
+        "accent": {
+          "midi": 56,
+          "velocity": 0.9
+        },
+        "beat": {
+          "midi": 37,
+          "velocity": 0.72
+        },
+        "duration": 0.04
+      }
+    },
+    "red_zeppelin": {
+      "label": "Red Zeppelin",
+      "pitches": [
+        36,
+        37,
+        38,
+        41,
+        42,
+        44,
+        45,
+        46,
+        49,
+        51,
+        53,
+        56
+      ],
+      "velocities": [
+        40,
+        80,
+        120
+      ],
+      "slot": 8,
+      "hold": 5,
+      "metronome": {
+        "accent": {
+          "midi": 56,
+          "velocity": 0.9
+        },
+        "beat": {
+          "midi": 37,
+          "velocity": 0.72
+        },
+        "duration": 0.04
+      }
+    },
+    "blonde_bop": {
+      "label": "Blonde Bop",
+      "pitches": [
+        36,
+        37,
+        38,
+        41,
+        42,
+        44,
+        45,
+        46,
+        49,
+        51,
+        53,
+        56
+      ],
+      "velocities": [
+        40,
+        80,
+        120
+      ],
+      "slot": 8,
+      "hold": 5,
+      "metronome": {
+        "accent": {
+          "midi": 56,
+          "velocity": 0.9
+        },
+        "beat": {
+          "midi": 37,
+          "velocity": 0.72
+        },
+        "duration": 0.04
+      }
+    },
+    "blonde_bop_hr": {
+      "label": "Blonde Bop · Hot Rods",
+      "pitches": [
+        36,
+        37,
+        38,
+        41,
+        42,
+        44,
+        45,
+        46,
+        49,
+        51,
+        53,
+        56
+      ],
+      "velocities": [
+        40,
+        80,
+        120
+      ],
+      "slot": 8,
+      "hold": 5,
+      "metronome": {
+        "accent": {
+          "midi": 56,
+          "velocity": 0.9
+        },
+        "beat": {
+          "midi": 37,
+          "velocity": 0.72
+        },
+        "duration": 0.04
+      }
+    },
+    "buskmans_holiday": {
+      "label": "Buskman’s Holiday",
+      "pitches": [
+        36,
+        37,
+        38,
+        41,
+        42,
+        44,
+        45,
+        46,
+        49,
+        51,
+        53,
+        56
+      ],
+      "velocities": [
+        40,
+        80,
+        120
+      ],
+      "slot": 8,
+      "hold": 5,
+      "metronome": {
+        "accent": {
+          "midi": 56,
+          "velocity": 0.9
+        },
+        "beat": {
+          "midi": 37,
+          "velocity": 0.72
+        },
+        "duration": 0.04
+      }
+    },
+    "salamander": {
+      "label": "Salamander",
+      "pitches": [
+        36,
+        37,
+        38,
+        41,
+        42,
+        44,
+        45,
+        46,
+        49,
+        51,
+        53,
+        56
+      ],
+      "velocities": [
+        40,
+        80,
+        120
+      ],
+      "slot": 8,
+      "hold": 5,
+      "metronome": {
+        "accent": {
+          "midi": 56,
+          "velocity": 0.9
+        },
+        "beat": {
+          "midi": 37,
+          "velocity": 0.72
+        },
+        "duration": 0.04
+      }
+    },
+    "fluid_808": {
+      "label": "TR-808 · FluidR3",
+      "pitches": [
+        36,
+        37,
+        38,
+        41,
+        42,
+        44,
+        45,
+        46,
+        49,
+        51,
+        53,
+        56
+      ],
+      "velocities": [
+        40,
+        80,
+        120
+      ],
+      "slot": 8,
+      "hold": 5,
+      "metronome": {
+        "accent": {
+          "midi": 56,
+          "velocity": 0.9
+        },
+        "beat": {
+          "midi": 37,
+          "velocity": 0.72
+        },
+        "duration": 0.04
+      }
+    },
+    "fluid_brushes": {
+      "label": "Brushes · FluidR3",
+      "pitches": [
+        36,
+        37,
+        38,
+        41,
+        42,
+        44,
+        45,
+        46,
+        49,
+        51,
+        53,
+        56
+      ],
+      "velocities": [
+        40,
+        80,
+        120
+      ],
+      "slot": 8,
+      "hold": 5,
+      "metronome": {
+        "accent": {
+          "midi": 56,
+          "velocity": 0.9
+        },
+        "beat": {
+          "midi": 37,
+          "velocity": 0.72
+        },
+        "duration": 0.04
+      }
+    }
+  },
+  "pieces": {
+    "49": "Crash",
+    "51": "Ride",
+    "53": "Campana ride",
+    "46": "Hi-hat aperto",
+    "42": "Hi-hat chiuso",
+    "44": "Pedale hi-hat",
+    "38": "Rullante",
+    "37": "Rim / Side stick",
+    "45": "Tom",
+    "41": "Timpano",
+    "36": "Cassa",
+    "56": "Campanaccio"
+  },
+  "rate": 44100,
+  "feel": "quantized",
+  "hashes": {
+    "black_pearl-0.ogg": "e8921d5d915d2285c1757fcaa6e52efc9867251617cde39d1d45f6e07f7cd0a0",
+    "black_pearl-1.ogg": "fcc0aab0d90b1be2997711e364a210673ea67173f90817305502fb795eff6a80",
+    "black_pearl-2.ogg": "0574dc5ba8b7e534782711bf50a561f0dbfa541a0e264e47632ec5ed98dfe20e",
+    "blonde_bop-0.ogg": "fa4e66c51affc021188b99ec68309b3e424df3bb32a779c919e7b17dec972bb1",
+    "blonde_bop-1.ogg": "24fbfbb2a50886b41defd4043f8abac9c1b222f953c98309fd45fb3435ded937",
+    "blonde_bop-2.ogg": "4e4d3830a282aa91ebc53bd75fb02504cc2630d10a88b435f131380f0f2ea94b",
+    "blonde_bop_hr-0.ogg": "9edbd8d7ff5593a1758f52b1a60dc95334ca2de14a5c133d7b5a266cd5c0b422",
+    "blonde_bop_hr-1.ogg": "92ddf3dfaf5c4e8470f0e4397b776b75af055fbd490c0b60b2e9297ef44fdaf0",
+    "blonde_bop_hr-2.ogg": "118c7162db219c881ab10bb80ca42e60a6740a3753cee1303963c40035194bc3",
+    "buskmans_holiday-0.ogg": "d88286bff00827420c258e80bcad9e4d39830a98072e94e6b71a8d6bcdb9c5e3",
+    "buskmans_holiday-1.ogg": "0e34844036fdaf46a1089f72663bccf9ee1ec13ca3397a9ef00e80e1bf9ae0e3",
+    "buskmans_holiday-2.ogg": "4673d715dd8df09fc34b0aa988bc4483f2dba3f2698251c7608f7409eed1d987",
+    "fluid_808-0.ogg": "7615273e15b476ea604a8dab90b29b403dc230d322d070ea11f2d6f86a21bf5c",
+    "fluid_808-1.ogg": "bf57fdf50ac99c8c14b8a09960a6afd3bc3421b4a3f016a553acdca58dca6bb6",
+    "fluid_808-2.ogg": "5feb8377c83358bce7df2f2a6c81e36738287e96e902b8070796ae8d3e677261",
+    "fluid_brushes-0.ogg": "71dd32d593b0603bf7bd288150c096fa64f06c36b348f392796a67cbe0a0408e",
+    "fluid_brushes-1.ogg": "66106a66c9ebe0f47f81b80968a676fa1de8b6cc5b9eb9dcaad5f33216e03715",
+    "fluid_brushes-2.ogg": "f48db1f0dd13e1d0d110c81d9ab0d530b29e88453d5b2b0d8bbbfb56d04795ed",
+    "patterns.json.gz": "cbb4b7a38bb6b1d3689b5c7291d0b3f624bf68bfeea88d1c3426e6804b7a1bbc",
+    "red_zeppelin-0.ogg": "5c15bd004af91bd9ad25abbe204ca91f700a4237a33fcb2ec2aad8fb2a638c0d",
+    "red_zeppelin-1.ogg": "baf42f47627cde6a07283b6d8911d8af2cd7e8c4fd322bb1fb6e227e6b869fd1",
+    "red_zeppelin-2.ogg": "a46a42a026a3fd35ece268be0bc9e837213d8dee2dc90faa64be479d4a7cd166",
+    "salamander-0.ogg": "61e7152388c2b55966af9c8d0d087bbab97079b29216572842e442ae5133c1b5",
+    "salamander-1.ogg": "61a220d56effe4f3b4a8197bff25a1e06be17ed46894c991775354c9de9baaf9",
+    "salamander-2.ogg": "6212d2330512f00f3a58ebd1312b5a2817fc7f7484e7e2fed41f70f8d5ba7b09"
+  },
+  "sourceRevision": "05a1fc2692d36083ee371b5a7c2fa838546f101a"
+}

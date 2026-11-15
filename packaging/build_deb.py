@@ -1,0 +1,60 @@
+#!/usr/bin/python3
+"""Build one offline Debian installer from the tested OCI image."""
+import hashlib,json,shutil,subprocess,tarfile
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[1];VERSION=(ROOT/'VERSION').read_text().strip()
+DIST=ROOT/'dist';STAGE=ROOT/'.cache-build/deb-root'
+if STAGE.exists():shutil.rmtree(STAGE)
+STAGE.mkdir(parents=True);DIST.mkdir(exist_ok=True)
+def install(src,dest,mode=0o644):
+    path=STAGE/dest.lstrip('/');path.parent.mkdir(parents=True,exist_ok=True)
+    shutil.copy2(ROOT/src,path);path.chmod(mode);return path
+base=STAGE/'usr/lib/fx-kit';base.mkdir(parents=True)
+archive=ROOT/'.cache-build/docker-29.9.3.tgz'
+with tarfile.open(archive) as tar:
+    for member in tar.getmembers():
+        if member.isfile() and member.name.startswith('docker/'):
+            dest=base/'engine'/Path(member.name).name;dest.parent.mkdir(exist_ok=True)
+            with tar.extractfile(member) as source,dest.open('wb') as output:shutil.copyfileobj(source,output)
+            dest.chmod(0o755)
+install('bin/fx-kit','/usr/bin/fx-kit',0o755)
+install('packaging/load-image','/usr/lib/fx-kit/load-image',0o755)
+install('packaging/engine-start','/usr/lib/fx-kit/engine-start',0o755)
+install('packaging/fx-kit-engine.service','/usr/lib/systemd/system/fx-kit-engine.service')
+(base/'daemon.json').write_text('{}\n')
+(base/'image-name').write_text('fx-kit-runtime:'+VERSION+'\n')
+(base/'containerd.toml').write_text('version = 3\ndisabled_plugins = ["io.containerd.cri.v1.images", "io.containerd.cri.v1.runtime"]\n')
+subprocess.run(['cc','-O2','-Wall','-Wextra','-static',str(ROOT/'packaging/create-bridge.c'),'-o',str(base/'create-bridge')],check=True)
+image=ROOT/'.cache-build/images.tar'
+image_id=subprocess.check_output(['sudo','-n','docker','image','inspect','--format={{.Id}}','fx-kit-runtime:'+VERSION],text=True).strip()
+info={'version':VERSION,'image':image_id,'docker_static_version':'29.9.3','docker_archive_sha256':hashlib.file_digest(archive.open('rb'),'sha256').hexdigest(),'applications':{app:(ROOT/'apps'/app/'VERSION').read_text().strip() for app in json.loads((ROOT/'apps.json').read_text())},'source_origins':json.loads((ROOT/'source-origins.json').read_text()),'validation':'Dependency and GUI checks without hardware; Guitar Lab device handshake remains unverified.'}
+(base/'build-info.json').write_text(json.dumps(info,indent=2)+'\n')
+(DIST/'build-info.json').write_text(json.dumps(info,indent=2)+'\n')
+stamp=ROOT/'.cache-build/image-id.txt'
+if not image.exists() or not stamp.exists() or stamp.read_text().strip()!=image_id:
+    temporary=image.with_suffix('.tar.tmp')
+    with temporary.open('wb') as output:
+        subprocess.run(['sudo','-n','docker','image','save','fx-kit-runtime:'+VERSION],stdout=output,check=True)
+    temporary.replace(image);stamp.write_text(image_id+'\n')
+shutil.copy2(image,base/'images.tar')
+digest=hashlib.file_digest(image.open('rb'),'sha256').hexdigest()
+(base/'images.sha256').write_text(digest+'  images.tar\n')
+apps=json.loads((ROOT/'apps.json').read_text())
+icons={}
+for app,info in apps.items():
+    src=ROOT/'.cache-build/context/apps'/app/info['icon']
+    extension=src.suffix;dest=f'/usr/share/icons/hicolor/'+('scalable' if extension=='.svg' else '256x256')+'/apps/'+app+extension
+    install(str(src.relative_to(ROOT)),dest);icons[app]=app
+    file=STAGE/'usr/share/applications'/(app+'.desktop');file.parent.mkdir(parents=True,exist_ok=True)
+    file.write_text(f'[Desktop Entry]\nType=Application\nName={info["name"]}\nExec=/usr/bin/fx-kit {app}\nIcon={app}\nTerminal=false\nCategories=AudioVideo;Audio;\nStartupWMClass={info["name"]}\nX-FX-Kit=true\n')
+folder=STAGE/'usr/share/applications/fx-kit.desktop'
+folder.write_text('[Desktop Entry]\nType=Application\nName=FX-Kit\nComment=Le cinque applicazioni audio FX-Kit\nExec=/usr/bin/fx-kit folder\nIcon=folder-music\nTerminal=false\nCategories=AudioVideo;Audio;\nStartupWMClass=FX-Kit\n')
+install('README.md','/usr/share/doc/fx-kit/README.md')
+control=STAGE/'DEBIAN';control.mkdir()
+size=sum(p.stat().st_size for p in STAGE.rglob('*') if p.is_file())//1024
+(control/'control').write_text(f'Package: fx-kit\nVersion: {VERSION}\nArchitecture: amd64\nMaintainer: Somotech <noreply@github.com>\nSection: sound\nPriority: optional\nInstalled-Size: {size}\nDepends: bash, libc6 (>= 2.35), systemd, adduser, util-linux\nConflicts: tsmega-kit, tonelib-kit, tlzoom-kit, sonicmaster-kit, glzoom-kit\nReplaces: tsmega-kit, tonelib-kit, tlzoom-kit, sonicmaster-kit, glzoom-kit\nDescription: Five guitar kits with a shared offline container runtime\n TSMega-kit, Tonelib-kit, TlZoom-kit, SonicMaster-kit and GLZoom-kit.\n Includes the container engine, Wine, native editors and audio runtime.\n Existing Ardour sessions, configuration and presets remain user-owned.\n')
+for name in ('postinst','prerm'):install('packaging/'+name,'/DEBIAN/'+name,0o755)
+target=DIST/f'fx-kit_{VERSION}_amd64.deb'
+subprocess.run(['dpkg-deb','--root-owner-group','-Zzstd','-z9','--build',str(STAGE),str(target)],check=True)
+(DIST/'SHA256SUMS').write_text(hashlib.file_digest(target.open('rb'),'sha256').hexdigest()+'  '+target.name+'\n')
+print(target)

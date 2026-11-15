@@ -1,0 +1,24 @@
+[Unit]
+Description=FX-Kit private offline container runtime
+After=local-fs.target
+RequiresMountsFor=/var/lib/fx-kit
+
+[Service]
+Type=exec
+Environment=PATH=/usr/lib/fx-kit/engine:/usr/sbin:/usr/bin:/sbin:/bin
+RuntimeDirectory=fx-kit
+ExecStart=/usr/lib/fx-kit/engine-start
+ExecStartPost=/usr/lib/fx-kit/load-image
+Restart=on-failure
+RestartSec=3
+TimeoutStartSec=600
+TimeoutStopSec=60
+Delegate=yes
+KillMode=process
+LimitNOFILE=1048576
+LimitNPROC=infinity
+LimitCORE=infinity
+TasksMax=infinity
+
+[Install]
+WantedBy=multi-user.target

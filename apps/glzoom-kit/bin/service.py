@@ -1,0 +1,170 @@
+#!/usr/bin/python3
+"""Own the dedicated SooperLooper engine and translate the four looper pedals."""
+import fcntl,json,os,secrets,selectors,signal,socket,subprocess,time
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from osc import encode,decode
+from controls import transition
+from drums_config import SETTINGS as DRUM_SETTINGS, DRUMS_SOCKET as DRUMS
+ROOT=Path(__file__).resolve().parents[1]
+CONFIG=json.loads((ROOT/'config/kit.json').read_text())
+RUNTIME=Path(os.environ.get('XDG_RUNTIME_DIR','/tmp'))/f'jack-hooks-{os.getuid()}'
+SESSION=ROOT/'state/looper.slsess'
+SOCKET=RUNTIME/'glzoom-looper.sock'
+FLAG=RUNTIME/'glzoom-kit.active'
+STATUS=RUNTIME/'glzoom-kit.status.json'
+
+class Kit:
+ def __init__(self):
+  self.running=True;self.engine=None;self.ready=False;self.state=-1;self.length=0.;self.next_start=0;self.save_at=None
+  self.pending_intro=None;self.intro_armed=False;self.intro_deadline=0
+  self.canceling_intro=False;self.cancel_check_at=0
+  self.udp=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);self.udp.bind(('127.0.0.1',0));self.udp.setblocking(False)
+  self.url=f'osc.udp://127.0.0.1:{self.udp.getsockname()[1]}/'
+  self.control=socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM)
+  SOCKET.unlink(missing_ok=True);self.control.bind(str(SOCKET));os.chmod(SOCKET,0o600);self.control.setblocking(False)
+  self.selector=selectors.DefaultSelector();self.selector.register(self.udp,selectors.EVENT_READ,'osc');self.selector.register(self.control,selectors.EVENT_READ,'pedal')
+  self.log=(ROOT/'log/engine.log').open('a')
+ def send(self,path,*args):self.udp.sendto(encode(path,*args),('127.0.0.1',CONFIG['osc_port']))
+ def hit(self,name):self.send('/sl/0/hit',name)
+ def start_engine(self):
+  if subprocess.run(['jack_control','status'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=3).returncode:return
+  # Saved sessions contain absolute audio paths. Rebase only audio files that
+  # actually travel alongside this session when the kit folder is moved.
+  if SESSION.is_file():
+   tree=ET.parse(SESSION);changed=False
+   for loop in tree.findall('.//Looper'):
+    audio=loop.get('loop_audio')
+    if audio:
+     local=SESSION.parent/Path(audio).name
+     if local.is_file() and str(local)!=audio:loop.set('loop_audio',str(local));changed=True
+   if changed:tree.write(SESSION,encoding='utf-8',xml_declaration=True)
+  args=['sooperlooper','-j',CONFIG['jack_client'],'-p',str(CONFIG['osc_port']),'-l','1','-c',str(CONFIG['channels']),'-t',str(CONFIG['loop_seconds']),'-D','no']
+  if SESSION.is_file():args+=['-L',str(SESSION)]
+  self.engine=subprocess.Popen(args,stdout=self.log,stderr=subprocess.STDOUT)
+  self.ready=False;self.state=-1;self.length=0.;self.started=time.monotonic();self.setup_at=0
+ def setup(self):
+  self.send('/set','dry',1.);self.send('/set','wet',1.);self.send('/set','input_gain',1.)
+  self.send('/set','auto_disable_latency',1.)
+  for name,value in {'dry':0.,'wet':1.,'input_gain':1.,'feedback':1.,'rec_thresh':0.,'quantize':0.,'round':0.,'sync':0.,'playback_sync':0.,'use_common_ins':1.,'use_common_outs':1.,'fade_samples':64.}.items():self.send('/sl/0/set',name,value)
+  for name in ('state','loop_len'):
+   self.send('/sl/0/register_auto_update',name,20,self.url,'/update')
+   self.send('/sl/0/get',name,self.url,'/update')
+  self.hit('pause_on') if SESSION.is_file() else None
+  self.ready=True;FLAG.write_text(str(ROOT)+'\n')
+  print('SooperLooper pronto',flush=True)
+ def action(self,action):
+  if action=='save':self.save();return
+  if not self.ready or self.state<0:print('Looper non ancora pronto',flush=True);return
+  fresh_record=action=='record'
+  if fresh_record:action='record_play'
+  action={'record_play_overdub':'record_play','stop':'pause'}.get(action,action)
+  if self.pending_intro and action in ('record_play','pause','clear'):
+   self.cancel_intro()
+   if action!='clear':return
+  if fresh_record and self.state not in (1,2,3):
+   if self.quantized():self.request_intro()
+   else:self.hit('record')
+   return
+  if action=='record_play' and self.state not in (1,2,3,5) and (self.state==0 or self.length<=0) and self.quantized():
+   self.request_intro();return
+  commands,new_state,save=transition(action,self.state,self.length)
+  for name in commands:self.hit(name)
+  self.state=new_state
+  if action=='clear':self.length=0.
+  if save:self.save_at=time.monotonic()+.7
+  print('Pedale',action,'stato previsto',self.state,flush=True)
+ def quantized(self):
+  try:return json.loads(DRUM_SETTINGS.read_text()).get('quantized') is True
+  except (OSError,ValueError,AttributeError):return False
+ def notify_drums(self,action,token):
+  self.control.sendto(json.dumps(dict(action=action,token=token)).encode(),str(DRUMS))
+ def request_intro(self,armed=False):
+  token=secrets.token_hex(12)
+  try:self.notify_drums('record-intro',token)
+  except OSError as exc:print('Intro REC non disponibile:',exc,flush=True);return
+  if armed:self.hit('undo')
+  self.canceling_intro=False
+  self.pending_intro=token;self.intro_armed=False;self.intro_deadline=time.monotonic()+60
+  self.send('/set','sync_source',-2.)
+  print('REC: preparazione e conteggio iniziale',flush=True)
+ def cancel_intro(self):
+  token=self.pending_intro
+  if self.intro_armed:
+   self.canceling_intro=True;self.cancel_check_at=time.monotonic()+.04;self.hit('undo')
+  self.pending_intro=None;self.intro_armed=False
+  if token:
+   try:self.notify_drums('cancel-intro',token)
+   except OSError:pass
+ def poll_intro(self):
+  if self.canceling_intro and time.monotonic()>=self.cancel_check_at:
+   self.send('/sl/0/get','state',self.url,'/update')
+   self.cancel_check_at=time.monotonic()+.05
+ def command(self,text):
+  if not text.startswith('{'):self.action(text);return
+  try:data=json.loads(text)
+  except ValueError:return
+  if not isinstance(data,dict):return
+  if data.get('token')!=self.pending_intro or not self.pending_intro:return
+  if data.get('action')=='intro-ready':
+   if not self.intro_armed:self.hit('record');self.intro_armed=True
+  elif data.get('action')=='intro-failed':self.cancel_intro()
+ def save(self):
+  if not self.ready:return
+  if self.state in (1,2,3,5):self.save_at=time.monotonic()+1;return
+  self.send('/save_session',str(SESSION),self.url,'/error',1)
+  self.save_at=None;print('Salvataggio loop richiesto',flush=True)
+ def receive(self):
+  try:path,args=decode(self.udp.recv(65536))
+  except (ValueError,IndexError,BlockingIOError):return
+  if path=='/pong' and not self.ready:self.setup()
+  elif path=='/update' and len(args)>=3:
+   if args[1]=='state':
+    previous=self.state;self.state=int(args[2])
+    if self.state==0:self.canceling_intro=False
+    if self.state==2 and self.pending_intro and self.intro_armed:
+     try:self.notify_drums('record-started',self.pending_intro)
+     except OSError:pass
+     self.pending_intro=None;self.intro_armed=False
+    elif self.state==1 and previous!=1 and not self.pending_intro and not self.canceling_intro and self.quantized():
+     self.request_intro(armed=True)
+    elif self.state==2 and previous not in (2,3) and not self.pending_intro and not self.canceling_intro and self.quantized():
+     self.hit('undo');self.request_intro()
+   elif args[1]=='loop_len':self.length=float(args[2])
+  elif path=='/error':print('SooperLooper:',args,flush=True)
+ def run(self):
+  last_ping=last_status=0
+  try:
+   while self.running:
+    now=time.monotonic()
+    if self.engine is None or self.engine.poll() is not None:
+     if now>=self.next_start:
+      FLAG.unlink(missing_ok=True);self.ready=False
+      self.start_engine();self.next_start=now+2
+    if self.engine is not None and self.engine.poll() is None and now-last_ping>=1:
+     self.send('/ping',self.url,'/pong');last_ping=now
+    for key,_ in self.selector.select(.02):
+     if key.data=='osc':self.receive()
+     else:
+      try:self.command(self.control.recv(2048).decode().strip())
+      except (ValueError,BlockingIOError):pass
+    if self.save_at is not None and now>=self.save_at:self.save()
+    self.poll_intro()
+    if self.pending_intro and now>=self.intro_deadline:self.cancel_intro()
+    if now-last_status>=.5:
+     tmp=STATUS.with_suffix('.tmp');tmp.write_text(json.dumps({'ready':self.ready,'state':self.state,'loop_seconds':self.length,'engine_pid':self.engine.pid if self.engine else None,'kit':str(ROOT),'updated':time.time()}));tmp.replace(STATUS);last_status=now
+  finally:
+   self.save();time.sleep(.3)
+   FLAG.unlink(missing_ok=True);SOCKET.unlink(missing_ok=True);STATUS.unlink(missing_ok=True)
+   if self.engine is not None and self.engine.poll() is None:
+    self.engine.terminate()
+    try:self.engine.wait(timeout=3)
+    except subprocess.TimeoutExpired:self.engine.kill();self.engine.wait()
+   self.log.close();self.control.close();self.udp.close()
+
+if __name__=='__main__':
+ RUNTIME.mkdir(mode=0o700,exist_ok=True);(ROOT/'state').mkdir(exist_ok=True);(ROOT/'log').mkdir(exist_ok=True)
+ with open(RUNTIME/'glzoom-kit.lock','w') as lock:
+  try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+  except BlockingIOError:raise SystemExit(0)
+  kit=Kit();signal.signal(signal.SIGTERM,lambda *_:setattr(kit,'running',False));signal.signal(signal.SIGINT,lambda *_:setattr(kit,'running',False));kit.run()

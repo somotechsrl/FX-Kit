@@ -1,0 +1,8 @@
+#!/bin/bash
+set -e
+base=/opt/fx-kit/legacy
+export LD_LIBRARY_PATH="$base/usr/lib/x86_64-linux-gnu:$base/usr/lib"
+export WEBKIT_EXEC_PATH="$base/usr/lib/x86_64-linux-gnu/webkit2gtk-4.0"
+export WEBKIT_INJECTED_BUNDLE_PATH="$WEBKIT_EXEC_PATH/injected-bundle"
+unset GTK_PATH GTK_EXE_PREFIX GI_TYPELIB_PATH PYTHONHOME PYTHONPATH
+exec "$base/usr/share/tlzoom-kit/kit/vendor/ToneLib-Zoom" "$@"

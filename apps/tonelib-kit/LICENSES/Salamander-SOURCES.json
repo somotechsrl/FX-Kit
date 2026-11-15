@@ -1,0 +1,9 @@
+{
+  "samples_url": "https://drive.usercontent.google.com/download?id=1K1gbuUhSqlMem2sZI48NHSrqdJ6Uheh8&export=download&confirm=t",
+  "samples_sha256": "00e072e2c943b50234ec449becbb345049f414764f0e5f5cbfad2e9dccb07ee2",
+  "mapping_url": "https://github.com/endolith/Salamander-Drumkit/blob/9e9c9fca9f26e1763435beca4170505d0fa32fb0/Salamander%20Drumkit%20Trim.sfz",
+  "mapping_sha256": "e5b45c533621905bf052426c04b2018c308a37e9e6a9197165bc411c37eb4ea5",
+  "author": "Alexander Holm; SFZ reconstruction by kinwie; trimmed-sample mapping by Jesse Chappell",
+  "license": "Original archive: CC BY-SA 3.0. Alexander Holm dedicated his sampled instruments to the public domain on 2022-03-04. Upstream mapping and attribution retained.",
+  "author_license_url": "https://rytmenpinne.wordpress.com/2022/03/04/good-news-everyone/"
+}

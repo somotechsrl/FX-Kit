@@ -1,0 +1,13 @@
+#!/bin/bash
+set -euo pipefail
+docker=(/usr/lib/fx-kit/engine/docker --host unix:///run/fx-kit/docker.sock)
+for ((attempt=0;attempt<120;attempt++)); do
+    if "${docker[@]}" info >/dev/null 2>&1; then break; fi
+    sleep .25
+done
+image=$(cat /usr/lib/fx-kit/image-name)
+if ! "${docker[@]}" image inspect "$image" >/dev/null 2>&1; then
+    cd /usr/lib/fx-kit
+    sha256sum --check images.sha256
+    "${docker[@]}" load --input images.tar
+fi

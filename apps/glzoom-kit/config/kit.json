@@ -1,0 +1,10 @@
+{
+  "sample_rate": 48000,
+  "buffer_size": 256,
+  "jack_client": "GLZoom_Looper",
+  "osc_port": 19971,
+  "loop_seconds": 300,
+  "channels": 2,
+  "ardour_track": "TSMA-Kit",
+  "audio_source": "ardour"
+}

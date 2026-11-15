@@ -1,0 +1,5 @@
+#!/bin/bash
+set -e
+kit_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+"$kit_dir/save-loop"
+printf '%s\n' 'Loop salvato. Per i preset Pocket Master usa Export in SonicMaster; i preset User sono nella memoria del pedale.'

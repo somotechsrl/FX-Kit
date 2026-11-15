@@ -1,0 +1,34 @@
+#!/bin/bash
+set -e
+if [[ $1 == configure ]]; then
+    getent group fx-kit >/dev/null || addgroup --system fx-kit
+    while IFS=: read -r name _ uid _ _ homedir shell; do
+        if [[ $uid -ge 1000 && $uid -lt 60000 && $shell != */nologin && $shell != */false ]]; then
+            adduser "$name" fx-kit
+            if [[ -f $homedir/.local/share/applications/kit-folder.desktop ]]; then
+                archive="$homedir/.local/state/fx-kit/previous-launchers"
+                install -d -o "$name" -g "$(id -gn "$name")" "$archive"
+                mv "$homedir/.local/share/applications/kit-folder.desktop" "$archive/kit-folder.desktop"
+            fi
+            if [[ -S /run/user/$uid/bus ]] && command -v gsettings >/dev/null; then
+                session=(runuser -u "$name" -- env -u GSETTINGS_SCHEMA_DIR -u LD_LIBRARY_PATH -u GTK_PATH -u GIO_MODULE_DIR -u GIO_EXTRA_MODULES XDG_DATA_DIRS=/usr/local/share:/usr/share:/var/lib/snapd/desktop XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus")
+                favorites=$("${session[@]}" gsettings get org.gnome.shell favorite-apps 2>/dev/null) || favorites=
+                favorites=${favorites#@as }
+                if [[ $favorites == \[*\] ]]; then
+                    favorites=${favorites//\'kit-folder.desktop\'/\'fx-kit.desktop\'}
+                    if [[ $favorites != *"'fx-kit.desktop'"* ]]; then
+                        favorites="${favorites%]}${favorites:+, }'fx-kit.desktop']"
+                        favorites=${favorites/\[, /\[}
+                    fi
+                    "${session[@]}" gsettings set org.gnome.shell favorite-apps "$favorites" || true
+                fi
+            fi
+        fi
+    done < /etc/passwd
+    if [[ -d /run/systemd/system ]]; then
+        systemctl daemon-reload
+        systemctl enable fx-kit-engine.service
+        systemctl restart fx-kit-engine.service
+    fi
+    command -v update-desktop-database >/dev/null && update-desktop-database -q || true
+fi

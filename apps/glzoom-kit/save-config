@@ -1,0 +1,13 @@
+#!/bin/bash
+set -e
+kit_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+"$kit_dir/save-loop"
+sleep 1
+exec "${TSMA_PYTHON:-/usr/bin/python3}" - "$kit_dir" <<'PY'
+import sys
+from pathlib import Path
+root=Path(sys.argv[1]);sys.path.insert(0,str(root/'bin'))
+from export_profile import export_profile
+export_profile(Path.home()/'.config/ToneLib Zoom',root/'config/ToneLib Zoom')
+print('Preferenze ToneLib Zoom esportate senza token, percorsi personali o patch della pedaliera.')
+PY

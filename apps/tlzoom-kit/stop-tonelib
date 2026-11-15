@@ -1,0 +1,5 @@
+#!/bin/bash
+# Stop only TlZoom-kit processes; keep JACK and workstation drivers alive.
+systemctl --user stop tlzoom-gui.service 2>/dev/null
+systemctl --user stop tlzoom-looper-gui.service tlzoom-editor.service tlzoom-kit.service tlzoom-device.service tlzoom-pedals.service tlzoom-graph.service 2>/dev/null
+exit 0

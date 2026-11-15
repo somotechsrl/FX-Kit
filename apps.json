@@ -1,0 +1,7 @@
+{
+  "tsmega-kit": {"name": "TSMega-kit", "source": "TSMega-kit", "icon": "icona.svg"},
+  "tonelib-kit": {"name": "Tonelib-kit", "source": "Tonelib-kit", "icon": "icona.svg"},
+  "tlzoom-kit": {"name": "TlZoom-kit", "source": "TlZoom-kit", "icon": "tlzoom-icon.png"},
+  "sonicmaster-kit": {"name": "SonicMaster-kit", "source": "SonicMaster-kit", "icon": "icona.svg"},
+  "glzoom-kit": {"name": "GLZoom-kit", "source": "GLZoom-kit", "icon": "glzoom-icon.png"}
+}

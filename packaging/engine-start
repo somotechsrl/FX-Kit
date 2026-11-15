@@ -1,0 +1,27 @@
+#!/bin/bash
+set -euo pipefail
+base=${FX_KIT_ENGINE_BASE:-/usr/lib/fx-kit}
+export PATH="$base/engine:/usr/sbin:/usr/bin:/sbin:/bin"
+run=${FX_KIT_ENGINE_RUN:-/run/fx-kit}
+data=${FX_KIT_ENGINE_DATA:-/var/lib/fx-kit}
+group=${FX_KIT_ENGINE_GROUP:-fx-kit}
+mkdir -p "$run" "$data"
+"$base/create-bridge"
+containerd --address "$run/containerd.sock" --root "$data/containerd" --state "$run/containerd-state" --config "$base/containerd.toml" &
+containerd_pid=$!
+docker_pid=
+cleanup() {
+    trap - TERM INT EXIT
+    if [[ -n $docker_pid ]]; then kill -TERM "$docker_pid" 2>/dev/null || true; wait "$docker_pid" || true; fi
+    kill -TERM "$containerd_pid" 2>/dev/null || true
+    wait "$containerd_pid" || true
+}
+trap cleanup TERM INT EXIT
+for ((attempt=0;attempt<120;attempt++)); do
+    if [[ -S $run/containerd.sock ]]; then break; fi
+    kill -0 "$containerd_pid"
+    sleep .25
+done
+dockerd --host="unix://$run/docker.sock" --group="$group" --data-root="$data/docker" --exec-root="$run/exec" --pidfile="$run/dockerd.pid" --bridge=fx-kit0 --default-address-pool=base=192.0.2.0/24,size=30 --iptables=false --ip6tables=false --ip-forward=false --ip-masq=false --storage-driver=vfs --feature=containerd-snapshotter=false --containerd="$run/containerd.sock" --containerd-namespace=fx-kit --containerd-plugins-namespace=fx-kit-plugins --config-file="$base/daemon.json" &
+docker_pid=$!
+wait "$docker_pid"
