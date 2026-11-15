@@ -93,8 +93,21 @@ def folder():
     window.connect('destroy',Gtk.main_quit);window.show_all();Gtk.main()
 
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('app',choices=['folder','self-test',*APPS]);parser.add_argument('--prepare',action='store_true')
+    parser=argparse.ArgumentParser();parser.add_argument('app',choices=['folder','self-test','jack-probe','jack-server',*APPS]);parser.add_argument('--prepare',action='store_true')
     args=parser.parse_args()
+    if args.app in ('jack-probe','jack-server'):
+        import dbus
+        bus=dbus.SessionBus()
+        present=bus.name_has_owner('org.jackaudio.service')
+        if args.app=='jack-probe':raise SystemExit(0 if present else 3)
+        if present:return
+        # This persistent companion container outlives the five GUIs. Existing
+        # workstation JACK servers are always reused, never restarted here.
+        child=subprocess.Popen(['jackdbus','auto'])
+        def stop_jack(*_):
+            child.terminate()
+        signal.signal(signal.SIGTERM,stop_jack)
+        raise SystemExit(child.wait())
     if args.app=='self-test':check();return
     if args.app=='folder':folder();return
     app=args.app;os.environ['FX_KIT_APP']=app

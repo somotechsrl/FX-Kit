@@ -34,6 +34,24 @@ for variable in XDG_CONFIG_HOME XDG_DATA_HOME; do
 done
 image=$(cat "$base/image-name")
 args+=(--label "org.fx-kit.bundle=$image")
+case "$app" in tsmega-kit|tonelib-kit|tlzoom-kit|glzoom-kit|sonicmaster-kit)
+    if ! "${docker[@]}" "${args[@]}" "$image" jack-probe; then
+        server="fx-kit-jack-$uid"
+        if "${docker[@]}" container inspect "$server" >/dev/null 2>&1; then
+            "${docker[@]}" start "$server" >/dev/null
+        else
+            persistent=("${args[@]}")
+            unset 'persistent[1]'
+            "${docker[@]}" "${persistent[@]}" --detach --name "$server" --restart on-failure "$image" jack-server >/dev/null
+        fi
+        ready=false
+        for ((attempt=0;attempt<20;attempt++)); do
+            if "${docker[@]}" "${args[@]}" "$image" jack-probe; then ready=true;break;fi
+            sleep .25
+        done
+        if [[ $ready != true ]]; then echo 'JACK non disponibile: controllare il runtime FX-Kit.' >&2;exit 1;fi
+    fi;;
+esac
 if [[ $app == folder ]]; then rm -f "$runtime/fx-kit/launch-request"; fi
 "${docker[@]}" "${args[@]}" "$image" "$app"
 if [[ $app == folder && -f $runtime/fx-kit/launch-request ]]; then

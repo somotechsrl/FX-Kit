@@ -11,6 +11,8 @@ Il servizio `fx-kit-engine` ha socket e archivio separati da Docker di sistema;
 usa il proprio bridge `fx-kit0` senza modificare firewall o inoltro IP. Le app
 usano la rete della sessione per comunicare con Ardour. I membri del gruppo `fx-kit`
 possono controllare questo motore privilegiato, come con il gruppo Docker.
+Se JACK è già attivo nella sessione viene riutilizzato. Altrimenti il bundle
+avvia un container JACK dedicato, che rimane disponibile dopo la chiusura del kit.
 
 Installazione: `sudo apt install ./fx-kit_0.1.0_amd64.deb`.
 Controllo senza aprire hardware: `fx-kit self-test`.
