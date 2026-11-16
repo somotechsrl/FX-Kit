@@ -21,7 +21,7 @@ from alsa_midi import Sequencer, devices
 from osc import encode, decode
 from midimix_setup import prepare, ardour_running
 sys.path.insert(0, '/opt/fx-kit/runtime')
-from tonelib_inputs import load_controls
+from tonelib_inputs import ARDOUR_TRACK, load_controls
 
 ROOT = Path(__file__).resolve().parents[1]
 MAP_NAME = 'Akai MidiMix TSMA Live'
@@ -280,7 +280,7 @@ class InputSoloMute:
             return
         self.restore()
         index = next((i for i, n in self.names.rows.items() if n == name), None)
-        if index is None or index not in self.names.mutes or name == 'TSMA-Kit':
+        if index is None or index not in self.names.mutes or name == ARDOUR_TRACK:
             return
         original = self.names.mutes[index]
         self.held = (name, original)

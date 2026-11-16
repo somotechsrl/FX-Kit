@@ -1,0 +1,82 @@
+"""Restart requests stay silent until the matching drum-clock notification."""
+import importlib.util,json,sys,tempfile,types,unittest
+from pathlib import Path
+from unittest.mock import patch
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/'runtime'))
+
+class RestartRequests(unittest.TestCase):
+ def setUp(self):
+  self.directory=tempfile.TemporaryDirectory();self.addCleanup(self.directory.cleanup)
+  root=Path(self.directory.name);(root/'config').mkdir()
+  (root/'config/kit.json').write_text('{}')
+  resources=types.SimpleNamespace(application_root=lambda:root,application_id=lambda:'sonicmaster-kit')
+  config=types.SimpleNamespace(SETTINGS=root/'settings',RUNTIME=root,STATUS=root/'status',LOOPER_SOCKET=root/'loop.sock',DRUMS_SOCKET=root/'drums.sock')
+  osc=types.SimpleNamespace(encode=None,decode=None)
+  spec=importlib.util.spec_from_file_location('restart_service_test',ROOT/'runtime/looper_service.py')
+  module=importlib.util.module_from_spec(spec)
+  with patch.dict(sys.modules,{'app_resources':resources,'drums_config':config,'osc':osc}):spec.loader.exec_module(module)
+  self.kit=module.Kit.__new__(module.Kit)
+  self.kit.url="osc.udp://127.0.0.1:1/"
+  self.kit.stop_fade=None;self.kit.output_wet=.8
+  self.kit.ready=True;self.kit.state=14;self.kit.length=2
+  self.kit.pending_intro=None;self.kit.pending_restart=None;self.kit.save_at=None
+  self.kit.quantized=lambda:True
+  self.hits=[];self.messages=[]
+  self.kit.hit=self.hits.append
+  self.kit.notify_drums=lambda action,token:self.messages.append((action,token))
+ def test_fade_closes_recording_then_stops_and_restores_volume(self):
+  from stop_fade import StopFade
+  self.kit.state=2;self.kit.quantized=lambda:False
+  sent=[];self.kit.send=lambda *args:sent.append(args)
+  self.kit.action('stop')
+  self.assertEqual(self.hits,['record'])
+  self.assertEqual(self.messages[-1][0],'fade-stop')
+  fade=self.kit.stop_fade
+  self.assertIsNotNone(fade)
+  with patch('stop_fade.time.monotonic',return_value=fade.started+fade.seconds/2):
+   self.kit.poll_stop_fade()
+  self.assertEqual(sent[-1],('/set','wet',.4))
+  self.kit.action('stop')
+  self.assertIs(self.kit.stop_fade,fade)
+  with patch('stop_fade.time.monotonic',return_value=fade.started+fade.seconds):
+   self.kit.poll_stop_fade()
+  self.assertEqual(self.hits,['record','pause_on'])
+  self.assertIn(('/set','wet',.8),sent)
+  self.assertEqual(self.kit.state,14);self.assertIsNone(self.kit.stop_fade)
+  self.kit.action('stop');self.assertEqual(self.hits[-1],'trigger')
+ def test_zero_duration_stops_immediately(self):
+  (Path(self.directory.name)/'settings').write_text('{"stop_fade_seconds":0}')
+  self.kit.state=5;self.kit.send=lambda *args:None
+  self.kit.action('stop')
+  self.assertEqual(self.hits,['overdub','pause_on'])
+  self.assertIsNone(self.kit.stop_fade)
+  self.assertEqual(self.messages[-1][1]['seconds'],0)
+ def test_stop_with_empty_loop_still_fades_drums(self):
+  self.kit.state=0;self.kit.length=0
+  self.kit.action('stop')
+  self.assertEqual(self.messages[-1][0],'fade-stop')
+  self.assertEqual(self.hits,[])
+ def test_only_matching_boundary_can_restart(self):
+  self.kit.action('pause')
+  action,token=self.messages[-1]
+  self.assertEqual(action,'restart-at-bar');self.assertEqual(self.hits,[])
+  self.kit.command(json.dumps({'action':'restart-ready','token':'stale'}))
+  self.assertEqual(self.hits,[])
+  command=json.dumps({'action':'restart-ready','token':token})
+  self.kit.command(command);self.kit.command(command)
+  self.assertEqual(self.hits,['trigger'])
+ def test_second_stop_cancels_queued_restart(self):
+  self.kit.action('pause');token=self.messages[-1][1]
+  self.kit.action('pause')
+  self.kit.command(json.dumps({'action':'restart-ready','token':token}))
+  self.assertEqual(self.hits,[]);self.assertIsNone(self.kit.pending_restart)
+ def test_clear_cancels_queued_restart(self):
+  self.kit.action('pause');token=self.messages[-1][1]
+  self.kit.action('clear');self.hits.clear()
+  self.kit.command(json.dumps({'action':'restart-ready','token':token}))
+  self.assertEqual(self.hits,[]);self.assertEqual(self.kit.state,0)
+ def test_quantization_off_restarts_immediately_with_one_command(self):
+  self.kit.quantized=lambda:False;self.kit.action('pause')
+  self.assertEqual(self.hits,['trigger']);self.assertEqual(self.messages,[])
+if __name__=='__main__':unittest.main()

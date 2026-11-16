@@ -38,7 +38,7 @@ def main():
  if missing:raise RuntimeError('Esegui prima install-tonelib. Programmi mancanti: '+', '.join(missing))
  ports=run('jack_lsp',check=False).stdout
  if any(name in ports for name in ('SonicMaster_Looper:common_out_1','TSMA_Looper:common_out_1')):
-  raise RuntimeError('Chiudi l’altro kit prima di avviare GLZoom-kit: condividono i controller fisici.')
+  raise RuntimeError('Chiudi l’altro kit prima di avviare GLZoom: condividono i controller fisici.')
  # Prepare optional Ardour integration only while the DAW is closed.
  from midimix_setup import prepare
  prepare(Path(os.environ.get('XDG_CONFIG_HOME') or HOME/'.config')/'ardour8')
@@ -73,8 +73,8 @@ def main():
  looper_env=['--setenv=DISPLAY='+gui['looper_display'],'--setenv=XAUTHORITY='+gui['looper_xauthority'],'--setenv=GDK_BACKEND=x11']
  if process('slgui') and not on_display('slgui',gui['looper_display']):run('systemctl','--user','stop','glzoom-looper-gui.service',check=False)
  if not on_display('slgui',gui['looper_display']):unit('glzoom-looper-gui',looper_env+['--setenv=GTK_MODULES='+str(ROOT/'vendor/slgui-lock.so'),shutil.which('slgui'),'-N','-n','-H','127.0.0.1','-P',str(CONFIG['osc_port']),'-X','0:0'])
- print('Kit avviato: Ardour → SooperLooper → Ardour; traccia TSMA-Kit se presente.')
- run('notify-send','--app-name=GLZoom-kit','--icon='+str(ROOT/'glzoom-icon.png'),'GLZoom-kit','Guitar Lab e SooperLooper pronti. Zoom si collega automaticamente via USB.',check=False)
+ print('Kit avviato: Ardour → SooperLooper → Ardour; traccia FX-Kit se presente.')
+ run('notify-send','--app-name=GLZoom','--icon='+str(ROOT/'glzoom-icon.png'),'GLZoom','Guitar Lab e SooperLooper pronti. Zoom si collega automaticamente via USB.',check=False)
 
 if __name__=='__main__':
  (ROOT/'log').mkdir(exist_ok=True);RUNTIME.mkdir(mode=0o700,parents=True,exist_ok=True)
@@ -84,5 +84,5 @@ if __name__=='__main__':
   try:main()
   except Exception as exc:
    print(str(exc),file=sys.stderr)
-   subprocess.run(['notify-send','-u','critical','GLZoom-kit',str(exc)])
+   subprocess.run(['notify-send','-u','critical','GLZoom',str(exc)])
    raise SystemExit(1)

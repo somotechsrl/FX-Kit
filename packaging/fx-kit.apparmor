@@ -1,0 +1,25 @@
+# Private desktop container profile. Keep host kernel interfaces protected
+# while allowing the user's session bus (JACK and desktop integration).
+abi <abi/3.0>,
+profile fx-kit flags=(attach_disconnected,mediate_deleted) {
+  network,
+  deny network alg,
+  deny network vsock,
+  capability,
+  file,
+  umount,
+  dbus bus=session,
+  signal (receive) peer=unconfined,
+  signal (receive) peer=runc,
+  signal (send,receive) peer=fx-kit,
+  ptrace (trace,tracedby,read,readby) peer=fx-kit,
+  deny mount,
+  deny /proc/* w,
+  deny /proc/sys/** w,
+  deny /proc/sysrq-trigger rwklx,
+  deny /proc/kcore rwklx,
+  deny /sys/** wklx,
+  deny /sys/firmware/** rwklx,
+  deny /sys/devices/virtual/powercap/** rwklx,
+  deny /sys/kernel/security/** rwklx,
+}

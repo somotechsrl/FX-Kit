@@ -7,10 +7,11 @@ import ctypes as C
 import errno
 import re
 from pathlib import Path
+from hardware import ASOUND_ROOT
 
 
 def devices(text=None, names=('TSMEGA', 'SINCO')):
-    text = Path('/proc/asound/seq/clients').read_text() if text is None else text
+    text = (ASOUND_ROOT/'seq/clients').read_text() if text is None else text
     result = []
     client = name = None
     for line in text.splitlines():

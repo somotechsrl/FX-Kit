@@ -1,0 +1,98 @@
+"""Exercise all shared kit windows from a checkout, without audio/MIDI access.
+
+Run with /usr/bin/python3 tests/host_gui_smoke.py. Uses an isolated X server,
+settings and runtime directory; does not require an installation in /opt.
+"""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+BASE = Path(__file__).resolve().parents[1]
+
+
+def child(app, directory):
+    root = Path(directory)
+    sys.path[:0] = [str(BASE/'runtime'), str(BASE/'apps'/app/'bin')]
+    os.environ.update(FX_KIT_APP=app, FX_KIT_ROOT=str(root))
+    import gi
+    gi.require_version('Gtk', '3.0')
+    from gi.repository import Gtk, GLib
+    from unittest.mock import patch
+    import kit_gui
+
+    # Keep the real panel and its pipe handling, with no controller worker.
+    original_popen = subprocess.Popen
+    original_run = subprocess.run
+
+    def popen(args, **kwargs):
+        if len(args) > 1 and Path(args[1]).name == 'midimix.py':
+            args = [sys.executable, '-c', 'import sys; sys.stdin.buffer.read()']
+        return original_popen(args, **kwargs)
+
+    def run(args, **kwargs):
+        if args[0] == 'systemctl':
+            return subprocess.CompletedProcess(args, 0, '', '')
+        return original_run(args, **kwargs)
+
+    def descendants(widget):
+        yield widget
+        if isinstance(widget, Gtk.Container):
+            for item in widget.get_children():
+                yield from descendants(item)
+
+    with patch('subprocess.Popen', popen), patch('subprocess.run', run), patch.object(Gtk, 'main_quit'):
+        window = kit_gui.Container()
+        try:
+            # Container.start opens two real Xephyr/Openbox viewports.
+            deadline = GLib.get_monotonic_time() + 20_000_000
+            while not window.ready and GLib.get_monotonic_time() < deadline:
+                Gtk.main_iteration_do(False)
+            assert window.ready, 'Nested displays did not start'
+            assert all(pane.alive() for pane in window.panes)
+            assert window.window.get_title() == kit_gui.INFO['name']
+            assert not window.window.get_title().endswith('-kit')
+            assert all(item.get_label() != 'Check' for item in descendants(window.window)
+                       if isinstance(item, Gtk.Button))
+            for width, height in ((1506, 920), (900, 700)):
+                window.window.resize(width, height)
+                for _ in range(30):
+                    Gtk.main_iteration_do(False)
+            print(f'{app}: {window.window.get_title()}, no Check button, two live viewports', flush=True)
+        finally:
+            window.close()
+            window.window.destroy()
+
+
+def main():
+    apps = json.loads((BASE/'apps.json').read_text())
+    with tempfile.TemporaryDirectory(prefix='fx-gui-') as directory:
+        root = Path(directory)
+        env = dict(os.environ)
+        for key in ('GTK_PATH', 'GTK_EXE_PREFIX', 'GSETTINGS_SCHEMA_DIR',
+                    'GTK_IM_MODULE_FILE', 'GDK_PIXBUF_MODULE_FILE',
+                    'GDK_PIXBUF_MODULEDIR', 'GTK_MODULES', 'GIO_MODULE_DIR',
+                    'GIO_EXTRA_MODULES', 'LD_LIBRARY_PATH'):
+            env.pop(key, None)
+        env.update(XDG_DATA_DIRS='/usr/local/share:/usr/share:/var/lib/snapd/desktop',
+                   GDK_BACKEND='x11', XDG_CONFIG_HOME=str(root/'settings'),
+                   XDG_RUNTIME_DIR=str(root/'run'), FX_KIT_ASOUND_ROOT=str(root/'no-alsa'))
+        (root/'run').mkdir(mode=0o700)
+        (root/'config').symlink_to(BASE/'apps/tsmega-kit/config', target_is_directory=True)
+        (root/'bin').mkdir()
+        (root/'bin/keyboard_focus.py').symlink_to(BASE/'apps/tsmega-kit/bin/keyboard_focus.py')
+        (root/'log').mkdir()
+        for app in apps:
+            subprocess.run(['xvfb-run', '-a', '-s', '-screen 0 1920x1080x24',
+                            '/usr/bin/python3', str(Path(__file__).resolve()), app, directory],
+                           env=env, check=True, timeout=45)
+    print('All five GTK windows verified without hardware.')
+
+
+if __name__ == '__main__':
+    if len(sys.argv) == 3:
+        child(*sys.argv[1:])
+    else:
+        main()

@@ -55,17 +55,20 @@ def main():
     if editor is None: raise RuntimeError('SonicMaster non trovato. Installa l’editor o imposta SONICMASTER_EXECUTABLE.')
     ports = run('jack_lsp',check=False).stdout.splitlines()
     if any(port.startswith('TSMA_Looper:') for port in ports):
-        raise RuntimeError('Chiudi TSMega-kit prima di avviare SonicMaster-kit: condividono Chocolate e la traccia TSMA-Kit.')
+        raise RuntimeError('Chiudi TSMega prima di avviare SonicMaster: condividono Chocolate e la traccia FX-Kit.')
     existing = RUNTIME/'sonicmaster-gui.json'
     try:
         status = json.loads(existing.read_text())
         if status.get('ready') and Path(f'/proc/{status["pid"]}').exists():
-            run('wmctrl','-xa','SonicMaster-kit',check=False)
+            run('wmctrl','-xa','SonicMaster',check=False)
     except (OSError,ValueError,KeyError): pass
     if run('jack_control','status',check=False).returncode:
         run('jack_control','ds','dummy','dps','rate',str(CONFIG['sample_rate']),'dps','period',str(CONFIG['buffer_size']),'dps','wait',str(round(1e6*CONFIG['buffer_size']/CONFIG['sample_rate'])),'start',timeout=20)
     rate = int(run('jack_samplerate').stdout.strip().splitlines()[-1])
     if rate != CONFIG['sample_rate']: raise RuntimeError(f'JACK è a {rate} Hz; il kit richiede {CONFIG["sample_rate"]} Hz. Regola QjackCtl.')
+    if CONFIG.get('audio_source','pocket')=='pocket' and not all(f'PocketMaster_in:capture_{i}' in ports for i in (1,2)):
+        unit('pocket-capture',[str(ROOT/'config/Jack/Drivers.d/PocketMaster')],
+             {'FX_KIT_CAPTURE_ONLY':'1','JACK_DRIVERS_CONFIG':str(ROOT/'config/portable-drivers.conf')})
     from midimix_setup import prepare
     prepare(Path(os.environ.get('XDG_CONFIG_HOME') or Path.home()/'.config')/'ardour8')
     unit('engine',['--property=KillMode=mixed',PYTHON,str(ROOT/'bin/service.py')])
@@ -95,8 +98,9 @@ def main():
         # Xephyr has no DRI3 acceleration. Skia software surfaces avoid running
         # the GPU renderer through Mesa's CPU emulation on every interaction.
         unit('editor',[str(editor)],dict(display,FLUTTER_LINUX_RENDERER='software'))
-    unit('looper-gui',['slgui','-N','-n','-H','127.0.0.1','-P',str(CONFIG['osc_port']),'-X','0:0'],dict(display,GTK_MODULES=str(ROOT/'vendor/slgui-lock.so')))
-    print('SonicMaster-kit pronto: Pocket Master → SooperLooper → TSMA-Kit; Chocolate CC80–83.',flush=True)
+    looper_display={'DISPLAY':gui['looper_display'],'XAUTHORITY':gui['looper_xauthority'],'GDK_BACKEND':'x11'}
+    unit('looper-gui',['slgui','-N','-n','-H','127.0.0.1','-P',str(CONFIG['osc_port']),'-X','0:0'],dict(looper_display,GTK_MODULES=str(ROOT/'vendor/slgui-lock.so')))
+    print('SonicMaster pronto: Pocket Master → SooperLooper → FX-Kit; Chocolate CC80–83.',flush=True)
 
 
 if __name__ == '__main__':
@@ -107,5 +111,5 @@ if __name__ == '__main__':
         try:main()
         except Exception as exc:
             print(str(exc),file=sys.stderr,flush=True)
-            subprocess.run(['notify-send','-u','critical','SonicMaster-kit',str(exc)],capture_output=True)
+            subprocess.run(['notify-send','-u','critical','SonicMaster',str(exc)],capture_output=True)
             raise SystemExit(1)

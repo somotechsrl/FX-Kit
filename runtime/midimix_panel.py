@@ -1,4 +1,4 @@
-"""Compact live fader legend embedded in TlZoom-kit."""
+"""Compact live fader legend embedded in TlZoom."""
 import json
 import os
 from pathlib import Path
@@ -23,22 +23,23 @@ def place_unity_mark(overlay, child, allocation, mark):
     width = overlay.get_allocated_width()
     height = overlay.get_allocated_height()
     allocation.x = max(0, round((width-2)*meter_fraction(0)))
-    allocation.y = max(0, height-14)
+    allocation.y = max(0, height-10)
     allocation.width = min(2, max(1, width))
-    allocation.height = min(14, max(1, height))
+    allocation.height = min(10, max(1, height))
     return True
 
 
 class MidimixPanel(Gtk.Box):
     def __init__(self):
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         self.set_margin_start(6); self.set_margin_end(6)
-        self.set_margin_top(3); self.set_margin_bottom(3)
+        self.set_margin_top(1); self.set_margin_bottom(1)
         self.get_style_context().add_class('sonic-mixer')
         self.status = Gtk.Label(label='Ardour Midimix · collegamento ad Ardour…', xalign=0)
         self.status.set_ellipsize(Pango.EllipsizeMode.END)
-        self.status.set_tooltip_text('Collegamento automatico ad Ardour. Bank Left/Right sul MIDImix aggiornano le otto corrispondenze.\nLe altre assegnazioni MIDI passano inalterate ad Ardour. Il collegamento originale viene ripristinato quando chiudi TlZoom-kit.\nSe Ardour era già aperto alla prima installazione, la configurazione si applica automaticamente dopo la sua chiusura, senza riavviarlo durante il lavoro.')
+        self.status.set_tooltip_text('Collegamento automatico ad Ardour. Bank Left/Right sul MIDImix aggiornano le otto corrispondenze.\nLe altre assegnazioni MIDI passano inalterate ad Ardour. Il collegamento originale viene ripristinato quando chiudi TlZoom.\nSe Ardour era già aperto alla prima installazione, la configurazione si applica automaticamente dopo la sua chiusura, senza riavviarlo durante il lavoro.')
         heading = Gtk.Box(spacing=4)
+        heading.get_style_context().add_class("midimix-heading")
         heading.pack_start(self.status, True, True, 0)
         for title, delta in (('‹', -1), ('›', 1)):
             button = Gtk.Button(label=title); button.set_relief(Gtk.ReliefStyle.NONE)
@@ -50,14 +51,16 @@ class MidimixPanel(Gtk.Box):
         self.labels = []; self.boxes = []; self.volumes = []; self.vus = []; self.mutes = []; self.solos = []
         style = Gtk.CssProvider()
         style.load_from_data(b"""
+        .sonic-mixer .midimix-heading {font-size:11px;}
+        .sonic-mixer .midimix-heading button {min-height:16px; min-width:20px; padding:0 4px;}
         .tsma-mute {font-size:9px; padding:2px 3px; border-radius:3px; background:#343a40; color:#828990;}
         .tsma-mute.active {background:#b33939; color:#fff; font-weight:bold;}
         .tsma-track-name {font-size:10px;}
         .tonelib-solo {font-size:9px; padding:2px 3px; min-height:14px; min-width:0;}
         .tonelib-solo:checked {background:#bd8d19; color:#fff; font-weight:bold;}
         .tsma-meter {font-size:10px; color:#fff; text-shadow:0 1px #111;}
-        .tsma-meter trough {min-width:0; min-height:14px; background:#20272b; border:0; border-radius:2px;}
-        .tsma-meter progress {min-height:14px; border:0; border-radius:2px;}
+        .tsma-meter trough {min-width:0; min-height:10px; background:#20272b; border:0; border-radius:2px;}
+        .tsma-meter progress {min-height:10px; border:0; border-radius:2px;}
         .tsma-volume progress {background:#326b98;}
         .tsma-volume.unity progress {background:#428fa1;}
         .tsma-unity-mark {background:#f4ead2; min-width:2px;}
@@ -92,7 +95,7 @@ class MidimixPanel(Gtk.Box):
                     mark = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
                     mark.get_style_context().add_class('tsma-unity-mark')
                     mark.set_halign(Gtk.Align.START); mark.set_valign(Gtk.Align.END)
-                    mark.set_size_request(2, 14)
+                    mark.set_size_request(2, 10)
                     overlay.add_overlay(mark); overlay.set_overlay_pass_through(mark, True)
                     overlay.connect('get-child-position', place_unity_mark, mark)
                     overlay.set_tooltip_text('Tacca 0 dB · aggancio magnetico del fader MIDImix')
@@ -161,7 +164,7 @@ class MidimixPanel(Gtk.Box):
             while True:
                 data = os.read(self.worker.stdout.fileno(), 65536)
                 if not data:
-                    self.update({'status':'Ardour Midimix · ponte fermo; riapri TlZoom-kit per riconnettere','names':['—']*8})
+                    self.update({'status':'Ardour Midimix · ponte fermo; riapri TlZoom per riconnettere','names':['—']*8})
                     return False
                 self.buffer += data
                 while b'\n' in self.buffer:

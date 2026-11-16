@@ -1,6 +1,6 @@
-# SonicMaster-kit
+# SonicMaster
 
-Kit per Ubuntu con **Pocket Master USB → SooperLooper → traccia Ardour `TSMA-Kit`**, derivato da [TSMega-kit](https://github.com/somotechsrl/TSMega-kit). L'editor è **SonicMaster**, dedicato al Pocket Master; l'elaborazione degli effetti avviene nel pedale.
+Kit per Ubuntu con **Pocket Master USB → SooperLooper → traccia Ardour `FX-Kit`**, derivato da [TSMega-kit](https://github.com/somotechsrl/TSMega-kit). L'editor è **SonicMaster**, dedicato al Pocket Master; l'elaborazione degli effetti avviene nel pedale.
 
 Il Pocket Master lavora a **44,1 kHz stereo**. Il ponte Zita ricampiona verso JACK a **48 kHz / 256 frame**, riutilizzando i bridge già presenti. Ardour resta separato: il kit non lo avvia e non arresta il server JACK alla chiusura. I due kit condividono Chocolate e traccia: usare un kit alla volta.
 
@@ -12,7 +12,7 @@ Il Pocket Master lavora a **44,1 kHz stereo**. Il ponte Zita ricampiona verso JA
 ./stop-sonicmaster
 ```
 
-L'icona **SonicMaster-kit** è distinta da SonicMaster e da TSMega-kit. La finestra contiene SonicMaster, SooperLooper e la legenda MIDImix. Tastiera e puntatore restano allineati anche ridimensionando la finestra.
+L'icona **SonicMaster** è distinta da SonicMaster e da TSMega-kit. La finestra contiene SonicMaster, SooperLooper e la legenda MIDImix. Tastiera e puntatore restano allineati anche ridimensionando la finestra.
 
 Nel display Xephyr del kit l'editor usa Skia con superfici software: evita
 l'emulazione CPU del renderer GPU Impeller, perché il display incorporato non
@@ -22,10 +22,10 @@ richiesto `FLUTTER_LINUX_RENDERER=software`, per mantenere compatibile il testo
 nelle build release.
 
 - **Pocket Master:** selezione USB automatica, limitata al nome esatto `Pocket Master`. La versione dedicata legge il preset attivo senza cambiarlo e riprova la connessione USB dopo un distacco.
-- **Chocolate USB (SINCO):** A/CC80 Record-Play, B/CC81 Overdub, C/CC82 Pausa-Riprendi, D/CC83 Cancella. Le pressioni inviano i comandi; i rilasci vengono ignorati. `Check` conserva verifica e programmazione assistita con backup.
+- **Chocolate USB (SINCO):** A/CC80 Record-Play, B/CC81 Overdub, C/CC82 Pausa-Riprendi, D/CC83 Cancella. Le pressioni inviano i comandi; i rilasci vengono ignorati. Il comando `./check-pedals` resta disponibile per verifica e programmazione manuale assistita con backup.
 - **Drums:** batteria autonoma con **510 groove, 15 generi e 8 kit** da IntervalsMaster. La barra sotto l’header offre groove, kit, BPM (30–240), frase (1–32 battute), fill, intro di una o due battute, Avvia/Stop e volume in dB. Il conteggio iniziale suona una sola volta, poi la frase si ripete senza riavviare il player. Avanzamento, battuta e beat sono visibili; clic e trascinamento permettono di spostarsi nella frase. Pattern e campioni a tre livelli dinamici sono inclusi: non servono IntervalsMaster, Docker, Internet o server esterni. Il player JACK separato entra nel mix dopo il looper; la batteria non viene registrata nei loop. Tutte le impostazioni persistono, senza avvio automatico al ripristino. I groove usano la griglia esatta, senza humanize. I controlli sono disposti su due righe: selezione sopra, riproduzione sotto. **Quantizzazione On/Off** imposta automaticamente SooperLooper: On usa il clock MIDI privato della batteria, un ciclo per battuta, Sync e Round; Off ripristina i comandi liberi. Inizio e chiusura di Record si agganciano alla battuta, anche in 3/4, 5/4 e 7/4. Con On, **REC avvia il conteggio di intro e poi registra sul primo beat della base**: funziona dal pedale a loop vuoto, dal REC nella barra e dal Record di SooperLooper. Il clock viene preparato durante il conteggio. La seconda pressione chiude il loop a battuta; durante l’intro annulla la richiesta. Intro Off parte senza conteggio. Con quantizzazione Off, REC resta immediato e non avvia la batteria. Play Sync resta disattivato: la registrazione è quantizzata, ma la riproduzione non viene riposizionata automaticamente. Il loop può durare più frasi della batteria. Il trasporto JACK/Ardour non viene modificato. Stato On/Off persistente; la riapertura non avvia audio o registrazione.
 - **MIDImix:** stessi banchi, nomi, mute, meter e punto di aggancio a 0 dB di TSMega-kit; Ardour rimane opzionale.
-- **Ardour:** collegamento automatico a `TSMA-Kit` quando entrambi gli ingressi stereo esistono. Altrimenti ascolto dalle uscite Pocket Master.
+- **Ardour:** collegamento automatico a `FX-Kit` quando entrambi gli ingressi stereo esistono. Altrimenti ascolto dalle uscite Pocket Master.
 - **OBS:** quando Ardour è chiuso, il mix viene inoltrato anche al ponte PipeWire JACK già presente. In OBS selezionare **JACK Source** nella cattura audio PulseAudio. Non vengono creati loopback né avviato OBS.
 
 Loop e sessione del kit restano in `state/`; preferenze della finestra e della batteria (`drums.json`) in `~/.config/sonicmaster-kit/`. Le impostazioni di SonicMaster sono in `~/.local/share/dev.skyggedans.sonicmaster/`. I preset User sono nella memoria del pedale; usare Export per copie JSON.

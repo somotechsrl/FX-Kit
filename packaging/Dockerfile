@@ -6,9 +6,9 @@ COPY legacy /opt/fx-kit/legacy
 COPY apps /opt/fx-kit/apps
 COPY guitar-lab /opt/fx-kit/guitar-lab
 COPY runtime /opt/fx-kit/runtime
-RUN cp /opt/fx-kit/runtime/libEGL.so.1 /opt/fx-kit/runtime/libEGL_mesa.so.0 /usr/local/lib/ && mkdir -p /usr/share/glvnd/egl_vendor.d && cp /opt/fx-kit/runtime/50_mesa.json /usr/share/glvnd/egl_vendor.d/ && ldconfig
+RUN --network=none cp /opt/fx-kit/runtime/libEGL.so.1 /opt/fx-kit/runtime/libEGL_mesa.so.0 /usr/local/lib/ && mkdir -p /usr/share/glvnd/egl_vendor.d && cp /opt/fx-kit/runtime/50_mesa.json /usr/share/glvnd/egl_vendor.d/ && ldconfig
 COPY apps.json /opt/fx-kit/apps.json
-RUN chmod +x /opt/fx-kit/runtime/systemd-run /opt/fx-kit/runtime/systemctl /opt/fx-kit/runtime/ToneLib-Zoom && ln -s /opt/fx-kit/runtime/ToneLib-Zoom /usr/local/bin/ToneLib-Zoom && ln -s /opt/fx-kit/apps/tonelib-kit/vendor/ToneLib-GFX /usr/local/bin/ToneLib-GFX
-ENV PATH=/opt/fx-kit/runtime:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin WINEDEBUG=-all WINEDLLOVERRIDES=winemenubuilder.exe=d GDK_BACKEND=x11
+RUN --network=none chmod +x /opt/fx-kit/runtime/systemd-run /opt/fx-kit/runtime/systemctl /opt/fx-kit/runtime/ToneLib-Zoom && ln -s /opt/fx-kit/runtime/ToneLib-Zoom /usr/local/bin/ToneLib-Zoom && ln -s /opt/fx-kit/apps/tonelib-kit/vendor/ToneLib-GFX /usr/local/bin/ToneLib-GFX
+ENV PATH=/opt/fx-kit/runtime:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin PYTHONPATH=/opt/fx-kit/runtime WINEDEBUG=-all WINEDLLOVERRIDES=winemenubuilder.exe=d GDK_BACKEND=x11
 USER 1000:1000
 ENTRYPOINT ["/usr/bin/python3", "/opt/fx-kit/runtime/entry.py"]

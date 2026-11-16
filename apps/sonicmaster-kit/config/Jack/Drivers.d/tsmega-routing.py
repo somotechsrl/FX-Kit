@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """Reconnect the guitar chain; use TS MEGA monitoring when the DAW is absent."""
 import json,os,re,signal,socket,subprocess,time
+from tonelib_inputs import ARDOUR_TRACK
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent
 STATE=Path(os.environ.get('XDG_RUNTIME_DIR','/tmp'))/f'jack-hooks-{os.getuid()}'
@@ -20,7 +21,7 @@ def graph():
    data+=part
   return json.loads(data)['ports']
 
-def plan(g, kit=None, tonelib=True, track='TSMA-Kit', ardour=False):
+def plan(g, kit=None, tonelib=True, track=ARDOUR_TRACK, ardour=False):
  if kit is None:kit=(STATE/'tsma-kit.active').exists()
  wanted=[];owned=[]
  def edge(source,dest):

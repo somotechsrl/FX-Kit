@@ -20,6 +20,7 @@ with tarfile.open(archive) as tar:
 install('bin/fx-kit','/usr/bin/fx-kit',0o755)
 install('packaging/load-image','/usr/lib/fx-kit/load-image',0o755)
 install('packaging/engine-start','/usr/lib/fx-kit/engine-start',0o755)
+install('packaging/fx-kit.apparmor','/usr/lib/fx-kit/fx-kit.apparmor')
 install('packaging/fx-kit-engine.service','/usr/lib/systemd/system/fx-kit-engine.service')
 (base/'daemon.json').write_text('{}\n')
 (base/'image-name').write_text('fx-kit-runtime:'+VERSION+'\n')
@@ -28,14 +29,22 @@ subprocess.run(['cc','-O2','-Wall','-Wextra','-static',str(ROOT/'packaging/creat
 image=ROOT/'.cache-build/images.tar'
 image_id=subprocess.check_output(['sudo','-n','docker','image','inspect','--format={{.Id}}','fx-kit-runtime:'+VERSION],text=True).strip()
 info={'version':VERSION,'image':image_id,'docker_static_version':'29.9.3','docker_archive_sha256':hashlib.file_digest(archive.open('rb'),'sha256').hexdigest(),'applications':{app:(ROOT/'apps'/app/'VERSION').read_text().strip() for app in json.loads((ROOT/'apps.json').read_text())},'source_origins':json.loads((ROOT/'source-origins.json').read_text()),'validation':'Dependency and GUI checks without hardware; Guitar Lab device handshake remains unverified.'}
-(base/'build-info.json').write_text(json.dumps(info,indent=2)+'\n')
-(DIST/'build-info.json').write_text(json.dumps(info,indent=2)+'\n')
 stamp=ROOT/'.cache-build/image-id.txt'
 if not image.exists() or not stamp.exists() or stamp.read_text().strip()!=image_id:
     temporary=image.with_suffix('.tar.tmp')
     with temporary.open('wb') as output:
         subprocess.run(['sudo','-n','docker','image','save','fx-kit-runtime:'+VERSION],stdout=output,check=True)
     temporary.replace(image);stamp.write_text(image_id+'\n')
+# The build engine may report an OCI index digest as .Id; the private
+# classic image store identifies the same image by its config digest.
+with tarfile.open(image) as tar:
+    manifests=json.load(tar.extractfile('manifest.json'))
+    manifest=next(m for m in manifests if 'fx-kit-runtime:'+VERSION in (m.get('RepoTags') or []))
+    runtime_id='sha256:'+hashlib.sha256(tar.extractfile(manifest['Config']).read()).hexdigest()
+(base/'image-id').write_text(runtime_id+'\n')
+info['runtime_image']=runtime_id
+(base/'build-info.json').write_text(json.dumps(info,indent=2)+'\n')
+(DIST/'build-info.json').write_text(json.dumps(info,indent=2)+'\n')
 shutil.copy2(image,base/'images.tar')
 digest=hashlib.file_digest(image.open('rb'),'sha256').hexdigest()
 (base/'images.sha256').write_text(digest+'  images.tar\n')
@@ -52,7 +61,7 @@ folder.write_text('[Desktop Entry]\nType=Application\nName=FX-Kit\nComment=Le ci
 install('README.md','/usr/share/doc/fx-kit/README.md')
 control=STAGE/'DEBIAN';control.mkdir()
 size=sum(p.stat().st_size for p in STAGE.rglob('*') if p.is_file())//1024
-(control/'control').write_text(f'Package: fx-kit\nVersion: {VERSION}\nArchitecture: amd64\nMaintainer: Somotech <noreply@github.com>\nSection: sound\nPriority: optional\nInstalled-Size: {size}\nDepends: bash, libc6 (>= 2.35), systemd, adduser, util-linux\nConflicts: tsmega-kit, tonelib-kit, tlzoom-kit, sonicmaster-kit, glzoom-kit\nReplaces: tsmega-kit, tonelib-kit, tlzoom-kit, sonicmaster-kit, glzoom-kit\nDescription: Five guitar kits with a shared offline container runtime\n TSMega-kit, Tonelib-kit, TlZoom-kit, SonicMaster-kit and GLZoom-kit.\n Includes the container engine, Wine, native editors and audio runtime.\n Existing Ardour sessions, configuration and presets remain user-owned.\n')
+(control/'control').write_text(f'Package: fx-kit\nVersion: {VERSION}\nArchitecture: amd64\nMaintainer: Somotech <noreply@github.com>\nSection: sound\nPriority: optional\nInstalled-Size: {size}\nDepends: bash, libc6 (>= 2.35), systemd, adduser, util-linux\nConflicts: tsmega-kit, tonelib-kit, tlzoom-kit, sonicmaster-kit, glzoom-kit\nReplaces: tsmega-kit, tonelib-kit, tlzoom-kit, sonicmaster-kit, glzoom-kit\nDescription: Five guitar kits with a shared offline container runtime\n TSMega, Tonelib, TlZoom, SonicMaster and GLZoom.\n Includes the container engine, Wine, native editors and audio runtime.\n Existing Ardour sessions, configuration and presets remain user-owned.\n')
 for name in ('postinst','prerm'):install('packaging/'+name,'/DEBIAN/'+name,0o755)
 target=DIST/f'fx-kit_{VERSION}_amd64.deb'
 subprocess.run(['dpkg-deb','--root-owner-group','-Zzstd','-z9','--build',str(STAGE),str(target)],check=True)

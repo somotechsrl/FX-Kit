@@ -79,7 +79,7 @@ L'adattatore inoltra le pressioni al socket del kit e ignora i rilasci.
 Queste assegnazioni sostituiscono il precedente controllo del looper ToneLib,
 del metronomo e del tuner. Le due pagine del Tone Shifter restano indipendenti.
 
-Il pulsante **Check**, accanto a **Drums**, apre verifica MIDI, test guidato,
+Il comando `./check-pedals`, dalla cartella dell’app, apre verifica MIDI, test guidato,
 apprendimento delle assegnazioni software del Tone Shifter e programmazione
 USB del Chocolate. La programmazione salva un backup e verifica ogni campo
 con una rilettura. I dettagli e i limiti sono nel README principale, sezione

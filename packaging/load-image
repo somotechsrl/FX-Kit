@@ -6,8 +6,11 @@ for ((attempt=0;attempt<120;attempt++)); do
     sleep .25
 done
 image=$(cat /usr/lib/fx-kit/image-name)
-if ! "${docker[@]}" image inspect "$image" >/dev/null 2>&1; then
+expected=$(cat /usr/lib/fx-kit/image-id)
+current=$("${docker[@]}" image inspect --format '{{.Id}}' "$image" 2>/dev/null) || current=
+if [[ $current != "$expected" ]]; then
     cd /usr/lib/fx-kit
     sha256sum --check images.sha256
     "${docker[@]}" load --input images.tar
 fi
+[[ $("${docker[@]}" image inspect --format '{{.Id}}' "$image") == "$expected" ]]

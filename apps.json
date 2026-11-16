@@ -1,7 +1,72 @@
 {
-  "tsmega-kit": {"name": "TSMega-kit", "source": "TSMega-kit", "icon": "icona.svg"},
-  "tonelib-kit": {"name": "Tonelib-kit", "source": "Tonelib-kit", "icon": "icona.svg"},
-  "tlzoom-kit": {"name": "TlZoom-kit", "source": "TlZoom-kit", "icon": "tlzoom-icon.png"},
-  "sonicmaster-kit": {"name": "SonicMaster-kit", "source": "SonicMaster-kit", "icon": "icona.svg"},
-  "glzoom-kit": {"name": "GLZoom-kit", "source": "GLZoom-kit", "icon": "glzoom-icon.png"}
+  "tsmega-kit": {
+    "name": "TSMega",
+    "source": "TSMega-kit",
+    "icon": "icona.svg",
+    "editor_title": "ToneLib GFX",
+    "editor_process": "ToneLib-GFX",
+    "gui_state": "tsma-gui.json",
+    "editor_unit": "tsma-tonelib",
+    "looper_unit": "tsma-looper-gui",
+    "engine_unit": "tsmega-kit",
+    "looper_socket": "tsma-looper.sock",
+    "drums_client": "TSMega_Drums",
+    "window_title": "ToneLib GFX"
+  },
+  "tonelib-kit": {
+    "name": "Tonelib",
+    "source": "Tonelib-kit",
+    "icon": "icona.png",
+    "editor_title": "ToneLib GFX",
+    "editor_process": "ToneLib-GFX",
+    "gui_state": "tsma-gui.json",
+    "editor_unit": "tsma-tonelib",
+    "looper_unit": "tsma-looper-gui",
+    "engine_unit": "tonelib-kit",
+    "looper_socket": "tsma-looper.sock",
+    "drums_client": "Tonelib_Drums",
+    "window_title": "ToneLib GFX"
+  },
+  "tlzoom-kit": {
+    "name": "TlZoom",
+    "source": "TlZoom-kit",
+    "icon": "tlzoom-icon.png",
+    "editor_title": "ToneLib Zoom",
+    "editor_process": "ToneLib-Zoom",
+    "gui_state": "tlzoom-gui.json",
+    "editor_unit": "tlzoom-editor",
+    "looper_unit": "tlzoom-looper-gui",
+    "engine_unit": "tlzoom-kit",
+    "looper_socket": "tlzoom-looper.sock",
+    "drums_client": "TLZoom_Drums",
+    "window_title": "ToneLib Zoom"
+  },
+  "sonicmaster-kit": {
+    "name": "SonicMaster",
+    "source": "SonicMaster-kit",
+    "icon": "icona.svg",
+    "editor_title": "SonicMaster",
+    "editor_process": "sonicmaster",
+    "gui_state": "sonicmaster-gui.json",
+    "editor_unit": "sonicmaster-editor",
+    "looper_unit": "sonicmaster-looper-gui",
+    "engine_unit": "sonicmaster-engine",
+    "looper_socket": "looper.sock",
+    "drums_client": "SonicMaster_Backing",
+    "window_title": "SonicMaster"
+  },
+  "glzoom-kit": {
+    "name": "GLZoom",
+    "source": "GLZoom-kit",
+    "icon": "glzoom-icon.png",
+    "editor_title": "Guitar Lab",
+    "editor_process": null,
+    "gui_state": "glzoom-gui.json",
+    "editor_unit": "glzoom-editor",
+    "looper_unit": "glzoom-looper-gui",
+    "engine_unit": "glzoom-kit",
+    "looper_socket": "glzoom-looper.sock",
+    "drums_client": "GLZoom_Drums",
+    "window_title": "ZOOM GuitarLab"
+  }
 }

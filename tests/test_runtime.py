@@ -6,6 +6,19 @@ sys.path.insert(0,str(ROOT/'runtime'))
 import units
 
 class Lifetime(unittest.TestCase):
+    def test_shared_worker_imports_selected_app_after_environment_cleanup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);(root/'bin').mkdir()
+            (root/'bin/app_probe.py').write_text('VALUE="selected-app"\n')
+            os.environ['FX_KIT_UNITS']=str(root/'units')
+            result=root/'result'
+            code='from pathlib import Path;from app_probe import VALUE;Path("result").write_text(VALUE)'
+            units.start(['--unit=imports','--working-directory='+directory,'--setenv=PYTHONPATH=/missing',sys.executable,'-c',code])
+            until=time.monotonic()+3
+            while not result.exists() and time.monotonic()<until:time.sleep(.02)
+            self.assertEqual(result.read_text(),'selected-app')
+            units.stop('imports')
+
     def test_owns_and_stops_only_its_process_group(self):
         with tempfile.TemporaryDirectory() as directory:
             os.environ['FX_KIT_UNITS']=directory

@@ -12,6 +12,7 @@ from logging.handlers import RotatingFileHandler
 import math
 import os
 from pathlib import Path
+from hardware import usb_pcm_path
 import re
 import selectors
 import signal
@@ -346,19 +347,14 @@ class Supervisor:
         self.log.addHandler(handler)
         self.snapshot_at = self.status_at = 0
         self.reason = 'avvio'
-        # Only TS MEGA gets USB presence handling; other bridges keep their policy.
+        # Shared USB presence handling preserves graph connections after hotplug.
         self.usb_missing = False
         self.usb_recovering = False
         self.usb_retry_at = 0
         self.usb_attempts = 0
         self.usb_ready_since = None
         self.usb_path = None
-        if client in CLIENTS['TSMEGA'] and '-d' in command:
-            device = command[command.index('-d') + 1]
-            match = re.fullmatch(r'hw:CARD=([^,]+),DEV=(\d+)', device)
-            if match:
-                direction = 'c' if Path(command[0]).name == 'zita-a2j' else 'p'
-                self.usb_path = Path('/proc/asound') / match[1] / ('pcm' + match[2] + direction)
+        self.usb_path = usb_pcm_path(client,command)
 
         self.status_path = STATE / f'{client}.monitor.json'
         self.connection_path = STATE / f'{client}.connections.json'

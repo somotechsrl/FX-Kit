@@ -5,6 +5,6 @@
   "osc_port": 19971,
   "loop_seconds": 300,
   "channels": 2,
-  "ardour_track": "TSMA-Kit",
+  "ardour_track": "FX-Kit",
   "audio_source": "ardour"
 }

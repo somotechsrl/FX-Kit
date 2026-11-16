@@ -1,4 +1,4 @@
-"""Pocket Master USB directly into SooperLooper; optional TSMA-Kit/OBS outputs."""
+"""Pocket Master USB into SooperLooper, with the kit return sent to Ardour."""
 import ctypes as C
 import json
 import os
@@ -8,13 +8,13 @@ import signal
 import time
 import sys
 sys.path.insert(0, "/opt/fx-kit/runtime")
-from tonelib_inputs import tonelib_inputs, load_controls
+from tonelib_inputs import ARDOUR_TRACK, tonelib_inputs, load_controls
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = json.loads((ROOT/'config/kit.json').read_text())
 
 
-def plan(graph, track='TSMA-Kit', client='SonicMaster_Looper', ardour=False):
+def plan(graph, track=ARDOUR_TRACK, client='SonicMaster_Looper', ardour=False, input_source='pocket'):
     wanted = []
     owned = []
     def edge(source, target):
@@ -23,8 +23,8 @@ def plan(graph, track='TSMA-Kit', client='SonicMaster_Looper', ardour=False):
     for i in (1, 2):
         target = f'{client}:common_in_{i}'
         owned.append(target)
-        
-        for source in tonelib_inputs(graph,track,load_controls())[i-1]:edge(source,target)
+        sources = {f'PocketMaster_in:capture_{i}'} if input_source=='pocket' else tonelib_inputs(graph,track,load_controls())[i-1]
+        for source in sources:edge(source,target)
     daw = all(f'ardour:{track}/audio_in {i}' in graph for i in (1, 2))
     daw_active = ardour or any(re.fullmatch(r'ardour(-?[0-9][a-zA-Z0-9.~+-]*)?', name.partition(':')[0], re.I) for name in graph)
     for i, channel in ((1, 'FL'), (2, 'FR')):
@@ -106,7 +106,7 @@ def main():
     signal.signal(signal.SIGINT, lambda *_:setattr(graph, 'alive', False))
     try:
         while graph.alive:
-            connect, disconnect = plan(graph.read(), CONFIG['ardour_track'], CONFIG['jack_client'])
+            connect, disconnect = plan(graph.read(), CONFIG['ardour_track'], CONFIG['jack_client'], input_source=CONFIG.get('audio_source','pocket'))
             for fn, edges in ((graph.lib.jack_disconnect, disconnect), (graph.lib.jack_connect, connect)):
                 for source, target in edges:
                     fn(graph.client, source.encode(), target.encode())

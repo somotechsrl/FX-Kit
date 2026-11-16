@@ -1,8 +1,9 @@
 """Zoom USB discovery, audio supervision and app-local JACK routing."""
 import json, os, re, signal, subprocess, sys, time
 from pathlib import Path
+from hardware import ASOUND_ROOT
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'config/Jack/Drivers.d'))
-from tonelib_inputs import graph, ardour_active, ARDOUR_NAME, tonelib_inputs, load_controls
+from tonelib_inputs import ARDOUR_TRACK, graph, ardour_active, ARDOUR_NAME, tonelib_inputs, load_controls
 from alsa_midi import devices
 ROOT=Path(__file__).resolve().parents[1]
 CONFIG=json.loads((ROOT/'config/kit.json').read_text())
@@ -10,7 +11,7 @@ RUNTIME=Path(os.environ.get('XDG_RUNTIME_DIR','/tmp'))/f'jack-hooks-{os.getuid()
 STATUS=RUNTIME/'tlzoom-device.json'
 
 
-def discover_cards(base=Path('/proc/asound'),sysbase=Path('/sys/class/sound')):
+def discover_cards(base=ASOUND_ROOT,sysbase=Path('/sys/class/sound')):
     """Resolve ALSA IDs after hotplug; never rely on card or MIDI numbers."""
     result=[]
     for card in base.glob('card[0-9]*'):
@@ -41,13 +42,13 @@ def daw_client(g,track):
     return next((c for c in clients if all(f'{c}:{track}/audio_in {i}' in g for i in (1,2))),None)
 
 
-def audio_ready(g,capture=None,playback=None,track='TSMA-Kit',input_source='zoom',controls=None):
+def audio_ready(g,capture=None,playback=None,track=ARDOUR_TRACK,input_source='zoom',controls=None):
     if input_source=='ardour':return all(tonelib_inputs(g,track,controls))
     capture,playback=audio_ports(capture,playback)
     return all(p in g for p in capture) and (all(p in g for p in playback) or daw_client(g,track) is not None)
 
 
-def plan(g,kit=True,track='TSMA-Kit',ardour=False,capture=None,playback=None,input_source='zoom',controls=None):
+def plan(g,kit=True,track=ARDOUR_TRACK,ardour=False,capture=None,playback=None,input_source='zoom',controls=None):
     """Zoom wet USB audio enters the looper; drums join only its output."""
     wanted=[];owned=set()
     external_playback=bool(playback)
@@ -84,13 +85,13 @@ def plan(g,kit=True,track='TSMA-Kit',ardour=False,capture=None,playback=None,inp
 
 
 def zoom_ports(text=None):
-    text=Path('/proc/asound/seq/clients').read_text() if text is None else text
+    text=(ASOUND_ROOT/'seq/clients').read_text() if text is None else text
     names=tuple(name for name in re.findall(r'Client\s+\d+\s+: "([^"]+)" \[Kernel',text) if name.upper().startswith('ZOOM'))
     return devices(text,names=names)
 
 
 def midi_connected(text=None,client_name='ToneLib Zoom',source_names=None):
-    text=Path('/proc/asound/seq/clients').read_text() if text is None else text
+    text=(ASOUND_ROOT/'seq/clients').read_text() if text is None else text
     ports=zoom_ports(text) if source_names is None else devices(text,names=source_names)
     sources={f'{p["client"]}:{p["port"]}' for p in ports}
     target=False

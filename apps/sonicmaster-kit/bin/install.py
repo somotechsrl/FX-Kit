@@ -14,13 +14,13 @@ def desktop_entry(root):
     def quote(value):return '"'+str(value).replace('\\','\\\\').replace('"','\\"').replace('$','\\$').replace('`','\\`').replace('%','%%')+'"'
     return f'''[Desktop Entry]
 Type=Application
-Name=SonicMaster-kit
+Name=SonicMaster
 Comment=Pocket Master USB · SonicMaster · SooperLooper · Chocolate
 Exec={quote(root/'start-sonicmaster')}
 Icon={root/'icona.svg'}
 Terminal=false
 Categories=AudioVideo;Audio;
-StartupWMClass=SonicMaster-kit
+StartupWMClass=SonicMaster
 Actions=SaveLoop;
 
 [Desktop Action SaveLoop]
@@ -35,7 +35,7 @@ def main():
     parser.add_argument('--dry-run',action='store_true')
     args=parser.parse_args()
     if args.dry_run:
-        print('SonicMaster-kit: dipendenze, libreria SooperLooper, launcher Desktop e menu.');return
+        print('SonicMaster: dipendenze, libreria SooperLooper, launcher Desktop e menu.');return
     if sonicmaster_executable(ROOT) is None:
         raise RuntimeError('Installa SonicMaster da https://github.com/Skyggedans/SonicMaster/releases oppure imposta SONICMASTER_EXECUTABLE.')
     if not args.no_deps:
@@ -52,7 +52,7 @@ def main():
     for folder in [desktop,applications]:
         target=folder/'sonicmaster-kit.desktop';target.write_text(text);target.chmod(0o755)
         subprocess.run(['gio','set',str(target),'metadata::trusted','true'],capture_output=True)
-    print('SonicMaster-kit installato. Avvio: ./start-sonicmaster oppure icona sul Desktop.')
+    print('SonicMaster installato. Avvio: ./start-sonicmaster oppure icona sul Desktop.')
 
 
 if __name__=='__main__':main()

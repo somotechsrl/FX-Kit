@@ -1,10 +1,11 @@
 """Bind exclusive input SOLO to the existing Ardour fader cells."""
 from pathlib import Path
+import os
 import sys
 from gi.repository import GLib
 
 sys.path.insert(0, '/opt/fx-kit/runtime')
-from tonelib_inputs import graph, input_routes, load_controls, save_controls
+from tonelib_inputs import ARDOUR_TRACK, graph, input_routes, load_controls, save_controls
 
 
 class InputSoloControls:
@@ -53,7 +54,9 @@ class InputSoloControls:
                 button.set_active(enabled and route == self.controls['solo'])
                 hint = ('Invia questo ingresso al looper · '+name+
                         '\nAttiva il Mute della traccia in Ardour; cambiando ingresso, disattivando SOLO o chiudendo il kit ripristina il mute precedente.'
-                        '\nSenza SOLO attivo il looper non riceve audio dagli ingressi.') if enabled else 'Ingresso del looper non selezionabile per questa traccia (TSMA-Kit esclusa).'
+                        '\nSenza SOLO attivo il looper non riceve audio dagli ingressi.') if enabled else f'Ingresso del looper non selezionabile per questa traccia ({ARDOUR_TRACK} esclusa).'
+                if os.environ.get('FX_KIT_AUDIO_SOURCE')=='pocket':hint='Ingresso del looper: uscita audio USB della Pocket Master.'
+                if os.environ.get('FX_KIT_AUDIO_SOURCE')=='tsmega':hint='Ingresso di ToneLib GFX: uscita audio USB della TS MEGA.'
                 if self.controls['solo'] and self.controls['solo'] != route:
                     hint += '\nSOLO selezionato: '+self.controls['solo'].partition(':')[2]
                 button.set_tooltip_text(hint)

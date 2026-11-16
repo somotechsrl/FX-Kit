@@ -10,13 +10,13 @@ def desktop_entry(root):
  def quote(s):return '"'+str(s).replace('\\','\\\\').replace('"','\\"').replace('`','\\`').replace('$','\\$').replace('%','%%')+'"'
  return f'''[Desktop Entry]
 Type=Application
-Name=Tonelib-kit
+Name=Tonelib
 Comment=Chitarra · ToneLib GFX · SooperLooper
 Exec={quote(root/'start-tonelib')}
 Icon={root/'icona.png'}
 Terminal=false
 Categories=AudioVideo;Audio;
-StartupWMClass=Tonelib-kit
+StartupWMClass=Tonelib
 Actions=SalvaLoop;
 
 [Desktop Action SalvaLoop]
@@ -68,7 +68,7 @@ def main():
  shutil.copy2(entry,applications/entry.name)
  env=os.environ.copy();env.pop('GIO_MODULE_DIR',None)
  if shutil.which('gio'):subprocess.run(['gio','set',str(entry),'metadata::trusted','true'],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
- print('Pronto. Collega TS Mega e Chocolate, poi apri Tonelib-kit dal desktop o esegui ./start-tonelib.')
+ print('Pronto. Collega TS Mega e Chocolate, poi apri Tonelib dal desktop o esegui ./start-tonelib.')
 
 if __name__=='__main__':
  try:main()

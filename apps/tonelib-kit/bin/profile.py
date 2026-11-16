@@ -2,6 +2,7 @@
 import re,shutil,time
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from hardware import ASOUND_ROOT
 
 def install_profile(root,home,force=False):
  source=root/'config/Gadwin';target=home/'.config/Gadwin'
@@ -27,7 +28,7 @@ def install_profile(root,home,force=False):
  return True
 
 def bind_midi(home,clients=None):
- if clients is None:clients=Path('/proc/asound/seq/clients').read_text()
+ if clients is None:clients=(ASOUND_ROOT/'seq/clients').read_text()
  client=None;identifier=None
  for line in clients.splitlines():
   match=re.match(r'Client\s+(\d+)\s+:\s+"([^"]+)"',line)

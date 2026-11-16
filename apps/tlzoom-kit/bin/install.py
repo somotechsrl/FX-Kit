@@ -10,13 +10,13 @@ def desktop_entry(root):
  def quote(s):return '"'+str(s).replace('\\','\\\\').replace('"','\\"').replace('`','\\`').replace('$','\\$').replace('%','%%')+'"'
  return f'''[Desktop Entry]
 Type=Application
-Name=TlZoom-kit
+Name=TlZoom
 Comment=Chitarra · ToneLib Zoom · SooperLooper
 Exec={quote(root/'start-tonelib')}
 Icon={root/'tlzoom-icon.png'}
 Terminal=false
 Categories=AudioVideo;Audio;
-StartupWMClass=TlZoom-kit
+StartupWMClass=TlZoom
 Actions=SalvaLoop;
 
 [Desktop Action SalvaLoop]
@@ -66,7 +66,7 @@ def main():
  shutil.copy2(entry,applications/entry.name)
  env=os.environ.copy();env.pop('GIO_MODULE_DIR',None)
  if shutil.which('gio'):subprocess.run(['gio','set',str(entry),'metadata::trusted','true'],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
- print('Pronto. Collega G5n e Chocolate, poi apri TlZoom-kit dal desktop o esegui ./start-tonelib.')
+ print('Pronto. Collega G5n e Chocolate, poi apri TlZoom dal desktop o esegui ./start-tonelib.')
 
 if __name__=='__main__':
  try:main()

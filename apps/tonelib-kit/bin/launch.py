@@ -37,51 +37,15 @@ def main():
  missing=[x for x in required if not shutil.which(x)]
  if missing:raise RuntimeError('Esegui prima install-tonelib. Programmi mancanti: '+', '.join(missing))
  if 'SonicMaster_Looper:common_out_1' in run('jack_lsp',check=False).stdout:
-  raise RuntimeError('Chiudi SonicMaster-kit prima di avviare Tonelib-kit: condividono Chocolate e la traccia TSMA-Kit.')
+  raise RuntimeError('Chiudi SonicMaster prima di avviare Tonelib: condividono Chocolate e la traccia FX-Kit.')
  # Prepare optional Ardour integration only while the DAW is closed.
  from midimix_setup import prepare
  prepare(Path(os.environ.get('XDG_CONFIG_HOME') or HOME/'.config')/'ardour8')
  # Initial configurations are a recovery copy, never overwrite live presets.
  install_profile(ROOT,HOME)
  fresh_qjackctl(HOME)
- # Reuse a central driver manager if it is alive, otherwise use only this kit.
- jackdir=ROOT/'config/Jack';portable=True
- owner_file=RUNTIME/'drivers.pid'
- def driver_live():
-  try:
-   pid=int(owner_file.read_text());parts=Path(f'/proc/{pid}/cmdline').read_bytes().split(b'\0')
-   return any(Path(os.fsdecode(part)).name=='Drivers' for part in parts if part)
-  except (OSError,ValueError):return False
- if driver_live():
-  parts=Path(f'/proc/{int(owner_file.read_text())}/cmdline').read_bytes().split(b'\0')
-  jackdir=next(Path(os.fsdecode(part)).parent for part in parts if part and Path(os.fsdecode(part)).name=='Drivers')
-  portable=jackdir.resolve()==(ROOT/'config/Jack').resolve()
- # Build only when needed; the included binary also works without a build step.
- source=jackdir/'Drivers.d/tsmega-midi.c';binary=source.with_suffix('')
- if not binary.exists() or source.stat().st_mtime>binary.stat().st_mtime:
-  run('cc','-Wall','-Wextra','-O2',str(source),'-Wl,-l:libasound.so.2','-o',str(binary),timeout=30)
- if not jack_ready():
-  # Never invoke QjackCtl startup hooks: they can launch unrelated applications.
-  # Restart only our own stale bridge manager after an external JACK shutdown.
-  if portable:
-   run('systemctl','--user','stop','tsma-jack-drivers.service',check=False)
-  # An already-open QjackCtl observes DBus startup and fires its own hooks.
-  # Its local hook consumes this one-shot request instead of opening Ardour.
-  (RUNTIME/'tsma-jack-only').write_text(str(int(time.time())+120)+'\n')
-  run('jack_control','ds','dummy','dps','rate',str(CONFIG['sample_rate']),'dps','period',str(CONFIG['buffer_size']),'dps','wait',str(round(1e6*CONFIG['buffer_size']/CONFIG['sample_rate'])),'start',timeout=20)
-  wait_for(jack_ready,20,'JACK non è partito: consulta log/avvio.log.')
- rate=run('jack_samplerate').stdout.strip().splitlines()[-1]
- if int(rate)!=CONFIG['sample_rate']:raise RuntimeError(f'Il kit richiede {CONFIG["sample_rate"]} Hz; JACK è a {rate} Hz. Regola QjackCtl.')
- driver_env=['--setenv=JACK_DRIVERS_CONFIG='+str(ROOT/'config/portable-drivers.conf')] if portable else []
- if not driver_live():unit('tsma-jack-drivers',driver_env+[str(jackdir/'Drivers')]);wait_for(driver_live,8,'Gestore driver JACK non disponibile.')
- # A former bridge may have exited while the other audio devices stayed alive.
- pidfile=RUNTIME/'tsmega.pid'
- def ts_live():
-  try:return (Path('/proc')/pidfile.read_text().strip()/'cmdline').is_file()
-  except OSError:return False
- if not ts_live():
-  owner=owner_file.read_text().strip()
-  unit('jack-tsmega',driver_env+['--setenv=JACK_DRIVERS_OWNER_PID='+owner,str(jackdir/'Drivers.d/TSMEGA')])
+ from audio_bridges import start_bridges
+ start_bridges(ROOT,CONFIG,run,unit,wait_for,jack_ready)
  unit('tonelib-kit',['--property=Restart=on-failure','--property=RestartSec=2',PYTHON,str(ROOT/'bin/service.py')])
  def looper_ready():
   try:return json.loads((RUNTIME/'tonelib-kit.status.json').read_text()).get('ready',False)
@@ -108,10 +72,11 @@ def main():
   unit('tsma-tonelib',gui_env+[str(tonelib)])
  wait_for(lambda:process('ToneLib-GFX'),8,'ToneLib non è partito.')
  # Connect the UI to the dedicated engine; never let it spawn another one.
- if process('slgui') and not on_display('slgui',gui['display']):run('systemctl','--user','stop','tsma-looper-gui.service',check=False)
- if not on_display('slgui',gui['display']):unit('tsma-looper-gui',gui_env+['--setenv=GTK_MODULES='+str(ROOT/'vendor/slgui-lock.so'),shutil.which('slgui'),'-N','-n','-H','127.0.0.1','-P',str(CONFIG['osc_port']),'-X','0:0'])
- print('Kit avviato: ToneLib → SooperLooper → Tone Shifter; traccia TSMA-Kit se presente.')
- run('notify-send','--app-name=Tonelib-kit','--icon='+str(ROOT/'icona.png'),'Tonelib-kit','ToneLib e SooperLooper pronti. La traccia TSMA-Kit si ricollega automaticamente.',check=False)
+ looper_env=['--setenv=DISPLAY='+gui['looper_display'],'--setenv=XAUTHORITY='+gui['looper_xauthority'],'--setenv=GDK_BACKEND=x11']
+ if process('slgui') and not on_display('slgui',gui['looper_display']):run('systemctl','--user','stop','tsma-looper-gui.service',check=False)
+ if not on_display('slgui',gui['looper_display']):unit('tsma-looper-gui',looper_env+['--setenv=GTK_MODULES='+str(ROOT/'vendor/slgui-lock.so'),shutil.which('slgui'),'-N','-n','-H','127.0.0.1','-P',str(CONFIG['osc_port']),'-X','0:0'])
+ print('Kit avviato: ToneLib → SooperLooper → Tone Shifter; traccia FX-Kit se presente.')
+ run('notify-send','--app-name=Tonelib','--icon='+str(ROOT/'icona.png'),'Tonelib','ToneLib e SooperLooper pronti. La traccia FX-Kit si ricollega automaticamente.',check=False)
 
 if __name__=='__main__':
  (ROOT/'log').mkdir(exist_ok=True);RUNTIME.mkdir(mode=0o700,parents=True,exist_ok=True)
@@ -121,5 +86,5 @@ if __name__=='__main__':
   try:main()
   except Exception as exc:
    print(str(exc),file=sys.stderr)
-   subprocess.run(['notify-send','-u','critical','Tonelib-kit',str(exc)])
+   subprocess.run(['notify-send','-u','critical','Tonelib',str(exc)])
    raise SystemExit(1)

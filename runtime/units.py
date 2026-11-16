@@ -39,6 +39,10 @@ def start(args):
         else:command=args[index:];break
     if not name or not command:raise ValueError('Missing unit or command')
     if active(name):return 0
+    if cwd:
+        # App launchers may sanitize their environment. Restore the selected
+        # app's modules for shared workers such as the MIDImix bridge.
+        env['PYTHONPATH']=os.pathsep.join((str(Path(cwd)/'bin'),str(Path(__file__).resolve().parent)))
     with (directory()/(name+'.log')).open('ab') as log:
         child=subprocess.Popen(command,env=env,cwd=cwd,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
     _children[name.removesuffix('.service')]=child

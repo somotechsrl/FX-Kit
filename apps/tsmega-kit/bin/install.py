@@ -10,13 +10,13 @@ def desktop_entry(root):
  def quote(s):return '"'+str(s).replace('\\','\\\\').replace('"','\\"').replace('`','\\`').replace('$','\\$').replace('%','%%')+'"'
  return f'''[Desktop Entry]
 Type=Application
-Name=TSMega-kit
+Name=TSMega
 Comment=Chitarra · ToneLib GFX · SooperLooper
 Exec={quote(root/'start-tsmega')}
 Icon={root/'icona.svg'}
 Terminal=false
 Categories=AudioVideo;Audio;
-StartupWMClass=TSMega-kit
+StartupWMClass=TSMega
 Actions=SalvaLoop;
 
 [Desktop Action SalvaLoop]
@@ -68,7 +68,7 @@ def main():
  shutil.copy2(entry,applications/entry.name)
  env=os.environ.copy();env.pop('GIO_MODULE_DIR',None)
  if shutil.which('gio'):subprocess.run(['gio','set',str(entry),'metadata::trusted','true'],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
- print('Pronto. Collega TS Mega e Chocolate, poi apri TSMega-kit dal desktop o esegui ./start-tsmega.')
+ print('Pronto. Collega TS Mega e Chocolate, poi apri TSMega dal desktop o esegui ./start-tsmega.')
 
 if __name__=='__main__':
  try:main()

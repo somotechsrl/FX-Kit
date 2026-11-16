@@ -1,4 +1,4 @@
-# TSMega-kit
+# TSMega
 
 TSMega-kit turns an Ubuntu PC into a standalone guitar rig using a **Tone Shifter pedalboard/audio interface, ToneLib GFX and SooperLooper**. It is designed for practice and live performance, with hardware control of presets, effects and loops.
 
@@ -6,7 +6,7 @@ The current audio and MIDI profile was tested with a **MeloAudio Tone Shifter Me
 
 ## Local packages and installation
 
-Version **1.0.11** renames the application to **TSMega-kit**, including its repository, launchers and user-data directory. The Ardour destination remains **TSMA-Kit**. Keyboard focus and pointer bounds are corrected for embedded and maximized windows.
+Version **1.0.11** renames the application to **TSMega**, including its repository, launchers and user-data directory. The Ardour destination remains **FX-Kit**. Keyboard focus and pointer bounds are corrected for embedded and maximized windows.
 
 Build AppImage, DEB and RPM locally using `packaging/README.md`. The generated files are in `dist/`: `TSMega-kit-1.0.11-x86_64.AppImage`, `tsmega-kit_1.0.11_amd64.deb` and `tsmega-kit-1.0.11-1.x86_64.rpm`. The sources are versioned on GitHub; the workflows run only when manually requested.
 
@@ -54,11 +54,11 @@ FLAC files are loaded directly, without temporary WAV conversion. The generated 
 Guitar → Tone Shifter input L → ToneLib GFX → SooperLooper → Tone Shifter outputs
 ```
 
-The launcher starts JACK if needed and opens a single **TSMega-kit** window: **ToneLib on top, SooperLooper below**, aligned to the same width without internal title bars. The window can be moved, resized and minimized as one application. Keyboard focus follows entry into the embedded applications while the kit is active; header controls, dialogs and other applications keep their own focus. After resizing or maximizing, the private display refreshes its pointer limits so clicks remain aligned throughout the enlarged window. On closing, its actual size and position are saved in `$XDG_CONFIG_HOME/tsmega-kit/window.json` (default: `~/.config/tsmega-kit/window.json`) and restored as a normal window at the next launch, even if it was maximized when closed. If a monitor is disconnected, the window is brought back onto an available screen.
+The launcher starts JACK if needed and opens a single **TSMega** window: **ToneLib on top, SooperLooper below**, aligned to the same width without internal title bars. The window can be moved, resized and minimized as one application. Keyboard focus follows entry into the embedded applications while the kit is active; header controls, dialogs and other applications keep their own focus. After resizing or maximizing, the private display refreshes its pointer limits so clicks remain aligned throughout the enlarged window. On closing, its actual size and position are saved in `$XDG_CONFIG_HOME/tsmega-kit/window.json` (default: `~/.config/tsmega-kit/window.json`) and restored as a normal window at the next launch, even if it was maximized when closed. If a monitor is disconnected, the window is brought back onto an available screen.
 
 ToneLib handles the sound; SooperLooper records, plays and overdubs loops. The kit reconnects its audio and MIDI paths when devices or applications return. It uses 48 kHz audio, a 256-frame JACK buffer and one stereo loop with up to 300 seconds of memory per channel.
 
-**Ardour is optional and is never launched by the kit.** If an already-running Ardour session exposes the stereo inputs of a track named `TSMA-Kit`, the kit routes its output to that track. Otherwise it monitors through the Tone Shifter outputs. The Ardour session must provide its own monitoring/output routing.
+**Ardour is optional and is never launched by the kit.** If an already-running Ardour session exposes the stereo inputs of a track named `FX-Kit`, the kit routes its output to that track. Otherwise it monitors through the Tone Shifter outputs. The Ardour session must provide its own monitoring/output routing.
 
 The kit also displays a **live MIDImix fader legend**: eight numbered cells show the Ardour track/bus controlled by each fader. Bank Left/Right updates the legend immediately; track renames, visibility and ordering refresh from the running Ardour session within one second. The last moved fader is highlighted briefly. Each cell also contains two horizontal bars: **Vol** shows the actual fader gain in dB, and **VU** shows Ardour’s audio peak level, refreshing up to 25 times per second (green, amber above −6 dB, red at 0 dB). A **MUTE** badge lights up when the corresponding Ardour strip is muted. The volume bars have a **0 dB unity mark**: physical track faders snap to exactly 0 dB within ±0.45 dB and release beyond ±0.9 dB, preventing jitter while preserving native MIDI control outside the detent. The master fader retains its existing assignment.
 
@@ -82,7 +82,7 @@ When Ardour is closed, the kit also sends its final stereo mix (guitar, loops an
 
 To record a replacement loop: **D → A → play your guitar → A**. Page selection on the TS Mega is reported by the next A–D message. The current mapping controls up to eight effects in chain order.
 
-Beside **Drums** and **Check**, the header shows the last confirmed effect group and the relative/absolute effect number, for example **Banco: 5–8 · Effetto: 1 → 5**. It covers all 128 Program Change positions in groups of four, including 9–12, 13–16 and so on. It shows **—** before the first message or after a disconnection. In the pedal's waiting bank mode, 3/4 change the flashing bank prefix locally; A–D confirms it and sends MIDI, updating the indicator. The indicator represents the confirmed effect group and last pressed effect, not the pending flashing prefix or an effect's on/off state.
+The header shows the last confirmed effect group and the relative/absolute effect number, for example **Banco: 5–8 · Effetto: 1 → 5**. It covers all 128 Program Change positions in groups of four, including 9–12, 13–16 and so on. It shows **—** before the first message or after a disconnection. In the pedal's waiting bank mode, 3/4 change the flashing bank prefix locally; A–D confirms it and sends MIDI, updating the indicator. The indicator represents the confirmed effect group and last pressed effect, not the pending flashing prefix or an effect's on/off state.
 
 Starting with 1.0.9, the indicator also shows the effect name from ToneLib's current chain, for example **Effetto: 1 → 5 · Spring Rvb**. A background reader requests ToneLib's native Copy preset summary on the kit's private display while its main window has focus and no keys are held. It restores the private text clipboard; the desktop clipboard is separate. Names refresh after MIDI messages and periodically to reflect preset edits. When a name cannot be read, only the numeric position is shown. Long names are shortened visually and remain available in the tooltip and details.
 
@@ -92,7 +92,7 @@ The Chocolate must use its saved Custom CC profile: MIDI channel 1, CC 80/81/82/
 
 ## Pedal Check and programming
 
-Open **Check**, beside **Drums** in the kit header. The utility detects the **Tone Shifter Mega (TSMEGA)** and **standard USB Chocolate (SINCO)** by name, monitors their actual MIDI messages and follows USB reconnections. It does not start Ardour or change audio routing.
+Run `./check-pedals` from the application directory for manual maintenance. The kit header no longer has a Check button. The utility detects the **Tone Shifter Mega (TSMEGA)** and **standard USB Chocolate (SINCO)** by name, monitors their actual MIDI messages and follows USB reconnections. It does not start Ardour or change audio routing.
 
 | Device | Verification | Configuration |
 |---|---|---|
@@ -134,7 +134,7 @@ The supported installation target is an **Ubuntu/Debian/Mint x86_64 desktop** wi
    ```
 
    The installer installs missing system dependencies with `sudo`, builds the MIDI adapter and menu lock module, imports the saved ToneLib settings/preset slots, and creates a desktop icon. Existing ToneLib configuration is backed up under `~/.local/share/tsmega-kit/backups/` before import. Use `./install-tsmega --keep-profile` to retain an existing profile instead.
-3. Connect both pedalboards, plug the guitar into input L, connect headphones or amplification to the Tone Shifter, and open the **TSMega-kit** desktop icon or run:
+3. Connect both pedalboards, plug the guitar into input L, connect headphones or amplification to the Tone Shifter, and open the **TSMega** desktop icon or run:
 
    ```bash
    ./start-tsmega

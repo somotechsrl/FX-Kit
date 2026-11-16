@@ -12,7 +12,8 @@ for app,state in [('tsmega-kit','tsma-gui.json'),('tonelib-kit','tsma-gui.json')
     status.parent.mkdir(parents=True,exist_ok=True);status.unlink(missing_ok=True)
     with open('/tmp/'+app+'-gui.log','w+') as log:
         root=prepare(app)
-        child=subprocess.Popen(['python3',str(root/'bin/gui.py')],stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
+        env=dict(os.environ,PYTHONPATH=str(root/'bin')+':/opt/fx-kit/runtime',FX_KIT_ROOT=str(root))
+        child=subprocess.Popen(['python3',str(root/'bin/gui.py')],env=env,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
         try:
             until=time.monotonic()+30
             while time.monotonic()<until:

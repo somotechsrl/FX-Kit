@@ -11,7 +11,7 @@ import gi
 gi.require_version('Gtk', '3.0')
 from gi.repository import Gtk, GLib
 from alsa_midi import Sequencer, devices
-from pedals import (Chocolate, DEFAULT, LOOP_ACTIONS, atomic_write, describe,
+from pedals import (Chocolate, DEFAULT, LOOP_ACTIONS, LOOP_PROFILE, atomic_write, describe,
                     is_channel_message, load_profile, restore_values, save_profile, summary)
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,7 +31,7 @@ def guard_available():
 
 class PedalCheck(Gtk.Window):
     def __init__(self, parent=None):
-        super().__init__(title='GLZoom-kit — Pedal Check', transient_for=parent)
+        super().__init__(title='GLZoom — Pedal Check', transient_for=parent)
         self.set_position(Gtk.WindowPosition.CENTER_ON_PARENT if parent is not None else Gtk.WindowPosition.CENTER)
         self.set_default_size(900, 700)
         self.set_border_width(12)
@@ -86,7 +86,7 @@ class PedalCheck(Gtk.Window):
         self.choc_status = Gtk.Label(label='Standard USB Chocolate (SINCO) only; Chocolate Plus and Bluetooth are not supported.', xalign=0)
         self.choc_status.set_line_wrap(True); chocolate.pack_start(self.choc_status, False, False, 0)
         text = Gtk.Label(label='TSMA profile: Custom CC, channel 1, momentary 127/0.\n'
-                               'A = CC80 Rec/Play · B = CC81 Overdub · C = CC82 Pause/Resume · D = CC83 Clear\n'
+                               f'{LOOP_PROFILE}\n'
                                'Programming backs up the current Custom CC region and reads back every changed field.\n'
                                'Only mode, channel and the four CC/latch pairs are written; other settings are preserved.', xalign=0)
         text.set_line_wrap(True); chocolate.pack_start(text, False, False, 0)

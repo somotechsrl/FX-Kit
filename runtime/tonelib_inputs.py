@@ -6,6 +6,7 @@ import re
 import socket
 import tempfile
 
+ARDOUR_TRACK = 'FX-Kit'
 ARDOUR_NAME = r'ardour(-?[0-9][a-zA-Z0-9.~+-]*)?'
 
 
@@ -36,7 +37,8 @@ def ardour_active(g):
     return any(re.fullmatch(ARDOUR_NAME, port.partition(':')[0], re.I) for port in g)
 
 
-def input_routes(g, track='TSMA-Kit'):
+def input_routes(g, track=ARDOUR_TRACK):
+    if os.environ.get('FX_KIT_AUDIO_SOURCE') in ('pocket','tsmega'):return {}
     routes = {}
     for port, data in g.items():
         client, _, name = port.partition(':')
@@ -49,6 +51,7 @@ def input_routes(g, track='TSMA-Kit'):
 
 
 def load_controls(path=None):
+    if path is None and os.environ.get('FX_KIT_AUDIO_SOURCE') in ('pocket','tsmega'):return {'solo':None}
     try:
         data = (path or settings_path()).read_text()
     except FileNotFoundError:
@@ -74,7 +77,7 @@ def save_controls(controls, path=None):
             temporary.unlink(missing_ok=True)
 
 
-def tonelib_inputs(g, track='TSMA-Kit', controls=None):
+def tonelib_inputs(g, track=ARDOUR_TRACK, controls=None):
     """Mirror enabled input sources, excluding the kit's own audio outputs."""
     channels = [set(), set()]
     routes = input_routes(g, track)

@@ -25,7 +25,7 @@ for source,name in [
     shutil.copy2(source,common/name)
 legacy=STAGE/'legacy'
 if not legacy.exists():
-    shutil.copytree(ROOT.parent/'TlZoom-kit/dist/TlZoom-kit.AppDir',legacy,symlinks=True)
+    shutil.copytree(VENDOR/'tlzoom-legacy',legacy,symlinks=True)
 lock=legacy/'usr/share/tlzoom-kit/kit/vendor/slgui-lock.so'
 for app in APPS:
     source=ROOT/'apps'/app;dest=STAGE/'apps'/app
