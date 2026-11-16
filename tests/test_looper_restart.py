@@ -19,6 +19,7 @@ class RestartRequests(unittest.TestCase):
   self.kit=module.Kit.__new__(module.Kit)
   self.kit.url="osc.udp://127.0.0.1:1/"
   self.kit.stop_fade=None;self.kit.output_wet=.8
+  self.kit.fade_completion=None;self.kit.after_fade_action=None
   self.kit.ready=True;self.kit.state=14;self.kit.length=2
   self.kit.pending_intro=None;self.kit.pending_restart=None;self.kit.save_at=None
   self.kit.quantized=lambda:True
@@ -42,6 +43,13 @@ class RestartRequests(unittest.TestCase):
   with patch('stop_fade.time.monotonic',return_value=fade.started+fade.seconds):
    self.kit.poll_stop_fade()
   self.assertEqual(self.hits,['record','pause_on'])
+  self.assertNotIn(('/set','wet',.8),sent)
+  pending=self.kit.fade_completion
+  self.kit.receive_fade_state(pending['path'],[0,'state',4])
+  self.assertNotIn(('/set','wet',.8),sent)
+  self.kit.receive_fade_state('/fade-state/stale',[0,'state',14])
+  self.assertNotIn(('/set','wet',.8),sent)
+  self.kit.receive_fade_state(pending['path'],[0,'state',14])
   self.assertIn(('/set','wet',.8),sent)
   self.assertEqual(self.kit.state,14);self.assertIsNone(self.kit.stop_fade)
   self.kit.action('stop');self.assertEqual(self.hits[-1],'trigger')
@@ -73,6 +81,7 @@ class RestartRequests(unittest.TestCase):
      self.kit.poll_stop_fade()
     self.assertEqual(self.hits[-1],'undo_all')
     self.assertEqual(self.kit.state,0);self.assertEqual(self.kit.length,0)
+    self.kit.receive_fade_state(self.kit.fade_completion['path'],[0,'state',0])
  def test_clear_during_stop_keeps_original_envelope(self):
   self.kit.state=4;self.kit.send=lambda *args:None
   self.kit.action('stop');fade=self.kit.stop_fade
@@ -89,6 +98,28 @@ class RestartRequests(unittest.TestCase):
    self.kit.action('clear')
    self.assertIsNone(self.kit.stop_fade)
    self.assertEqual(self.hits[-1],'undo_all');self.assertEqual(self.kit.state,0)
+   if self.kit.fade_completion:
+    self.kit.receive_fade_state(self.kit.fade_completion['path'],[0,'state',0])
+ def test_clear_waits_for_empty_state_and_rejects_old_pause_confirmation(self):
+  sent=[];self.kit.send=lambda *args:sent.append(args)
+  self.kit.state=4;self.kit.action('stop');self.kit.finish_stop_fade()
+  pause_path=self.kit.fade_completion['path']
+  self.kit.action('clear');clear_path=self.kit.fade_completion['path']
+  self.kit.receive_fade_state(pause_path,[0,'state',14])
+  self.kit.receive_fade_state(clear_path,[0,'state',14])
+  self.assertNotIn(('/set','wet',.8),sent)
+  self.kit.receive_fade_state(clear_path,[0,'state',0])
+  self.assertIn(('/set','wet',.8),sent)
+  self.assertEqual(self.kit.state,0)
+ def test_restart_waits_until_pause_is_confirmed(self):
+  self.kit.send=lambda *args:None
+  self.kit.state=4;self.kit.quantized=lambda:False
+  self.kit.action('stop');self.kit.finish_stop_fade()
+  path=self.kit.fade_completion['path']
+  self.kit.action('stop')
+  self.assertNotIn('trigger',self.hits)
+  self.kit.receive_fade_state(path,[0,'state',14])
+  self.assertEqual(self.hits[-1],'trigger')
  def test_only_matching_boundary_can_restart(self):
   self.kit.action('pause')
   action,token=self.messages[-1]

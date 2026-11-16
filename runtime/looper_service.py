@@ -20,6 +20,7 @@ class Kit:
  def __init__(self):
   self.running=True;self.engine=None;self.ready=False;self.state=-1;self.length=0.;self.next_start=0;self.save_at=None
   self.stop_fade=None;self.output_wet=1.;self.restoring_wet=False
+  self.fade_completion=None;self.after_fade_action=None
   self.pending_restart=None;self.restart_deadline=0
   self.pending_intro=None;self.intro_armed=False;self.intro_deadline=0
   self.canceling_intro=False;self.cancel_check_at=0
@@ -47,6 +48,7 @@ class Kit:
   if SESSION.is_file():args+=['-L',str(SESSION)]
   self.engine=subprocess.Popen(args,stdout=self.log,stderr=subprocess.STDOUT)
   self.stop_fade=None;self.output_wet=1.;self.restoring_wet=False
+  self.fade_completion=None;self.after_fade_action=None
   self.ready=False;self.state=-1;self.length=0.;self.started=time.monotonic();self.setup_at=0
  def setup(self):
   self.send('/set','dry',1.);self.send('/set','wet',1.);self.send('/set','input_gain',1.)
@@ -67,11 +69,17 @@ class Kit:
  def action(self,action):
   if action=='save':self.save();return
   if not self.ready or self.state<0:print('Looper non ancora pronto',flush=True);return
+  if self.fade_completion is not None:
+   if action=='clear':
+    self.state=14;self.apply_action('clear');self.confirm_fade_end()
+    self.after_fade_action=None
+   else:self.after_fade_action=action
+   return
   if self.stop_fade is not None:
    if action in ('pause','stop','clear'):
     if action=='clear':self.fade_action='clear'
     return
-   self.finish_stop_fade()
+   self.after_fade_action=action;self.finish_stop_fade();return
   if self.pending_restart:
    self.pending_restart=None
    if action in ('pause','stop'):return
@@ -119,13 +127,31 @@ class Kit:
   if not seconds:self.finish_stop_fade()
  def finish_stop_fade(self):
   if self.stop_fade is None:return
+  # Global gain changes are processed separately from quantized audio commands.
+  # Keep the output silent until the audio engine confirms the final state.
+  self.send('/set','wet',0.)
   self.hit('pause_on');self.state=14
   if self.fade_action=='clear':self.apply_action('clear')
   self.restoring_wet=True
+  self.stop_fade=None;self.save_at=time.monotonic()+.7
+  self.confirm_fade_end()
+ def confirm_fade_end(self):
+  self.fade_completion=dict(path='/fade-state/'+secrets.token_hex(12),state=self.state,query_at=0.)
+ def receive_fade_state(self,path,args):
+  pending=self.fade_completion
+  if not pending or path!=pending['path']:return
+  if len(args)<3 or args[1]!='state' or int(args[2])!=pending['state']:return
+  self.state=pending['state'];self.fade_completion=None
   self.send('/set','wet',self.output_wet)
   self.send('/get','wet',self.url,'/global-update')
-  self.stop_fade=None;self.save_at=time.monotonic()+.7
+  action=self.after_fade_action;self.after_fade_action=None
+  if action:self.action(action)
  def poll_stop_fade(self):
+  if self.fade_completion is not None:
+   now=time.monotonic()
+   if now>=self.fade_completion['query_at']:
+    self.send('/sl/0/get','state',self.url,self.fade_completion['path'])
+    self.fade_completion['query_at']=now+.04
   if self.stop_fade is None:return
   gain=self.stop_fade.gain()
   self.send('/set','wet',self.output_wet*gain)
@@ -170,17 +196,19 @@ class Kit:
   if data.get('action')=='intro-ready':
    if not self.intro_armed:self.hit('record');self.intro_armed=True
   elif data.get('action')=='intro-failed':self.cancel_intro()
- def save(self):
+ def save(self,final=False):
   if not self.ready:return
-  if self.stop_fade is not None or self.state in (1,2,3,5):self.save_at=time.monotonic()+1;return
+  if (not final and (self.stop_fade is not None or self.fade_completion is not None)) or self.state in (1,2,3,5):self.save_at=time.monotonic()+1;return
   self.send('/save_session',str(SESSION),self.url,'/error',1)
   self.save_at=None;print('Salvataggio loop richiesto',flush=True)
  def receive(self):
   try:path,args=decode(self.udp.recv(65536))
   except (ValueError,IndexError,BlockingIOError):return
   if path=='/pong' and not self.ready:self.setup()
+  elif path.startswith('/fade-state/'):
+   self.receive_fade_state(path,args)
   elif path=='/global-update' and len(args)>=3:
-   if args[1]=='wet' and self.stop_fade is None:
+   if args[1]=='wet' and self.stop_fade is None and self.fade_completion is None:
     value=float(args[2])
     if not self.restoring_wet:self.output_wet=value
     elif abs(value-self.output_wet)<1e-6:self.restoring_wet=False
@@ -192,9 +220,9 @@ class Kit:
      try:self.notify_drums('record-started',self.pending_intro)
      except OSError:pass
      self.pending_intro=None;self.intro_armed=False
-    elif self.state==1 and previous!=1 and not self.pending_intro and not self.canceling_intro and self.quantized():
+    elif self.state==1 and previous!=1 and not self.pending_intro and not self.canceling_intro and self.stop_fade is None and self.fade_completion is None and self.quantized():
      self.request_intro(armed=True)
-    elif self.state==2 and previous not in (2,3) and not self.pending_intro and not self.canceling_intro and self.quantized():
+    elif self.state==2 and previous not in (2,3) and not self.pending_intro and not self.canceling_intro and self.stop_fade is None and self.fade_completion is None and self.quantized():
      self.hit('undo');self.request_intro()
    elif args[1]=='loop_len':self.length=float(args[2])
   elif path=='/error':print('SooperLooper:',args,flush=True)
@@ -223,7 +251,10 @@ class Kit:
      tmp=STATUS.with_suffix('.tmp');tmp.write_text(json.dumps({'ready':self.ready,'state':self.state,'loop_seconds':self.length,'engine_pid':self.engine.pid if self.engine else None,'kit':str(ROOT),'updated':time.time()}));tmp.replace(STATUS);last_status=now
   finally:
    self.finish_stop_fade()
-   self.save();time.sleep(.3)
+   deadline=time.monotonic()+.5
+   while self.fade_completion is not None and time.monotonic()<deadline:
+    self.poll_stop_fade();self.receive();time.sleep(.01)
+   self.save(final=True);time.sleep(.3)
    FLAG.unlink(missing_ok=True);SOCKET.unlink(missing_ok=True);STATUS.unlink(missing_ok=True)
    if self.engine is not None and self.engine.poll() is None:
     self.engine.terminate()

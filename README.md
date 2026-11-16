@@ -14,7 +14,7 @@ possono controllare questo motore privilegiato, come con il gruppo Docker.
 Se JACK è già attivo nella sessione viene riutilizzato. Altrimenti il bundle
 avvia un container JACK dedicato, che rimane disponibile dopo la chiusura del kit.
 
-Installazione: `sudo apt install ./fx-kit_0.1.2_amd64.deb`.
+Installazione: `sudo apt install ./fx-kit_0.1.3_amd64.deb`.
 Controllo senza aprire hardware: `fx-kit self-test`.
 Avvio: `fx-kit`, oppure uno dei cinque launcher.
 Il selettore FX-Kit resta aperto quando si avvia un'app. I cinque pulsanti
@@ -50,8 +50,8 @@ I pannelli Batteria, MIDImix e gli stili comuni sono in `runtime/`; le app
 mantengono separati impostazioni, client audio e stato dei propri looper.
 
 Build locale: `python3 packaging/prepare.py`, poi
-`sudo docker build -t fx-kit-runtime:0.1.2 .cache-build/context`,
-`sudo docker run --rm fx-kit-runtime:0.1.2 self-test`,
+`sudo docker build -t fx-kit-runtime:0.1.3 .cache-build/context`,
+`sudo docker run --rm fx-kit-runtime:0.1.3 self-test`,
 `python3 packaging/build_deb.py`.
 I sorgenti delle app sono in `apps/`, le parti condivise in `runtime/`.
 Il builder richiede l'immagine Wine (`packaging/Dockerfile.wine`) e gli input
@@ -69,7 +69,9 @@ Il controllo «Fade Stop/Clear (s)» nella batteria salva per ciascun kit la dur
 della sfumatura di batteria e SooperLooper su Stop e Clear del pedale: da 0 a 10
 secondi, predefinito 2; 0 ferma immediatamente. La registrazione o il Dub
 vengono chiusi subito; il loop si ferma al termine della sfumatura. I volumi
-impostati vengono ripristinati per la ripartenza. Durante la sfumatura ulteriori
+impostati vengono ripristinati solo dopo la conferma di pausa o cancellazione
+del motore audio, evitando ritorni del loop dopo la sfumatura anche con
+quantizzazione attiva. Durante la sfumatura ulteriori
 pressioni di Stop vengono ignorate; Clear richiede la cancellazione al termine
 della stessa sfumatura, senza riavviarla. Lo Stop nella barra batteria sfuma solo
 la batteria con la stessa durata.
