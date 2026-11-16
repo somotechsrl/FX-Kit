@@ -14,7 +14,7 @@ possono controllare questo motore privilegiato, come con il gruppo Docker.
 Se JACK è già attivo nella sessione viene riutilizzato. Altrimenti il bundle
 avvia un container JACK dedicato, che rimane disponibile dopo la chiusura del kit.
 
-Installazione: `sudo apt install ./fx-kit_0.1.3_amd64.deb`.
+Installazione: `sudo apt install ./fx-kit_0.1.4_amd64.deb`.
 Controllo senza aprire hardware: `fx-kit self-test`.
 Avvio: `fx-kit`, oppure uno dei cinque launcher.
 Il selettore FX-Kit resta aperto quando si avvia un'app. I cinque pulsanti
@@ -50,8 +50,8 @@ I pannelli Batteria, MIDImix e gli stili comuni sono in `runtime/`; le app
 mantengono separati impostazioni, client audio e stato dei propri looper.
 
 Build locale: `python3 packaging/prepare.py`, poi
-`sudo docker build -t fx-kit-runtime:0.1.3 .cache-build/context`,
-`sudo docker run --rm fx-kit-runtime:0.1.3 self-test`,
+`sudo docker build -t fx-kit-runtime:0.1.4 .cache-build/context`,
+`sudo docker run --rm fx-kit-runtime:0.1.4 self-test`,
 `python3 packaging/build_deb.py`.
 I sorgenti delle app sono in `apps/`, le parti condivise in `runtime/`.
 Il builder richiede l'immagine Wine (`packaging/Dockerfile.wine`) e gli input
