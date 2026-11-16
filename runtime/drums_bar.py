@@ -134,9 +134,9 @@ class DrumsBar(Gtk.Box):
         self.fade_duration=Gtk.SpinButton.new_with_range(0,MAX_SECONDS,.1)
         self.fade_duration.set_digits(1);self.fade_duration.set_numeric(True)
         self.fade_duration.set_value(self.player.stop_fade_seconds)
-        self.fade_duration.set_tooltip_text('Sfumatura Stop del pedale: batteria e looper. 0 = stop immediato.')
+        self.fade_duration.set_tooltip_text('Sfumatura Stop e Clear del pedale: batteria e looper. 0 = stop immediato.')
         self.fade_duration.connect('value-changed',self.change_fade)
-        field('Fade Stop (s)',self.fade_duration,0,6)
+        field('Fade Stop/Clear (s)',self.fade_duration,0,6)
         self.restoring=False
         self.refresh_sync()
 
@@ -271,7 +271,7 @@ class DrumsBar(Gtk.Box):
         elif intro:
             self.status.set_text(f'Intro · {intro[0]} / {intro[1]}' if intro[0] else 'Preparazione REC…')
         elif self.player._stop_fade is not None:
-            self.status.set_text('Sfumatura Stop…')
+            self.status.set_text('Sfumatura…')
         elif not duration and not self.player.loading:
             self.status.set_text('Batteria ferma')
         elif duration:

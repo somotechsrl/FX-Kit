@@ -68,7 +68,9 @@ class Kit:
   if action=='save':self.save();return
   if not self.ready or self.state<0:print('Looper non ancora pronto',flush=True);return
   if self.stop_fade is not None:
-   if action in ('pause','stop'):return
+   if action in ('pause','stop','clear'):
+    if action=='clear':self.fade_action='clear'
+    return
    self.finish_stop_fade()
   if self.pending_restart:
    self.pending_restart=None
@@ -89,31 +91,36 @@ class Kit:
    self.request_intro();return
   if action=='record_play' and self.state not in (1,2,3,5) and (self.state==0 or self.length<=0) and self.quantized():
    self.request_intro();return
-  if action=='pause' and self.state!=14:
-   self.begin_stop_fade();return
+  if action=='clear' or (action=='pause' and self.state!=14):
+   self.begin_stop_fade(action);return
+  self.apply_action(action)
+ def apply_action(self,action):
   commands,new_state,save=transition(action,self.state,self.length)
   for name in commands:self.hit(name)
   self.state=new_state
   if action=='clear':self.length=0.
   if save:self.save_at=time.monotonic()+.7
   print('Pedale',action,'stato previsto',self.state,flush=True)
- def begin_stop_fade(self):
+ def begin_stop_fade(self,action='pause'):
   try:seconds=fade_seconds(json.loads(DRUM_SETTINGS.read_text()).get('stop_fade_seconds',DEFAULT_SECONDS))
   except (OSError,ValueError,AttributeError):seconds=DEFAULT_SECONDS
   fade=StopFade(seconds)
   try:self.notify_drums('fade-stop',dict(seconds=seconds,started=fade.started))
   except OSError:pass
+  if action=='clear' and (self.state in (0,14) or self.length<=0 and self.state not in (2,3,5)):
+   self.apply_action('clear');return
   commands,new_state,save=transition('pause',self.state,self.length)
   if not commands:return
   # Close recording/dub now, keep playback audible until the envelope ends.
   for name in commands:
    if name!='pause_on':self.hit(name)
-  self.stop_fade=fade
+  self.stop_fade=fade;self.fade_action=action
   if self.state in (2,3,5):self.state=4
   if not seconds:self.finish_stop_fade()
  def finish_stop_fade(self):
   if self.stop_fade is None:return
   self.hit('pause_on');self.state=14
+  if self.fade_action=='clear':self.apply_action('clear')
   self.restoring_wet=True
   self.send('/set','wet',self.output_wet)
   self.send('/get','wet',self.url,'/global-update')

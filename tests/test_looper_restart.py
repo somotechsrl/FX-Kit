@@ -57,6 +57,38 @@ class RestartRequests(unittest.TestCase):
   self.kit.action('stop')
   self.assertEqual(self.messages[-1][0],'fade-stop')
   self.assertEqual(self.hits,[])
+ def test_clear_fades_before_erasing_playing_recording_and_dub(self):
+  for state,ending in ((4,[]),(2,['record']),(5,['overdub'])):
+   with self.subTest(state=state):
+    self.kit.state=state;self.kit.length=2
+    self.hits.clear();self.kit.send=lambda *args:None
+    self.kit.action('clear')
+    self.assertEqual(self.hits,ending)
+    fade=self.kit.stop_fade
+    self.assertIsNotNone(fade)
+    self.kit.action('clear')
+    self.assertIs(self.kit.stop_fade,fade)
+    self.assertNotIn('undo_all',self.hits)
+    with patch('stop_fade.time.monotonic',return_value=fade.started+fade.seconds):
+     self.kit.poll_stop_fade()
+    self.assertEqual(self.hits[-1],'undo_all')
+    self.assertEqual(self.kit.state,0);self.assertEqual(self.kit.length,0)
+ def test_clear_during_stop_keeps_original_envelope(self):
+  self.kit.state=4;self.kit.send=lambda *args:None
+  self.kit.action('stop');fade=self.kit.stop_fade
+  self.kit.action('clear')
+  self.assertIs(self.kit.stop_fade,fade)
+  self.assertEqual(self.hits,[])
+  self.kit.finish_stop_fade()
+  self.assertEqual(self.hits[-1],'undo_all');self.assertEqual(self.kit.state,0)
+ def test_clear_zero_duration_and_paused_loop_are_immediate(self):
+  (Path(self.directory.name)/'settings').write_text('{"stop_fade_seconds":0}')
+  self.kit.send=lambda *args:None
+  for state in (0,4,14):
+   self.kit.state=state;self.kit.length=2
+   self.kit.action('clear')
+   self.assertIsNone(self.kit.stop_fade)
+   self.assertEqual(self.hits[-1],'undo_all');self.assertEqual(self.kit.state,0)
  def test_only_matching_boundary_can_restart(self):
   self.kit.action('pause')
   action,token=self.messages[-1]
