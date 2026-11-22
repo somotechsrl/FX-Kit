@@ -475,4 +475,4 @@
 
 </menu>
 
-<applications><application title="SooperLooper v *" type="normal"><decor>no</decor><focus>yes</focus></application><application title="ToneLib Zoom" type="normal"><decor>no</decor><focus>yes</focus></application><application name="ToneLib-Zoom" type="normal"><decor>no</decor><focus>yes</focus></application><application class="ToneLib Zoom" type="normal"><decor>no</decor><focus>yes</focus></application><application name="slgui" type="normal"><decor>no</decor><focus>yes</focus></application><application class="SooperLooper" type="normal"><decor>no</decor><focus>yes</focus></application></applications></openbox_config>
+<applications><application title="ToneLib Zoom" type="normal"><decor>no</decor><focus>yes</focus></application><application name="ToneLib-Zoom" type="normal"><decor>no</decor><focus>yes</focus></application><application class="ToneLib Zoom" type="normal"><decor>no</decor><focus>yes</focus></application></applications></openbox_config>

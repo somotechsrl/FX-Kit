@@ -10,12 +10,11 @@ gi.require_version('Gtk','3.0');gi.require_version('GdkX11','3.0')
 from gi.repository import Gtk,Gdk,GdkX11,GLib,Pango
 from window_layout import load_geometry,save_geometry,fit_geometry
 from midimix_panel import MidimixPanel
-from native_pane import NativePane,normal_tonelib_window,host_visual,looper_details
+from native_pane import NativePane,normal_tonelib_window,host_visual
 from looper_panel import LooperBank
 from section_style import ModuleFrame
 from app_resources import APPS, application_id, application_root, app_icon
 from drums_config import RUNTIME, STATUS
-from multi_loop import instance
 from gfx_header import GfxHeader
 APP=application_id();INFO=APPS[APP];ROOT=application_root()
 CONFIG=json.loads((ROOT/'config/kit.json').read_text())
@@ -73,7 +72,6 @@ def monitor_area():
 class Container(GfxHeader):
  def __init__(self):
   self.server=self.wm=None;self.keyboard_focus=None;self.env=None;self.ready=False;self.closed=False;self.last=None;self.peer=None
-  self.looper_window=None;self.looper_min=(848,187);self.tone_min=(848,300)
   self.log=(ROOT/'log/gui.log').open('a')
   x,y,w,h=monitor_area();width=min(1506,w-80);height=min(920,h-130)
   self.geometry={'x':x+(w-width)//2,'y':y+12,'width':width,'height':height}
@@ -114,10 +112,7 @@ class Container(GfxHeader):
   Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(),style,Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
   self.window.move(self.geometry['x'],self.geometry['y'])
   self.editor_pane=NativePane('editor',INFO['editor_process'],INFO['window_title'],(848,300),ROOT,RUNTIME,self.log)
-  self.looper_dialog,self.looper_pane=looper_details(self.window,'SooperLooper · Parametri','looper',ROOT,RUNTIME,self.log)
-  self.panes=[self.editor_pane,self.looper_pane]
-  self.details={1:(self.looper_dialog,self.looper_pane)};self.native_children=[]
-  for pane in self.panes:pane.set_visual(visual)
+  self.editor_pane.set_visual(visual)
   self.area=self.editor_pane
   editor_content=self.editor_pane
   if INFO['editor_process']=='ToneLib-GFX':
@@ -135,9 +130,8 @@ class Container(GfxHeader):
    self.menu_guard.connect('scroll-event',lambda *_:True)
    overlay.add_overlay(self.menu_guard);editor_content=overlay
   self.editor_frame=ModuleFrame(INFO['editor_title'],'editor',editor_content)
-  self.looper_bank=LooperBank(CONFIG.get('instances',2),self.looper_command,self.show_looper_details)
+  self.looper_bank=LooperBank(CONFIG.get('instances',2),self.looper_command)
   self.looper_frame=self.looper_bank
-  self.looper_panel=self.looper_bank.widgets[0]
   self.scroller=Gtk.ScrolledWindow()
   self.scroller.set_policy(Gtk.PolicyType.AUTOMATIC,Gtk.PolicyType.AUTOMATIC)
   self.scroller.add(self.editor_frame)
@@ -154,24 +148,11 @@ class Container(GfxHeader):
   self.window.connect('configure-event',self.remember_geometry)
   self.window.connect('destroy',lambda *_:Gtk.main_quit())
   self.window.show_all()
-  self.looper_dialog.show_all();self.looper_dialog.hide()
   GLib.idle_add(self.start)
   GLib.timeout_add(100,self.tick)
  def looper_command(self,number,action):
   self.drums_bar.send_engine(f'select:{number}');self.drums_bar.send_engine(action)
   self.looper_bank.render_selection(number)
- def show_looper_details(self,number):
-  if number in self.details:self.details[number][0].present();return
-  dialog,pane=looper_details(self.window,f'SooperLooper {number} · Parametri',f'looper-{number}',ROOT,RUNTIME,self.log)
-  dialog.show_all()
-  try:
-   pane.start(dialog)
-   env=dict(pane.env,GTK_MODULES=str(ROOT/'vendor/slgui-lock.so'))
-   self.native_children.append(subprocess.Popen(['slgui','-N','-n','-H','127.0.0.1','-P',str(instance(CONFIG,number)['config']['osc_port']),'-X','0:0'],env=env,stdout=self.log,stderr=subprocess.STDOUT))
-   self.details[number]=(dialog,pane);self.panes.append(pane)
-  except Exception as exc:
-   pane.close();dialog.destroy();self.drums_bar.status.set_text(f'Parametri looper: {exc}')
-
  def reload_midimix(self):
   import importlib,midimix_panel
   self.midimix_panel.close()
@@ -221,10 +202,9 @@ class Container(GfxHeader):
  def start(self):
   try:
    self.editor_pane.start(self.window)
-   self.looper_pane.start(self.looper_dialog)
    self.env=self.editor_pane.env;self.display=self.editor_pane.display
    self.ready=True
-   STATE.write_text(json.dumps({'ready':True,'display':self.display,'xauthority':self.env['XAUTHORITY'],'looper_display':self.looper_pane.display,'looper_xauthority':self.looper_pane.env['XAUTHORITY'],'pid':os.getpid()}))
+   STATE.write_text(json.dumps({'ready':True,'display':self.display,'xauthority':self.env['XAUTHORITY'],'pid':os.getpid()}))
    return False
   except Exception as exc:
    print('Contenitore:',exc,flush=True);self.window.destroy();return False
@@ -237,11 +217,10 @@ class Container(GfxHeader):
   except (OSError,ValueError):status={}
   self.looper_bank.update(status.get('loops',[]),status.get('selected',1))
   if self.ready:
-   if not all(pane.alive() for pane in self.panes):
+   if not self.editor_pane.alive():
     self.close();self.window.destroy();return False
-   for pane in self.panes:pane.tick()
+   self.editor_pane.tick()
    self.tone_window=int(self.editor_pane.window_id,16) if self.editor_pane.window_id else None
-   self.looper_window=self.looper_pane.window_id
   return True
  def close(self,*_):
   if self.closed:return False
@@ -254,14 +233,9 @@ class Container(GfxHeader):
   self.closed=True;STATE.unlink(missing_ok=True)
   if self.ready:
    # Close gracefully while X is still alive so application settings can save.
-   subprocess.run(['systemctl','--user','stop',INFO['editor_unit']+'.service',INFO['looper_unit']+'.service',INFO['engine_unit']+'.service'],timeout=20)
+   subprocess.run(['systemctl','--user','stop',INFO['editor_unit']+'.service',INFO['engine_unit']+'.service'],timeout=20)
    subprocess.run(['systemctl','--user','stop',*[APP.removesuffix('-kit')+suffix+'.service' for suffix in ('-device','-pedals','-graph')]],timeout=15,stderr=subprocess.DEVNULL)
-  for child in self.native_children:
-   if child.poll() is None:child.terminate()
-   try:child.wait(timeout=3)
-   except subprocess.TimeoutExpired:child.kill();child.wait()
-  for pane in self.panes:pane.close()
-  for dialog,_ in self.details.values():dialog.destroy()
+  self.editor_pane.close()
   self.log.close();return False
 
 if __name__=='__main__':

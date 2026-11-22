@@ -60,11 +60,12 @@ for app,info in apps.items():
 folder=STAGE/'usr/share/applications/fx-kit.desktop'
 folder.write_text('[Desktop Entry]\nType=Application\nName=FX-Kit\nComment=Le applicazioni audio FX-Kit\nExec=/usr/bin/fx-kit folder\nIcon=folder-music\nTerminal=false\nCategories=AudioVideo;Audio;\nStartupWMClass=FX-Kit\n')
 install('README.md','/usr/share/doc/fx-kit/README.md')
+install('docs/manuale-fx-kit.pdf','/usr/share/doc/fx-kit/manuale-fx-kit.pdf')
 control=STAGE/'DEBIAN';control.mkdir()
 size=sum(p.stat().st_size for p in STAGE.rglob('*') if p.is_file())//1024
 (control/'control').write_text(f'Package: fx-kit\nVersion: {VERSION}\nArchitecture: amd64\nMaintainer: Somotech <noreply@github.com>\nSection: sound\nPriority: optional\nInstalled-Size: {size}\nDepends: bash, libc6 (>= 2.35), systemd, adduser, util-linux\nConflicts: tsmega-kit, tonelib-kit, tlzoom-kit, sonicmaster-kit, glzoom-kit\nReplaces: tsmega-kit, tonelib-kit, tlzoom-kit, sonicmaster-kit, glzoom-kit\nDescription: Six audio kits with a shared offline container runtime\n TSMega, Tonelib, TlZoom, SonicMaster, GLZoom and Quad Looper.\n Includes the container engine, Wine, native editors and audio runtime.\n Existing Ardour sessions, configuration and presets remain user-owned.\n')
 for name in ('postinst','prerm'):install('packaging/'+name,'/DEBIAN/'+name,0o755)
 target=DIST/f'fx-kit_{VERSION}_amd64.deb'
-subprocess.run(['dpkg-deb','--root-owner-group','-Zzstd','-z9','--build',str(STAGE),str(target)],check=True)
+subprocess.run(['dpkg-deb','--root-owner-group','--threads-max=4','-Zzstd','-z9','--build',str(STAGE),str(target)],check=True)
 (DIST/'SHA256SUMS').write_text(hashlib.file_digest(target.open('rb'),'sha256').hexdigest()+'  '+target.name+'\n')
 print(target)

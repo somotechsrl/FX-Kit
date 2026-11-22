@@ -163,4 +163,4 @@ cc -Wall -Wextra -Werror -O2 config/Jack/Drivers.d/tsmega-midi.c \
 /tmp/tsma-midi-check --self-test
 ```
 
-These checks run without audio hardware. The source of the SooperLooper GTK menu lock is in `src/slgui-lock.c`; the nested GUI is managed by `bin/gui.py` using GTK3, Xephyr and Openbox.
+These checks run without audio hardware. The nested editor GUI is managed by `bin/gui.py` using GTK3, Xephyr and Openbox.

@@ -58,8 +58,9 @@ def check():
     from gi.repository import Gtk,Gst
     Gst.init(None)
     for lib in ('libasound.so.2','libjack.so.0','libgtk-3.so.0','libXtst.so.6'):ctypes.CDLL(lib)
-    programs=('sooperlooper','slgui','jackdbus','jack_control','jack_lsp','zita-a2j','zita-j2a','Xephyr','openbox','xauth','xprop','xwininfo','xrandr','wmctrl','ffmpeg','a2jmidid')
+    programs=('sooperlooper','systemd-run','systemctl','jackdbus','jack_control','jack_lsp','zita-a2j','zita-j2a','Xephyr','openbox','xauth','xprop','xwininfo','xrandr','wmctrl','ffmpeg','a2jmidid')
     if 'glzoom-kit' in APPS:programs+=('wine',)
+    if 'tlzoom-kit' in APPS:programs+=('ToneLib-Zoom',)
     for program in programs:
         if not shutil.which(program):raise RuntimeError('Missing runtime: '+program)
     for plugin in ('appsrc','appsink','jackaudiosink','audioconvert','audioresample','vorbisdec','oggdemux'):

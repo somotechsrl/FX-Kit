@@ -5,6 +5,12 @@ from pathlib import PurePosixPath
 SLUGS={'tsmega-kit':'tsmega','tonelib-kit':'tonelib','tlzoom-kit':'tlzoom',
        'sonicmaster-kit':'sonicmaster','glzoom-kit':'glzoom','triple-looper-kit':'quad-looper'}
 
+def is_native_looper_gui(path):
+    return PurePosixPath(path).name in {
+        'slgui', 'slgui-lock.so', 'slgui-lock.c', 'sooperlooper.desktop', 'sooperlooper.xpm',
+    }
+
+
 @dataclass(frozen=True)
 class Standalone:
     app: str
@@ -29,6 +35,7 @@ class Standalone:
     def keep(self,name):
         name=name.removeprefix('./').lstrip('/').rstrip('/')
         parts=PurePosixPath(name).parts
+        if is_native_looper_gui(name):return False
         if parts[:3]==('opt','fx-kit','apps') and len(parts)>3:
             if parts[3]!=self.app:return False
             if parts[4:6]==('data','drums'):return False

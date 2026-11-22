@@ -47,7 +47,7 @@ def wait_for(predicate, seconds, message):
 
 def main():
     clean_environment()
-    needed = ('jack_control','jack_lsp','jack_samplerate','systemd-run','sooperlooper','slgui','Xephyr','openbox','xauth','xprop','xwininfo','xrandr','wmctrl','zita-a2j','zita-j2a')
+    needed = ('jack_control','jack_lsp','jack_samplerate','systemd-run','sooperlooper','Xephyr','openbox','xauth','xprop','xwininfo','xrandr','wmctrl','zita-a2j','zita-j2a')
     missing = [name for name in needed if not shutil.which(name)]
     if missing: raise RuntimeError('Dipendenze mancanti: '+', '.join(missing)+'. Esegui ./install-sonicmaster.')
     from dependencies import sonicmaster_executable, configure_pocket_autoconnect
@@ -98,8 +98,6 @@ def main():
         # Xephyr has no DRI3 acceleration. Skia software surfaces avoid running
         # the GPU renderer through Mesa's CPU emulation on every interaction.
         unit('editor',[str(editor)],dict(display,FLUTTER_LINUX_RENDERER='software'))
-    looper_display={'DISPLAY':gui['looper_display'],'XAUTHORITY':gui['looper_xauthority'],'GDK_BACKEND':'x11'}
-    unit('looper-gui',['slgui','-N','-n','-H','127.0.0.1','-P',str(CONFIG['osc_port']),'-X','0:0'],dict(looper_display,GTK_MODULES=str(ROOT/'vendor/slgui-lock.so')))
     print('SonicMaster pronto: Pocket Master → SooperLooper → FX-Kit; Chocolate CC80–83.',flush=True)
 
 

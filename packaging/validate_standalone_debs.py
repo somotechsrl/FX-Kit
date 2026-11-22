@@ -10,6 +10,9 @@ from pathlib import Path
 from app_resources import APPS,BASE
 from synthetic_drums import ASSETS,library
 assert len(APPS)==1
+assert shutil.which('sooperlooper')
+for root in (BASE, Path('/usr/bin'), Path('/usr/share/applications'), Path('/usr/share/pixmaps')):
+    assert not any(p.name in {'slgui','slgui-lock.so','slgui-lock.c','sooperlooper.desktop','sooperlooper.xpm'} for p in root.rglob('*'))
 app=next(iter(APPS));manifest,_=library()
 for file,digest in manifest['hashes'].items():
  with (ASSETS/file).open('rb') as source:assert hashlib.file_digest(source,'sha256').hexdigest()==digest,file

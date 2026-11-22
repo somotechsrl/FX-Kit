@@ -14,7 +14,7 @@ possono controllare questo motore privilegiato, come con il gruppo Docker.
 Se JACK è già attivo nella sessione viene riutilizzato. Altrimenti il bundle
 avvia un container JACK dedicato, che rimane disponibile dopo la chiusura del kit.
 
-Installazione: `sudo apt install ./fx-kit_0.1.9_amd64.deb`.
+Installazione: `sudo apt install ./fx-kit_0.1.10_amd64.deb`.
 Controllo senza aprire hardware: `fx-kit self-test`.
 Avvio: `fx-kit`, oppure uno dei sei launcher.
 Il selettore FX-Kit resta aperto quando si avvia un'app. I sei pulsanti
@@ -50,8 +50,8 @@ I pannelli Batteria, MIDImix e gli stili comuni sono in `runtime/`; le app
 mantengono separati impostazioni, client audio e stato dei propri looper.
 
 Build locale: `python3 packaging/prepare.py`, poi
-`sudo docker build -t fx-kit-runtime:0.1.9 .cache-build/context`,
-`sudo docker run --rm fx-kit-runtime:0.1.9 self-test`,
+`sudo docker build -t fx-kit-runtime:0.1.10 .cache-build/context`,
+`sudo docker run --rm fx-kit-runtime:0.1.10 self-test`,
 `python3 packaging/build_deb.py`.
 I sorgenti delle app sono in `apps/`, le parti condivise in `runtime/`.
 Il builder richiede l'immagine Wine (`packaging/Dockerfile.wine`) e gli input
@@ -98,12 +98,13 @@ uscite, mantenendo una sola copia del monitoraggio diretto.
 
 Il pannello del looper è condiviso da tutti i sei kit: anello del ciclo,
 posizione/durata, livelli IN/OUT, volume del singolo loop in dB e controlli
-REC/PLAY, DUB, Stop/Restart e Clear. La barra sopra il riquadro contiene il
+REC/PLAY, DUB, Stop/Restart e Clear. Il motore SooperLooper è incluso in tutti
+i pacchetti. La barra sopra il riquadro contiene il
 micro-manuale Chocolate; didascalie e pulsanti condividono gli stessi sfondi.
 DUB entra/esce subito, anche fuori battuta, senza intro o reset. Undo annulla
 solo l’ultimo DUB della sessione corrente, anche ancora attivo, e conserva la
-registrazione di base. Un loop in pausa resta fermo dopo Undo. Il pulsante «⋯» apre l'interfaccia originale
-separata per i parametri avanzati. Quad Looper dispone i pannelli in una griglia
+registrazione di base. Un loop in pausa resta fermo dopo Undo. Quad Looper
+dispone i pannelli in una griglia
 2×2; su finestre strette passa a una colonna e dispone i pulsanti in due righe.
 La finestra conserva le dimensioni scelte dall'utente. I controlli della
 batteria hanno altezza compatta uniforme, indipendente dalla barra di stato.
@@ -142,7 +143,7 @@ e desktop esplicitamente condivise dal launcher.
 Esempio di installazione e avvio:
 
 ```sh
-sudo apt install ./dist/standalone/fx-kit-quad-looper_0.1.9-1_amd64.deb
+sudo apt install ./dist/standalone/fx-kit-quad-looper_0.1.10-1_amd64.deb
 fx-kit-quad-looper
 ```
 
@@ -153,7 +154,7 @@ Chocolate, intro/Sync, DUB/Undo, routing JACK, ritorno Ardour `FX-Kit`, MIDImix
 e uso delle porte con altre DAW.
 
 Build dal checkout, dopo aver preparato gli input locali e l’immagine completa
-`fx-kit-runtime:0.1.9`:
+`fx-kit-runtime:0.1.10`:
 
 ```sh
 python3 -m venv .cache-build/pdf-venv

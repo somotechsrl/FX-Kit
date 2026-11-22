@@ -40,7 +40,7 @@ CSS = b"""
         .compact-looper button.looper-transport:hover {background:#2a7468;}
         .compact-looper button.looper-clear, .looper-caption.looper-clear {background:#493039; border-color:#cb6468;}
         .compact-looper button.looper-clear:hover {background:#7c3c49;}
-        .compact-looper button.looper-undo, .compact-looper button.looper-details, .compact-looper button.looper-select, .looper-caption.looper-undo, .looper-caption.looper-select {background:#35434e; border-color:#84959c;}
+        .compact-looper button.looper-undo, .compact-looper button.looper-select, .looper-caption.looper-undo, .looper-caption.looper-select {background:#35434e; border-color:#84959c;}
         .compact-looper button:disabled {opacity:.5;}
         .compact-looper progressbar trough {min-width:0; min-height:10px;}
         .compact-looper progressbar progress {min-width:0;}

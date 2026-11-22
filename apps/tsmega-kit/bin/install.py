@@ -50,7 +50,7 @@ def main():
    print('Pacchetti da installare:',', '.join(missing),flush=True)
    run('sudo','apt-get','update')
    run('sudo','apt-get','install','-y',*missing)
- for command in ('cc','jack_control','jack_lsp','jack_samplerate','qjackctl','sooperlooper','slgui','zita-a2j','zita-j2a','aconnect','wmctrl'):
+ for command in ('cc','jack_control','jack_lsp','jack_samplerate','qjackctl','sooperlooper','zita-a2j','zita-j2a','aconnect','wmctrl'):
   if not shutil.which(command):raise RuntimeError('Comando mancante: '+command)
  if subprocess.run(['pgrep','-x','ToneLib-GFX'],stdout=subprocess.DEVNULL).returncode==0:
   raise RuntimeError('Chiudi ToneLib prima di importare il profilo. Nessun preset è stato modificato.')
@@ -59,7 +59,6 @@ def main():
  folder=ROOT/'config/Jack/Drivers.d'
  run('cc','-Wall','-Wextra','-Werror','-O2',str(folder/'tsmega-midi.c'),'-Wl,-l:libasound.so.2','-o',str(folder/'tsmega-midi'))
  run(str(folder/'tsmega-midi'),'--self-test')
- run('cc','-Wall','-Wextra','-Werror','-O2','-shared','-fPIC',str(ROOT/'src/slgui-lock.c'),'-Wl,-l:libgtk-3.so.0','-Wl,-l:libgobject-2.0.so.0','-Wl,-l:libglib-2.0.so.0','-o',str(ROOT/'vendor/slgui-lock.so'))
  try:desktop=Path(subprocess.check_output(['xdg-user-dir','DESKTOP'],text=True).strip())
  except (OSError,subprocess.CalledProcessError):desktop=Path.home()/'Desktop'
  desktop.mkdir(parents=True,exist_ok=True)

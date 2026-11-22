@@ -6,6 +6,7 @@ No package or image is downloaded on the target computer during installation.
 """
 import json,os,shutil,subprocess,time
 from pathlib import Path
+from standalone_layout import is_native_looper_gui
 
 ROOT=Path(__file__).resolve().parents[1];STAGE=ROOT/'.cache-build/context'
 APPS=json.loads((ROOT/'apps.json').read_text());VENDOR=ROOT/'.cache-build/vendor'
@@ -26,12 +27,12 @@ for source,name in [
 legacy=STAGE/'legacy'
 if not legacy.exists():
     shutil.copytree(VENDOR/'tlzoom-legacy',legacy,symlinks=True)
-lock=legacy/'usr/share/tlzoom-kit/kit/vendor/slgui-lock.so'
+for path in legacy.rglob('*'):
+    if is_native_looper_gui(path):path.unlink()
 for app in APPS:
     source=ROOT/'apps'/app;dest=STAGE/'apps'/app
     shutil.copytree(source,dest,symlinks=True,ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
     vendor=dest/'vendor';vendor.mkdir(exist_ok=True)
-    shutil.copy2(lock,vendor/'slgui-lock.so')
     if app in ('tsmega-kit','tonelib-kit'):
         shutil.copy2(VENDOR/'ToneLib-GFX',vendor/'ToneLib-GFX')
     if app=='sonicmaster-kit':

@@ -33,7 +33,7 @@ def on_display(name,display):
  return False
 
 def main():
- required=['jack_control','sooperlooper','slgui','systemd-run','jack_lsp','jack_samplerate','zita-a2j','zita-j2a','Xephyr','openbox','xauth','xprop','wmctrl']
+ required=['jack_control','sooperlooper','systemd-run','jack_lsp','jack_samplerate','zita-a2j','zita-j2a','Xephyr','openbox','xauth','xprop','wmctrl']
  missing=[x for x in required if not shutil.which(x)]
  if missing:raise RuntimeError('Esegui prima install-tonelib. Programmi mancanti: '+', '.join(missing))
  ports=run('jack_lsp',check=False).stdout
@@ -69,10 +69,6 @@ def main():
  wait_for(gui_ready,15,'Contenitore grafico non pronto: consulta log/gui.log.')
  gui_env=['--setenv=DISPLAY='+gui['display'],'--setenv=XAUTHORITY='+gui['xauthority'],'--setenv=GDK_BACKEND=x11']
  unit('glzoom-editor',gui_env+[PYTHON,'/opt/fx-kit/runtime/guitar_lab.py'])
- # Connect the UI to the dedicated engine; never let it spawn another one.
- looper_env=['--setenv=DISPLAY='+gui['looper_display'],'--setenv=XAUTHORITY='+gui['looper_xauthority'],'--setenv=GDK_BACKEND=x11']
- if process('slgui') and not on_display('slgui',gui['looper_display']):run('systemctl','--user','stop','glzoom-looper-gui.service',check=False)
- if not on_display('slgui',gui['looper_display']):unit('glzoom-looper-gui',looper_env+['--setenv=GTK_MODULES='+str(ROOT/'vendor/slgui-lock.so'),shutil.which('slgui'),'-N','-n','-H','127.0.0.1','-P',str(CONFIG['osc_port']),'-X','0:0'])
  print('Kit avviato: Ardour → SooperLooper → Ardour; traccia FX-Kit se presente.')
  run('notify-send','--app-name=GLZoom','--icon='+str(ROOT/'glzoom-icon.png'),'GLZoom','Guitar Lab e SooperLooper pronti. Zoom si collega automaticamente via USB.',check=False)
 

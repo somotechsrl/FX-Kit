@@ -109,18 +109,3 @@ class NativePane(Gtk.DrawingArea):
     try:child.wait(timeout=3)
     except subprocess.TimeoutExpired:child.kill();child.wait()
   self.ready=False
-
-
-def looper_details(host,title,kind,root,runtime,log):
- """Shared separate original UI, leaving the compact host freely resizable."""
- dialog=Gtk.Window(title=title)
- dialog.set_transient_for(host);dialog.set_default_size(900,260)
- visual=host_visual(dialog)
- viewport=Gtk.ScrolledWindow()
- viewport.set_policy(Gtk.PolicyType.AUTOMATIC,Gtk.PolicyType.AUTOMATIC)
- pane=NativePane(kind,'slgui','SooperLooper v ',(850,187),root,runtime,log)
- pane.set_visual(visual);viewport.add(pane);dialog.add(viewport)
- def hide(window,*_):
-  window.hide();return True
- dialog.connect('delete-event',hide)
- return dialog,pane

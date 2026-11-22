@@ -93,7 +93,7 @@ if image.exists():
     with PILImage.open(image) as im:iw,ih=im.size
     story.extend([Image(str(image),width=WIDTH,height=WIDTH*ih/iw),Spacer(1,5)])
 body('<b>In alto:</b> batteria, Sync e ingressi/MIDImix. <b>Sopra il riquadro:</b> il micro-manuale Chocolate. <b>Nel riquadro:</b> i pannelli dei looper; il selezionato ha una freccia e un bordo evidenziato.')
-body('Ogni pannello mostra stato, posizione/durata, anello del ciclo, livelli IN/OUT e volume del singolo loop in dB. Il pulsante ↶ annulla l’ultimo DUB; “⋯” apre i parametri originali di SooperLooper. In Quad la griglia è 2×2; su finestre strette si dispone in una colonna.')
+body('Ogni pannello mostra stato, posizione/durata, anello del ciclo, livelli IN/OUT e volume del singolo loop in dB. Il pulsante ↶ annulla l’ultimo DUB. In Quad la griglia è 2×2; su finestre strette si dispone in una colonna.')
 
 section(3,'Chocolate: quattro tasti','Le pressioni brevi di B e C vengono eseguite al rilascio. La pressione lunga dura circa 0,8 secondi e invia soltanto l’azione lunga.')
 rows=[('A','#60323b','REC/PLAY','Avvia una registrazione oppure chiude quella in corso. Con Sync On prepara l’intro e parte sul primo beat; con Sync Off registra liberamente.'),('B','#5a4725','Breve: DUB · lungo: Undo','DUB sovrappone subito, anche fuori battuta, senza intro né reset degli altri loop. Un secondo B breve chiude il DUB. B lungo annulla l’ultima sovrapposizione, anche ancora attiva.'),('C','#23524b','Breve: Stop/Restart · lungo: Clear','Stop ferma il loop selezionato; con Sync On ferma anche la batteria. Gli altri loop continuano. Restart riavvia il selezionato con intro e ripartenza dei Play. Clear cancella soltanto il selezionato.'),('D','#35434e','Seleziona il loop','Scorre 1 → 2 negli altri kit, oppure 1 → 2 → 3 → 4 in Quad. Cambiare selezione non cancella gli altri loop.')]
@@ -157,7 +157,7 @@ table(['SINTOMO','CONTROLLA'],[
 code('systemctl status fx-kit-quad-looper-engine.service\njournalctl -u fx-kit-quad-looper-engine.service -n 60')
 sub('Dove trovare ciò che serve')
 body('<b>Manuale installato:</b> /usr/share/doc/fx-kit-&lt;nome&gt;/manuale-fx-kit.pdf; anche nel menu contestuale dell’icona autonoma.<br/><b>Configurazioni e loop:</b> ~/.local/share/fx-kit/&lt;app&gt;/kit.<br/><b>Preferenze:</b> ~/.config/&lt;app&gt;.<br/><b>Log dell’app:</b> sottocartella log del kit utente.')
-box('Chiusura e aggiornamenti','Chiudi il kit normalmente prima di aggiornare. Le sessioni dei loop vengono salvate; i dati dell’utente non sono file del pacchetto da cancellare. La cronologia Undo è invece temporanea. Per consultare tutti i parametri usa “⋯”, senza cambiare i collegamenti che il kit gestisce automaticamente.')
+box('Chiusura e aggiornamenti','Chiudi il kit normalmente prima di aggiornare. Le sessioni dei loop vengono salvate; i dati dell’utente non sono file del pacchetto da cancellare. La cronologia Undo è invece temporanea.')
 body('Sorgenti e script di build: <link href="https://github.com/somotechsrl/FX-Kit" color="#168e81">github.com/somotechsrl/FX-Kit</link>. I componenti inclusi conservano le proprie licenze. Il manuale descrive le interfacce software; non certifica tutte le combinazioni di dispositivi USB e DAW.')
 
 OUT.parent.mkdir(parents=True,exist_ok=True)

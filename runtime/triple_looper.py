@@ -35,19 +35,18 @@ def route_plan(graph,config,controls):
 
 
 class Window:
-    def __init__(self,workers=True,native=True):
+    def __init__(self,workers=True):
         import gi
-        gi.require_version('Gtk','3.0');gi.require_version('GdkX11','3.0')
+        gi.require_version('Gtk','3.0')
         from gi.repository import Gtk, GLib, Gdk
         from drums_bar import DrumsBar
         from section_style import ModuleFrame
-        from native_pane import host_visual
         from looper_panel import LooperBank
         from window_layout import content_geometry
         self.Gtk=Gtk;self.GLib=GLib;self.closed=False
         self.count=CONFIG['instances'];self.selection=Selection(self.count);self.children=[];self.graph=None;self.seq=None;self.source=None;self.scan=0
         self.pedals=LooperPedals(self.selection,self.command,self.command_for,'Quad Looper Chocolate')
-        self.run_workers=workers;self.native=native;self.ready=False;self.native_children=[];self.panes=[];self.starting=0;self.native_retry=0;self.native_poll_at=0
+        self.run_workers=workers;self.ready=False
         RUNTIME.mkdir(parents=True,exist_ok=True)
         for name in ('state','log'):(ROOT/name).mkdir(exist_ok=True)
         self.log=(ROOT/'log/triple-looper.log').open('a')
@@ -57,8 +56,7 @@ class Window:
         self.watch=GLib.io_add_watch(self.control,GLib.IO_IN,self.receive)
         self.window=Gtk.Window(title=APPS[application_id()]['name']);self.window.set_wmclass(application_id(),APPS[application_id()]['name'])
         self.window.set_icon_from_file(str(app_icon()))
-        self.visual=host_visual(self.window) if native else None
-        self.details={};self.compact_panels=[]
+        self.compact_panels=[]
         display=Gdk.Display.get_default()
         monitor=display.get_monitor_at_point(*display.get_default_seat().get_pointer().get_position()[1:])
         monitor=monitor or display.get_primary_monitor() or display.get_monitor(0)
@@ -76,7 +74,7 @@ class Window:
         from midimix_panel import MidimixPanel
         self.midimix=MidimixPanel(responsive=True)
         box.pack_start(ModuleFrame('Ingressi Ardour · MIDImix','mixer',self.midimix),False,False,0)
-        self.looper_bank=LooperBank(self.count,self.command_for,self.show_details)
+        self.looper_bank=LooperBank(self.count,self.command_for)
         box.pack_start(self.looper_bank,False,False,0)
         self.selected=self.looper_bank.selected;self.looper_grid=self.looper_bank.flow
         self.panels=self.looper_bank.panels;self.compact_panels=self.looper_bank.widgets
@@ -97,37 +95,6 @@ class Window:
             geometry=content_geometry(width,height,self.fit_area)
             self.window.resize(geometry['width'],geometry['height'])
         return False
-
-    def show_details(self,number):
-        if not self.native:return
-        if number in self.details:
-            self.details[number][0].present();return
-        from native_pane import looper_details
-        dialog,pane=looper_details(self.window,f'SooperLooper {number} · Parametri',f'looper-{number}',ROOT,RUNTIME,self.log)
-        self.details[number]=(dialog,pane);self.panes.append(pane)
-        dialog.show_all()
-
-    def start_interfaces(self,states):
-        if not self.native or self.closed:return
-        now=time.monotonic()
-        if now<self.native_retry:return
-        try:
-            for number,(dialog,pane) in self.details.items():
-                if not states[number-1].get('ready'):continue
-                if not pane.ready:
-                    pane.start(dialog)
-                    env=dict(pane.env)
-                    lock=ROOT/'vendor/slgui-lock.so'
-                    if lock.exists():env['GTK_MODULES']=str(lock)
-                    command=['slgui','-N','-n','-H','127.0.0.1','-P',str(instance(CONFIG,number)['config']['osc_port']),'-X','0:0']
-                    child=subprocess.Popen(command,env=env,stdout=self.log,stderr=subprocess.STDOUT)
-                    self.native_children.append(child)
-            for pane in self.panes:
-                if pane.ready:pane.tick()
-        except Exception as exc:
-            self.drums.status.set_text(f'Interfaccia SooperLooper: {exc}')
-            print('Interfaccia SooperLooper:',exc,file=self.log,flush=True)
-            self.native_retry=now+2
 
     def command_for(self,number,action):
         self.selection.dispatch(f'select:{number}');self.command(action)
@@ -160,8 +127,6 @@ class Window:
         tmp=STATUS.with_suffix('.tmp');tmp.write_text(json.dumps(dict(ready=all(s['ready'] for s in states),engine_pid=[s.get('engine_pid') for s in states],selected=self.selection.selected)));tmp.replace(STATUS)
         (RUNTIME/'triple-looper-gui.json').write_text(json.dumps(dict(ready=True,pid=os.getpid())))
         self.render_selection();self.drums.update_progress()
-        if time.monotonic()>=self.native_poll_at:
-            self.start_interfaces(states);self.native_poll_at=time.monotonic()+.5
         if not self.run_workers:return True
         try:
             if self.graph is None:self.graph=JackGraph('TripleLooper_Routing')
@@ -179,12 +144,6 @@ class Window:
     def close(self):
         if self.closed:return
         self.closed=True;self.GLib.source_remove(self.timer);self.GLib.source_remove(self.watch)
-        # Close original UIs before their engines and private displays.
-        for child in self.native_children:
-            if child.poll() is None:child.terminate()
-        for child in self.native_children:
-            try:child.wait(timeout=3)
-            except subprocess.TimeoutExpired:child.kill();child.wait()
         # Save while engines and drum clock still exist, then let Kit shut down.
         for child in self.children:
             if child.poll() is None:child.terminate()
@@ -193,8 +152,6 @@ class Window:
             try:child.wait(timeout=max(.1,deadline-time.monotonic()))
             except subprocess.TimeoutExpired:child.kill();child.wait()
         self.drums.close();self.midimix.close()
-        for pane in self.panes:pane.close()
-        for dialog,_ in self.details.values():dialog.destroy()
         self.pedals.close()
         if self.graph:self.graph.close()
         self.control.close();LOOPER_SOCKET.unlink(missing_ok=True);STATUS.unlink(missing_ok=True)

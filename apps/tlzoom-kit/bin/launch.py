@@ -33,7 +33,7 @@ def on_display(name,display):
  return False
 
 def main():
- required=['jack_control','sooperlooper','slgui','systemd-run','jack_lsp','jack_samplerate','zita-a2j','zita-j2a','Xephyr','openbox','xauth','xprop','wmctrl']
+ required=['jack_control','sooperlooper','systemd-run','jack_lsp','jack_samplerate','zita-a2j','zita-j2a','Xephyr','openbox','xauth','xprop','wmctrl']
  missing=[x for x in required if not shutil.which(x)]
  if missing:raise RuntimeError('Esegui prima install-tonelib. Programmi mancanti: '+', '.join(missing))
  ports=run('jack_lsp',check=False).stdout
@@ -80,10 +80,6 @@ def main():
   if not tonelib.exists():raise RuntimeError('ToneLib Zoom assente: esegui install-tonelib.')
   unit('tlzoom-editor',gui_env+[str(tonelib)])
  wait_for(lambda:process('ToneLib-Zoom'),8,'ToneLib non è partito.')
- # Connect the UI to the dedicated engine; never let it spawn another one.
- looper_env=['--setenv=DISPLAY='+gui['looper_display'],'--setenv=XAUTHORITY='+gui['looper_xauthority'],'--setenv=GDK_BACKEND=x11']
- if process('slgui') and not on_display('slgui',gui['looper_display']):run('systemctl','--user','stop','tlzoom-looper-gui.service',check=False)
- if not on_display('slgui',gui['looper_display']):unit('tlzoom-looper-gui',looper_env+['--setenv=GTK_MODULES='+str(ROOT/'vendor/slgui-lock.so'),shutil.which('slgui'),'-N','-n','-H','127.0.0.1','-P',str(CONFIG['osc_port']),'-X','0:0'])
  print('Kit avviato: Zoom USB → SooperLooper → Zoom USB; traccia FX-Kit se presente.')
  run('notify-send','--app-name=TlZoom','--icon='+str(ROOT/'tlzoom-icon.png'),'TlZoom','ToneLib Zoom e SooperLooper pronti. Zoom si collega automaticamente via USB.',check=False)
 

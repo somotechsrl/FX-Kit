@@ -46,12 +46,12 @@ def child(app, directory):
     with patch('subprocess.Popen', popen), patch('subprocess.run', run), patch.object(Gtk, 'main_quit'):
         window = kit_gui.Container()
         try:
-            # Container.start opens two real Xephyr/Openbox viewports.
+            # Container.start opens the editor in a real Xephyr/Openbox viewport.
             deadline = GLib.get_monotonic_time() + 20_000_000
             while not window.ready and GLib.get_monotonic_time() < deadline:
                 Gtk.main_iteration_do(False)
             assert window.ready, 'Nested displays did not start'
-            assert all(pane.alive() for pane in window.panes)
+            assert window.editor_pane.alive()
             assert len(window.looper_bank.widgets)==2
             assert window.looper_bank.widgets[0].__class__ is window.looper_bank.widgets[1].__class__
             assert window.window.get_title() == kit_gui.INFO['name']
@@ -62,7 +62,7 @@ def child(app, directory):
                 window.window.resize(width, height)
                 for _ in range(30):
                     Gtk.main_iteration_do(False)
-            print(f'{app}: {window.window.get_title()}, no Check button, two live viewports', flush=True)
+            print(f'{app}: {window.window.get_title()}, no Check button, editor viewport ready', flush=True)
         finally:
             window.close()
             window.window.destroy()

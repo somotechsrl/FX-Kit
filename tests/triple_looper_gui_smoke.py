@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory() as directory:
         return original_popen(args,**kwargs)
     midi_patch=patch('subprocess.Popen',popen);midi_patch.start()
     from triple_looper import Window
-    window=Window(workers=False,native=False)
+    window=Window(workers=False)
     def pump():
         deadline=time.monotonic()+.3
         while time.monotonic()<deadline:

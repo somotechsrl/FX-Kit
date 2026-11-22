@@ -44,7 +44,6 @@ def main():
         if missing:
             subprocess.run(['sudo','apt-get','update'],check=True);subprocess.run(['sudo','apt-get','install','-y',*missing],check=True)
     (ROOT/'vendor').mkdir(exist_ok=True)
-    subprocess.run(['cc','-O2','-shared','-fPIC',str(ROOT/'src/slgui-lock.c'),'-Wl,-l:libgtk-3.so.0','-Wl,-l:libgobject-2.0.so.0','-Wl,-l:libglib-2.0.so.0','-o',str(ROOT/'vendor/slgui-lock.so')],check=True)
     for folder in ['state','log']:(ROOT/folder).mkdir(exist_ok=True)
     desktop=Path(subprocess.check_output(['xdg-user-dir','DESKTOP'],text=True).strip())
     applications=Path.home()/'.local/share/applications';applications.mkdir(parents=True,exist_ok=True)

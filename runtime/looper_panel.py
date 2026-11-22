@@ -50,7 +50,7 @@ class LooperCycle(Gtk.DrawingArea):
 
 
 class LooperPanel(Gtk.Box):
-    def __init__(self, number, command, details):
+    def __init__(self, number, command):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.get_style_context().add_class('compact-looper')
         self.updating=False;self.dragging=False;self.command=command
@@ -63,11 +63,6 @@ class LooperPanel(Gtk.Box):
             self.title.connect('clicked',lambda _:command(f'select:{number}'))
         self.info=Gtk.Label(label='In attesa',xalign=0)
         self.info.set_width_chars(10)
-        more=Gtk.Button(label='⋯')
-        more.get_style_context().add_class('looper-details')
-        more.set_tooltip_text('Apri tutti i parametri nell’interfaccia originale')
-        more.get_accessible().set_name(f'Parametri SooperLooper {number or ""}')
-        more.connect('clicked',lambda _:details(number))
         self.undo=Gtk.Button(label='↶')
         self.undo.get_style_context().add_class('looper-undo')
         self.undo.set_tooltip_text('Annulla ultimo DUB · B lungo')
@@ -76,7 +71,6 @@ class LooperPanel(Gtk.Box):
         header.pack_start(self.title,False,False,0)
         header.pack_start(self.info,True,True,0)
         header.pack_start(self.undo,False,False,0)
-        header.pack_start(more,False,False,0)
         self.pack_start(header,False,False,0)
         self.position=Gtk.ProgressBar(show_text=True)
         self.position.set_text('0.00 / 0.00 s')
@@ -170,7 +164,7 @@ class LooperPanel(Gtk.Box):
 
 class LooperBank(Gtk.Box):
     """The same responsive two-column looper bank in every performance kit."""
-    def __init__(self,count,command_for,details):
+    def __init__(self,count,command_for):
         super().__init__(orientation=Gtk.Orientation.VERTICAL,spacing=3)
         from section_style import ModuleFrame
         self.count=count;self.panels=[];self.widgets=[]
@@ -201,7 +195,7 @@ class LooperBank(Gtk.Box):
         self.flow.get_style_context().add_class('looper-grid')
         group.pack_start(self.flow,False,False,0)
         for number in range(1,count+1):
-            panel=LooperPanel(number,lambda action,n=number:command_for(n,action),details)
+            panel=LooperPanel(number,lambda action,n=number:command_for(n,action))
             frame=ModuleFrame('','looper',panel)
             frame.get_style_context().add_class(f'looper-instance-{number}')
             frame.title.set_no_show_all(True);frame.title.hide()

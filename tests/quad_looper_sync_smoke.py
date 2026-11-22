@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory(prefix='quad-sync-') as directory:
                     self.worker=popen([sys.executable,str(ROOT/'runtime/looper_service.py')],stdout=log,stderr=log)
                     self.control=socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM)
                     self.window=Gtk.Window();self.drums=DrumsBar(responsive=True)
-                    self.bank=LooperBank(2,self.command_for,lambda _:None)
+                    self.bank=LooperBank(2,self.command_for)
                     self.compact_panels=self.bank.widgets
                     body=Gtk.Box(orientation=Gtk.Orientation.VERTICAL);body.pack_start(self.drums,False,False,0);body.pack_start(self.bank,False,False,0)
                     self.window.add(body);self.window.show_all();self.window.connect('destroy',self.close)
@@ -72,7 +72,7 @@ with tempfile.TemporaryDirectory(prefix='quad-sync-') as directory:
             with patch('subprocess.Popen',worker):
                 from triple_looper import Window
                 Window.midi=lambda self:None
-                window=Window(native=False)
+                window=Window()
         def pump(seconds=.05):
             end=time.monotonic()+seconds
             while time.monotonic()<end:
