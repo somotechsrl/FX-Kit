@@ -58,7 +58,9 @@ def check():
     from gi.repository import Gtk,Gst
     Gst.init(None)
     for lib in ('libasound.so.2','libjack.so.0','libgtk-3.so.0','libXtst.so.6'):ctypes.CDLL(lib)
-    for program in ('sooperlooper','slgui','jackdbus','jack_control','jack_lsp','zita-a2j','zita-j2a','Xephyr','openbox','xauth','xprop','xwininfo','xrandr','wmctrl','ffmpeg','wine','a2jmidid'):
+    programs=('sooperlooper','slgui','jackdbus','jack_control','jack_lsp','zita-a2j','zita-j2a','Xephyr','openbox','xauth','xprop','xwininfo','xrandr','wmctrl','ffmpeg','a2jmidid')
+    if 'glzoom-kit' in APPS:programs+=('wine',)
+    for program in programs:
         if not shutil.which(program):raise RuntimeError('Missing runtime: '+program)
     for plugin in ('appsrc','appsink','jackaudiosink','audioconvert','audioresample','vorbisdec','oggdemux'):
         if Gst.ElementFactory.find(plugin) is None:raise RuntimeError('Missing audio plugin: '+plugin)
@@ -68,19 +70,28 @@ def check():
         for file in ('bin/gui.py','bin/launch.py','config/kit.json'):
             if not (root/file).is_file():raise RuntimeError(f'{app}: missing {file}')
         for file in (root/'bin').glob('*.py'):compile(file.read_bytes(),str(file),'exec')
-    legacy_env=dict(os.environ,LD_LIBRARY_PATH='/opt/fx-kit/legacy/usr/lib/x86_64-linux-gnu:/opt/fx-kit/legacy/usr/lib')
-    legacy=BASE/'legacy/usr/share/tlzoom-kit/kit/vendor/ToneLib-Zoom'
-    result=subprocess.run(['ldd',str(legacy)],env=legacy_env,capture_output=True,text=True)
-    if result.returncode or 'not found' in result.stdout:raise RuntimeError('ToneLib Zoom unresolved libraries\n'+result.stdout)
-    binaries=[BASE/'apps/tonelib-kit/vendor/ToneLib-GFX',BASE/'apps/sonicmaster-kit/vendor/sonicmaster/sonicmaster']
-    binaries+=list((BASE/'apps/sonicmaster-kit/vendor/sonicmaster/lib').glob('*.so'))
+    if 'tlzoom-kit' in APPS:
+        legacy_env=dict(os.environ,LD_LIBRARY_PATH='/opt/fx-kit/legacy/usr/lib/x86_64-linux-gnu:/opt/fx-kit/legacy/usr/lib')
+        legacy=BASE/'legacy/usr/share/tlzoom-kit/kit/vendor/ToneLib-Zoom'
+        result=subprocess.run(['ldd',str(legacy)],env=legacy_env,capture_output=True,text=True)
+        if result.returncode or 'not found' in result.stdout:raise RuntimeError('ToneLib Zoom unresolved libraries\n'+result.stdout)
+    binaries=[]
+    for app in ('tsmega-kit','tonelib-kit'):
+        if app in APPS:binaries.append(BASE/'apps'/app/'vendor/ToneLib-GFX')
+    if 'sonicmaster-kit' in APPS:
+        binaries.append(BASE/'apps/sonicmaster-kit/vendor/sonicmaster/sonicmaster')
+        binaries+=list((BASE/'apps/sonicmaster-kit/vendor/sonicmaster/lib').glob('*.so'))
     for binary in binaries:
         env=dict(os.environ,LD_LIBRARY_PATH=str(BASE/'apps/sonicmaster-kit/vendor/sonicmaster/lib'))
         result=subprocess.run(['ldd',str(binary)],env=env,capture_output=True,text=True)
         if result.returncode or 'not found' in result.stdout:raise RuntimeError(str(binary)+'\n'+result.stdout+result.stderr)
-    if not (BASE/'guitar-lab/Guitar Lab.exe').is_file():raise RuntimeError('Guitar Lab missing')
-    subprocess.run(['wine','--version'],check=True)
-    print('FX-Kit: app payloads, native editors, Wine, GTK, MIDI and audio dependencies verified. No hardware opened.')
+    from synthetic_drums import library
+    library()
+    if 'glzoom-kit' in APPS:
+        if not (BASE/'guitar-lab/Guitar Lab.exe').is_file():raise RuntimeError('Guitar Lab missing')
+        subprocess.run(['wine','--version'],check=True)
+    print('FX-Kit: '+', '.join(info['name'] for info in APPS.values())+'; app payloads, GTK, drum assets, MIDI and audio dependencies verified. No hardware opened.')
+
 
 def session_directory():
     runtime=Path(os.environ.get('XDG_RUNTIME_DIR',f'/run/user/{os.getuid()}'))/'fx-kit'

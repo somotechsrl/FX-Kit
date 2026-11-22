@@ -1,15 +1,17 @@
 #!/bin/bash
 set -euo pipefail
-docker=(/usr/lib/fx-kit/engine/docker --host unix:///run/fx-kit/docker.sock)
+base=${FX_KIT_ENGINE_BASE:-/usr/lib/fx-kit}
+run=${FX_KIT_ENGINE_RUN:-/run/fx-kit}
+docker=("$base/engine/docker" --host "unix://$run/docker.sock")
 for ((attempt=0;attempt<120;attempt++)); do
     if "${docker[@]}" info >/dev/null 2>&1; then break; fi
     sleep .25
 done
-image=$(cat /usr/lib/fx-kit/image-name)
-expected=$(cat /usr/lib/fx-kit/image-id)
+image=$(cat "$base/image-name")
+expected=$(cat "$base/image-id")
 current=$("${docker[@]}" image inspect --format '{{.Id}}' "$image" 2>/dev/null) || current=
 if [[ $current != "$expected" ]]; then
-    cd /usr/lib/fx-kit
+    cd "$base"
     sha256sum --check images.sha256
     "${docker[@]}" load --input images.tar
 fi

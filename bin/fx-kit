@@ -3,15 +3,19 @@ set -euo pipefail
 app=${1:-folder}
 [[ $app != quad-looper-kit ]] || app=triple-looper-kit
 case "$app" in folder|self-test|tsmega-kit|tonelib-kit|tlzoom-kit|sonicmaster-kit|triple-looper-kit|glzoom-kit) ;; *) echo 'Applicazione FX-Kit sconosciuta' >&2; exit 2;; esac
-if [[ ! -w /run/fx-kit/docker.sock ]]; then
+base=${FX_KIT_BASE:-/usr/lib/fx-kit}
+engine_run=${FX_KIT_ENGINE_RUN:-/run/fx-kit}
+launcher=${FX_KIT_LAUNCHER:-/usr/bin/fx-kit}
+engine_service=${FX_KIT_ENGINE_SERVICE:-fx-kit-engine.service}
+if [[ ! -w $engine_run/docker.sock ]]; then
     if [[ ${FX_KIT_GROUP:-} == 1 ]]; then
-        echo 'Runtime FX-Kit non disponibile: controllare fx-kit-engine.service.' >&2;exit 1
+        echo "Runtime FX-Kit non disponibile: controllare $engine_service." >&2;exit 1
     fi
     export FX_KIT_GROUP=1
-    exec sg fx-kit -c "exec /usr/bin/fx-kit $app"
+    printf -v quoted_launcher %q "$launcher"
+    exec sg fx-kit -c "exec $quoted_launcher $app"
 fi
-base=/usr/lib/fx-kit
-docker=("$base/engine/docker" --host unix:///run/fx-kit/docker.sock)
+docker=("$base/engine/docker" --host "unix://$engine_run/docker.sock")
 runtime=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
 mkdir -p "$runtime/fx-kit"
 uid=$(id -u); gid=$(id -g)
@@ -75,7 +79,7 @@ if [[ $app == folder ]]; then
             read -r next < "$request" || next=
             rm -f "$request"
             case "$next" in tsmega-kit|tonelib-kit|tlzoom-kit|sonicmaster-kit|triple-looper-kit|glzoom-kit)
-                /usr/bin/fx-kit "$next" &
+                "$launcher" "$next" &
                 ;;
             esac
         fi

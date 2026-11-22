@@ -98,7 +98,7 @@ uscite, mantenendo una sola copia del monitoraggio diretto.
 
 Il pannello del looper è condiviso da tutti i sei kit: anello del ciclo,
 posizione/durata, livelli IN/OUT, volume del singolo loop in dB e controlli
-REC/PLAY, DUB, Pause/Restart e Clear. La barra sopra il riquadro contiene il
+REC/PLAY, DUB, Stop/Restart e Clear. La barra sopra il riquadro contiene il
 micro-manuale Chocolate; didascalie e pulsanti condividono gli stessi sfondi.
 DUB entra/esce subito, anche fuori battuta, senza intro o reset. Undo annulla
 solo l’ultimo DUB della sessione corrente, anche ancora attivo, e conserva la
@@ -118,7 +118,60 @@ La ripartenza rispetta l'intro e riallinea i loop in Play. Con Sync Off i
 trasporti dei loop restano indipendenti dalla batteria.
 
 Chocolate in tutti i kit: A = REC/PLAY, B breve = DUB, B lungo = Undo ultimo DUB,
-C breve = Pause/Restart,
+C breve = Stop/Restart,
 C lungo (0,8 s) = Clear del selezionato, D = selezione ciclica (1 → 2 negli altri kit, 1 → 2 → 3 → 4 in Quad Looper).
 Le pressioni brevi di B/C vengono riconosciute al rilascio; una pressione lunga
 esegue solo Undo/Clear, senza inviare prima il comando breve. Il looper destinatario è quello selezionato quando si preme B/C.
+
+## Pacchetti autonomi per le singole app
+
+Sono disponibili sei installer offline separati: `fx-kit-tsmega`,
+`fx-kit-tonelib`, `fx-kit-tlzoom`, `fx-kit-sonicmaster`, `fx-kit-glzoom` e
+`fx-kit-quad-looper`. Ogni `.deb` contiene il proprio motore container, una
+sola applicazione, le librerie necessarie e una sola copia dei banchi batteria.
+Wine viene mantenuto soltanto in GLZoom; il runtime legacy di ToneLib Zoom
+soltanto in TlZoom. Non dipendono dal pacchetto completo `fx-kit`.
+
+I pacchetti possono essere installati insieme: file, launcher, immagini,
+servizi, socket e directory del daemon hanno nomi distinti. I dati personali
+restano negli stessi percorsi per-app; una sola performance può essere attiva
+alla volta, anche tra bundle completo e app autonome. Il motore autonomo non
+crea un bridge di rete: le applicazioni continuano a usare le interfacce audio
+e desktop esplicitamente condivise dal launcher.
+
+Esempio di installazione e avvio:
+
+```sh
+sudo apt install ./dist/standalone/fx-kit-quad-looper_0.1.9-1_amd64.deb
+fx-kit-quad-looper
+```
+
+Le icone autonome hanno il suffisso “(autonomo)”. Dal relativo menu contestuale
+si apre il [manuale d’uso PDF](docs/manuale-fx-kit.pdf), installato anche in
+`/usr/share/doc/<pacchetto>/manuale-fx-kit.pdf`. Il manuale comprende schermate,
+Chocolate, intro/Sync, DUB/Undo, routing JACK, ritorno Ardour `FX-Kit`, MIDImix
+e uso delle porte con altre DAW.
+
+Build dal checkout, dopo aver preparato gli input locali e l’immagine completa
+`fx-kit-runtime:0.1.9`:
+
+```sh
+python3 -m venv .cache-build/pdf-venv
+.cache-build/pdf-venv/bin/pip install reportlab
+.cache-build/pdf-venv/bin/python packaging/build_manual.py
+python3 packaging/build_standalone_debs.py
+python3 packaging/validate_standalone_debs.py
+```
+
+`--apps <id> ...` limita la build alle app indicate; `--rebuild-images` ricrea
+le immagini filtrate. Il builder usa di default il motore privato installato;
+`FX_KIT_BUILD_ENGINE` permette di scegliere un endpoint di build diverso.
+Le immagini vengono appiattite prima dell’esportazione, evitando che gli
+installer includano ancora i layer con gli editor rimossi. Ogni immagine viene
+controllata senza rete; la validazione verifica anche interfaccia GTK, hash dei
+banchi, assenza di collisioni tra i file dei pacchetti e indipendenza dai layer
+del bundle completo.
+
+I risultati sono in `dist/standalone/`: sei `.deb`, manuale PDF, `manifest.json`
+con dimensioni in byte, `SHA256SUMS` e rapporto di validazione. Questi prodotti
+di build e gli input proprietari rimangono esclusi dal repository Git.

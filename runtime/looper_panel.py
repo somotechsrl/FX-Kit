@@ -91,7 +91,7 @@ class LooperPanel(Gtk.Box):
         row.set_column_spacing(4);row.set_row_spacing(4)
         row.connect('size-allocate',self.layout_buttons)
         self.buttons={}
-        for label,action in (('REC/PLAY','record_play'),('DUB','overdub'),('Pause/Restart','pause'),('Clear','clear')):
+        for label,action in (('REC/PLAY','record_play'),('DUB','overdub'),('Stop/Restart','pause'),('Clear','clear')):
             button=Gtk.ToggleButton(label=label) if action=='overdub' else Gtk.Button(label=label)
             button.get_style_context().add_class({'record_play':'looper-rec','overdub':'looper-dub','pause':'looper-transport','clear':'looper-clear'}[action])
             button.connect('clicked',lambda _,a=action:command(a) if not self.updating else None)
@@ -183,7 +183,7 @@ class LooperBank(Gtk.Box):
         captions.set_column_spacing(4);captions.set_row_spacing(3)
         self.guide_captions={}
         for text,kind in (('A · REC/PLAY','rec'),('B · DUB','dub'),('B lungo · Undo','undo'),
-                          ('C · Pause/Restart','transport'),('C lungo · Clear','clear'),
+                          ('C · Stop/Restart','transport'),('C lungo · Clear','clear'),
                           (f'D · seleziona {sequence}','select')):
             label=Gtk.Label(label=text,xalign=0)
             label.get_style_context().add_class('looper-caption');label.get_style_context().add_class('looper-'+kind)

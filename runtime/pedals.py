@@ -11,7 +11,7 @@ import tempfile
 import time
 
 DEFAULT = {'previous_cc': 22, 'next_cc': 25, 'effect_offset': 0}
-LOOP_ACTIONS = ('REC/PLAY', 'DUB (lungo: Undo)', 'Pause/Restart (lungo: Clear)', 'Seleziona loop')
+LOOP_ACTIONS = ('REC/PLAY', 'DUB (lungo: Undo)', 'Stop/Restart (lungo: Clear)', 'Seleziona loop')
 LOOP_PROFILE = ' · '.join(f'{letter} = CC{80+i} {action}' for i,(letter,action) in enumerate(zip('ABCD',LOOP_ACTIONS)))
 DISCOVERY = bytes.fromhex('F0 00 32 45 00 00 00 40 7F F7')
 READ = bytes.fromhex('F0 00 32 0D 41 00 00 00 02 00 00 00 00 10 7E 00 00 07 00 F7')

@@ -13,7 +13,7 @@ def application_id():
     if app in APPS:return app
     for parent in Path(sys.argv[0]).absolute().parents:
         if parent.name in APPS:return parent.name
-    return 'glzoom-kit'
+    return 'glzoom-kit' if 'glzoom-kit' in APPS else next(iter(APPS))
 
 
 def application_root():

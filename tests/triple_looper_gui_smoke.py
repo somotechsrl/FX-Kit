@@ -78,7 +78,7 @@ with tempfile.TemporaryDirectory() as directory:
             assert message==dict(action='loop-volume',db=-12.)
             assert panel.volume_value.get_text()=='-12.00 dB'
             assert panel.meters['out_peak_meter'][0].get_style_context().has_class('clip')
-            assert [b.get_label() for b in panel.buttons.values()]==['REC/PLAY','DUB','Pause/Restart','Clear']
+            assert [b.get_label() for b in panel.buttons.values()]==['REC/PLAY','DUB','Stop/Restart','Clear']
         finally:receiver.close()
         for kind,action in (('rec','record_play'),('dub','overdub'),('transport','pause'),('clear','clear')):
             button=window.compact_panels[0].buttons[action]

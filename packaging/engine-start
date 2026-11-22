@@ -9,7 +9,8 @@ mkdir -p "$run" "$data"
 if [[ -r /sys/module/apparmor/parameters/enabled ]] && [[ $(cat /sys/module/apparmor/parameters/enabled) == Y ]]; then
     apparmor_parser -r "$base/fx-kit.apparmor"
 fi
-"$base/create-bridge"
+bridge=${FX_KIT_ENGINE_BRIDGE:-fx-kit0}
+if [[ $bridge != none ]]; then "$base/create-bridge"; fi
 containerd --address "$run/containerd.sock" --root "$data/containerd" --state "$run/containerd-state" --config "$base/containerd.toml" &
 containerd_pid=$!
 docker_pid=
@@ -25,6 +26,6 @@ for ((attempt=0;attempt<120;attempt++)); do
     kill -0 "$containerd_pid"
     sleep .25
 done
-dockerd --host="unix://$run/docker.sock" --group="$group" --data-root="$data/docker-overlay2" --exec-root="$run/exec" --pidfile="$run/dockerd.pid" --bridge=fx-kit0 --default-address-pool=base=192.0.2.0/24,size=30 --iptables=false --ip6tables=false --ip-forward=false --ip-masq=false --storage-driver=overlay2 --feature=containerd-snapshotter=false --containerd="$run/containerd.sock" --containerd-namespace=fx-kit --containerd-plugins-namespace=fx-kit-plugins --config-file="$base/daemon.json" &
+dockerd --host="unix://$run/docker.sock" --group="$group" --data-root="$data/docker-overlay2" --exec-root="$run/exec" --pidfile="$run/dockerd.pid" --bridge="$bridge" --default-address-pool=base=192.0.2.0/24,size=30 --iptables=false --ip6tables=false --ip-forward=false --ip-masq=false --storage-driver=overlay2 --feature=containerd-snapshotter=false --containerd="$run/containerd.sock" --containerd-namespace=fx-kit --containerd-plugins-namespace=fx-kit-plugins --config-file="$base/daemon.json" &
 docker_pid=$!
 wait "$docker_pid"

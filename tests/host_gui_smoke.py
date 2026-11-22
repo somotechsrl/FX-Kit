@@ -82,9 +82,10 @@ def main():
                    GDK_BACKEND='x11', XDG_CONFIG_HOME=str(root/'settings'),
                    XDG_RUNTIME_DIR=str(root/'run'), FX_KIT_ASOUND_ROOT=str(root/'no-alsa'))
         (root/'run').mkdir(mode=0o700)
-        (root/'config').symlink_to(BASE/'apps/tsmega-kit/config', target_is_directory=True)
+        source_app=next(app for app in apps if app!='triple-looper-kit')
+        (root/'config').symlink_to(BASE/'apps'/source_app/'config', target_is_directory=True)
         (root/'bin').mkdir()
-        (root/'bin/keyboard_focus.py').symlink_to(BASE/'apps/tsmega-kit/bin/keyboard_focus.py')
+        (root/'bin/keyboard_focus.py').symlink_to(BASE/'apps'/source_app/'bin/keyboard_focus.py')
         (root/'log').mkdir()
         for app in apps:
             if app=='triple-looper-kit':continue
