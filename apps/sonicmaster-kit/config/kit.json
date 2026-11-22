@@ -6,5 +6,9 @@
   "loop_seconds": 300,
   "channels": 2,
   "ardour_track": "FX-Kit",
-  "audio_source": "pocket"
+  "audio_source": "pocket",
+  "instances": 2,
+  "primary_client": true,
+  "instance_prefix": "sonicmaster-kit",
+  "stop_drums": false
 }

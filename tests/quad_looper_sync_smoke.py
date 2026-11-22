@@ -1,0 +1,209 @@
+"""Four real isolated engines and an audio-clock drum pipeline; no device ports."""
+import json,os,sys,tempfile,time,subprocess,socket,wave
+from pathlib import Path
+from unittest.mock import patch
+ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT/'runtime'))
+DUAL='--dual' in sys.argv
+APP='tonelib-kit' if DUAL else 'triple-looper-kit'
+with tempfile.TemporaryDirectory(prefix='quad-sync-') as directory:
+    root=Path(directory)
+    for name in ('config','run','bin'):(root/name).mkdir(mode=0o700)
+    config=json.loads((ROOT/'apps'/APP/'config/kit.json').read_text())
+    config.update(loop_seconds=12,osc_port=30000+os.getpid()%10000,jack_client=f'QuadSync_{os.getpid()}')
+    (root/'config/kit.json').write_text(json.dumps(config))
+    (root/'bin/jack_control').write_text('#!/bin/sh\nexit 0\n');(root/'bin/jack_control').chmod(0o755)
+    os.environ.update(FX_KIT_APP=APP,FX_KIT_ROOT=str(root),XDG_RUNTIME_DIR=str(root/'run'),XDG_CONFIG_HOME=str(root/'settings'),JACK_DEFAULT_SERVER=f'quad-sync-{os.getpid()}',PATH=str(root/'bin')+':'+os.environ['PATH'],PYTHONPATH=str(ROOT/'runtime'))
+    log=(root/'jack.log').open('w')
+    jack=subprocess.Popen(['jackd','--no-realtime','-n',os.environ['JACK_DEFAULT_SERVER'],'-d','dummy','-r','48000','-p','256'],stdout=log,stderr=log)
+    window=None;route_probe=None
+    udp=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);udp.bind(('127.0.0.1',0));udp.settimeout(.3)
+    from osc import encode,decode
+    url=f'osc.udp://127.0.0.1:{udp.getsockname()[1]}/'
+    def send(i,path,*args):udp.sendto(encode(path,*args),('127.0.0.1',config['osc_port']+i-1))
+    def value(i,key):
+        reply=f'/probe/{i}/{key}';send(i,'/sl/0/get',key,url,reply)
+        while True:
+            path,args=decode(udp.recv(65536))
+            if path==reply:return args[2]
+    try:
+        time.sleep(1)
+        import gi
+        gi.require_version('Gtk','3.0');gi.require_version('Gst','1.0')
+        from gi.repository import Gtk
+        import numpy as np
+        import synthetic_drums
+        def render(selection):
+            frames=round(44100*60/selection['tempo']*4)
+            return np.zeros((frames*selection['bars'],2),dtype='<f4'),np.zeros((frames*selection['intro'],2),dtype='<f4')
+        synthetic_drums.render=render
+        popen=subprocess.Popen
+        def worker(args,**kwargs):
+            if len(args)>1 and Path(args[1]).name=='midimix.py':args=[sys.executable,'-c','import sys;sys.stdin.buffer.read()']
+            return popen(args,**kwargs)
+        if DUAL:
+            from drums_config import RUNTIME,STATUS,LOOPER_SOCKET
+            from drums_bar import DrumsBar
+            from looper_panel import LooperBank
+            from gi.repository import GLib
+            class DualWindow:
+                def __init__(self):
+                    self.worker=popen([sys.executable,str(ROOT/'runtime/looper_service.py')],stdout=log,stderr=log)
+                    self.control=socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM)
+                    self.window=Gtk.Window();self.drums=DrumsBar(responsive=True)
+                    self.bank=LooperBank(2,self.command_for,lambda _:None)
+                    self.compact_panels=self.bank.widgets
+                    body=Gtk.Box(orientation=Gtk.Orientation.VERTICAL);body.pack_start(self.drums,False,False,0);body.pack_start(self.bank,False,False,0)
+                    self.window.add(body);self.window.show_all();self.window.connect('destroy',self.close)
+                    self.timer=GLib.timeout_add(50,self.tick)
+                @property
+                def ready(self):
+                    try:return json.loads(STATUS.read_text()).get('ready')
+                    except (OSError,ValueError):return False
+                def command_for(self,number,action):
+                    for text in (f'select:{number}',action):self.control.sendto(text.encode(),str(LOOPER_SOCKET))
+                def tick(self):
+                    try:status=json.loads(STATUS.read_text())
+                    except (OSError,ValueError):status={}
+                    self.bank.update(status.get('loops',[]),status.get('selected',1));self.drums.update_progress();return True
+                def close(self,*_):
+                    GLib.source_remove(self.timer);self.drums.close();self.worker.terminate();self.worker.wait(timeout=10);self.control.close()
+            window=DualWindow()
+        else:
+            with patch('subprocess.Popen',worker):
+                from triple_looper import Window
+                Window.midi=lambda self:None
+                window=Window(native=False)
+        def pump(seconds=.05):
+            end=time.monotonic()+seconds
+            while time.monotonic()<end:
+                for _ in range(20):
+                    if Gtk.events_pending():Gtk.main_iteration_do(False)
+                time.sleep(.002)
+        def wait(fn,seconds=10):
+            end=time.monotonic()+seconds
+            while time.monotonic()<end:
+                pump()
+                try:
+                    result=fn()
+                    if result:return result
+                except socket.timeout:pass
+            raise AssertionError(('timeout',window.drums.status.get_text(),[p.info.get_text() for p in window.compact_panels]))
+        wait(lambda:window.ready)
+        if DUAL:
+            import ctypes as C
+            from jack_graph import JackGraph
+            from multi_loop import instance
+            route_probe=JackGraph('DualRouteProbe')
+            lib=route_probe.lib
+            lib.jack_port_register.argtypes=[C.c_void_p,C.c_char_p,C.c_char_p,C.c_ulong,C.c_ulong];lib.jack_port_register.restype=C.c_void_p
+            lib.jack_activate.argtypes=[C.c_void_p]
+            for channel in (1,2):
+                for kind,flag in (('source',2),('return',1)):
+                    assert lib.jack_port_register(route_probe.client,f'{kind}_{channel}'.encode(),b'32 bit float mono audio',flag,0)
+            callback=C.CFUNCTYPE(C.c_int,C.c_uint,C.c_void_p)
+            route_probe.process=callback(lambda frames,arg:0)
+            lib.jack_set_process_callback.argtypes=[C.c_void_p,callback,C.c_void_p]
+            assert lib.jack_set_process_callback(route_probe.client,route_probe.process,None)==0
+            assert lib.jack_activate(route_probe.client)==0
+            clients=[instance(config,i)['config']['jack_client'] for i in (1,2)]
+            for channel in (1,2):
+                lib.jack_connect(route_probe.client,f'DualRouteProbe:source_{channel}'.encode(),f'{clients[0]}:common_in_{channel}'.encode())
+                lib.jack_connect(route_probe.client,f'{clients[0]}:common_out_{channel}'.encode(),f'DualRouteProbe:return_{channel}'.encode())
+            wait(lambda:all(f'DualRouteProbe:source_{c}' in route_probe.read()[f'{clients[1]}:common_in_{c}']['connections'] for c in (1,2)))
+            wait(lambda:all(f'DualRouteProbe:return_{c}' in route_probe.read()[f'{clients[1]}:common_out_{c}']['connections'] for c in (1,2)))
+            for channel in (1,2):lib.jack_disconnect(route_probe.client,f'DualRouteProbe:source_{channel}'.encode(),f'{clients[0]}:common_in_{channel}'.encode())
+            wait(lambda:all(not route_probe.read()[f'{clients[1]}:common_in_{c}']['connections'] for c in (1,2)))
+            route_probe.close();route_probe=None
+            print('DUAL PASS: live stereo input/output mirroring and removal',flush=True)
+        drums=window.drums
+        drums.quantize.set_active(False)
+        drums.controls['tempo'].set_value(240)
+        drums.controls['bars'].set_value(4)
+        drums.controls['intro'].set_active_id('1')
+        drums.fade_duration.set_value(0)
+        for i,seconds in (((1,2),) if DUAL else ((1,2),(3,4),(4,3))):
+            audio=root/f'loop-{i}.wav'
+            with wave.open(str(audio),'wb') as stream:
+                stream.setnchannels(2);stream.setsampwidth(2);stream.setframerate(48000);stream.writeframes(bytes(seconds*48000*4))
+            send(i,'/sl/0/load_loop',str(audio),url,'/error')
+            wait(lambda i=i:value(i,'loop_len')>0)
+            send(i,'/sl/0/hit','trigger')
+            wait(lambda i=i:value(i,'state')==4)
+        if not DUAL:send(4,'/sl/0/hit','pause_on');wait(lambda:value(4,'state')==14)
+        drums.quantize.set_active(True);pump(.2)
+        drums.play();wait(lambda:drums.player.player is not None)
+        wait(lambda:drums.player.intro_progress() is None);pump(.3)
+        def record(i):
+            old=drums.player.player
+            window.compact_panels[i-1].buttons['record_play'].clicked()
+            wait(lambda:drums.record_token and drums.player.player is not None and drums.player.player is not old)
+            assert drums.player.intro_progress() is not None
+            assert value(i,'state')!=2,'REC started before count-in ended'
+            peers=[peer for peer in ((1,2) if DUAL else (1,3)) if peer!=i]
+            assert all(value(peer,'state')==14 for peer in peers),'Playback audible during count-in'
+            positions=[value(peer,'loop_pos') for peer in peers];pump(.2)
+            observed=[(peer,value(peer,'state'),value(peer,'loop_pos'),position) for peer,position in zip(peers,positions)]
+            assert all(state==14 for _,state,_,_ in observed),('Playback resumed before intro ended',observed)
+            wait(lambda:value(i,'state')==2)
+            position,duration=drums.player.progress()
+            assert position<.12,('drum origin',i,position)
+            for peer in ((1,2) if DUAL else (1,3)):
+                if peer!=i:assert value(peer,'loop_pos')<.15,('peer origin',i,peer,value(peer,'loop_pos'))
+            if not DUAL:assert value(4,'state')==14,'Paused loop resumed during realignment'
+            pump(.25)
+            window.compact_panels[i-1].buttons['record_play'].clicked()
+            wait(lambda:value(i,'state')==4)
+        old=drums.player.player
+        window.command_for(2,'record_play')
+        wait(lambda:drums.record_token and drums.player.player is not None and drums.player.player is not old)
+        assert all(value(peer,'state')==14 for peer in ((1,) if DUAL else (1,3)))
+        window.command_for(2,'pause')
+        wait(lambda:drums.record_token is None and drums.player.player is None)
+        wait(lambda:all(value(peer,'state')==4 for peer in ((1,) if DUAL else (1,3))))
+        if not DUAL:assert value(4,'state')==14
+        record(2)
+        assert 1.9<value(1,'loop_len')<2.1
+        assert .9<value(2,'loop_len')<1.1
+        errors={1:[],2:[]};end=time.monotonic()+12
+        while time.monotonic()<end:
+            pump(.035)
+            for peer in errors:
+                position=value(peer,'loop_pos')
+                drum,_=drums.player.progress()
+                errors[peer].append((position-drum+.5)%1-.5)
+        for peer,values in errors.items():
+            first=sum(values[:20])/20;last=sum(values[-20:])/20
+            print('SYNC MEASURE',peer,'min/max',min(values),max(values),'first/last',first,last,flush=True)
+            assert max(map(abs,values))<.06,('phase offset',peer,values)
+            assert abs(last-first)<.02,('accumulating drift',peer,first,last)
+        pump(.27);record(1 if DUAL else 3)
+        window.command_for(2,'pause')
+        wait(lambda:value(2,'state')==14 and drums.player.player is None)
+        assert value(1,'state')==4 and (DUAL or value(3,'state')==4)
+        assert drums.player.progress()==(0.,0.)
+        window.command_for(2,'pause')
+        wait(lambda:drums.player.player is not None)
+        assert drums.player.intro_progress() is not None
+        wait(lambda:value(2,'state')==4)
+        assert value(1,'loop_pos')<.15 and (DUAL or value(3,'loop_pos')<.15)
+        if not DUAL:assert value(4,'state')==14
+        window.command_for(2,'clear');wait(lambda:value(2,'state')==0 and drums.player.player is None)
+        assert value(1,'state')==4 and (DUAL or value(3,'state')==4)
+        window.command_for(1,json.dumps(dict(action='loop-volume',db=-12.)))
+        wait(lambda:abs(value(1,'wet')-10**(-12/20))<.001)
+        assert abs(value(2 if DUAL else 3,'wet')-1)<.001
+        start=time.monotonic();window.command_for(1,'overdub');wait(lambda:value(1,'state')==5)
+        assert time.monotonic()-start<.2,'DUB waited for a quantization boundary'
+        pump(.2)
+        window.command_for(1,'undo');wait(lambda:value(1,'state')==4)
+        assert value(1,'loop_len')>0,'DUB Undo erased the original take'
+        window.command_for(1,'undo');pump(.2)
+        assert value(1,'loop_len')>0,'Repeated DUB Undo erased the original take'
+        print(('DUAL ' if DUAL else 'QUAD ')+'PASS: repeated intro, drum/loop origins, different lengths, paused peer, selected Stop/Clear, isolated volume and DUB',flush=True)
+    except Exception:
+        for file in (root/'log').glob('*.log'):print(file.name,file.read_text()[-6000:])
+        raise
+    finally:
+        if window:window.window.destroy()
+        if route_probe:route_probe.close()
+        jack.terminate();jack.wait(timeout=5);udp.close();log.close()

@@ -22,3 +22,19 @@ def transition(action,state,length):
   ending=['record'] if state in (2,3) else ['overdub'] if state==5 else []
   return ending+['pause_off','undo_all'],0,True
  return [],state,False
+
+
+LOOP_MIN_DB=-60.
+
+
+def loop_gain(db):
+ """Validated per-loop gain; the bottom of the fader is silence."""
+ import math
+ if isinstance(db,bool) or not isinstance(db,(int,float)) or not math.isfinite(db) or not LOOP_MIN_DB<=db<=0:
+  raise ValueError('Volume loop non valido')
+ return 0. if db==LOOP_MIN_DB else 10**(db/20)
+
+
+def loop_db(gain):
+ import math
+ return max(LOOP_MIN_DB,min(0.,20*math.log10(gain))) if gain and gain>0 else LOOP_MIN_DB

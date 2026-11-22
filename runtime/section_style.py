@@ -9,11 +9,50 @@ CSS = b"""
         .module-mixer {background:#26313f; border-color:#819bb7; color:#e5ebf3;}
         .module-editor {background:#302e24; border-color:#c2a65b; color:#f5e8bd;}
         .module-looper {background:#30273b; border-color:#ad87c8; color:#f0e1fc;}
+        .module-looper.looper-instance-1 {border-color:#168e81; background:#203532;}
+        .module-looper.looper-instance-2 {border-color:#c79b39; background:#363122;}
+        .module-looper.looper-instance-3 {border-color:#cb6468; background:#38282c;}
+        .module-looper.looper-instance-4 {border-color:#819bb7; background:#26313f;}
+        .module-looper.looper-selected {box-shadow:inset 0 0 0 1px #f0e1fc;}
 
+
+        .looper-bank {border:1px solid #70858f; border-radius:7px; padding:5px; background:#20282d;}
+        .looper-guide {border:1px solid #516674; border-radius:5px; padding:4px 6px; background:#26313b; font-size:11px;}
+        .looper-guide label {color:#edf2f5;}
+        .looper-guide flowboxchild {padding:0;}
+        .looper-caption {border:1px solid; border-radius:3px; padding:2px 5px;}
+        .compact-looper label, .compact-looper progressbar {color:#f0e1fc; text-shadow:none; min-width:0;}
+        .compact-looper button {min-width:0; min-height:26px; padding:0 8px; font-size:12px; color:#f0e1fc; background:#3b3444; border-color:#776686;}
+        .looper-grid flowboxchild, .compact-looper flowboxchild {padding:0;}
+        .compact-looper scale {min-height:18px; padding:0 5px;}
+        .compact-looper scale slider {min-width:12px; min-height:12px; margin:-4px;}
+        .compact-looper scale trough {min-height:4px;}
+        .compact-looper button:checked {background:#7a5b26; border-color:#c79b39;}
+        .compact-looper button:hover {background:#51435e;}
+        .compact-looper button:disabled {color:#b2a4bc; background:#302a37;}
+        .compact-looper button.looper-rec, .looper-caption.looper-rec {background:#60323b; border-color:#cb6468;}
+        .compact-looper button.looper-rec:hover {background:#98434f;}
+        .compact-looper button.looper-rec.recording {background:#60323b; box-shadow:inset 0 0 0 1px #f5bdc1;}
+        .compact-looper button.looper-dub, .looper-caption.looper-dub {background:#5a4725; border-color:#c79b39;}
+        .compact-looper button.looper-dub:hover {background:#88672b;}
+        .compact-looper button.looper-dub:checked {background:#5a4725; box-shadow:inset 0 0 0 1px #e8c36e;}
+        .compact-looper button.looper-transport, .looper-caption.looper-transport {background:#23524b; border-color:#168e81;}
+        .compact-looper button.looper-transport:hover {background:#2a7468;}
+        .compact-looper button.looper-clear, .looper-caption.looper-clear {background:#493039; border-color:#cb6468;}
+        .compact-looper button.looper-clear:hover {background:#7c3c49;}
+        .compact-looper button.looper-undo, .compact-looper button.looper-details, .compact-looper button.looper-select, .looper-caption.looper-undo, .looper-caption.looper-select {background:#35434e; border-color:#84959c;}
+        .compact-looper button:disabled {opacity:.5;}
+        .compact-looper progressbar trough {min-width:0; min-height:10px;}
+        .compact-looper progressbar progress {min-width:0;}
         .sonic-drums {background:#203336; color:#e9f1f1; border:1px solid #4c8588; font-size:11px;}
         .module-frame .sonic-drums {background:transparent; border:0;}
-        .sonic-drums button, .sonic-drums combobox button.combo, .sonic-drums spinbutton, .sonic-drums spinbutton entry {min-height:22px; padding:0 5px; font-size:11px;}
-        .sonic-drums button {min-width:0;min-height:0;padding:0 5px; background:#2b4144; color:#edf5f5; border-color:#496568;}
+        .sonic-drums button, .sonic-drums combobox button.combo {min-height:24px; padding:0 5px; font-size:11px;}
+        .sonic-drums spinbutton {min-height:0; padding:0; font-size:11px;}
+        .sonic-drums spinbutton entry {min-height:24px; padding:0 5px; margin:0; border:0; font-size:11px;}
+        .sonic-drums scale {min-height:24px; padding:0 6px;}
+        .sonic-drums scale slider {min-width:14px; min-height:14px; margin:-5px;}
+        .sonic-drums scale trough {min-height:4px;}
+        .sonic-drums button {min-width:0;padding:0 5px; background:#2b4144; color:#edf5f5; border-color:#496568;}
         .sonic-drums button:hover {background:#365558;}
         .sonic-drums button:checked {background:#286457; border-color:#79bfae;}
         .sonic-drums entry {min-width:0;min-height:0;padding:0 5px; background:#182b2e; color:#edf5f5; border-color:#496568;}

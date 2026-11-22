@@ -68,5 +68,19 @@
     "looper_socket": "glzoom-looper.sock",
     "drums_client": "GLZoom_Drums",
     "window_title": "ZOOM GuitarLab"
+  },
+  "triple-looper-kit": {
+    "name": "Quad Looper",
+    "source": "FX-Kit",
+    "icon": "icon.svg",
+    "editor_title": "",
+    "editor_process": null,
+    "gui_state": "triple-looper-gui.json",
+    "editor_unit": "triple-looper-gui",
+    "looper_unit": "triple-looper-gui",
+    "engine_unit": "triple-looper-kit",
+    "looper_socket": "triple-looper.sock",
+    "drums_client": "TripleLooper_Drums",
+    "window_title": "Quad Looper"
   }
 }

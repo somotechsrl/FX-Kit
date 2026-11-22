@@ -5,5 +5,9 @@
   "osc_port": 19951,
   "loop_seconds": 300,
   "channels": 2,
-  "ardour_track": "FX-Kit"
+  "ardour_track": "FX-Kit",
+  "instances": 2,
+  "primary_client": true,
+  "instance_prefix": "tonelib-kit",
+  "stop_drums": false
 }

@@ -1,7 +1,7 @@
 # FX-Kit
 
-Bundle personale delle cinque applicazioni separate: TSMega, Tonelib,
-TlZoom, SonicMaster e GLZoom. Un solo pacchetto Debian amd64 include
+Bundle personale di sei applicazioni: TSMega, Tonelib,
+TlZoom, SonicMaster, GLZoom e Quad Looper. Un solo pacchetto Debian amd64 include
 il motore container privato, una sola immagine con runtime Linux e Wine, gli
 editor e i launcher. Non scarica pacchetti o immagini durante l'installazione.
 
@@ -14,10 +14,10 @@ possono controllare questo motore privilegiato, come con il gruppo Docker.
 Se JACK è già attivo nella sessione viene riutilizzato. Altrimenti il bundle
 avvia un container JACK dedicato, che rimane disponibile dopo la chiusura del kit.
 
-Installazione: `sudo apt install ./fx-kit_0.1.4_amd64.deb`.
+Installazione: `sudo apt install ./fx-kit_0.1.9_amd64.deb`.
 Controllo senza aprire hardware: `fx-kit self-test`.
-Avvio: `fx-kit`, oppure uno dei cinque launcher.
-Il selettore FX-Kit resta aperto quando si avvia un'app. I cinque pulsanti
+Avvio: `fx-kit`, oppure uno dei sei launcher.
+Il selettore FX-Kit resta aperto quando si avvia un'app. I sei pulsanti
 rimangono disabilitati finché il kit attivo non viene chiuso.
 Le cinque finestre condividono la struttura Batteria, MIDImix, editor e
 SooperLooper, senza il pulsante Check nell’intestazione; il pannello Batteria mostra l'icona del kit in alto a destra.
@@ -50,8 +50,8 @@ I pannelli Batteria, MIDImix e gli stili comuni sono in `runtime/`; le app
 mantengono separati impostazioni, client audio e stato dei propri looper.
 
 Build locale: `python3 packaging/prepare.py`, poi
-`sudo docker build -t fx-kit-runtime:0.1.4 .cache-build/context`,
-`sudo docker run --rm fx-kit-runtime:0.1.4 self-test`,
+`sudo docker build -t fx-kit-runtime:0.1.9 .cache-build/context`,
+`sudo docker run --rm fx-kit-runtime:0.1.9 self-test`,
 `python3 packaging/build_deb.py`.
 I sorgenti delle app sono in `apps/`, le parti condivise in `runtime/`.
 Il builder richiede l'immagine Wine (`packaging/Dockerfile.wine`) e gli input
@@ -59,7 +59,7 @@ locali in `.cache-build/vendor`: ToneLib-GFX, SonicMaster e Guitar Lab.
 Il runtime WebKit di compatibilità è conservato in `.cache-build/vendor/tlzoom-legacy`.
 Questi input proprietari e i prodotti della build sono esclusi da Git.
 
-Chocolate, in tutti i kit: A = Record (avvia/termina registrazione), B = Dub
+Chocolate, nei cinque kit con editor: A = Record (avvia/termina registrazione), B = Dub
 (attiva/termina sovraincisione), C = Stop/Restart (ferma, poi riparte dall’inizio),
 D = Clear (cancella il loop). Con quantizzazione attiva, Restart attende la
 battuta successiva sul clock audio della batteria; se ferma, la batteria viene
@@ -81,3 +81,44 @@ Verifica delle cinque finestre dal checkout, senza hardware:
 `/usr/bin/python3 tests/host_gui_smoke.py` (richiede GTK3, Xvfb, Xephyr e Openbox).
 Il controllo usa impostazioni e display temporanei e isola le variabili GTK
 ereditate da VS Code Snap, evitando conflitti con gli schemi di sistema.
+
+Quad Looper è il sesto kit: quattro motori SooperLooper stereo indipendenti,
+senza editor o effetti intermedi. Avvio: `fx-kit quad-looper-kit` oppure
+pulsante Quad Looper nel selettore. Il nome tecnico `triple-looper-kit` rimane
+compatibile per conservare configurazioni e registrazioni dei primi tre loop.
+Selezionare la traccia di ingresso Ardour con SOLO nella barra MIDImix;
+il segnale entra nei quattro looper in parallelo e torna alla traccia `FX-Kit`.
+Il monitoraggio diretto passa una sola volta. Loop e batteria vengono sommati
+dopo i looper. Le quattro sessioni sono separate e vengono riaperte ferme.
+
+Gli altri cinque kit hanno due looper affiancati, con lo stesso pannello e
+le stesse funzioni di Quad Looper. Il primo conserva client JACK, routing e
+sessione esistenti; il secondo riceve gli stessi ingressi e invia alle stesse
+uscite, mantenendo una sola copia del monitoraggio diretto.
+
+Il pannello del looper è condiviso da tutti i sei kit: anello del ciclo,
+posizione/durata, livelli IN/OUT, volume del singolo loop in dB e controlli
+REC/PLAY, DUB, Pause/Restart e Clear. La barra sopra il riquadro contiene il
+micro-manuale Chocolate; didascalie e pulsanti condividono gli stessi sfondi.
+DUB entra/esce subito, anche fuori battuta, senza intro o reset. Undo annulla
+solo l’ultimo DUB della sessione corrente, anche ancora attivo, e conserva la
+registrazione di base. Un loop in pausa resta fermo dopo Undo. Il pulsante «⋯» apre l'interfaccia originale
+separata per i parametri avanzati. Quad Looper dispone i pannelli in una griglia
+2×2; su finestre strette passa a una colonna e dispone i pulsanti in due righe.
+La finestra conserva le dimensioni scelte dall'utente. I controlli della
+batteria hanno altezza compatta uniforme, indipendente dalla barra di stato.
+
+Con Sync On ogni nuova registrazione, anche con altri loop in Play, riparte
+con l'intro impostata. Durante la preparazione e l'intro i loop
+precedentemente in Play attendono in pausa, dopo conferma del motore via OSC. Al primo beat del groove si azzerano batteria e conteggio
+e si riallineano i loop già in Play, mantenendo le loro durate indipendenti.
+I loop in pausa rimangono in pausa. Stop e Clear agiscono solo sul selezionato
+e fermano/azzerano anche la batteria con Sync On; gli altri loop si conservano.
+La ripartenza rispetta l'intro e riallinea i loop in Play. Con Sync Off i
+trasporti dei loop restano indipendenti dalla batteria.
+
+Chocolate in tutti i kit: A = REC/PLAY, B breve = DUB, B lungo = Undo ultimo DUB,
+C breve = Pause/Restart,
+C lungo (0,8 s) = Clear del selezionato, D = selezione ciclica (1 → 2 negli altri kit, 1 → 2 → 3 → 4 in Quad Looper).
+Le pressioni brevi di B/C vengono riconosciute al rilascio; una pressione lunga
+esegue solo Undo/Clear, senza inviare prima il comando breve. Il looper destinatario è quello selezionato quando si preme B/C.

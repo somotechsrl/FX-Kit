@@ -1,0 +1,105 @@
+"""Selection isolation, MIDI releases and parallel audio routing."""
+import os,sys,unittest
+from pathlib import Path
+from unittest.mock import patch
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'runtime'))
+from multi_loop import Selection,instance,pedal_action,PedalGestures,mirrored_routes
+
+class MultiLoop(unittest.TestCase):
+    def test_selection_cycles_without_transport(self):
+        s=Selection(3)
+        for expected in (2,3,1,2):
+            self.assertEqual(s.dispatch('next'),[]);self.assertEqual(s.selected,expected)
+        self.assertEqual(s.dispatch('record_play'),[(2,'record_play')])
+        self.assertEqual(s.dispatch('pause'),[(2,'pause')])
+        self.assertEqual(s.dispatch('clear'),[(2,'clear')])
+    def test_clock_reply_reaches_requesting_engine_even_after_selection(self):
+        s=Selection(3);s.dispatch('next')
+        reply='{"action":"intro-ready","token":"unique-request"}'
+        self.assertEqual(s.dispatch(reply),[(i,reply) for i in (1,2,3)])
+    def test_midi_ignores_release_and_other_messages(self):
+        for cc,action in zip(range(80,84),('record_play','overdub','pause','next')):
+            self.assertEqual(pedal_action(bytes([0xb0,cc,127])),action)
+            self.assertIsNone(pedal_action(bytes([0xb0,cc,0])))
+        self.assertIsNone(pedal_action(bytes([0x90,81,127])))
+    def test_four_pedals_short_hold_release_and_repeat(self):
+        p=PedalGestures()
+        self.assertIsNone(p.feed(bytes([0xb0,82,127]),1))
+        self.assertEqual(p.feed(bytes([0xb0,82,0]),1.2),'pause')
+        self.assertIsNone(p.feed(bytes([0xb0,82,127]),2))
+        self.assertIsNone(p.feed(bytes([0xb0,82,127]),2.5))
+        self.assertEqual(p.poll(2.81),'clear')
+        self.assertIsNone(p.poll(3));self.assertIsNone(p.feed(bytes([0xb0,82,0]),3))
+        self.assertIsNone(p.feed(bytes([0xb0,82,127]),4))
+        self.assertEqual(p.feed(bytes([0xb0,82,0]),5),'clear')
+        self.assertEqual(p.feed(bytes([0xb0,83,127]),6),'next')
+        self.assertIsNone(p.feed(bytes([0xb0,83,0]),6.1))
+        s=Selection()
+        for expected in (2,3,4,1):s.dispatch('next');self.assertEqual(s.selected,expected)
+        command='{"action":"loop-volume","db":-6}'
+        self.assertEqual(s.dispatch(command),[(1,command)])
+        self.assertEqual(s.dispatch('overdub'),[(1,'overdub')])
+
+    def test_b_short_and_hold_do_not_send_both_dub_and_undo(self):
+        p=PedalGestures()
+        self.assertIsNone(p.feed(bytes([0xb0,81,127]),1))
+        self.assertEqual(p.feed(bytes([0xb0,81,0]),1.1),'overdub')
+        self.assertIsNone(p.feed(bytes([0xb0,81,127]),2))
+        self.assertEqual(p.poll(2.81),'undo')
+        self.assertIsNone(p.poll(3));self.assertIsNone(p.feed(bytes([0xb0,81,0]),3))
+        self.assertIsNone(p.feed(bytes([0xb0,81,127]),4))
+        self.assertEqual(p.feed(bytes([0xb0,81,0]),5),'undo')
+        self.assertEqual(Selection(2).dispatch('undo'),[(1,'undo')])
+
+    def test_dual_primary_routes_are_mirrored_without_feedback(self):
+        config=dict(instances=2,jack_client='Original',osc_port=19951,primary_client=True,instance_prefix='kit')
+        specs=[instance(config,i) for i in (1,2)]
+        self.assertEqual([s['config']['jack_client'] for s in specs],['Original','Original_2'])
+        self.assertEqual([s['config']['monitor_dry'] for s in specs],[1.,0.])
+        graph={}
+        for channel in (1,2):
+            source=f'editor:out_{channel}';dest=f'ardour:FX-Kit/audio_in {channel}'
+            graph[source]={'output':True,'connections':[]};graph[dest]={'output':False,'connections':[]}
+            graph[f'Original:common_in_{channel}']={'output':False,'connections':[source,f'Original_2:common_out_{channel}']}
+            graph[f'Original:common_out_{channel}']={'output':True,'connections':[dest]}
+            graph[f'Original_2:common_in_{channel}']={'output':False,'connections':[]}
+            graph[f'Original_2:common_out_{channel}']={'output':True,'connections':[]}
+        connect,disconnect=mirrored_routes(graph,config)
+        self.assertEqual(len(connect),4);self.assertFalse(disconnect)
+        self.assertNotIn(('Original_2:common_out_1','Original_2:common_in_1'),connect)
+        graph['Original_2:common_in_1']['connections']=['editor:out_1']
+        graph['Original:common_in_1']['connections']=[]
+        self.assertIn(('editor:out_1','Original_2:common_in_1'),mirrored_routes(graph,config)[1])
+
+    def test_parallel_routes_exclude_feedback_and_keep_dry_source(self):
+        from triple_looper import route_plan
+        config={'instances':3,'jack_client':'TripleLooper','osc_port':20010,'ardour_track':'FX-Kit'}
+        graph={
+          'capture:left':{'output':True,'connections':[]},
+          'capture:right':{'output':True,'connections':[]},
+          'ardour:Input/audio_in 1':{'output':False,'connections':['capture:left']},
+          'ardour:Input/audio_in 2':{'output':False,'connections':['capture:right']},
+          'ardour:FX-Kit/audio_in 1':{'output':False,'connections':[]},
+          'ardour:FX-Kit/audio_in 2':{'output':False,'connections':[]},
+          'TripleLooper_Drums:out_1':{'output':True,'connections':[]}}
+        for i in (1,2,3):
+            for c in (1,2):
+                graph[f'TripleLooper_{i}:common_in_{c}']={'output':False,'connections':[]}
+                graph[f'TripleLooper_{i}:common_out_{c}']={'output':True,'connections':[]}
+        with patch.dict(os.environ,{'FX_KIT_AUDIO_SOURCE':'ardour'}):
+            connect,disconnect=route_plan(graph,config,{'solo':'ardour:Input'})
+        self.assertEqual(len(connect),13)
+        self.assertFalse(disconnect)
+        self.assertNotIn(('TripleLooper_1:common_out_1','TripleLooper_2:common_in_1'),connect)
+        self.assertIn(('capture:left','TripleLooper_3:common_in_1'),connect)
+        self.assertIn(('TripleLooper_Drums:out_1','ardour:FX-Kit/audio_in 1'),connect)
+
+    def test_instance_owns_its_engine_and_only_one_dry_monitor(self):
+        c={'instances':3,'jack_client':'TripleLooper','osc_port':20010}
+        specs=[instance(c,i) for i in (1,2,3)]
+        self.assertEqual(len({s['socket'] for s in specs}),3)
+        self.assertEqual(len({s['status'] for s in specs}),3)
+        self.assertEqual([s['config']['osc_port'] for s in specs],[20010,20011,20012])
+        self.assertEqual(sum(s['config']['monitor_dry'] for s in specs),1)
+
+if __name__=='__main__':unittest.main()

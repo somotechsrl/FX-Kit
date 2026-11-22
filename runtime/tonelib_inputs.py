@@ -15,9 +15,11 @@ def settings_path():
 
 
 def graph():
-    if os.environ.get('FX_KIT_APP')=='sonicmaster-kit':
-        import routing
-        if not hasattr(graph, 'client'):graph.client=routing.JackGraph()
+    if os.environ.get('FX_KIT_APP') in ('sonicmaster-kit','triple-looper-kit'):
+        from jack_graph import JackGraph
+        if hasattr(graph,'client') and not graph.client.alive:
+            graph.client.close();del graph.client
+        if not hasattr(graph,'client'):graph.client=JackGraph('FXKit_InputDiscovery')
         return graph.client.read()
     state = Path(os.environ.get('XDG_RUNTIME_DIR', '/tmp'))/f'jack-hooks-{os.getuid()}'
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as stream:

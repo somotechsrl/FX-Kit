@@ -14,6 +14,15 @@ def normal_tonelib_window(window,env):
  return '_NET_WM_WINDOW_TYPE_NORMAL' in call(['xprop','-id',window,'_NET_WM_WINDOW_TYPE'],env=env).stdout
 
 
+def host_visual(window):
+ """Match Xephyr's opaque host visual, including desktops with alpha visuals."""
+ root=call(['xwininfo','-root']).stdout
+ match=re.search(r'Visual: (0x[0-9a-fA-F]+)',root)
+ visual=GdkX11.X11Screen.lookup_visual(Gdk.Screen.get_default(),int(match[1],16)) if match else Gdk.Screen.get_default().get_system_visual()
+ window.set_visual(visual)
+ return visual
+
+
 class NativePane(Gtk.DrawingArea):
  def __init__(self,kind,process,title,minimum,root,runtime,log):
   super().__init__()
@@ -59,7 +68,7 @@ class NativePane(Gtk.DrawingArea):
    if match:
     peer_id=int(match[1],16)
     self.peer=GdkX11.X11Window.foreign_new_for_display(Gdk.Display.get_default(),peer_id)
-    self.keyboard_focus=subprocess.Popen([os.environ.get('TSMA_PYTHON','/usr/bin/python3'),str(self.root/'bin/keyboard_focus.py'),str(host.get_window().get_xid()),str(peer_id),str(os.getpid()),self.display,str(auth)],stdout=self.log,stderr=subprocess.STDOUT)
+    self.keyboard_focus=subprocess.Popen([os.environ.get('TSMA_PYTHON','/usr/bin/python3'),str(Path(__file__).with_name('keyboard_focus.py')),str(host.get_window().get_xid()),str(peer_id),str(os.getpid()),self.display,str(auth)],stdout=self.log,stderr=subprocess.STDOUT)
    self.ready=True;return
   raise RuntimeError('Display grafico non disponibile: '+self.kind)
  def alive(self):
@@ -100,3 +109,18 @@ class NativePane(Gtk.DrawingArea):
     try:child.wait(timeout=3)
     except subprocess.TimeoutExpired:child.kill();child.wait()
   self.ready=False
+
+
+def looper_details(host,title,kind,root,runtime,log):
+ """Shared separate original UI, leaving the compact host freely resizable."""
+ dialog=Gtk.Window(title=title)
+ dialog.set_transient_for(host);dialog.set_default_size(900,260)
+ visual=host_visual(dialog)
+ viewport=Gtk.ScrolledWindow()
+ viewport.set_policy(Gtk.PolicyType.AUTOMATIC,Gtk.PolicyType.AUTOMATIC)
+ pane=NativePane(kind,'slgui','SooperLooper v ',(850,187),root,runtime,log)
+ pane.set_visual(visual);viewport.add(pane);dialog.add(viewport)
+ def hide(window,*_):
+  window.hide();return True
+ dialog.connect('delete-event',hide)
+ return dialog,pane

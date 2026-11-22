@@ -1,0 +1,12 @@
+{
+  "sample_rate": 48000,
+  "buffer_size": 256,
+  "jack_client": "TripleLooper",
+  "osc_port": 20010,
+  "loop_seconds": 300,
+  "channels": 2,
+  "ardour_track": "FX-Kit",
+  "audio_source": "ardour",
+  "instances": 4,
+  "stop_drums": false
+}

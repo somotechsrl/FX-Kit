@@ -3,7 +3,7 @@
 Uses the audio pipeline's clock/position, never the GTK timer or JACK transport.
 The MIDI destination is only the kit's named SooperLooper ALSA client.
 """
-import json
+import json,secrets
 import ctypes as C
 import math
 import os
@@ -15,9 +15,9 @@ import subprocess
 import threading
 import time
 
-from drums_config import STATUS, MIDI_CLIENT
+from drums_config import STATUS, MIDI_CLIENT, RUNTIME
 from alsa_midi import Sequencer
-from osc import encode
+from osc import encode,decode
 
 from app_resources import application_root
 ROOT=application_root()
@@ -51,7 +51,7 @@ def configuration(enabled, tempo, meter, running):
     # Keep playback aligned at loop wraps as well as quantizing record edges.
     loops={'quantize':float(enabled),'round':float(enabled),'sync':float(enabled),
            'playback_sync':float(enabled),'relative_sync':0.,
-           'mute_quantized':float(enabled),'overdub_quantized':float(enabled)}
+           'mute_quantized':float(enabled),'overdub_quantized':0.}
     return [('/sl/0/set',(key,value)) for key,value in loops.items()]+[
             ('/set',(key,value)) for key,value in globals_.items()]
 
@@ -94,11 +94,14 @@ class TickGrid:
 
 
 class DrumClock:
-    def __init__(self, player, meter, target_name):
+    def __init__(self, player, meter, target_name, realign=None):
         self.player=player
+        self.realign=realign
         self.pipeline=player.player
         self.grid=TickGrid(player,meter)
-        self.target=midi_target((ASOUND_ROOT/'seq/clients').read_text(),target_name)
+        names=target_name if isinstance(target_name,(list,tuple)) else [target_name]
+        clients=(ASOUND_ROOT/'seq/clients').read_text()
+        self.targets=[midi_target(clients,name) for name in names]
         self.lead_ns=processing_lead_ns()
         self.seq=Sequencer(MIDI_CLIENT)
         self.cancel=threading.Event()
@@ -129,9 +132,10 @@ class DrumClock:
             # Deliver the boundary before the first audio transient reaches it.
             anchor-=self.lead_ns
             record_intro=getattr(self.player,'record_intro',False)
-            tick=(-self.grid.intro_ticks if record_intro
+            tick=(-self.grid.intro_ticks if record_intro or self.realign
                   else self.grid.next_bar(position*self.grid.rate/Gst.SECOND))
             first=True
+            if self.realign and tick==0:self.realign(True)
             while not self.cancel.is_set():
                 at=anchor+round(self.grid.frame(tick)*Gst.SECOND/self.grid.rate)
                 ident=clock.new_single_shot_id(max(0,at))
@@ -144,7 +148,12 @@ class DrumClock:
                 if self.cancel.is_set():break
                 if result not in (Gst.ClockReturn.OK,Gst.ClockReturn.EARLY):
                     raise RuntimeError('Clock batteria interrotto')
-                self.seq.send_clock(self.target,0xFA if first else 0xF8)
+                # MIDI Start at the first groove downbeat resets the clock and
+                # retriggers only the peers armed for playback realignment.
+                if self.realign and tick==-1:self.realign(True)
+                start=first or self.realign is not None and tick==0
+                for target in self.targets:self.seq.send_clock(target,0xFA if start else 0xF8)
+                if self.realign and tick==1:self.realign(False)
                 first=False
                 # Negative ticks are intro bars; queued playback starts at
                 # tick zero or a later groove boundary, never during count-in.
@@ -157,7 +166,9 @@ class DrumClock:
                     if arm:arm()
                 tick+=1
         except Exception as exc:self.error=str(exc)
-        finally:self.seq.close()
+        finally:
+            if self.realign:self.realign(False)
+            self.seq.close()
 
     def stop(self):
         from gi.repository import Gst
@@ -172,15 +183,33 @@ class LooperSync:
     def __init__(self, port=None, client=None):
         self.port=port or CONFIG['osc_port']
         self.client=client or CONFIG['jack_client']
+        self.ports=[self.port]
+        self.status_paths=[]
+        if CONFIG.get('instances',1)>1 and client is None and port is None:
+            from multi_loop import instance
+            specs=[instance(CONFIG,i)['config'] for i in range(1,CONFIG['instances']+1)]
+            self.client=[spec['jack_client'] for spec in specs]
+            self.ports=[spec['osc_port'] for spec in specs]
+            self.status_paths=[RUNTIME/instance(CONFIG,i)['status'] for i in range(1,CONFIG['instances']+1)]
         self.socket=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
+        self.socket.bind(('127.0.0.1',0));self.socket.setblocking(False)
+        self.url=f'osc.udp://127.0.0.1:{self.socket.getsockname()[1]}/'
+        self.hold_token=None;self.hold_stage=None;self.hold_states={};self.hold_query_at=0
         self.key=None
         self.clock=None
         self.error=''
         self.retry_at=0
         self.closed=False
+        self.preparing=False;self.held={};self.restoring={};self.restore_until=0
 
     def update(self, enabled, tempo, meter, player):
-        if self.closed:return
+        if self.closed or self.preparing:return
+        if self.restoring:
+            for port,(path,pid) in list(self.restoring.items()):
+                state=self.read_loop(path)
+                if state.get('engine_pid')!=pid or state.get('state')!=14:self.restoring.pop(port,None)
+            if self.restoring and time.monotonic()<self.restore_until:return
+            self.restoring.clear()
         try:
             status=json.loads(STATUS.read_text())
             if not status.get('ready',True):
@@ -197,13 +226,90 @@ class LooperSync:
         self.error=''
         try:
             if enabled and pipeline is not None:
-                self.clock=DrumClock(player,meter,self.client)
+                self.clock=DrumClock(player,meter,self.client,
+                                     self.realign_playback if self.status_paths and getattr(player,'realign_on_start',False) else None)
             for path,args in configuration(enabled,tempo,meter,self.clock is not None):
-                self.socket.sendto(encode(path,*args),('127.0.0.1',self.port))
+                for port in self.ports:self.socket.sendto(encode(path,*args),('127.0.0.1',port))
             if self.clock is not None:self.clock.start()
             self.key=key
         except (OSError,RuntimeError) as exc:
             self.error=str(exc);self.key=None;self.retry_at=time.monotonic()+1
+
+    @staticmethod
+    def read_loop(path):
+        try:
+            state=json.loads(path.read_text())
+            if state.get('ready') and time.time()-state.get('updated',0)<1:return state
+        except (OSError,ValueError):pass
+        return {}
+
+    def query_hold(self):
+        """Fresh OSC acknowledgements avoid stale GUI/status snapshots."""
+        prefix=f'/hold/{self.hold_token}/{self.hold_stage}/'
+        while True:
+            try:path,args=decode(self.socket.recv(65536))
+            except BlockingIOError:break
+            except (ValueError,IndexError):continue
+            if path.startswith(prefix) and len(args)>=3 and args[1]=='state':
+                try:port=int(path[len(prefix):])
+                except ValueError:continue
+                if port in self.ports:self.hold_states[port]=int(args[2])
+        if time.monotonic()>=self.hold_query_at:
+            for port in self.ports:
+                self.socket.sendto(encode('/sl/0/get','state',self.url,prefix+str(port)),('127.0.0.1',port))
+            self.hold_query_at=time.monotonic()+.03
+
+    def hold_playback(self):
+        """Pause live playback and wait for engine acknowledgement before count-in."""
+        self.preparing=True;self.restoring.clear()
+        if self.clock is not None:self.clock.stop();self.clock=None
+        self.key=None;self.hold_token=secrets.token_hex(8)
+        self.hold_stage='snapshot';self.hold_states={};self.hold_query_at=0
+        self.query_hold()
+
+    def playback_held(self):
+        self.query_hold()
+        if self.hold_stage=='snapshot':
+            if len(self.hold_states)!=len(self.ports):return False
+            held={}
+            for port,path in zip(self.ports,self.status_paths):
+                state=self.read_loop(path);actual=self.hold_states[port];previous=self.held.get(port)
+                if previous and state.get('engine_pid')==previous[1] and actual==14:
+                    held[port]=previous
+                elif actual==4 and (not state.get('transport_busy') or state.get('intro_pending')):
+                    held[port]=(path,state.get('engine_pid'))
+                    for name in ('quantize','mute_quantized'):
+                        self.socket.sendto(encode('/sl/0/set',name,0.),('127.0.0.1',port))
+                    self.socket.sendto(encode('/sl/0/hit','pause_on'),('127.0.0.1',port))
+            self.held=held;self.hold_stage='pause';self.hold_states={};self.hold_query_at=0
+            self.query_hold()
+        return all(self.hold_states.get(port)==14 for port in self.held)
+
+    def commit_start(self):self.held.clear();self.hold_stage=None
+
+    def cancel_hold(self):
+        """Cancel preparation and restore only the playback we suspended."""
+        self.preparing=False
+        if self.clock is not None:self.clock.stop();self.clock=None
+        self.restoring={}
+        for port,(path,pid) in self.held.items():
+            state=self.read_loop(path)
+            if state.get('engine_pid')==pid and (state.get('state')==14 or self.hold_states.get(port)==14) and (not state.get('transport_busy') or state.get('intro_pending')):
+                self.socket.sendto(encode('/sl/0/set','quantize',0.),('127.0.0.1',port))
+                self.socket.sendto(encode('/sl/0/hit','trigger'),('127.0.0.1',port))
+                self.restoring[port]=(path,pid)
+        self.held={};self.hold_stage=None;self.restore_until=time.monotonic()+2;self.key=None
+
+    def realign_playback(self, armed):
+        """Resume held playback on MIDI Start; preserve loops already paused."""
+        for port,path in zip(self.ports,self.status_paths):
+            playing=False
+            if armed:
+                state=self.read_loop(path)
+                held=self.held.get(port)
+                waiting=held and state.get('engine_pid')==held[1] and state.get('state')==14
+                playing=(state.get('state')==4 or waiting) and not state.get('transport_busy')
+            self.socket.sendto(encode('/set','use_midi_start',float(bool(playing))),('127.0.0.1',port))
 
     def at_next_bar(self, action):
         if self.closed or self.clock is None or self.clock.error:return False

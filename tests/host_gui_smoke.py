@@ -52,6 +52,8 @@ def child(app, directory):
                 Gtk.main_iteration_do(False)
             assert window.ready, 'Nested displays did not start'
             assert all(pane.alive() for pane in window.panes)
+            assert len(window.looper_bank.widgets)==2
+            assert window.looper_bank.widgets[0].__class__ is window.looper_bank.widgets[1].__class__
             assert window.window.get_title() == kit_gui.INFO['name']
             assert not window.window.get_title().endswith('-kit')
             assert all(item.get_label() != 'Check' for item in descendants(window.window)
@@ -85,6 +87,7 @@ def main():
         (root/'bin/keyboard_focus.py').symlink_to(BASE/'apps/tsmega-kit/bin/keyboard_focus.py')
         (root/'log').mkdir()
         for app in apps:
+            if app=='triple-looper-kit':continue
             subprocess.run(['xvfb-run', '-a', '-s', '-screen 0 1920x1080x24',
                             '/usr/bin/python3', str(Path(__file__).resolve()), app, directory],
                            env=env, check=True, timeout=45)

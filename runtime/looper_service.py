@@ -4,7 +4,7 @@ import fcntl,json,os,secrets,selectors,signal,socket,subprocess,time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from osc import encode,decode
-from controls import transition
+from controls import transition,loop_gain
 from stop_fade import StopFade, fade_seconds, DEFAULT_SECONDS
 from drums_config import SETTINGS as DRUM_SETTINGS, DRUMS_SOCKET as DRUMS
 from app_resources import application_root, application_id
@@ -15,10 +15,20 @@ CONFIG=json.loads((ROOT/'config/kit.json').read_text())
 SESSION=ROOT/'state/looper.slsess'
 SOCKET=LOOPER_SOCKET
 FLAG=RUNTIME/('kit.active' if APP=='sonicmaster-kit' else APP+'.active')
+INSTANCE=int(os.environ.get('FX_KIT_LOOPER_INSTANCE','0'))
+if INSTANCE:
+ from multi_loop import instance
+ spec=instance(CONFIG,INSTANCE)
+ CONFIG={**CONFIG,**spec['config']}
+ if INSTANCE!=1 or not CONFIG.get('primary_client'):SESSION=ROOT/f'state/looper-{INSTANCE}.slsess'
+ SOCKET=RUNTIME/spec['socket'];STATUS=RUNTIME/spec['status']
+ if INSTANCE!=1 or not CONFIG.get('primary_client'):FLAG=RUNTIME/f'{APP}-{INSTANCE}.active'
 
 class Kit:
  def __init__(self):
   self.running=True;self.engine=None;self.ready=False;self.state=-1;self.length=0.;self.next_start=0;self.save_at=None
+  self.telemetry={}
+  self.dub_active=False;self.dub_undo=False;self.undo_pending=False;self.undo_pause=None;self.after_undo_action=None
   self.stop_fade=None;self.output_wet=1.;self.restoring_wet=False
   self.fade_completion=None;self.after_fade_action=None
   self.pending_restart=None;self.restart_deadline=0
@@ -47,16 +57,19 @@ class Kit:
   args=['sooperlooper','-j',CONFIG['jack_client'],'-p',str(CONFIG['osc_port']),'-l','1','-c',str(CONFIG['channels']),'-t',str(CONFIG['loop_seconds']),'-D','no']
   if SESSION.is_file():args+=['-L',str(SESSION)]
   self.engine=subprocess.Popen(args,stdout=self.log,stderr=subprocess.STDOUT)
+  self.telemetry={}
+  self.dub_active=False;self.dub_undo=False;self.undo_pending=False;self.undo_pause=None;self.after_undo_action=None
   self.stop_fade=None;self.output_wet=1.;self.restoring_wet=False
   self.fade_completion=None;self.after_fade_action=None
   self.ready=False;self.state=-1;self.length=0.;self.started=time.monotonic();self.setup_at=0
  def setup(self):
-  self.send('/set','dry',1.);self.send('/set','wet',1.);self.send('/set','input_gain',1.)
+  self.send('/set','dry',float(CONFIG.get('monitor_dry',1.)));self.send('/set','wet',1.);self.send('/set','input_gain',1.)
   self.send('/set','auto_disable_latency',1.)
-  for name,value in {'dry':0.,'wet':1.,'input_gain':1.,'feedback':1.,'rec_thresh':0.,'quantize':0.,'round':0.,'sync':0.,'playback_sync':0.,'use_common_ins':1.,'use_common_outs':1.,'fade_samples':64.}.items():self.send('/sl/0/set',name,value)
+  for name,value in {'dry':0.,'wet':1.,'input_gain':1.,'feedback':1.,'rec_thresh':0.,'quantize':0.,'round':0.,'sync':0.,'playback_sync':0.,'use_common_ins':1.,'use_common_outs':1.,'fade_samples':64.}.items():
+   if name!='wet' or not SESSION.is_file():self.send('/sl/0/set',name,value)
   self.send('/register_auto_update','wet',20,self.url,'/global-update')
   self.send('/get','wet',self.url,'/global-update')
-  for name in ('state','loop_len'):
+  for name in ('state','loop_len','loop_pos','in_peak_meter','out_peak_meter','wet'):
    self.send('/sl/0/register_auto_update',name,20,self.url,'/update')
    self.send('/sl/0/get',name,self.url,'/update')
   self.hit('pause_on') if SESSION.is_file() else None
@@ -69,6 +82,8 @@ class Kit:
  def action(self,action):
   if action=='save':self.save();return
   if not self.ready or self.state<0:print('Looper non ancora pronto',flush=True);return
+  if action=='undo':self.undo_dub();return
+  if getattr(self,'undo_pause',None) is not None:self.after_undo_action=action;return
   if self.fade_completion is not None:
    if action=='clear':
     self.state=14;self.apply_action('clear');self.confirm_fade_end()
@@ -106,14 +121,43 @@ class Kit:
   commands,new_state,save=transition(action,self.state,self.length)
   for name in commands:self.hit(name)
   self.state=new_state
-  if action=='clear':self.length=0.
+  if action=='clear':self.length=0.;self.dub_active=False;self.dub_undo=False;self.undo_pending=False;self.undo_pause=None;self.after_undo_action=None
   if save:self.save_at=time.monotonic()+.7
   print('Pedale',action,'stato previsto',self.state,flush=True)
+ def undo_dub(self):
+  # Native Undo can also erase the original take. Offer it only for a DUB
+  # tracked in this engine lifetime, closing active overdubbing first.
+  if self.stop_fade is not None or self.fade_completion is not None or self.pending_intro or self.length<=0 or self.undo_pause is not None:return
+  if self.state==5:
+   if not self.undo_pending:self.undo_pending=True;self.hit('overdub')
+  elif self.state in (4,14) and self.dub_undo:
+   if self.state==14:
+    self.undo_pause='play';self.restoring_wet=True;self.send('/set','wet',0.)
+   self.hit('undo');self.dub_undo=False;self.save_at=time.monotonic()+.7
+
+ def track_dub(self):
+  if getattr(self,'undo_pause',None)=='play' and self.state==4:
+   self.undo_pause='pause';self.send('/sl/0/set','mute_quantized',0.);self.hit('pause_on')
+  elif getattr(self,'undo_pause',None)=='pause' and self.state==14:
+   self.undo_pause=None
+   self.send('/sl/0/set','mute_quantized',float(self.quantized()))
+   self.send('/set','wet',self.output_wet);self.send('/get','wet',self.url,'/global-update')
+   action=self.after_undo_action;self.after_undo_action=None
+   if action:self.action(action)
+  if self.state==5:self.dub_active=True
+  elif self.state in (4,14) and getattr(self,'dub_active',False):
+   self.dub_active=False;self.dub_undo=True
+  elif self.state in (0,1,2,3):
+   self.dub_active=False;self.dub_undo=False;self.undo_pending=False;self.undo_pause=None;self.after_undo_action=None
+  if getattr(self,'undo_pending',False) and self.state in (4,14):
+   self.undo_pending=False;self.undo_dub()
+
  def begin_stop_fade(self,action='pause'):
   try:seconds=fade_seconds(json.loads(DRUM_SETTINGS.read_text()).get('stop_fade_seconds',DEFAULT_SECONDS))
   except (OSError,ValueError,AttributeError):seconds=DEFAULT_SECONDS
   fade=StopFade(seconds)
-  try:self.notify_drums('fade-stop',dict(seconds=seconds,started=fade.started))
+  try:
+   if CONFIG.get('stop_drums',True) or self.quantized():self.notify_drums('fade-stop',dict(seconds=seconds,started=fade.started))
   except OSError:pass
   if action=='clear' and (self.state in (0,14) or self.length<=0 and self.state not in (2,3,5)):
    self.apply_action('clear');return
@@ -187,6 +231,12 @@ class Kit:
   try:data=json.loads(text)
   except ValueError:return
   if not isinstance(data,dict):return
+  if data.get('action')=='loop-volume':
+   gain=loop_gain(data.get('db'))
+   if self.ready:
+    self.send('/sl/0/set','wet',gain);self.telemetry['wet']=gain
+    self.save_at=time.monotonic()+.7
+   return
   if self.pending_restart and data.get('token')==self.pending_restart:
    self.pending_restart=None
    if data.get('action')=='restart-ready':self.hit('trigger')
@@ -208,13 +258,13 @@ class Kit:
   elif path.startswith('/fade-state/'):
    self.receive_fade_state(path,args)
   elif path=='/global-update' and len(args)>=3:
-   if args[1]=='wet' and self.stop_fade is None and self.fade_completion is None:
+   if args[1]=='wet' and self.stop_fade is None and self.fade_completion is None and self.undo_pause is None:
     value=float(args[2])
     if not self.restoring_wet:self.output_wet=value
     elif abs(value-self.output_wet)<1e-6:self.restoring_wet=False
   elif path=='/update' and len(args)>=3:
    if args[1]=='state':
-    previous=self.state;self.state=int(args[2])
+    previous=self.state;self.state=int(args[2]);self.track_dub()
     if self.state==0:self.canceling_intro=False
     if self.state==2 and self.pending_intro and self.intro_armed:
      try:self.notify_drums('record-started',self.pending_intro)
@@ -225,6 +275,7 @@ class Kit:
     elif self.state==2 and previous not in (2,3) and not self.pending_intro and not self.canceling_intro and self.stop_fade is None and self.fade_completion is None and self.quantized():
      self.hit('undo');self.request_intro()
    elif args[1]=='loop_len':self.length=float(args[2])
+   elif args[1] in ('loop_pos','in_peak_meter','out_peak_meter','wet'):self.telemetry[args[1]]=float(args[2])
   elif path=='/error':print('SooperLooper:',args,flush=True)
  def run(self):
   last_ping=last_status=0
@@ -247,8 +298,8 @@ class Kit:
     self.poll_stop_fade()
     if self.pending_restart and now>=self.restart_deadline:self.pending_restart=None
     if self.pending_intro and now>=self.intro_deadline:self.cancel_intro()
-    if now-last_status>=.5:
-     tmp=STATUS.with_suffix('.tmp');tmp.write_text(json.dumps({'ready':self.ready,'state':self.state,'loop_seconds':self.length,'engine_pid':self.engine.pid if self.engine else None,'kit':str(ROOT),'updated':time.time()}));tmp.replace(STATUS);last_status=now
+    if now-last_status>=.1:
+     tmp=STATUS.with_suffix('.tmp');tmp.write_text(json.dumps({**self.telemetry,'ready':self.ready,'state':self.state,'can_undo_dub':bool((self.dub_undo or self.state==5) and not self.pending_intro and self.stop_fade is None and self.fade_completion is None and self.undo_pause is None),'intro_pending':bool(self.pending_intro),'transport_busy':self.undo_pause is not None or self.stop_fade is not None or self.fade_completion is not None or self.pending_intro is not None,'loop_seconds':self.length,'engine_pid':self.engine.pid if self.engine else None,'kit':str(ROOT),'updated':time.time()}));tmp.replace(STATUS);last_status=now
   finally:
    self.finish_stop_fade()
    deadline=time.monotonic()+.5
@@ -263,8 +314,11 @@ class Kit:
    self.log.close();self.control.close();self.udp.close()
 
 if __name__=='__main__':
+ if CONFIG.get('instances',1)>1 and not INSTANCE:
+  from looper_group import main
+  main();raise SystemExit(0)
  RUNTIME.mkdir(mode=0o700,exist_ok=True);(ROOT/'state').mkdir(exist_ok=True);(ROOT/'log').mkdir(exist_ok=True)
- with open(RUNTIME/(APP+'.engine.lock'),'w') as lock:
+ with open(RUNTIME/(APP+(f'-{INSTANCE}' if INSTANCE else '')+'.engine.lock'),'w') as lock:
   try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
   except BlockingIOError:raise SystemExit(0)
   kit=Kit();signal.signal(signal.SIGTERM,lambda *_:setattr(kit,'running',False));signal.signal(signal.SIGINT,lambda *_:setattr(kit,'running',False));kit.run()

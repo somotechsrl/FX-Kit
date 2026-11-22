@@ -189,7 +189,7 @@ int main(int argc,char **argv){
   if(e->source.client==client && e->source.port==port)cc=mapped(e);
   else if(e->source.client==chocolate_client && e->source.port==chocolate_port)cc=mapped_chocolate(e);
   if(cc<0)continue;
-  if(cc>=80&&cc<=83){looper_action(cc);continue;}
+  if(cc>=80&&cc<=83){if(!getenv("FX_KIT_MULTI_LOOP"))looper_action(cc);continue;}
   if(target_client<0)continue;
   for(int n=0;n<2;n++){
    struct snd_seq_event send;memset(&send,0,sizeof(send));send.type=SNDRV_SEQ_EVENT_CONTROLLER;

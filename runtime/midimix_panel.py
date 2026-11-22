@@ -30,7 +30,7 @@ def place_unity_mark(overlay, child, allocation, mark):
 
 
 class MidimixPanel(Gtk.Box):
-    def __init__(self):
+    def __init__(self,responsive=False):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         self.set_margin_start(6); self.set_margin_end(6)
         self.set_margin_top(1); self.set_margin_bottom(1)
@@ -48,6 +48,7 @@ class MidimixPanel(Gtk.Box):
             heading.pack_start(button, False, False, 0)
         self.pack_start(heading, False, False, 0)
         row = Gtk.Box(spacing=4, homogeneous=True)
+        self.track_row=row
         self.labels = []; self.boxes = []; self.volumes = []; self.vus = []; self.mutes = []; self.solos = []
         style = Gtk.CssProvider()
         style.load_from_data(b"""
@@ -103,9 +104,15 @@ class MidimixPanel(Gtk.Box):
                 else:
                     content.pack_start(bar, False, False, 0)
                 collection.append(bar)
-            box.add(content); row.pack_start(box, True, True, 0)
+            box.add(content)
+            row.pack_start(box, True, True, 0)
             self.labels.append(label); self.boxes.append(box)
-        self.pack_start(row, False, False, 0)
+        if responsive:
+            viewport=Gtk.ScrolledWindow()
+            viewport.set_policy(Gtk.PolicyType.AUTOMATIC,Gtk.PolicyType.NEVER)
+            viewport.set_propagate_natural_height(True);viewport.add(row)
+            self.pack_start(viewport,False,False,0)
+        else:self.pack_start(row,False,False,0)
         self.input_solo=InputSoloControls(self.solos)
         self.buffer = b''; self.closed = False
         self.worker = subprocess.Popen([sys.executable, str(Path(__file__).with_name('midimix.py'))],

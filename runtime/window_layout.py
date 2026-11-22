@@ -52,3 +52,11 @@ def sizes(width, height, looper_height=187):
     bottom = max(160, looper_height)
     top = max(1, height - bottom)
     return (0, top, width, bottom), (0, 0, width, top)
+
+
+def content_geometry(width,height,area,decorations=(24,48)):
+    """Fit requested content inside the monitor work area, including decorations."""
+    x,y,available_width,available_height=area
+    width=max(1,min(width,available_width-decorations[0]))
+    height=max(1,min(height,available_height-decorations[1]))
+    return dict(x=x+(available_width-width)//2,y=y+12,width=width,height=height)

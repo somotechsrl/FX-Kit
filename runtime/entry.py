@@ -38,6 +38,10 @@ def prepare(app):
     if not vendor.exists():vendor.symlink_to(source/'vendor',target_is_directory=True)
     file=root/'config/kit.json';config=json.loads(file.read_text())
     config['ardour_track']=ARDOUR_TRACK
+    # Keep the existing kit ID and recordings when upgrading Triple to Quad.
+    defaults=json.loads((source/'config/kit.json').read_text())
+    for key in ('instances','primary_client','instance_prefix','stop_drums'):
+        if key in defaults:config[key]=defaults[key]
     if app=='tsmega-kit':config['audio_source']='tsmega'
     if app in ('tlzoom-kit','glzoom-kit','sonicmaster-kit'):
         config['audio_source']='pocket' if app=='sonicmaster-kit' else 'ardour'
@@ -49,6 +53,7 @@ def prepare(app):
 
 def check():
     import gi, dbus, numpy
+    gi.require_foreign("cairo")
     gi.require_version('Gtk','3.0');gi.require_version('Gst','1.0')
     from gi.repository import Gtk,Gst
     Gst.init(None)
@@ -57,6 +62,7 @@ def check():
         if not shutil.which(program):raise RuntimeError('Missing runtime: '+program)
     for plugin in ('appsrc','appsink','jackaudiosink','audioconvert','audioresample','vorbisdec','oggdemux'):
         if Gst.ElementFactory.find(plugin) is None:raise RuntimeError('Missing audio plugin: '+plugin)
+    for source in (BASE/'runtime').glob('*.py'):compile(source.read_bytes(),str(source),'exec')
     for app in APPS:
         root=BASE/'apps'/app
         for file in ('bin/gui.py','bin/launch.py','config/kit.json'):
@@ -74,7 +80,7 @@ def check():
         if result.returncode or 'not found' in result.stdout:raise RuntimeError(str(binary)+'\n'+result.stdout+result.stderr)
     if not (BASE/'guitar-lab/Guitar Lab.exe').is_file():raise RuntimeError('Guitar Lab missing')
     subprocess.run(['wine','--version'],check=True)
-    print('FX-Kit: five app payloads, native editors, Wine, GTK, MIDI and audio dependencies verified. No hardware opened.')
+    print('FX-Kit: app payloads, native editors, Wine, GTK, MIDI and audio dependencies verified. No hardware opened.')
 
 def session_directory():
     runtime=Path(os.environ.get('XDG_RUNTIME_DIR',f'/run/user/{os.getuid()}'))/'fx-kit'
@@ -152,6 +158,7 @@ def main():
     app=args.app;os.environ['FX_KIT_APP']=app
     root=prepare(app)
     os.environ['FX_KIT_ROOT']=str(root)
+    os.environ['FX_KIT_MULTI_LOOP']='1'
     os.environ['FX_KIT_AUDIO_SOURCE']=json.loads((root/'config/kit.json').read_text()).get('audio_source','ardour')
     if args.prepare:print(root);return
     os.environ['PYTHONPATH']=os.pathsep.join((str(root/'bin'),str(BASE/'runtime')))

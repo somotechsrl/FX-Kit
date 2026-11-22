@@ -19,7 +19,7 @@ gi.require_version('Gst', '1.0')
 from gi.repository import Gst
 import numpy as np
 
-from app_resources import BASE
+from app_resources import BASE, application_id
 ASSETS = BASE/'apps/tonelib-kit/data/drums'
 RATE = 44100
 _RENDER_LOCK = threading.Lock()
@@ -138,7 +138,7 @@ class SyntheticDrums:
         except (OSError, ValueError):saved = {}
         if not isinstance(saved, dict):saved = {}
         self.selection = self.validate(saved)
-        self.quantized = saved.get('quantized',False) is True
+        self.quantized = saved.get('quantized',application_id()=='triple-looper-kit') is True
         try:self.db = max(-40., min(0., float(saved.get('db', -18))))
         except (ValueError, TypeError):self.db = -18.
         self.stop_fade_seconds = fade_seconds(saved.get('stop_fade_seconds', DEFAULT_SECONDS))
@@ -150,6 +150,7 @@ class SyntheticDrums:
         self.error = ''
         self._generation = 0
         self.record_intro=False
+        self.realign_on_start=False
         self._intro_lead=0
 
     def validate(self, saved):
@@ -176,12 +177,13 @@ class SyntheticDrums:
         if self.player is not None:self.volume.set_property('volume', 10**(self.db/20)*(self._stop_fade.gain() if self._stop_fade else 1.))
         self.save()
 
-    def play(self, selection, completed, record=False):
+    def play(self, selection, completed, record=False, realign=False):
         """Prepare off the GTK thread; invoke completed(error) on its main loop."""
         from gi.repository import GLib
         self.stop()
         self.record_intro=record
-        self._intro_lead=round(.2*RATE) if record else 0
+        self.realign_on_start=realign
+        self._intro_lead=round(.2*RATE) if record or realign else 0
         self.selection = self.validate(selection)
         self.save()
         self.loading = True

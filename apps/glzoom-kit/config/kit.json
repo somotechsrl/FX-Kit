@@ -6,5 +6,9 @@
   "loop_seconds": 300,
   "channels": 2,
   "ardour_track": "FX-Kit",
-  "audio_source": "ardour"
+  "audio_source": "ardour",
+  "instances": 2,
+  "primary_client": true,
+  "instance_prefix": "glzoom-kit",
+  "stop_drums": false
 }

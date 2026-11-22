@@ -26,6 +26,7 @@ def checking():
 
 
 def main():
+    if os.environ.get('FX_KIT_MULTI_LOOP'):return
     running = [True]
     signal.signal(signal.SIGTERM, lambda *_:running.__setitem__(0, False))
     signal.signal(signal.SIGINT, lambda *_:running.__setitem__(0, False))
