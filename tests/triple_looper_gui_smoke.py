@@ -62,6 +62,8 @@ with tempfile.TemporaryDirectory() as directory:
             panel=window.compact_panels[1]
             state=dict(ready=True,state=4,loop_seconds=8.,loop_pos=2.,in_peak_meter=.5,out_peak_meter=1.1,wet=.5)
             panel.update(state)
+            positions=[button.translate_coordinates(panel,0,0) for action,button in panel.buttons.items() if action!='clear']
+            assert len({position[1] for position in positions})==1,positions
             assert panel.position.get_fraction()==.25
             assert panel.cycle.fraction==.25 and panel.cycle.state==4
             assert panel.position.get_text()=='2.00 / 8.00 s'
@@ -81,7 +83,7 @@ with tempfile.TemporaryDirectory() as directory:
             assert message==dict(action='loop-volume',db=-12.)
             assert panel.volume_value.get_text()=='-12.00 dB'
             assert panel.meters['out_peak_meter'][0].get_style_context().has_class('clip')
-            assert [b.get_label() for b in panel.buttons.values()]==['A · REC/PLAY','B · DUB/UNDO','C · Stop/Restart','D · Switch','C · ×']
+            assert [b.get_label() for b in panel.buttons.values()]==['A · REC/PLAY','B · DUB/↶','C · STOP/↻','D · Switch','C · ×']
         finally:receiver.close()
         for context,frame in window.looper_bank.context_frames.items():
             window.command('select:'+context);pump()
@@ -98,6 +100,13 @@ with tempfile.TemporaryDirectory() as directory:
             a=button.get_style_context().get_background_color(Gtk.StateFlags.NORMAL)
             b=caption.get_style_context().get_background_color(Gtk.StateFlags.NORMAL)
             assert a.to_string()==b.to_string(),(kind,a.to_string(),b.to_string())
+        master=window.looper_bank.master_panel
+        master.update(dict(ready=True,state=4))
+        for drum_action,master_action in (('start','record_play'),('pause','overdub'),('stop','pause')):
+            drum=window.drums.drum_buttons[drum_action];button=master.buttons[master_action]
+            a=drum.get_style_context().get_background_color(Gtk.StateFlags.NORMAL)
+            b=button.get_style_context().get_background_color(Gtk.StateFlags.NORMAL)
+            assert a.to_string()==b.to_string(),(drum_action,a.to_string(),b.to_string())
         assert window.drums.player.quantized
         assert json.loads(window.drums.player.settings.read_text())['quantized']
         # Every REC request, including while drums play, restarts the full count-in.
@@ -152,7 +161,7 @@ with tempfile.TemporaryDirectory() as directory:
                 bank.update(states,4);pump()
                 cards=[bank.master,*[frame for frame,_,_ in bank.panels]]
                 positions=[frame.translate_coordinates(bank,0,0) for frame in cards]
-                if width==1100:assert len({y for x,y in positions})==1,positions
+                if width==1100:assert len({y for x,y in positions})==2,positions
                 else:assert len({x for x,y in positions})==1,positions
                 assert editor.get_size().width==width,editor.get_size()
                 assert all(x+frame.get_allocated_width()<=width

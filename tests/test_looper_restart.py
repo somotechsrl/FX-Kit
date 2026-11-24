@@ -32,6 +32,23 @@ class RestartRequests(unittest.TestCase):
   self.assertNotIn('trigger',self.hits)
   self.assertFalse(self.messages)
   self.assertEqual(self.kit.state,14)
+ def test_master_stop_uses_shared_fade_and_preserves_original_deadline(self):
+  import time
+  self.kit.send=lambda *args:None;self.kit.state=5
+  started=time.monotonic()
+  command=json.dumps(dict(action='master-stop',seconds=.3,started=started))
+  self.kit.command(command)
+  self.assertEqual(self.hits,['overdub'])
+  self.assertEqual(self.kit.state,4)
+  self.assertEqual(self.kit.stop_fade.seconds,.3)
+  self.assertEqual(self.kit.stop_fade.started,started)
+  fade=self.kit.stop_fade
+  self.kit.command(command);self.assertIs(self.kit.stop_fade,fade)
+  self.kit.finish_stop_fade();self.assertEqual(self.kit.state,14)
+  self.assertEqual(self.hits,['overdub','pause_on'])
+  self.kit.fade_completion=None
+  self.kit.command(command);self.assertNotIn('trigger',self.hits)
+
  def test_master_pause_resumes_position_and_preserves_already_paused_peer(self):
   self.kit.send=lambda *args:None
   self.kit.state=4

@@ -94,6 +94,29 @@ class MultiLoop(unittest.TestCase):
             self.assertIsNone(p.feed(bytes([0xb0,cc,127]),4,hold=True))
             self.assertEqual(p.feed(bytes([0xb0,cc,0]),5,hold=False),p.hold_action(cc))
 
+    def test_editor_gestures_are_parameterized_and_isolated(self):
+        import json
+        config=json.loads((Path(__file__).resolve().parents[1]/'apps/tlzoom-kit/config/kit.json').read_text())
+        s=Selection(config['instances'],config['chocolate_contexts'],config['chocolate_bindings'],config['chocolate_hold_bindings'])
+        s.dispatch('select:editor');p=PedalGestures()
+        self.assertIsNone(p.feed(bytes((0xb0,80,127)),1,hold_actions=s.long_actions()))
+        self.assertEqual(p.feed(bytes((0xb0,80,0)),1.1,hold_actions=s.long_actions()),'record_play')
+        self.assertEqual(s.dispatch('record_play'),[('editor','editor:patch-next')])
+        self.assertIsNone(p.feed(bytes((0xb0,80,127)),2,hold_actions=s.long_actions()))
+        self.assertEqual(p.poll(2.9),'patch_previous')
+        self.assertIsNone(p.feed(bytes((0xb0,80,0)),3,hold_actions=s.long_actions()))
+        self.assertEqual(s.dispatch('patch_previous'),[('editor','editor:patch-previous')])
+        for cc,action in ((81,'overdub'),(82,'pause')):
+            self.assertIsNone(p.feed(bytes((0xb0,cc,127)),4,hold_actions=s.long_actions()))
+            self.assertIsNone(p.poll(5))
+            self.assertEqual(p.feed(bytes((0xb0,cc,0)),6,hold_actions=s.long_actions()),action)
+        self.assertEqual(s.dispatch('overdub'),[('editor','editor:effect-next')])
+        self.assertEqual(s.dispatch('pause'),[('editor','editor:toggle')])
+        s.dispatch('select:1');self.assertEqual(s.dispatch('patch_previous'),[])
+        self.assertEqual(s.long_actions(),{81:'undo',82:'clear'})
+        text=json.dumps(dict(action='master-stop',seconds=2,started=100))
+        self.assertEqual(s.dispatch(text),[(i,text) for i in (1,2,3)])
+
     def test_dual_primary_routes_are_mirrored_without_feedback(self):
         config=dict(instances=2,jack_client='Original',osc_port=19951,primary_client=True,instance_prefix='kit')
         specs=[instance(config,i) for i in (1,2)]

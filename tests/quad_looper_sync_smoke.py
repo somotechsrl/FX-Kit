@@ -227,8 +227,23 @@ with tempfile.TemporaryDirectory(prefix='quad-sync-') as directory:
             assert drums.player.player is pipeline
             assert drums.player.intro_progress() is None
             assert value(1,'loop_pos')>positions[0],(positions,value(1,'loop_pos'))
-            window.command_for(0,'pause')
+            drums.fade_duration.set_value(.6)
+            window.command_for(0,'pause');pump(.15)
+            assert drums.player.player is not None and all(value(i,'state')==4 for i in peers)
+            fade=drums.player._stop_fade
+            assert fade is not None and .1<fade.gain()<.95
+            for i in peers:
+                reply=f'/probe/master-wet/{i}'
+                send(i,'/get','wet',url,reply)
+                while True:
+                    path,args=decode(udp.recv(65536))
+                    if path==reply:break
+                assert .1<args[2]<.95,(i,args)
+            window.command_for(0,'pause');pump(.05)
+            assert drums.player._stop_fade is fade
             wait(lambda:drums.player.player is None and all(value(i,'state')==14 for i in peers))
+            drums.fade_duration.set_value(0)
+            print('MASTER FADE PASS: common envelope, audible midpoint, repeated Stop keeps deadline',flush=True)
             window.command_for(0,'master:stop');pump(.2)
             assert all(value(i,'state')==14 for i in peers)
             # Master Start must also work when the visible Sync setting is Off.

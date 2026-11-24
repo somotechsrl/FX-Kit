@@ -21,8 +21,12 @@ def send_command(transport,config,number,action):
     """Master commands go to the drum coordinator; loop commands to their engine."""
     from drums_config import RUNTIME,DRUMS_SOCKET
     payload=json.dumps(dict(action=action)).encode() if number==0 else action.encode()
-    destination=DRUMS_SOCKET if number==0 else RUNTIME/instance(config,number)['socket']
+    destination=DRUMS_SOCKET if number==0 else RUNTIME/context_socket(config,number) if isinstance(number,str) else RUNTIME/instance(config,number)['socket']
     transport.sendto(payload,str(destination))
+
+
+def context_socket(config,context):
+    return f'{config.get("instance_prefix","triple-looper")}-{context}.sock'
 
 
 def pedal_action(raw):
@@ -31,8 +35,8 @@ def pedal_action(raw):
 
 
 class Selection:
-    def __init__(self,count=4,contexts=(),bindings=None):
-        self.count=count;self.selected=1
+    def __init__(self,count=4,contexts=(),bindings=None,hold_bindings=None):
+        self.count=count;self.selected=1;self.hold_bindings=hold_bindings or {}
         self.bindings={0:{'record_play':'master:start','overdub':'master:pause','pause':'master:stop'},**(bindings or {})}
         self.contexts=tuple(range(count+1))+tuple(contexts)
         if len(set(self.contexts))!=len(self.contexts) or any(c not in CONTEXT_NAMES for c in contexts):
@@ -51,11 +55,12 @@ class Selection:
             return [(0,text)] if text in ('master:start','master:stop','master:pause','master:toggle') else []
         if text in ('master-hold','master-pause','master-resume'):
             return [(i,text) for i in range(1,self.count+1)]
-        if self.selected in self.bindings and text in ('record','record_play','overdub','pause','undo','clear','save'):
+        if self.selected in self.bindings and text in ('record','record_play','overdub','pause','undo','clear','save','patch_previous'):
             action=self.bindings[self.selected].get(text)
-            return [(0,action)] if action else []
+            return [('editor' if action.startswith('editor:') else 0,action)] if action else []
         if text.startswith('{'):
             data=json.loads(text)
+            if data.get('action')=='master-stop':return [(i,text) for i in range(1,self.count+1)]
             if data.get('action')=='loop-volume':return [(self.selected,text)] if isinstance(self.selected,int) and self.selected>0 else []
             if data.get('token'):
                 # Tokens are unique to the requesting Kit; others ignore them.
@@ -65,37 +70,45 @@ class Selection:
         return []
 
 
+    def long_actions(self):
+        defaults={81:'undo',82:'clear'} if isinstance(self.selected,int) and self.selected>0 else {}
+        configured=self.hold_bindings.get(self.selected)
+        if configured is not None:return {80+ACTIONS.index(key):value for key,value in configured.items()}
+        return defaults
+
+
 class PedalGestures:
     """B/C use release for short actions and one hold action without a false tap."""
     def __init__(self,hold_seconds=.8):
         self.hold_seconds=hold_seconds;self.reset()
     def reset(self):self.pressed={};self.fired=set();self.last_cc=None;self.holds={}
-    def feed(self,raw,now=None,hold=True):
+    def feed(self,raw,now=None,hold=True,hold_actions=None):
         now=time.monotonic() if now is None else now
         if len(raw)!=3 or raw[0]&0xf0!=0xb0 or not 80<=raw[1]<=83:return None
         cc=raw[1];self.last_cc=cc
-        if cc not in (81,82):return pedal_action(raw)
+        actions=({81:'undo',82:'clear'} if hold else {}) if hold_actions is None else hold_actions
+        if cc not in (81,82) and cc not in actions and cc not in self.pressed:return pedal_action(raw)
         if raw[2]>0:
-            if cc not in self.pressed:self.pressed[cc]=now;self.holds[cc]=hold;self.fired.discard(cc)
+            if cc not in self.pressed:self.pressed[cc]=now;self.holds[cc]=actions.get(cc);self.fired.discard(cc)
             return None
         if cc not in self.pressed:return None
         started=self.pressed.pop(cc)
-        action=None if cc in self.fired else self.hold_action(cc) if self.holds.pop(cc,True) and now-started>=self.hold_seconds else ACTIONS[cc-80]
+        action=None if cc in self.fired else self.holds[cc] if self.holds.get(cc) and now-started>=self.hold_seconds else ACTIONS[cc-80]
         self.fired.discard(cc);self.holds.pop(cc,None);return action
     @staticmethod
     def hold_action(cc):return 'undo' if cc==81 else 'clear'
     def poll(self,now=None):
         now=time.monotonic() if now is None else now
         for cc,started in self.pressed.items():
-            if self.holds.get(cc,True) and cc not in self.fired and now-started>=self.hold_seconds:
-                self.fired.add(cc);self.last_cc=cc;return self.hold_action(cc)
+            if self.holds.get(cc) and cc not in self.fired and now-started>=self.hold_seconds:
+                self.fired.add(cc);self.last_cc=cc;return self.holds[cc]
 
 
 class LooperPedals:
     """One hardware gesture reader shared by the dual and quad hosts."""
     def __init__(self,selection,command,command_for,name):
         self.selection=selection;self.command=command;self.command_for=command_for;self.name=name
-        self.seq=None;self.source=None;self.scan=0;self.gestures=PedalGestures();self.targets={81:1,82:1}
+        self.seq=None;self.source=None;self.scan=0;self.gestures=PedalGestures();self.targets={80:1,81:1,82:1}
     def poll(self):
         from alsa_midi import Sequencer,devices
         if time.monotonic()>=self.scan:
@@ -108,10 +121,10 @@ class LooperPedals:
         if self.seq is None:return
         for origin,raw in self.seq.pending():
             if origin!=self.source:continue
-            if len(raw)==3 and raw[0]&0xf0==0xb0 and raw[1] in (81,82) and raw[2]>0 and raw[1] not in self.gestures.pressed:
+            if len(raw)==3 and raw[0]&0xf0==0xb0 and raw[1] in (80,81,82) and raw[2]>0 and raw[1] not in self.gestures.pressed:
                 self.targets[raw[1]]=self.selection.selected
-            action=self.gestures.feed(raw,hold=isinstance(self.selection.selected,int) and self.selection.selected>0)
-            if action:self.command_for(self.targets[self.gestures.last_cc],action) if action in ('overdub','undo','pause','clear') else self.command(action)
+            action=self.gestures.feed(raw,hold_actions=self.selection.long_actions())
+            if action:self.command(action) if self.gestures.last_cc==83 else self.command_for(self.targets[self.gestures.last_cc],action)
         action=self.gestures.poll()
         if action:self.command_for(self.targets[self.gestures.last_cc],action)
     def close(self):

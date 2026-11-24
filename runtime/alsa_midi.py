@@ -90,6 +90,11 @@ class Sequencer:
         if not data or data[0] != 0xF0 or data[-1] != 0xF7: raise ValueError('Only complete configuration SysEx is accepted.')
         self._send_midi(target,data)
 
+    def send_program(self,target,bank,program):
+        if type(bank) is not int or type(program) is not int or not 0<=bank<=127 or not 0<=program<=127:
+            raise ValueError('Bank and program must be MIDI values 0..127.')
+        for data in (bytes((0xb0,0,0)),bytes((0xb0,32,bank)),bytes((0xc0,program))):self._send_midi(target,data)
+
     def send_clock(self, target, message):
         if message not in (0xF8,0xFA,0xFC):raise ValueError('Only MIDI clock/start/stop is accepted.')
         self._send_midi(target,bytes([message]))

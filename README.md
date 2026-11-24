@@ -14,7 +14,7 @@ possono controllare questo motore privilegiato, come con il gruppo Docker.
 Se JACK è già attivo nella sessione viene riutilizzato. Altrimenti il bundle
 avvia un container JACK dedicato, che rimane disponibile dopo la chiusura del kit.
 
-Installazione: `sudo apt install ./fx-kit_0.1.14_amd64.deb`.
+Installazione: `sudo apt install ./fx-kit_0.1.15_amd64.deb`.
 Controllo senza aprire hardware: `fx-kit self-test`.
 Avvio: `fx-kit`, oppure uno dei sette launcher.
 Il selettore FX-Kit resta aperto quando si avvia un'app. I sette pulsanti
@@ -55,8 +55,8 @@ I pannelli Batteria, MIDImix e gli stili comuni sono in `runtime/`; le app
 mantengono separati impostazioni, client audio e stato dei propri looper.
 
 Build locale: `python3 packaging/prepare.py`, poi
-`sudo docker build -t fx-kit-runtime:0.1.14 .cache-build/context`,
-`sudo docker run --rm fx-kit-runtime:0.1.14 self-test`,
+`sudo docker build -t fx-kit-runtime:0.1.15 .cache-build/context`,
+`sudo docker run --rm fx-kit-runtime:0.1.15 self-test`,
 `python3 packaging/build_deb.py`.
 I sorgenti delle app sono in `apps/`, le parti condivise in `runtime/`.
 Il builder richiede l'immagine Wine (`packaging/Dockerfile.wine`) e gli input
@@ -67,14 +67,21 @@ Questi input proprietari e i prodotti della build sono esclusi da Git.
 Tutte le app condividono una griglia di quattro riquadri: **Master Loop Control**
 (contesto 0), poi **tre SooperLooper**. Il Master usa lo stesso componente dei
 loop, con circolino e posizione ricavati dall’audio; A · Play avvia batteria e tutti i loop o riprende dalla pausa, B · Pause mette
-in pausa/riprende tutto, C · Stop ferma tutto, D · Switch cambia contesto. Start globale riparte dall’intro impostata.
+in pausa/riprende tutto, C · Stop sfuma tutto con il Fade impostato, D · Switch cambia contesto. Start globale riparte dall’intro impostata.
 
 Chocolate D scorre Master → Loop 1 → Loop 2 → Loop 3 → Batteria → MIDImix →
 Effetto → Master (Effetto soltanto nelle app che lo includono). Ogni contesto
 selezionato mostra lo stesso bordo evidenziato; le intestazioni sono cliccabili.
 Nella Batteria A · Start avvia/riprende, B · Stop ferma e C · Pause mette
 in pausa/riprende soltanto la batteria; D cambia contesto.
-MIDImix ed Effetto restano selezionabili con A/B/C ancora da assegnare.
+In TlZoom, nel contesto Effetto: A breve = patch giù (successiva), A lungo
+(0,8 s) = patch su (precedente), B = effetto successivo in rotazione,
+C = On/Off dell’effetto selezionato, D = cambio contesto. Il controllo usa
+MIDI USB sulla Zoom; la selezione mostra nome della patch, effetto e stato.
+La rotazione salta slot vuoti e continuazioni degli effetti a più slot.
+Ai limiti della lista le patch si fermano; gli effetti tornano al primo.
+I comandi brevi e lunghi di A sono esclusivi: tenendo premuto si invia solo
+patch su. MIDImix e gli altri editor mantengono i tasti ancora da assegnare.
 
 Nei loop: A = REC/PLAY, B breve = DUB, B lungo = Undo, C breve = Stop/Restart,
 C lungo = Clear (0,8 s). Stop, Restart e Clear di un loop agiscono soltanto su
@@ -111,7 +118,10 @@ DUB entra/esce subito, anche fuori battuta, senza intro o reset. Undo annulla
 solo l’ultimo DUB della sessione corrente, anche ancora attivo, e conserva la
 registrazione di base. Un loop in pausa resta fermo dopo Undo. Quad Looper
 dispone i pannelli in una griglia
-2×2; su finestre strette passa a una colonna e dispone i pulsanti in due righe.
+2×2; su finestre strette passa a una colonna. A/B/C/D rimangono sempre
+su una sola riga; anche negli editor kit i pannelli vanno a capo quando serve.
+Start/Play è verde, Pause giallo, Stop rosso e Switch grigio nei trasporti
+della batteria e del Master.
 La finestra conserva le dimensioni scelte dall'utente. I controlli della
 batteria hanno altezza compatta uniforme, indipendente dalla barra di stato.
 
@@ -150,7 +160,7 @@ e desktop esplicitamente condivise dal launcher.
 Esempio di installazione e avvio:
 
 ```sh
-sudo apt install ./dist/standalone/fx-kit-quad-looper_0.1.14-1_amd64.deb
+sudo apt install ./dist/standalone/fx-kit-quad-looper_0.1.15-1_amd64.deb
 fx-kit-quad-looper
 ```
 
@@ -161,7 +171,7 @@ Chocolate, intro/Sync, DUB/Undo, routing JACK, ritorno Ardour `FX-Kit`, MIDImix
 e uso delle porte con altre DAW.
 
 Build dal checkout, dopo aver preparato gli input locali e l’immagine completa
-`fx-kit-runtime:0.1.14`:
+`fx-kit-runtime:0.1.15`:
 
 ```sh
 python3 -m venv .cache-build/pdf-venv

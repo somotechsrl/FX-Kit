@@ -80,11 +80,9 @@ class LooperPanel(Gtk.Box):
         readings.pack_start(self.position,False,False,0)
         timeline.pack_start(readings,True,True,0)
         self.pack_start(timeline,False,False,0)
-        row=Gtk.FlowBox();self.control_row=row;row.set_selection_mode(Gtk.SelectionMode.NONE)
-        row.set_homogeneous(True);row.set_min_children_per_line(2);row.set_max_children_per_line(2)
-        row.set_column_spacing(4);row.set_row_spacing(4)
+        row=Gtk.Box(spacing=4,homogeneous=True);self.control_row=row
         self.buttons={}
-        actions=(('A · PLAY','record_play'),('B · Pause','overdub'),('C · Stop','pause'),('D · Switch','next')) if self.is_master else (('A · REC/PLAY','record_play'),('B · DUB/UNDO','overdub'),('C · Stop/Restart','pause'),('D · Switch','next'))
+        actions=(('A · PLAY','record_play'),('B · Pause','overdub'),('C · Stop','pause'),('D · Switch','next')) if self.is_master else (('A · REC/PLAY','record_play'),('B · DUB/↶','overdub'),('C · STOP/↻','pause'),('D · Switch','next'))
         for label,action in actions:
             button=Gtk.ToggleButton(label=label) if action=='overdub' and not self.is_master else Gtk.Button(label=label)
             button.get_style_context().add_class({'record_play':'looper-rec','overdub':'looper-dub','pause':'looper-transport','clear':'looper-clear','next':'looper-select'}[action])
@@ -93,13 +91,15 @@ class LooperPanel(Gtk.Box):
                                      'pause':'Chocolate C breve · ferma o riavvia il loop',
                                      'clear':'Chocolate C lungo (0,8 s) · cancella il loop selezionato',
                                      'next':'Chocolate D · Switch / cambia contesto'}[action])
+            button.get_accessible().set_name(label.replace('↶','Undo').replace('↻','Restart'))
             button.connect('clicked',lambda _,a=action:command(a) if not self.updating else None)
             if self.is_master:
+                button.get_style_context().add_class({'record_play':'transport-play','overdub':'transport-pause','pause':'transport-stop','next':'context-switch'}[action])
                 button.set_tooltip_text({'record_play':'Chocolate A · avvia tutto o riprende dalla pausa',
                                          'overdub':'Chocolate B · pausa / ripresa di batteria e tutti i loop',
                                          'pause':'Chocolate C · ferma batteria e tutti i loop',
                                          'next':'D · Switch / cambia contesto'}[action])
-            row.add(button);self.buttons[action]=button
+            row.pack_start(button,True,True,0);self.buttons[action]=button
         if not self.is_master:
             clear=Gtk.Button(label='C · ×')
             clear.get_style_context().add_class('looper-clear')

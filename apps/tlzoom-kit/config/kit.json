@@ -22,6 +22,26 @@
       "record_play": "drums:start",
       "overdub": "drums:stop",
       "pause": "drums:pause"
+    },
+    "editor": {
+      "record_play": "editor:patch-next",
+      "patch_previous": "editor:patch-previous",
+      "overdub": "editor:effect-next",
+      "pause": "editor:toggle"
     }
+  },
+  "chocolate_hold_bindings": {
+    "editor": {
+      "record_play": "patch_previous"
+    }
+  },
+  "effect_control": {
+    "backend": "zoom-g-series",
+    "midi_names": [
+      "ZOOM G Series"
+    ],
+    "device_id": 110,
+    "max_effect_slots": 9,
+    "timeout_seconds": 0.8
   }
 }

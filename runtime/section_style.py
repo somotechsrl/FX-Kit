@@ -67,6 +67,18 @@ CSS = b"""
         .sonic-drums flowboxchild {padding:1px;}
         .sonic-drums .sonic-field-label {font-size:10px; color:#c4d9d9;}
         
+        .module-frame button.transport-play {background:#23524b; border-color:#168e81; color:#edf5f5;}
+        .module-frame button.transport-pause {background:#5a4725; border-color:#c79b39; color:#edf5f5;}
+        .module-frame button.transport-stop {background:#60323b; border-color:#cb6468; color:#edf5f5;}
+        .module-frame button.context-switch {background:#35434e; border-color:#84959c; color:#edf5f5;}
+        .module-frame button.transport-play:hover {background:#2a7468;}
+        .module-frame button.transport-pause:hover {background:#88672b;}
+        .module-frame button.transport-stop:hover {background:#98434f;}
+        .module-frame button.context-switch:hover {background:#516674;}
+        .module-frame button.transport-play:disabled, .module-frame button.transport-pause:disabled,
+        .module-frame button.transport-stop:disabled, .module-frame button.context-switch:disabled {opacity:.5;}
+        .module-frame .effect-controls button {min-height:24px;min-width:0;padding:0 4px;font-size:11px;}
+        .module-frame .effect-controls label {font-size:11px;}
         .sonic-mixer {background:#26313f; color:#e5ebf3; border:1px solid #536d87;}
         .module-frame .sonic-mixer {background:transparent; border:0;}
         .sonic-mixer frame {background:#2d3a4b; border-color:#4e6075; border-radius:3px;}

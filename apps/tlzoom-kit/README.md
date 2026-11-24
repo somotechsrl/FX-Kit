@@ -31,7 +31,13 @@ Il segnale analogico della pedaliera deve arrivare alla scheda audio scelta in A
 
 Looper e batteria tornano alla traccia stereo **FX-Kit**. L’uscita d’ascolto è gestita da Ardour. La batteria viene sommata dopo il looper e non entra nelle registrazioni. JACK resta a **48.000 Hz**; nessun ricampionamento da/verso la USB Zoom è necessario.
 
-Chocolate/SINCO conserva REC/PLAY, OVERDUB, STOP e CLEAR. MIDImix mantiene fader, banchi e misuratori. I pedali Zoom e ToneLib Zoom gestiscono gli effetti hardware via MIDI.
+Chocolate/SINCO usa D per cambiare contesto. Nel contesto Effetto: A breve
+passa alla patch successiva (giù), A lungo alla precedente (su), B scorre gli
+effetti reali in rotazione e C commuta On/Off. Nome della patch, effetto e stato
+sono visibili sopra l’editor. Le patch si fermano agli estremi della lista;
+la rotazione degli effetti salta slot vuoti e continuazioni. I comandi usano
+MIDI USB e rileggono lo stato dalla Zoom, senza scrivere dump o patch complete.
+Nei contesti dei looper restano REC/PLAY, DUB/UNDO, Stop/Restart e Clear. MIDImix mantiene fader, banchi e misuratori. I pedali Zoom e ToneLib Zoom gestiscono gli effetti hardware via MIDI.
 
 ## Dati e indipendenza
 

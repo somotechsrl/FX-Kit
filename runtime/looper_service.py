@@ -118,8 +118,19 @@ class Kit:
   if action=='clear' or (action=='pause' and self.state!=14):
    self.begin_stop_fade(action);return
   self.apply_action(action)
- def master_transport(self,action):
+ def master_transport(self,action,seconds=None,started=None):
   """Global transport never takes the per-loop Stop/Restart toggle path."""
+  if action=='master-stop':
+   self.master_was_playing=False;self.pending_restart=None
+   if self.pending_intro:self.cancel_intro()
+   if self.stop_fade is not None or self.fade_completion is not None:return
+   if self.state==1:
+    self.hit('pause_on');self.state=14;return
+   if self.state in (2,3,4,5):
+    self.send('/sl/0/set','quantize',0.)
+    self.send('/sl/0/set','mute_quantized',0.)
+    self.begin_stop_fade('pause',seconds,started)
+   return
   if action=='master-resume':
    if getattr(self,'master_was_playing',False) and self.state==14:
     self.send('/sl/0/set','mute_quantized',0.);self.hit('pause_off');self.state=4
@@ -173,10 +184,11 @@ class Kit:
   if getattr(self,'undo_pending',False) and self.state in (4,14):
    self.undo_pending=False;self.undo_dub()
 
- def begin_stop_fade(self,action='pause'):
-  try:seconds=fade_seconds(json.loads(DRUM_SETTINGS.read_text()).get('stop_fade_seconds',DEFAULT_SECONDS))
-  except (OSError,ValueError,AttributeError):seconds=DEFAULT_SECONDS
-  fade=StopFade(seconds)
+ def begin_stop_fade(self,action='pause',seconds=None,started=None):
+  if seconds is None:
+   try:seconds=fade_seconds(json.loads(DRUM_SETTINGS.read_text()).get('stop_fade_seconds',DEFAULT_SECONDS))
+   except (OSError,ValueError,AttributeError):seconds=DEFAULT_SECONDS
+  fade=StopFade(seconds,started)
   if action=='clear' and (self.state in (0,14) or self.length<=0 and self.state not in (2,3,5)):
    self.apply_action('clear');return
   commands,new_state,save=transition('pause',self.state,self.length)
@@ -192,6 +204,7 @@ class Kit:
   # Global gain changes are processed separately from quantized audio commands.
   # Keep the output silent until the audio engine confirms the final state.
   self.send('/set','wet',0.)
+  self.send('/sl/0/set','mute_quantized',0.)
   self.hit('pause_on');self.state=14
   if self.fade_action=='clear':self.apply_action('clear')
   self.restoring_wet=True
@@ -204,6 +217,7 @@ class Kit:
   if not pending or path!=pending['path']:return
   if len(args)<3 or args[1]!='state' or int(args[2])!=pending['state']:return
   self.state=pending['state'];self.fade_completion=None
+  self.send('/sl/0/set','mute_quantized',float(self.quantized()))
   self.send('/set','wet',self.output_wet)
   self.send('/get','wet',self.url,'/global-update')
   action=self.after_fade_action;self.after_fade_action=None
@@ -249,6 +263,9 @@ class Kit:
   try:data=json.loads(text)
   except ValueError:return
   if not isinstance(data,dict):return
+  if data.get('action')=='master-stop':
+   if self.ready:self.master_transport('master-stop',data.get('seconds'),data.get('started'))
+   return
   if data.get('action')=='loop-volume':
    gain=loop_gain(data.get('db'))
    if self.ready:

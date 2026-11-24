@@ -103,6 +103,7 @@ class DrumsBar(Gtk.Box):
             button=Gtk.Button(label=label)
             button.connect('clicked',lambda _,a=action:self.drums_transport(a))
             transport.pack_start(button,True,True,0);self.drum_buttons[action]=button
+        for action,button in self.drum_buttons.items():button.get_style_context().add_class({'start':'transport-play','pause':'transport-pause','stop':'transport-stop'}[action])
         self.transport=transport
         transport.set_homogeneous(True)
         field('Riproduzione',transport,0,3)
@@ -303,6 +304,7 @@ class DrumsBar(Gtk.Box):
                 self.send_engine('master-pause')
                 self.status.set_text('Master · in pausa')
             return
+        was_paused=self.master_paused or self.drums_paused
         self.start_generation+=1;self.master_commanded=True
         self.master_paused=False;self.drums_paused=False;self.sync.master_paused=False
         self.player.clock_resuming=False
@@ -311,12 +313,16 @@ class DrumsBar(Gtk.Box):
         self.sync.held.clear();self.sync.preparing=False
         if self.record_token:self.send_engine('intro-failed',self.record_token)
         self.record_token=None;self.quantize.set_sensitive(True)
-        self.send_engine('master-hold')
-        self.player.stop();self.master_active=action=='start'
-        if action=='start':self.play(master=True)
+        self.master_active=action=='start'
+        if action=='start':
+            self.send_engine('master-hold');self.player.stop();self.play(master=True)
         else:
+            started=time.monotonic();seconds=self.player.stop_fade_seconds
+            self.send_engine(json.dumps(dict(action='master-stop',seconds=seconds,started=started)))
+            if was_paused:self.player.stop()
+            else:self.player.fade_stop(seconds,started)
             self.play_button.set_sensitive(True);self.refresh_sync()
-            self.status.set_text('Master · fermo')
+            self.status.set_text('Master · sfumatura…' if seconds else 'Master · fermo')
 
     def change_genre(self, *_):
         self.restoring = True

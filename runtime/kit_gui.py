@@ -129,6 +129,7 @@ class Container(GfxHeader):
    self.menu_guard.connect('button-release-event',lambda *_:True)
    self.menu_guard.connect('scroll-event',lambda *_:True)
    overlay.add_overlay(self.menu_guard);editor_content=overlay
+  self.effect_panel=None
   self.editor_frame=ModuleFrame(INFO['editor_title'],'editor',editor_content)
   self.looper_bank=LooperBank(CONFIG['instances'],self.looper_command,columns=CONFIG['looper_columns'])
   self.looper_frame=self.looper_bank
@@ -139,6 +140,13 @@ class Container(GfxHeader):
   for side in ('top','bottom','start','end'):getattr(body,'set_margin_'+side)(6)
   from drums_bar import DrumsBar
   self.drums_bar=DrumsBar(responsive=True);self.drums_frame=ModuleFrame('Batteria','drums',self.drums_bar)
+  if CONFIG.get('effect_control'):
+   from effect_panel import EffectPanel
+   self.effect_panel=EffectPanel(CONFIG,RUNTIME,self.looper_command,self.drums_bar.status)
+   editor_layout=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=4)
+   self.editor_frame.remove(editor_content)
+   editor_layout.pack_start(self.effect_panel,False,False,0);editor_layout.pack_start(editor_content,True,True,0)
+   self.editor_frame.add(editor_layout);self.editor_frame.content=editor_layout
   body.pack_start(self.drums_frame,False,False,0)
   self.midimix_panel=MidimixPanel(responsive=True);self.mixer_frame=ModuleFrame('MIDImix','mixer',self.midimix_panel)
   body.pack_start(self.mixer_frame,False,False,0)
@@ -218,6 +226,7 @@ class Container(GfxHeader):
    status=json.loads(STATUS.read_text())
    if time.time()-status.get('updated',0)>3:status['ready']=False
   except (OSError,ValueError):status={}
+  if self.effect_panel:self.effect_panel.poll(status.get('selected',1))
   self.looper_bank.update(status.get('loops',[]),status.get('selected',1),self.drums_bar.transport_state(status.get('loops',[])))
   if self.ready:
    if not self.editor_pane.alive():
@@ -228,6 +237,7 @@ class Container(GfxHeader):
  def close(self,*_):
   if self.closed:return False
   self.remember_geometry()
+  if self.effect_panel:self.effect_panel.close()
   self.midimix_panel.close()
   self.drums_bar.close()
   if self.bank_monitor is not None:self.bank_monitor.close();self.effect_names.close()

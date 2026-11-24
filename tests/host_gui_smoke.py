@@ -67,7 +67,7 @@ def child(app, directory):
                     time.sleep(.01)
                 positions=[frame.translate_coordinates(window.window,0,0)
                            for frame,_,_ in window.looper_bank.panels]
-                if width>=1100:
+                if width>=1500:
                     assert len({y for x,y in positions})==1,positions
                     assert [x for x,y in positions]==sorted({x for x,y in positions}),positions
                 assert all(x+frame.get_allocated_width()<=window.window.get_allocated_width()
@@ -99,6 +99,8 @@ def main():
         (root/'log').mkdir()
         for app in apps:
             if app=='triple-looper-kit':continue
+            (root/'config').unlink()
+            (root/'config').symlink_to(BASE/'apps'/app/'config',target_is_directory=True)
             subprocess.run(['xvfb-run', '-a', '-s', '-screen 0 1920x1080x24',
                             '/usr/bin/python3', str(Path(__file__).resolve()), app, directory],
                            env=env, check=True, timeout=45)

@@ -40,7 +40,7 @@ def prepare(app):
     config['ardour_track']=ARDOUR_TRACK
     # Keep the existing kit ID and recordings when upgrading Triple to Quad.
     defaults=json.loads((source/'config/kit.json').read_text())
-    for key in ('instances','looper_columns','primary_client','instance_prefix','stop_drums','chocolate_contexts','chocolate_bindings'):
+    for key in ('instances','looper_columns','primary_client','instance_prefix','stop_drums','chocolate_contexts','chocolate_bindings','chocolate_hold_bindings','effect_control'):
         if key in defaults:config[key]=defaults[key]
     if app=='tsmega-kit':config['audio_source']='tsmega'
     if app in ('tlzoom-kit','glzoom-kit','sonicmaster-kit'):

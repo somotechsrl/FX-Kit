@@ -16,7 +16,7 @@ def main():
     log=(root/'log/looper-group.log').open('a')
     transport=socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM)
     LOOPER_SOCKET.unlink(missing_ok=True);transport.bind(str(LOOPER_SOCKET));LOOPER_SOCKET.chmod(0o600);transport.setblocking(False)
-    selection=Selection(config['instances'],config.get('chocolate_contexts',()),config.get('chocolate_bindings'));children=[];graph=None
+    selection=Selection(config['instances'],config.get('chocolate_contexts',()),config.get('chocolate_bindings'),config.get('chocolate_hold_bindings'));children=[];graph=None
     def command(text):
         for number,action in selection.dispatch(text):
             try:send_command(transport,config,number,action)
