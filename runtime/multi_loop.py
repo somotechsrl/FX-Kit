@@ -52,8 +52,9 @@ class Selection:
         if len(set(self.contexts))!=len(self.contexts) or any(c not in CONTEXT_NAMES for c in contexts):
             raise ValueError('Contesti Chocolate non validi')
     def dispatch(self,text):
-        if text=='next':
-            self.selected=self.contexts[(self.contexts.index(self.selected)+1)%len(self.contexts)]
+        if text in ('next','previous'):
+            step=1 if text=='next' else -1
+            self.selected=self.contexts[(self.contexts.index(self.selected)+step)%len(self.contexts)]
             return []
         if text.startswith('select:'):
             value=text.partition(':')[2]
@@ -89,7 +90,7 @@ class Selection:
 
 
 class PedalGestures:
-    """B/C use release for short actions and one hold action without a false tap."""
+    """Resolve short/long gestures once, keeping context navigation global."""
     def __init__(self,hold_seconds=.8):
         self.hold_seconds=hold_seconds;self.reset()
     def reset(self):self.pressed={};self.fired=set();self.last_cc=None;self.holds={}
@@ -97,7 +98,8 @@ class PedalGestures:
         now=time.monotonic() if now is None else now
         if len(raw)!=3 or raw[0]&0xf0!=0xb0 or not 80<=raw[1]<=83:return None
         cc=raw[1];self.last_cc=cc
-        actions=({81:'undo',82:'clear'} if hold else {}) if hold_actions is None else hold_actions
+        actions=dict(({81:'undo',82:'clear'} if hold else {}) if hold_actions is None else hold_actions)
+        actions[83]='previous'
         if cc not in (81,82) and cc not in actions and cc not in self.pressed:return pedal_action(raw)
         if raw[2]>0:
             if cc not in self.pressed:self.pressed[cc]=now;self.holds[cc]=actions.get(cc);self.fired.discard(cc)
@@ -135,9 +137,13 @@ class LooperPedals:
             if len(raw)==3 and raw[0]&0xf0==0xb0 and raw[1] in (80,81,82) and raw[2]>0 and raw[1] not in self.gestures.pressed:
                 self.targets[raw[1]]=self.selection.selected
             action=self.gestures.feed(raw,hold_actions=self.selection.long_actions())
-            if action:self.command(action) if self.gestures.last_cc==83 else self.command_for(self.targets[self.gestures.last_cc],action)
+            self.dispatch_gesture(action)
         action=self.gestures.poll()
-        if action:self.command_for(self.targets[self.gestures.last_cc],action)
+        self.dispatch_gesture(action)
+    def dispatch_gesture(self,action):
+        if action:
+            if self.gestures.last_cc==83:self.command(action)
+            else:self.command_for(self.targets[self.gestures.last_cc],action)
     def close(self):
         if self.seq:self.seq.close();self.seq=None
 

@@ -91,7 +91,7 @@ class LooperPanel(Gtk.Box):
                                      'overdub':'Chocolate B breve: DUB · B lungo: Undo (anche con B · ↶)',
                                      'pause':'Chocolate C breve · ferma o riavvia il loop',
                                      'clear':'Chocolate C lungo (0,8 s) · cancella il loop selezionato',
-                                     'next':'Chocolate D · Switch / cambia contesto'}[action])
+                                     'next':'Chocolate D breve · contesto successivo; lungo (0,8 s) · precedente'}[action])
             button.get_accessible().set_name(label.replace('↶','Undo').replace('↻','Restart'))
             button.connect('clicked',lambda _,a=action:command(a) if not self.updating else None)
             if self.is_master:
@@ -99,7 +99,7 @@ class LooperPanel(Gtk.Box):
                 button.set_tooltip_text({'record_play':'Chocolate A · avvia tutto o riprende dalla pausa',
                                          'overdub':'Chocolate B · pausa / ripresa di batteria e tutti i loop',
                                          'pause':'Chocolate C · ferma batteria e tutti i loop',
-                                         'next':'D · Switch / cambia contesto'}[action])
+                                         'next':'D breve · avanti; lungo (0,8 s) · indietro'}[action])
             row.pack_start(button,True,True,0);self.buttons[action]=button
         if not self.is_master:
             clear=ContextButton(label='C · ×')
@@ -198,13 +198,13 @@ class LooperBank(Gtk.Box):
         self.guide_captions={}
         for text,kind in (('A · REC/PLAY','rec'),('B · DUB','dub'),('B lungo · Undo','undo'),
                           ('C · Stop/Restart','transport'),('C lungo · Clear','clear'),
-                          ('D · Change Context','select')):
+                          ('D · Avanti / Indietro','select')):
             label=Gtk.Button(label=text) if kind=='select' else Gtk.Label(label=text,xalign=0)
             if kind=='select':label.connect('clicked',lambda _:self.change_context())
             label.get_style_context().add_class('looper-caption');label.get_style_context().add_class('looper-'+kind)
             captions.add(label);self.guide_captions[kind]=label
         guide.pack_start(captions,False,False,0)
-        label=Gtk.Label(label='Loop: B breve DUB, lungo Undo · C breve Stop/Restart, lungo Clear (0,8 s). Master: A Play, B Pause, C Stop · Batteria: A Start, B Stop, C Pause · D cambia contesto. Gli altri contesti seguono le assegnazioni del kit.',xalign=0)
+        label=Gtk.Label(label='Loop: B breve DUB, lungo Undo · C breve Stop/Restart, lungo Clear (0,8 s). Master: A Play, B Pause, C Stop · Batteria: A Start, B Stop, C Pause · D breve avanti, lungo indietro. Gli altri contesti seguono le assegnazioni del kit.',xalign=0)
         label.set_line_wrap(True);label.set_selectable(True);guide.pack_start(label,False,False,0)
         self.master_panel=LooperPanel(0,lambda action:self.change_context() if action=='next' else command_for(0,action))
         self.master=ModuleFrame('', 'looper', self.master_panel)

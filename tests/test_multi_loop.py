@@ -3,7 +3,7 @@ import os,sys,unittest
 from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'runtime'))
-from multi_loop import Selection,instance,pedal_action,PedalGestures,mirrored_routes
+from multi_loop import Selection,instance,pedal_action,PedalGestures,LooperPedals,mirrored_routes
 
 class MultiLoop(unittest.TestCase):
     def test_selection_cycles_without_transport(self):
@@ -65,13 +65,35 @@ class MultiLoop(unittest.TestCase):
         self.assertIsNone(p.poll(3));self.assertIsNone(p.feed(bytes([0xb0,82,0]),3))
         self.assertIsNone(p.feed(bytes([0xb0,82,127]),4))
         self.assertEqual(p.feed(bytes([0xb0,82,0]),5),'clear')
-        self.assertEqual(p.feed(bytes([0xb0,83,127]),6),'next')
-        self.assertIsNone(p.feed(bytes([0xb0,83,0]),6.1))
+        self.assertIsNone(p.feed(bytes([0xb0,83,127]),6))
+        self.assertEqual(p.feed(bytes([0xb0,83,0]),6.1),'next')
         s=Selection()
         for expected in (2,3,4,0,1):s.dispatch('next');self.assertEqual(s.selected,expected)
         command='{"action":"loop-volume","db":-6}'
         self.assertEqual(s.dispatch(command),[(1,command)])
         self.assertEqual(s.dispatch('overdub'),[(1,'overdub')])
+
+    def test_d_long_navigates_backwards_once_in_every_context(self):
+        selection=Selection(4,('drums','mixer','editor'))
+        for context in selection.contexts:
+            selection.selected=context;pedal=PedalGestures()
+            self.assertIsNone(pedal.feed(bytes((0xb0,83,127)),1,hold_actions=selection.long_actions()))
+            self.assertIsNone(pedal.feed(bytes((0xb0,83,127)),1.5,hold_actions=selection.long_actions()))
+            action=pedal.poll(1.81);self.assertEqual(action,'previous')
+            self.assertEqual(selection.dispatch(action),[])
+            self.assertEqual(selection.selected,selection.contexts[(selection.contexts.index(context)-1)%len(selection.contexts)])
+            self.assertIsNone(pedal.poll(2))
+            self.assertIsNone(pedal.feed(bytes((0xb0,83,0)),2))
+        pedal=PedalGestures();pedal.feed(bytes((0xb0,83,127)),1,hold=False)
+        self.assertEqual(pedal.feed(bytes((0xb0,83,0)),2,hold=False),'previous')
+    def test_polled_d_hold_is_global_and_never_sent_to_a_looper(self):
+        from types import SimpleNamespace
+        global_actions=[];local_actions=[]
+        reader=LooperPedals(Selection(),global_actions.append,lambda *args:local_actions.append(args),'test')
+        reader.scan=float('inf');reader.seq=SimpleNamespace(pending=lambda:[])
+        reader.gestures.feed(bytes((0xb0,83,127)),0)
+        with patch('multi_loop.time.monotonic',return_value=1):reader.poll()
+        self.assertEqual(global_actions,['previous']);self.assertEqual(local_actions,[])
 
     def test_b_short_and_hold_do_not_send_both_dub_and_undo(self):
         p=PedalGestures()

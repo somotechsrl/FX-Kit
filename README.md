@@ -27,7 +27,7 @@ senza essere registrata. I ritorni del kit sono esclusi dagli ingressi.
 
 ## Chocolate
 
-D cambia contesto; il titolo di ciascun pannello seleziona lo stesso contesto.
+D breve avanti, lungo indietro; il titolo di ciascun pannello seleziona lo stesso contesto.
 I comandi fuori dal contesto selezionato sono disabilitati.
 
 | Contesto | A | B | C |

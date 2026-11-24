@@ -82,7 +82,7 @@ class EffectPanel(Gtk.Box):
         self.status.notify('NO FX' if device=='none' else self.label+' · selezionato')
     def details(self,button):
         popup=Gtk.Popover.new(button)
-        text=Gtk.Label(label=self.describe()+'\nA breve: patch giù · A lungo (0,8 s): patch su\nB: effetto successivo, in rotazione · C: On/Off\nD: cambia contesto',xalign=0)
+        text=Gtk.Label(label=self.describe()+'\nA breve: patch giù · A lungo (0,8 s): patch su\nB: effetto successivo, in rotazione · C: On/Off\nD breve: avanti · D lungo: indietro',xalign=0)
         text.set_line_wrap(True);text.set_max_width_chars(38);text.set_selectable(True)
         text.set_margin_top(10);text.set_margin_bottom(10);text.set_margin_start(10);text.set_margin_end(10)
         popup.add(text);popup.show_all();popup.popup()
