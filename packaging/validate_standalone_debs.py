@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 """Check each exported image, bank hashes, private package paths and real GTK UI."""
-import json,os,shlex,subprocess,tarfile,hashlib,tempfile
+import argparse,json,os,shlex,subprocess,tarfile,hashlib,tempfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 ENGINE=shlex.split(os.environ.get('FX_KIT_BUILD_ENGINE','sudo -n /usr/lib/fx-kit/engine/docker --host unix:///run/fx-kit/docker.sock'))
@@ -17,6 +17,9 @@ app=next(iter(APPS));manifest,_=library()
 for file,digest in manifest['hashes'].items():
  with (ASSETS/file).open('rb') as source:assert hashlib.file_digest(source,'sha256').hexdigest()==digest,file
 assert len(list((BASE/'apps').glob('*/config/kit.json')))==1
+config=json.loads((BASE/'apps'/app/'config/kit.json').read_text())
+assert config['instances']==3
+assert config['looper_columns']==(2 if app=='triple-looper-kit' else 4)
 assert len(list(BASE.rglob('*.ogg')))==sum(f.endswith('.ogg') for f in manifest['hashes'])
 assert bool(shutil.which('wine'))==(app=='glzoom-kit')
 assert (BASE/'apps'/app/'config/openbox.xml').is_file()
@@ -25,7 +28,11 @@ print(json.dumps(dict(app=app,banks=len(manifest['hashes']),drums_bytes=sum((ASS
 '''
 
 def main():
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--apps',nargs='+')
+    args=parser.parse_args()
     manifests=json.loads((DIST/'manifest.json').read_text());owned={};results=[]
+    if args.apps:manifests=[entry for entry in manifests if entry['app'] in args.apps]
+    if not manifests:raise SystemExit('Nessun pacchetto selezionato.')
     for entry in manifests:
         file=DIST/entry['file'];package=entry['package'];image=entry['image']
         with file.open('rb') as source:assert hashlib.file_digest(source,'sha256').hexdigest()==entry['sha256']

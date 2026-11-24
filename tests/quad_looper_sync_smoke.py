@@ -9,7 +9,7 @@ with tempfile.TemporaryDirectory(prefix='quad-sync-') as directory:
     root=Path(directory)
     for name in ('config','run','bin'):(root/name).mkdir(mode=0o700)
     config=json.loads((ROOT/'apps'/APP/'config/kit.json').read_text())
-    config.update(loop_seconds=12,osc_port=30000+os.getpid()%10000,jack_client=f'QuadSync_{os.getpid()}')
+    config.update(instances=3 if '--three' in sys.argv else 4,loop_seconds=12,osc_port=30000+os.getpid()%10000,jack_client=f'QuadSync_{os.getpid()}')
     (root/'config/kit.json').write_text(json.dumps(config))
     (root/'bin/jack_control').write_text('#!/bin/sh\nexit 0\n');(root/'bin/jack_control').chmod(0o755)
     os.environ.update(FX_KIT_APP=APP,FX_KIT_ROOT=str(root),XDG_RUNTIME_DIR=str(root/'run'),XDG_CONFIG_HOME=str(root/'settings'),JACK_DEFAULT_SERVER=f'quad-sync-{os.getpid()}',PATH=str(root/'bin')+':'+os.environ['PATH'],PYTHONPATH=str(ROOT/'runtime'))
@@ -121,7 +121,7 @@ with tempfile.TemporaryDirectory(prefix='quad-sync-') as directory:
         drums.controls['bars'].set_value(4)
         drums.controls['intro'].set_active_id('1')
         drums.fade_duration.set_value(0)
-        for i,seconds in (((1,2),) if DUAL else ((1,2),(3,4),(4,3))):
+        for i,seconds in (((1,2),) if DUAL else ((1,2),(3,4)) if '--three' in sys.argv else ((1,2),(3,4),(4,3))):
             audio=root/f'loop-{i}.wav'
             with wave.open(str(audio),'wb') as stream:
                 stream.setnchannels(2);stream.setsampwidth(2);stream.setframerate(48000);stream.writeframes(bytes(seconds*48000*4))
@@ -129,77 +129,149 @@ with tempfile.TemporaryDirectory(prefix='quad-sync-') as directory:
             wait(lambda i=i:value(i,'loop_len')>0)
             send(i,'/sl/0/hit','trigger')
             wait(lambda i=i:value(i,'state')==4)
-        if not DUAL:send(4,'/sl/0/hit','pause_on');wait(lambda:value(4,'state')==14)
-        drums.quantize.set_active(True);pump(.2)
-        drums.play();wait(lambda:drums.player.player is not None)
-        wait(lambda:drums.player.intro_progress() is None);pump(.3)
-        def record(i):
+        if not DUAL and config['instances']>=4:send(4,'/sl/0/hit','pause_on');wait(lambda:value(4,'state')==14)
+        if '--master' not in sys.argv and '--three' not in sys.argv:
+            drums.quantize.set_active(True);pump(.2)
+            drums.play();wait(lambda:drums.player.player is not None)
+            wait(lambda:drums.player.intro_progress() is None);pump(.3)
+            def record(i):
+                old=drums.player.player
+                window.compact_panels[i-1].buttons['record_play'].clicked()
+                wait(lambda:drums.record_token and drums.player.player is not None and drums.player.player is not old)
+                assert drums.player.intro_progress() is not None
+                assert value(i,'state')!=2,'REC started before count-in ended'
+                peers=[peer for peer in ((1,2) if DUAL else (1,3)) if peer!=i]
+                assert all(value(peer,'state')==14 for peer in peers),'Playback audible during count-in'
+                positions=[value(peer,'loop_pos') for peer in peers];pump(.2)
+                observed=[(peer,value(peer,'state'),value(peer,'loop_pos'),position) for peer,position in zip(peers,positions)]
+                assert all(state==14 for _,state,_,_ in observed),('Playback resumed before intro ended',observed)
+                wait(lambda:value(i,'state')==2)
+                position,duration=drums.player.progress()
+                assert position<.12,('drum origin',i,position)
+                for peer in ((1,2) if DUAL else (1,3)):
+                    if peer!=i:assert value(peer,'loop_pos')<.15,('peer origin',i,peer,value(peer,'loop_pos'))
+                if not DUAL:assert value(4,'state')==14,'Paused loop resumed during realignment'
+                pump(.25)
+                window.compact_panels[i-1].buttons['record_play'].clicked()
+                wait(lambda:value(i,'state')==4)
             old=drums.player.player
-            window.compact_panels[i-1].buttons['record_play'].clicked()
+            window.command_for(2,'record_play')
             wait(lambda:drums.record_token and drums.player.player is not None and drums.player.player is not old)
+            assert all(value(peer,'state')==14 for peer in ((1,) if DUAL else (1,3)))
+            window.command_for(2,'pause')
+            wait(lambda:drums.record_token is None and drums.player.player is None)
+            wait(lambda:all(value(peer,'state')==4 for peer in ((1,) if DUAL else (1,3))))
+            if not DUAL:assert value(4,'state')==14
+            record(2)
+            assert 1.9<value(1,'loop_len')<2.1
+            assert .9<value(2,'loop_len')<1.1
+            errors={1:[],2:[]};end=time.monotonic()+12
+            while time.monotonic()<end:
+                pump(.035)
+                for peer in errors:
+                    position=value(peer,'loop_pos')
+                    drum,_=drums.player.progress()
+                    errors[peer].append((position-drum+.5)%1-.5)
+            for peer,values in errors.items():
+                first=sum(values[:20])/20;last=sum(values[-20:])/20
+                print('SYNC MEASURE',peer,'min/max',min(values),max(values),'first/last',first,last,flush=True)
+                assert max(map(abs,values))<.06,('phase offset',peer,values)
+                assert abs(last-first)<.02,('accumulating drift',peer,first,last)
+            pump(.27);record(1 if DUAL else 3)
+            pipeline=drums.player.player
+            window.command_for(2,'pause')
+            wait(lambda:value(2,'state')==14)
+            assert drums.player.player is pipeline
+            assert value(1,'state')==4 and (DUAL or value(3,'state')==4)
+            window.command_for(2,'pause')
+            wait(lambda:value(2,'state')==4)
+            assert drums.player.player is pipeline
+            assert drums.player.intro_progress() is None
+            if not DUAL:assert value(4,'state')==14
+            window.command_for(2,'clear');wait(lambda:value(2,'state')==0)
+            assert drums.player.player is pipeline
+            assert value(1,'state')==4 and (DUAL or value(3,'state')==4)
+            window.command_for(1,json.dumps(dict(action='loop-volume',db=-12.)))
+            wait(lambda:abs(value(1,'wet')-10**(-12/20))<.001)
+            assert abs(value(2 if DUAL else 3,'wet')-1)<.001
+            start=time.monotonic();window.command_for(1,'overdub');wait(lambda:value(1,'state')==5)
+            assert time.monotonic()-start<.2,'DUB waited for a quantization boundary'
+            pump(.2)
+            window.command_for(1,'undo');wait(lambda:value(1,'state')==4)
+            assert value(1,'loop_len')>0,'DUB Undo erased the original take'
+            window.command_for(1,'undo');pump(.2)
+            assert value(1,'loop_len')>0,'Repeated DUB Undo erased the original take'
+        # Master Start includes paused loops, preserves empty loops, and counts in.
+        if not DUAL:
+            peers=tuple(i for i in (1,3,4) if i<=config['instances'])
+            paused_peer=peers[-1]
+            window.command_for(0,'master:stop')
+            wait(lambda:drums.player.player is None and all(value(i,'state')==14 for i in peers))
+            window.command_for(0,'record_play')
+            wait(lambda:drums.player.player is not None)
             assert drums.player.intro_progress() is not None
-            assert value(i,'state')!=2,'REC started before count-in ended'
-            peers=[peer for peer in ((1,2) if DUAL else (1,3)) if peer!=i]
-            assert all(value(peer,'state')==14 for peer in peers),'Playback audible during count-in'
-            positions=[value(peer,'loop_pos') for peer in peers];pump(.2)
-            observed=[(peer,value(peer,'state'),value(peer,'loop_pos'),position) for peer,position in zip(peers,positions)]
-            assert all(state==14 for _,state,_,_ in observed),('Playback resumed before intro ended',observed)
-            wait(lambda:value(i,'state')==2)
-            position,duration=drums.player.progress()
-            assert position<.12,('drum origin',i,position)
-            for peer in ((1,2) if DUAL else (1,3)):
-                if peer!=i:assert value(peer,'loop_pos')<.15,('peer origin',i,peer,value(peer,'loop_pos'))
-            if not DUAL:assert value(4,'state')==14,'Paused loop resumed during realignment'
-            pump(.25)
-            window.compact_panels[i-1].buttons['record_play'].clicked()
-            wait(lambda:value(i,'state')==4)
-        old=drums.player.player
-        window.command_for(2,'record_play')
-        wait(lambda:drums.record_token and drums.player.player is not None and drums.player.player is not old)
-        assert all(value(peer,'state')==14 for peer in ((1,) if DUAL else (1,3)))
-        window.command_for(2,'pause')
-        wait(lambda:drums.record_token is None and drums.player.player is None)
-        wait(lambda:all(value(peer,'state')==4 for peer in ((1,) if DUAL else (1,3))))
-        if not DUAL:assert value(4,'state')==14
-        record(2)
-        assert 1.9<value(1,'loop_len')<2.1
-        assert .9<value(2,'loop_len')<1.1
-        errors={1:[],2:[]};end=time.monotonic()+12
-        while time.monotonic()<end:
-            pump(.035)
-            for peer in errors:
-                position=value(peer,'loop_pos')
-                drum,_=drums.player.progress()
-                errors[peer].append((position-drum+.5)%1-.5)
-        for peer,values in errors.items():
-            first=sum(values[:20])/20;last=sum(values[-20:])/20
-            print('SYNC MEASURE',peer,'min/max',min(values),max(values),'first/last',first,last,flush=True)
-            assert max(map(abs,values))<.06,('phase offset',peer,values)
-            assert abs(last-first)<.02,('accumulating drift',peer,first,last)
-        pump(.27);record(1 if DUAL else 3)
-        window.command_for(2,'pause')
-        wait(lambda:value(2,'state')==14 and drums.player.player is None)
-        assert value(1,'state')==4 and (DUAL or value(3,'state')==4)
-        assert drums.player.progress()==(0.,0.)
-        window.command_for(2,'pause')
-        wait(lambda:drums.player.player is not None)
-        assert drums.player.intro_progress() is not None
-        wait(lambda:value(2,'state')==4)
-        assert value(1,'loop_pos')<.15 and (DUAL or value(3,'loop_pos')<.15)
-        if not DUAL:assert value(4,'state')==14
-        window.command_for(2,'clear');wait(lambda:value(2,'state')==0 and drums.player.player is None)
-        assert value(1,'state')==4 and (DUAL or value(3,'state')==4)
-        window.command_for(1,json.dumps(dict(action='loop-volume',db=-12.)))
-        wait(lambda:abs(value(1,'wet')-10**(-12/20))<.001)
-        assert abs(value(2 if DUAL else 3,'wet')-1)<.001
-        start=time.monotonic();window.command_for(1,'overdub');wait(lambda:value(1,'state')==5)
-        assert time.monotonic()-start<.2,'DUB waited for a quantization boundary'
-        pump(.2)
-        window.command_for(1,'undo');wait(lambda:value(1,'state')==4)
-        assert value(1,'loop_len')>0,'DUB Undo erased the original take'
-        window.command_for(1,'undo');pump(.2)
-        assert value(1,'loop_len')>0,'Repeated DUB Undo erased the original take'
-        print(('DUAL ' if DUAL else 'QUAD ')+'PASS: repeated intro, drum/loop origins, different lengths, paused peer, selected Stop/Clear, isolated volume and DUB',flush=True)
+            assert all(value(i,'state')==14 for i in peers)
+            wait(lambda:all(value(i,'state')==4 for i in peers))
+            assert value(2,'state')==0
+            assert value(1,'loop_pos')<.15 and value(paused_peer,'loop_pos')<.15
+            pump(.3)
+            window.command_for(0,'overdub')
+            wait(lambda:drums.master_paused and all(value(i,'state')==14 for i in peers))
+            positions=[value(i,'loop_pos') for i in peers]
+            drum_position=drums.player.progress()[0];pipeline=drums.player.player
+            pump(.3)
+            assert abs(drums.player.progress()[0]-drum_position)<.02
+            assert all(abs(value(i,'loop_pos')-p)<.02 for i,p in zip(peers,positions))
+            window.command_for(0,'record_play')
+            wait(lambda:not drums.master_paused and all(value(i,'state')==4 for i in peers))
+            assert drums.player.player is pipeline
+            assert drums.player.intro_progress() is None
+            assert value(1,'loop_pos')>positions[0],(positions,value(1,'loop_pos'))
+            window.command_for(0,'pause')
+            wait(lambda:drums.player.player is None and all(value(i,'state')==14 for i in peers))
+            window.command_for(0,'master:stop');pump(.2)
+            assert all(value(i,'state')==14 for i in peers)
+            # Master Start must also work when the visible Sync setting is Off.
+            drums.quantize.set_active(False)
+            window.command_for(0,'record_play')
+            wait(lambda:drums.player.player is not None)
+            assert drums.player.intro_progress() is not None
+            wait(lambda:all(value(i,'state')==4 for i in peers))
+            assert not drums.quantize.get_active()
+            # A paused peer stays paused across a global Pause/resume.
+            send(paused_peer,'/sl/0/set','mute_quantized',0.);send(paused_peer,'/sl/0/hit','pause_on')
+            wait(lambda:value(paused_peer,'state')==14)
+            window.command_for(0,'overdub')
+            wait(lambda:drums.master_paused and value(1,'state')==14)
+            window.command_for(0,'record_play')
+            wait(lambda:not drums.master_paused and value(1,'state')==4)
+            assert value(paused_peer,'state')==14
+            window.command_for(0,'record_play')
+            wait(lambda:drums.player.intro_progress() is not None)
+            window.command_for(0,'master:stop')
+            wait(lambda:drums.player.player is None and all(value(i,'state')==14 for i in peers))
+            pump(1.5)
+            assert drums.player.player is None and all(value(i,'state')==14 for i in peers)
+            window.command_for(0,'record_play')
+            wait(lambda:drums.player.player is not None and all(value(i,'state')==4 for i in peers))
+            pipeline=drums.player.player
+            window.command_for('drums','pause')
+            wait(lambda:drums.drums_paused)
+            pump(.15);position=drums.player.progress()[0];pump(.2)
+            assert abs(drums.player.progress()[0]-position)<.02
+            assert all(value(i,'state')==4 for i in peers)
+            window.command_for('drums','record_play')
+            wait(lambda:not drums.drums_paused)
+            assert drums.player.player is pipeline
+            window.command_for('drums','overdub')
+            wait(lambda:drums.player.player is None)
+            assert all(value(i,'state')==4 for i in peers)
+            window.command_for('drums','record_play')
+            wait(lambda:drums.player.player is not None)
+            assert all(value(i,'state')==4 for i in peers)
+            print('DRUM ABC PASS: Start, Stop and position-preserving Pause affect only drums',flush=True)
+            print('MASTER PASS: full intro, all loops, empty preserved, position pause/resume, idempotent Stop, Sync Off',flush=True)
+        if '--master' not in sys.argv and '--three' not in sys.argv:print(('DUAL ' if DUAL else 'QUAD ')+'PASS: repeated intro, drum/loop origins, different lengths, paused peer, selected Stop/Clear, isolated volume and DUB',flush=True)
     except Exception:
         for file in (root/'log').glob('*.log'):print(file.name,file.read_text()[-6000:])
         raise

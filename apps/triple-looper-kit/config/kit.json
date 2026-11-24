@@ -7,6 +7,18 @@
   "channels": 2,
   "ardour_track": "FX-Kit",
   "audio_source": "ardour",
-  "instances": 4,
-  "stop_drums": false
+  "instances": 3,
+  "stop_drums": false,
+  "looper_columns": 2,
+  "chocolate_contexts": [
+    "drums",
+    "mixer"
+  ],
+  "chocolate_bindings": {
+    "drums": {
+      "record_play": "drums:start",
+      "overdub": "drums:stop",
+      "pause": "drums:pause"
+    }
+  }
 }

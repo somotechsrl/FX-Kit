@@ -76,5 +76,71 @@
     "looper_socket": "triple-looper.sock",
     "drums_client": "TripleLooper_Drums",
     "window_title": "Quad Looper"
+  },
+  "guitarix-kit": {
+    "name": "Guitarix",
+    "source": "FX-Kit",
+    "icon": "icon.svg",
+    "editor_title": "Guitarix",
+    "editor_process": "guitarix",
+    "gui_state": "guitarix-gui.json",
+    "editor_unit": "guitarix-editor",
+    "engine_unit": "guitarix-kit",
+    "looper_socket": "guitarix-looper.sock",
+    "drums_client": "Guitarix_Drums",
+    "window_title": "Guitarix:",
+    "editor_minimum": [
+      848,
+      350
+    ],
+    "device_indicator": false,
+    "graph_backend": "native",
+    "editor_clients": [
+      "FXKit_Guitarix"
+    ],
+    "editor_command": [
+      "guitarix",
+      "-J",
+      "-D",
+      "-n",
+      "FXKit_Guitarix"
+    ],
+    "editor_settings": {
+      "guitarix/ui_rc": {
+        "system.mainwin_visible": 1,
+        "system.mainwin_x": 0,
+        "system.mainwin_y": 0,
+        "system.mainwin_height": 400,
+        "system.mainwin_rack_height": 400,
+        "system.order_rack_h": 1,
+        "system.show_presets": 0,
+        "system.show_toolbar": 0,
+        "system.show_rack": 1,
+        "system.show_tooltips": 1,
+        "system.preset_window_height": 120
+      }
+    },
+    "audio_editor": {
+      "inputs": [
+        "FXKit_Guitarix:in_0"
+      ],
+      "input_channels": [
+        "FXKit_Guitarix:in_0",
+        "FXKit_Guitarix:in_0"
+      ],
+      "outputs": [
+        "FXKit_Guitarix:out_0",
+        "FXKit_Guitarix:out_1"
+      ],
+      "fallback_outputs": [
+        [
+          "PipeWire:capture_FL"
+        ],
+        [
+          "PipeWire:capture_FR"
+        ]
+      ]
+    },
+    "editor_close_window": true
   }
 }

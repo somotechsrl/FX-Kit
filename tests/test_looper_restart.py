@@ -26,13 +26,31 @@ class RestartRequests(unittest.TestCase):
   self.hits=[];self.messages=[]
   self.kit.hit=self.hits.append
   self.kit.notify_drums=lambda action,token:self.messages.append((action,token))
+ def test_master_stop_is_idempotent_and_never_uses_restart(self):
+  sent=[];self.kit.send=lambda *args:sent.append(args)
+  self.kit.action('master-hold');self.kit.action('master-hold')
+  self.assertNotIn('trigger',self.hits)
+  self.assertFalse(self.messages)
+  self.assertEqual(self.kit.state,14)
+ def test_master_pause_resumes_position_and_preserves_already_paused_peer(self):
+  self.kit.send=lambda *args:None
+  self.kit.state=4
+  self.kit.action('master-pause');self.kit.action('master-resume')
+  self.assertEqual(self.hits,['pause_on','pause_off'])
+  self.assertEqual(self.kit.state,4)
+  self.hits.clear();self.kit.state=14
+  self.kit.action('master-pause');self.kit.action('master-resume')
+  self.assertNotIn('pause_off',self.hits)
+  self.assertNotIn('trigger',self.hits)
+  self.assertEqual(self.kit.state,14)
+
  def test_fade_closes_recording_then_stops_and_restores_volume(self):
   from stop_fade import StopFade
   self.kit.state=2;self.kit.quantized=lambda:False
   sent=[];self.kit.send=lambda *args:sent.append(args)
   self.kit.action('stop')
   self.assertEqual(self.hits,['record'])
-  self.assertEqual(self.messages[-1][0],'fade-stop')
+  self.assertEqual(self.messages,[])
   fade=self.kit.stop_fade
   self.assertIsNotNone(fade)
   with patch('stop_fade.time.monotonic',return_value=fade.started+fade.seconds/2):
@@ -59,11 +77,11 @@ class RestartRequests(unittest.TestCase):
   self.kit.action('stop')
   self.assertEqual(self.hits,['overdub','pause_on'])
   self.assertIsNone(self.kit.stop_fade)
-  self.assertEqual(self.messages[-1][1]['seconds'],0)
+  self.assertEqual(self.messages,[])
  def test_stop_with_empty_loop_still_fades_drums(self):
   self.kit.state=0;self.kit.length=0
   self.kit.action('stop')
-  self.assertEqual(self.messages[-1][0],'fade-stop')
+  self.assertEqual(self.messages,[])
   self.assertEqual(self.hits,[])
  def test_clear_fades_before_erasing_playing_recording_and_dub(self):
   for state,ending in ((4,[]),(2,['record']),(5,['overdub'])):

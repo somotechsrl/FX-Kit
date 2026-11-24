@@ -3,7 +3,7 @@ import json,os,signal,socket,subprocess,sys,time
 from pathlib import Path
 from app_resources import application_root,application_id,APPS
 from drums_config import RUNTIME,STATUS,LOOPER_SOCKET
-from multi_loop import Selection,instance,LooperPedals,mirrored_routes
+from multi_loop import Selection,instance,LooperPedals,mirrored_routes,send_command
 from jack_graph import JackGraph
 
 
@@ -16,10 +16,10 @@ def main():
     log=(root/'log/looper-group.log').open('a')
     transport=socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM)
     LOOPER_SOCKET.unlink(missing_ok=True);transport.bind(str(LOOPER_SOCKET));LOOPER_SOCKET.chmod(0o600);transport.setblocking(False)
-    selection=Selection(config['instances']);children=[];graph=None
+    selection=Selection(config['instances'],config.get('chocolate_contexts',()),config.get('chocolate_bindings'));children=[];graph=None
     def command(text):
         for number,action in selection.dispatch(text):
-            try:transport.sendto(action.encode(),str(RUNTIME/instance(config,number)['socket']))
+            try:send_command(transport,config,number,action)
             except OSError:pass
     def command_for(number,action):selection.selected=number;command(action)
     pedals=LooperPedals(selection,command,command_for,APPS[app]['name']+' Chocolate')
@@ -41,7 +41,7 @@ def main():
                     if time.time()-state.get('updated',0)>3:state['ready']=False
                 except (OSError,ValueError):state={'ready':False}
                 states.append(state)
-            status=dict(states[selection.selected-1],ready=all(s.get('ready') for s in states),selected=selection.selected,loops=states,engine_pid=[s.get('engine_pid') for s in states],updated=time.time())
+            status=dict(states[selection.selected-1 if isinstance(selection.selected,int) and selection.selected>0 else 0],ready=all(s.get('ready') for s in states),selected=selection.selected,loops=states,engine_pid=[s.get('engine_pid') for s in states],updated=time.time())
             tmp=STATUS.with_suffix('.tmp');tmp.write_text(json.dumps(status));tmp.replace(STATUS)
             try:
                 if graph is None:graph=JackGraph(APPS[app]['name'].replace(' ','')+'_LoopRoutes')

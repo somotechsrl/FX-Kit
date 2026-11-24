@@ -3,7 +3,8 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 
 SLUGS={'tsmega-kit':'tsmega','tonelib-kit':'tonelib','tlzoom-kit':'tlzoom',
-       'sonicmaster-kit':'sonicmaster','glzoom-kit':'glzoom','triple-looper-kit':'quad-looper'}
+       'sonicmaster-kit':'sonicmaster','glzoom-kit':'glzoom','triple-looper-kit':'quad-looper',
+       'guitarix-kit':'guitarix'}
 
 def is_native_looper_gui(path):
     return PurePosixPath(path).name in {

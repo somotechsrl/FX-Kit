@@ -40,7 +40,7 @@ def prepare(app):
     config['ardour_track']=ARDOUR_TRACK
     # Keep the existing kit ID and recordings when upgrading Triple to Quad.
     defaults=json.loads((source/'config/kit.json').read_text())
-    for key in ('instances','primary_client','instance_prefix','stop_drums'):
+    for key in ('instances','looper_columns','primary_client','instance_prefix','stop_drums','chocolate_contexts','chocolate_bindings'):
         if key in defaults:config[key]=defaults[key]
     if app=='tsmega-kit':config['audio_source']='tsmega'
     if app in ('tlzoom-kit','glzoom-kit','sonicmaster-kit'):
@@ -61,6 +61,7 @@ def check():
     programs=('sooperlooper','systemd-run','systemctl','jackdbus','jack_control','jack_lsp','zita-a2j','zita-j2a','Xephyr','openbox','xauth','xprop','xwininfo','xrandr','wmctrl','ffmpeg','a2jmidid')
     if 'glzoom-kit' in APPS:programs+=('wine',)
     if 'tlzoom-kit' in APPS:programs+=('ToneLib-Zoom',)
+    programs+=tuple(info['editor_command'][0] for info in APPS.values() if info.get('editor_command'))
     for program in programs:
         if not shutil.which(program):raise RuntimeError('Missing runtime: '+program)
     for plugin in ('appsrc','appsink','jackaudiosink','audioconvert','audioresample','vorbisdec','oggdemux'):
@@ -76,7 +77,7 @@ def check():
         legacy=BASE/'legacy/usr/share/tlzoom-kit/kit/vendor/ToneLib-Zoom'
         result=subprocess.run(['ldd',str(legacy)],env=legacy_env,capture_output=True,text=True)
         if result.returncode or 'not found' in result.stdout:raise RuntimeError('ToneLib Zoom unresolved libraries\n'+result.stdout)
-    binaries=[]
+    binaries=[Path(shutil.which(info['editor_command'][0])) for info in APPS.values() if info.get('editor_command')]
     for app in ('tsmega-kit','tonelib-kit'):
         if app in APPS:binaries.append(BASE/'apps'/app/'vendor/ToneLib-GFX')
     if 'sonicmaster-kit' in APPS:

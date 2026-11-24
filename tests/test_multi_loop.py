@@ -8,11 +8,44 @@ from multi_loop import Selection,instance,pedal_action,PedalGestures,mirrored_ro
 class MultiLoop(unittest.TestCase):
     def test_selection_cycles_without_transport(self):
         s=Selection(3)
-        for expected in (2,3,1,2):
+        for expected in (2,3,0,1,2):
             self.assertEqual(s.dispatch('next'),[]);self.assertEqual(s.selected,expected)
         self.assertEqual(s.dispatch('record_play'),[(2,'record_play')])
         self.assertEqual(s.dispatch('pause'),[(2,'pause')])
         self.assertEqual(s.dispatch('clear'),[(2,'clear')])
+    def test_master_selection_and_global_transport(self):
+        s=Selection(4);s.dispatch('select:0')
+        for pedal,action in (('record_play','start'),('overdub','pause'),('pause','stop')):
+            self.assertEqual(s.dispatch(pedal),[(0,'master:'+action)])
+        for action in ('undo','clear'):
+            self.assertEqual(s.dispatch(action),[])
+        for action in ('master-hold','master-pause','master-resume'):
+            self.assertEqual(s.dispatch(action),[(i,action) for i in range(1,5)])
+        s.dispatch('next');self.assertEqual(s.selected,1)
+        self.assertEqual(s.dispatch('pause'),[(1,'pause')])
+
+    def test_context_cycle_and_unassigned_actions_are_isolated(self):
+        s=Selection(4,('drums','mixer','editor'))
+        for expected in (2,3,4,'drums','mixer','editor',0,1):
+            s.dispatch('next');self.assertEqual(s.selected,expected)
+        for context in ('drums','mixer','editor'):
+            s.dispatch('select:'+context);self.assertEqual(s.selected,context)
+            for action in ('record','record_play','overdub','undo','pause','clear','save','{"action":"loop-volume","db":-6}'):
+                self.assertEqual(s.dispatch(action),[],(context,action))
+        s.dispatch('select:unknown');self.assertEqual(s.selected,'editor')
+        reply='{"action":"intro-ready","token":"request"}'
+        self.assertEqual(s.dispatch(reply),[(i,reply) for i in range(1,5)])
+
+    def test_drum_binding_only_controls_its_own_transport(self):
+        s=Selection(4,('drums','editor'),{'drums':{'record_play':'drums:start','overdub':'drums:stop','pause':'drums:pause'}})
+        s.dispatch('select:drums')
+        for pedal,action in (('record_play','start'),('overdub','stop'),('pause','pause')):
+            self.assertEqual(s.dispatch(pedal),[(0,'drums:'+action)])
+        for action in ('clear','undo'):
+            self.assertEqual(s.dispatch(action),[])
+        s.dispatch('select:editor');self.assertEqual(s.dispatch('pause'),[])
+        s.dispatch('select:0');self.assertEqual(s.dispatch('pause'),[(0,'master:stop')])
+
     def test_clock_reply_reaches_requesting_engine_even_after_selection(self):
         s=Selection(3);s.dispatch('next')
         reply='{"action":"intro-ready","token":"unique-request"}'
@@ -35,7 +68,7 @@ class MultiLoop(unittest.TestCase):
         self.assertEqual(p.feed(bytes([0xb0,83,127]),6),'next')
         self.assertIsNone(p.feed(bytes([0xb0,83,0]),6.1))
         s=Selection()
-        for expected in (2,3,4,1):s.dispatch('next');self.assertEqual(s.selected,expected)
+        for expected in (2,3,4,0,1):s.dispatch('next');self.assertEqual(s.selected,expected)
         command='{"action":"loop-volume","db":-6}'
         self.assertEqual(s.dispatch(command),[(1,command)])
         self.assertEqual(s.dispatch('overdub'),[(1,'overdub')])
@@ -50,6 +83,16 @@ class MultiLoop(unittest.TestCase):
         self.assertIsNone(p.feed(bytes([0xb0,81,127]),4))
         self.assertEqual(p.feed(bytes([0xb0,81,0]),5),'undo')
         self.assertEqual(Selection(2).dispatch('undo'),[(1,'undo')])
+
+    def test_transport_contexts_keep_short_action_when_held(self):
+        for cc,action in ((81,'overdub'),(82,'pause')):
+            p=PedalGestures()
+            self.assertIsNone(p.feed(bytes([0xb0,cc,127]),1,hold=False))
+            self.assertIsNone(p.poll(2))
+            self.assertEqual(p.feed(bytes([0xb0,cc,0]),3),action)
+            # The press keeps its gesture mode across a context change.
+            self.assertIsNone(p.feed(bytes([0xb0,cc,127]),4,hold=True))
+            self.assertEqual(p.feed(bytes([0xb0,cc,0]),5,hold=False),p.hold_action(cc))
 
     def test_dual_primary_routes_are_mirrored_without_feedback(self):
         config=dict(instances=2,jack_client='Original',osc_port=19951,primary_client=True,instance_prefix='kit')

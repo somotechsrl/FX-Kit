@@ -3,6 +3,7 @@ import math,json
 from gi.repository import Gtk
 from midimix_panel import db_text, meter_fraction
 from controls import LOOP_MIN_DB,loop_db
+from multi_loop import context_name
 
 
 class LooperCycle(Gtk.DrawingArea):
@@ -53,44 +54,62 @@ class LooperPanel(Gtk.Box):
     def __init__(self, number, command):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.get_style_context().add_class('compact-looper')
-        self.updating=False;self.dragging=False;self.command=command
-        header=Gtk.Box(spacing=6)
-        self.title=Gtk.Button(label=f'SooperLooper {number}') if number else Gtk.Label(label='SooperLooper',xalign=0)
-        if number:
-            self.title.get_style_context().add_class('looper-select')
-            self.title.get_child().set_width_chars(18)
-            self.title.set_tooltip_text(f'D: selezione ciclica · clicca per selezionare il loop {number}')
-            self.title.connect('clicked',lambda _:command(f'select:{number}'))
+        self.updating=False;self.dragging=False;self.command=command;self.is_master=number==0
+        header=Gtk.Box(spacing=6);self.header=header
+        self.title=Gtk.Button(label='Master Loop Control' if self.is_master else f'SooperLooper {number}')
+        self.title.get_style_context().add_class('looper-select')
+        self.title.get_child().set_width_chars(15)
+        self.title.set_tooltip_text('Chocolate D · seleziona questo contesto')
+        self.title.connect('clicked',lambda _:command(f'select:{number}'))
         self.info=Gtk.Label(label='In attesa',xalign=0)
-        self.info.set_width_chars(10)
-        self.undo=Gtk.Button(label='↶')
+        self.info.set_width_chars(9)
+        self.undo=Gtk.Button(label='B · ↶')
         self.undo.get_style_context().add_class('looper-undo')
         self.undo.set_tooltip_text('Annulla ultimo DUB · B lungo')
         self.undo.get_accessible().set_name('Annulla ultimo DUB')
         self.undo.connect('clicked',lambda _:command('undo'))
         header.pack_start(self.title,False,False,0)
         header.pack_start(self.info,True,True,0)
-        header.pack_start(self.undo,False,False,0)
+        if not self.is_master:header.pack_start(self.undo,False,False,0)
         self.pack_start(header,False,False,0)
         self.position=Gtk.ProgressBar(show_text=True)
         self.position.set_text('0.00 / 0.00 s')
-        timeline=Gtk.Box(spacing=8)
+        timeline=Gtk.Box(spacing=8);self.timeline=timeline
         self.cycle=LooperCycle();timeline.pack_start(self.cycle,False,False,0)
         readings=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=4)
         readings.pack_start(self.position,False,False,0)
         timeline.pack_start(readings,True,True,0)
         self.pack_start(timeline,False,False,0)
-        row=Gtk.FlowBox();row.set_selection_mode(Gtk.SelectionMode.NONE)
-        row.set_homogeneous(False);row.set_min_children_per_line(2);row.set_max_children_per_line(4)
+        row=Gtk.FlowBox();self.control_row=row;row.set_selection_mode(Gtk.SelectionMode.NONE)
+        row.set_homogeneous(True);row.set_min_children_per_line(2);row.set_max_children_per_line(2)
         row.set_column_spacing(4);row.set_row_spacing(4)
-        row.connect('size-allocate',self.layout_buttons)
         self.buttons={}
-        for label,action in (('REC/PLAY','record_play'),('DUB','overdub'),('Stop/Restart','pause'),('Clear','clear')):
-            button=Gtk.ToggleButton(label=label) if action=='overdub' else Gtk.Button(label=label)
-            button.get_style_context().add_class({'record_play':'looper-rec','overdub':'looper-dub','pause':'looper-transport','clear':'looper-clear'}[action])
+        actions=(('A · PLAY','record_play'),('B · Pause','overdub'),('C · Stop','pause'),('D · Switch','next')) if self.is_master else (('A · REC/PLAY','record_play'),('B · DUB/UNDO','overdub'),('C · Stop/Restart','pause'),('D · Switch','next'))
+        for label,action in actions:
+            button=Gtk.ToggleButton(label=label) if action=='overdub' and not self.is_master else Gtk.Button(label=label)
+            button.get_style_context().add_class({'record_play':'looper-rec','overdub':'looper-dub','pause':'looper-transport','clear':'looper-clear','next':'looper-select'}[action])
+            button.set_tooltip_text({'record_play':'Chocolate A · registra o chiude la registrazione',
+                                     'overdub':'Chocolate B breve: DUB · B lungo: Undo (anche con B · ↶)',
+                                     'pause':'Chocolate C breve · ferma o riavvia il loop',
+                                     'clear':'Chocolate C lungo (0,8 s) · cancella il loop selezionato',
+                                     'next':'Chocolate D · Switch / cambia contesto'}[action])
             button.connect('clicked',lambda _,a=action:command(a) if not self.updating else None)
+            if self.is_master:
+                button.set_tooltip_text({'record_play':'Chocolate A · avvia tutto o riprende dalla pausa',
+                                         'overdub':'Chocolate B · pausa / ripresa di batteria e tutti i loop',
+                                         'pause':'Chocolate C · ferma batteria e tutti i loop',
+                                         'next':'D · Switch / cambia contesto'}[action])
             row.add(button);self.buttons[action]=button
+        if not self.is_master:
+            clear=Gtk.Button(label='C · ×')
+            clear.get_style_context().add_class('looper-clear')
+            clear.set_tooltip_text('Chocolate C lungo (0,8 s) · cancella il loop selezionato')
+            clear.get_accessible().set_name('Cancella loop · C lungo')
+            clear.connect('clicked',lambda _:command('clear'))
+            self.buttons['clear']=clear
         self.pack_start(row,False,False,0)
+        if self.is_master:
+            self.update({});return
         meters=Gtk.Box(spacing=6,homogeneous=True)
         self.meters={}
         for key,label in (('in_peak_meter','IN'),('out_peak_meter','OUT')):
@@ -101,14 +120,14 @@ class LooperPanel(Gtk.Box):
             meters.pack_start(meter,True,True,0);self.meters[key]=(meter,label)
         readings.pack_start(meters,False,False,0)
         volume_row=Gtk.Box(spacing=6)
-        volume_row.pack_start(Gtk.Label(label='Vol',xalign=0),False,False,0)
+        volume_row.pack_start(clear,False,False,0)
         self.volume=Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL,LOOP_MIN_DB,0,.1)
         self.volume.set_draw_value(False);self.volume.set_hexpand(True)
         self.volume.get_accessible().set_name('Volume del loop in dB')
         self.volume.connect('value-changed',self.change_volume)
         self.volume.connect('button-press-event',self.volume_drag,True)
         self.volume.connect('button-release-event',self.volume_drag,False)
-        self.volume_value=Gtk.Label(label='—',xalign=1);self.volume_value.set_width_chars(10)
+        self.volume_value=Gtk.Label(label='—',xalign=1);self.volume_value.set_width_chars(8)
         volume_row.pack_start(self.volume,True,True,0)
         volume_row.pack_start(self.volume_value,False,False,0)
         readings.pack_start(volume_row,False,False,0)
@@ -124,11 +143,6 @@ class LooperPanel(Gtk.Box):
         self.volume_value.set_text('−∞ dB' if db<=LOOP_MIN_DB else f'{db:.2f} dB')
         self.command(json.dumps(dict(action='loop-volume',db=db)))
 
-    def layout_buttons(self,flow,allocation):
-        needed=sum(button.get_preferred_width()[0] for button in self.buttons.values())+12
-        columns=4 if allocation.width>=needed else 2
-        if flow.get_max_children_per_line()!=columns:flow.set_max_children_per_line(columns)
-
     def update(self,state):
         ready=bool(state.get('ready'))
         names={0:'Vuoto',1:'Attesa REC',2:'REC',3:'REC',4:'Play',5:'DUB',14:'Stop'}
@@ -140,7 +154,9 @@ class LooperPanel(Gtk.Box):
         self.position.set_text(f'{position:.2f} / {length:.2f} s')
         self.cycle.update(self.position.get_fraction(),state.get('state',-1),ready)
         for action,button in self.buttons.items():
-            button.set_sensitive(ready and (action!='overdub' or length>0 or state.get('state') in (2,3,5)))
+            enabled=(action=='next' or ready) if self.is_master else (action=='next' or ready and (action!='overdub' or length>0 or state.get('state') in (2,3,5)))
+            button.set_sensitive(enabled)
+        if self.is_master:return
         style=self.buttons['record_play'].get_style_context()
         style.add_class('recording') if ready and state.get('state') in (2,3) else style.remove_class('recording')
         self.updating=True
@@ -163,13 +179,13 @@ class LooperPanel(Gtk.Box):
 
 
 class LooperBank(Gtk.Box):
-    """The same responsive two-column looper bank in every performance kit."""
-    def __init__(self,count,command_for):
+    """Shared responsive looper bank with an explicit column limit."""
+    def __init__(self,count,command_for,columns=2):
         super().__init__(orientation=Gtk.Orientation.VERTICAL,spacing=3)
         from section_style import ModuleFrame
         self.count=count;self.panels=[];self.widgets=[]
-        self.selected=Gtk.Label(xalign=0);self.pack_start(self.selected,False,False,0)
-        sequence=' → '.join(str(i) for i in range(1,count+1))
+        self.command_for=command_for;self.context_frames={};self.context_selected=1
+        self.selected=Gtk.Label(xalign=0);self.selected.set_no_show_all(True)
         guide=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=2)
         guide.get_style_context().add_class('looper-guide')
         captions=Gtk.FlowBox();captions.set_selection_mode(Gtk.SelectionMode.NONE)
@@ -178,37 +194,73 @@ class LooperBank(Gtk.Box):
         self.guide_captions={}
         for text,kind in (('A · REC/PLAY','rec'),('B · DUB','dub'),('B lungo · Undo','undo'),
                           ('C · Stop/Restart','transport'),('C lungo · Clear','clear'),
-                          (f'D · seleziona {sequence}','select')):
-            label=Gtk.Label(label=text,xalign=0)
+                          ('D · Change Context','select')):
+            label=Gtk.Button(label=text) if kind=='select' else Gtk.Label(label=text,xalign=0)
+            if kind=='select':label.connect('clicked',lambda _:self.change_context())
             label.get_style_context().add_class('looper-caption');label.get_style_context().add_class('looper-'+kind)
             captions.add(label);self.guide_captions[kind]=label
         guide.pack_start(captions,False,False,0)
-        label=Gtk.Label(label='B/C brevi al rilascio · lunghi: 0,8 s. Sync On: intro, poi ripartenza comune dei Play. DUB libero; Undo annulla l’ultimo DUB.',xalign=0)
+        label=Gtk.Label(label='Loop: B breve DUB, lungo Undo · C breve Stop/Restart, lungo Clear (0,8 s). Master: A Play, B Pause, C Stop · Batteria: A Start, B Stop, C Pause · D cambia contesto. MIDImix ed Effetto: tasti da definire.',xalign=0)
         label.set_line_wrap(True);label.set_selectable(True);guide.pack_start(label,False,False,0)
-        self.pack_start(guide,False,False,0)
+        self.master_panel=LooperPanel(0,lambda action:self.change_context() if action=='next' else command_for(0,action))
+        self.master=ModuleFrame('', 'looper', self.master_panel)
+        self.master.title.set_no_show_all(True);self.master.title.hide()
+        self.master.get_style_context().add_class('master-loop')
+        self.master_title=self.master_panel.title
+        self.master_buttons=self.master_panel.buttons
+        self.context_button=self.master_buttons['next']
         group=Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         group.get_style_context().add_class('looper-bank')
         self.pack_start(group,False,False,0)
         self.flow=Gtk.FlowBox();self.flow.set_selection_mode(Gtk.SelectionMode.NONE)
-        self.flow.set_homogeneous(True);self.flow.set_min_children_per_line(1);self.flow.set_max_children_per_line(2)
+        self.flow.set_homogeneous(True);self.flow.set_min_children_per_line(1);self.flow.set_max_children_per_line(columns)
         self.flow.set_column_spacing(6);self.flow.set_row_spacing(6)
         self.flow.get_style_context().add_class('looper-grid')
         group.pack_start(self.flow,False,False,0)
+        self.flow.add(self.master)
         for number in range(1,count+1):
-            panel=LooperPanel(number,lambda action,n=number:command_for(n,action))
+            panel=LooperPanel(number,lambda action,n=number:self.change_context() if action=='next' else command_for(n,action))
             frame=ModuleFrame('','looper',panel)
             frame.get_style_context().add_class(f'looper-instance-{number}')
             frame.title.set_no_show_all(True);frame.title.hide()
             self.flow.add(frame);self.widgets.append(panel);self.panels.append((frame,panel.title,panel.info))
+        self.part_heights=[]
+        for part in ('header','timeline','control_row'):
+            group=Gtk.SizeGroup(mode=Gtk.SizeGroupMode.VERTICAL)
+            for panel in [self.master_panel,*self.widgets]:group.add_widget(getattr(panel,part))
+            self.part_heights.append(group)
+        self.pack_start(guide,False,False,0)
         self.render_selection(1)
 
+    def attach_contexts(self,frames):
+        self.context_frames=dict(frames)
+        for context,frame in self.context_frames.items():
+            frame.bind_context(context,lambda key:self.command_for(key,'select:'+key))
+        sequence=' → '.join(context_name(c) for c in [0,*range(1,self.count+1),*frames])
+        self.context_button.set_tooltip_text('Chocolate D · '+sequence)
+        self.guide_captions['select'].set_tooltip_text(sequence)
+        self.render_selection(self.context_selected)
+
+    def change_context(self):
+        self.command_for(self.context_selected,'next')
+
     def render_selection(self,selected):
-        self.selected.set_markup(f'<b>Chocolate → SooperLooper {selected} / {self.count}</b>')
+        from section_style import highlight_context
+        self.context_selected=selected
+        self.selected.set_text('Chocolate → '+context_name(selected))
+        highlight_context(self.master,selected==0)
+        self.master_title.set_label(('▶ ' if selected==0 else '')+'Master Loop Control')
+        for context,frame in self.context_frames.items():highlight_context(frame,selected==context)
         for number,(frame,title,_) in enumerate(self.panels,1):
             title.set_label(f'{"▶ " if number==selected else ""}SooperLooper {number}')
-            style=frame.get_style_context()
-            style.add_class('looper-selected') if number==selected else style.remove_class('looper-selected')
+            highlight_context(frame,number==selected)
 
-    def update(self,states,selected):
+    def update_master(self,state):self.master_panel.update(state)
+
+    def update(self,states,selected,master=None):
+        if master is None:
+            source=next((s for s in states if s.get('state')==4),states[0] if states else {})
+            master=dict(source,ready=bool(states) and all(s.get('ready') for s in states))
+        self.update_master(master)
         for index,panel in enumerate(self.widgets):panel.update(states[index] if index<len(states) else {})
         self.render_selection(selected)

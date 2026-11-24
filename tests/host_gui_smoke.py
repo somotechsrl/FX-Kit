@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 
 BASE = Path(__file__).resolve().parents[1]
 
@@ -52,16 +53,25 @@ def child(app, directory):
                 Gtk.main_iteration_do(False)
             assert window.ready, 'Nested displays did not start'
             assert window.editor_pane.alive()
-            assert len(window.looper_bank.widgets)==2
+            assert len(window.looper_bank.widgets)==3
             assert window.looper_bank.widgets[0].__class__ is window.looper_bank.widgets[1].__class__
             assert window.window.get_title() == kit_gui.INFO['name']
             assert not window.window.get_title().endswith('-kit')
             assert all(item.get_label() != 'Check' for item in descendants(window.window)
                        if isinstance(item, Gtk.Button))
-            for width, height in ((1506, 920), (900, 700)):
+            for width, height in ((1506, 920), (1100, 800), (900, 700)):
                 window.window.resize(width, height)
-                for _ in range(30):
-                    Gtk.main_iteration_do(False)
+                deadline=time.monotonic()+1.
+                while time.monotonic()<deadline:
+                    while Gtk.events_pending() and time.monotonic()<deadline:Gtk.main_iteration_do(False)
+                    time.sleep(.01)
+                positions=[frame.translate_coordinates(window.window,0,0)
+                           for frame,_,_ in window.looper_bank.panels]
+                if width>=1100:
+                    assert len({y for x,y in positions})==1,positions
+                    assert [x for x,y in positions]==sorted({x for x,y in positions}),positions
+                assert all(x+frame.get_allocated_width()<=window.window.get_allocated_width()
+                           for (x,y),(frame,_,_) in zip(positions,window.looper_bank.panels)),positions
             print(f'{app}: {window.window.get_title()}, no Check button, editor viewport ready', flush=True)
         finally:
             window.close()
@@ -92,7 +102,7 @@ def main():
             subprocess.run(['xvfb-run', '-a', '-s', '-screen 0 1920x1080x24',
                             '/usr/bin/python3', str(Path(__file__).resolve()), app, directory],
                            env=env, check=True, timeout=45)
-    print('All five GTK windows verified without hardware.')
+    print('All editor kit windows verified without hardware.')
 
 
 if __name__ == '__main__':

@@ -34,10 +34,12 @@ with tempfile.TemporaryDirectory() as directory:
             assert window.window.get_size().width<=width,(width,window.window.get_size())
             window.command('next');pump()
             assert window.drums.grid.get_allocated_width()<=window.drums.get_allocated_width(),(width,window.drums.grid.get_allocated_width(),window.drums.get_allocated_width())
+            assert not hasattr(window.drums,'record_button')
+            assert window.drums.play_button.get_label()=='A · Start'
             heights=[control.get_allocated_height() for _,control,*_ in window.drums.fields if control is not window.drums.status]
             assert max(heights)<=30,heights
             assert len(set(heights))==1,heights
-            assert all(button.get_allocated_height()==heights[0] for button in (window.drums.record_button,window.drums.play_button,window.drums.stop_button))
+            assert all(button.get_allocated_height()==heights[0] for button in (window.drums.play_button,))
             before=window.drums.status.get_allocation()
             window.drums.status.set_text('Errore dettagliato ' * 100);pump()
             after=window.drums.status.get_allocation()
@@ -46,7 +48,7 @@ with tempfile.TemporaryDirectory() as directory:
             for frame,title,info in window.panels:
                 assert frame.get_allocation().width<=width
                 assert title.get_allocation().height>0
-            a,b,c,d=[frame.translate_coordinates(window.body,0,0) for frame,_,_ in window.panels]
+            a,b,c,d=[frame.translate_coordinates(window.body,0,0) for frame in [window.looper_bank.master,*[f for f,_,_ in window.panels]]]
             if width>700:assert a[1]==b[1] and c[1]==d[1] and a[0]<b[0] and a[1]<c[1],(a,b,c,d)
             else:assert a[0]==b[0]==c[0]==d[0] and a[1]<b[1]<c[1]<d[1],(a,b,c,d)
             print('Quad Looper layout:',width,'OK',flush=True)
@@ -64,6 +66,7 @@ with tempfile.TemporaryDirectory() as directory:
             assert panel.cycle.fraction==.25 and panel.cycle.state==4
             assert panel.position.get_text()=='2.00 / 8.00 s'
             for action,button in panel.buttons.items():
+                if action=='next':continue
                 button.clicked()
                 assert receiver.recv(4096).decode()==action
                 assert window.selection.selected==2
@@ -78,8 +81,17 @@ with tempfile.TemporaryDirectory() as directory:
             assert message==dict(action='loop-volume',db=-12.)
             assert panel.volume_value.get_text()=='-12.00 dB'
             assert panel.meters['out_peak_meter'][0].get_style_context().has_class('clip')
-            assert [b.get_label() for b in panel.buttons.values()]==['REC/PLAY','DUB','Stop/Restart','Clear']
+            assert [b.get_label() for b in panel.buttons.values()]==['A · REC/PLAY','B · DUB/UNDO','C · Stop/Restart','D · Switch','C · ×']
         finally:receiver.close()
+        for context,frame in window.looper_bank.context_frames.items():
+            window.command('select:'+context);pump()
+            assert frame.get_style_context().has_class('looper-selected'),context
+            assert not window.looper_bank.master.get_style_context().has_class('looper-selected')
+            assert all(not f.get_style_context().has_class('looper-selected') for f,_,_ in window.panels)
+        window.command('select:0');pump()
+        assert set(window.looper_bank.master_buttons)=={'record_play','overdub','pause','next'}
+        assert window.looper_bank.master.get_style_context().has_class('looper-selected')
+        assert all(not frame.get_style_context().has_class('looper-selected') for frame,_,_ in window.panels)
         for kind,action in (('rec','record_play'),('dub','overdub'),('transport','pause'),('clear','clear')):
             button=window.compact_panels[0].buttons[action]
             caption=window.looper_bank.guide_captions[kind]
@@ -92,6 +104,22 @@ with tempfile.TemporaryDirectory() as directory:
         from types import SimpleNamespace
         from unittest.mock import patch
         drums=window.drums
+        from unittest.mock import Mock
+        from gi.repository import Gst
+        pipeline=Mock()
+        with patch.object(drums,'send_engine') as send, patch.object(drums,'refresh_sync'), patch.object(drums,'play') as play, patch.object(drums,'stop') as stop:
+            drums.player.player=pipeline
+            drums.drums_transport('pause')
+            assert drums.drums_paused
+            pipeline.set_state.assert_called_with(Gst.State.PAUSED)
+            drums.drums_transport('start')
+            assert not drums.drums_paused
+            pipeline.set_state.assert_called_with(Gst.State.PLAYING)
+            play.assert_not_called()
+            assert all(call.args==('select:drums',) for call in send.call_args_list)
+            drums.drums_transport('stop');stop.assert_called_once()
+            drums.player.player=None
+            drums.drums_transport('start');play.assert_called_once_with(local=True)
         transport=drums.commands;pipeline=object();drums.player.player=pipeline
         replies=[]
         try:
@@ -108,6 +136,38 @@ with tempfile.TemporaryDirectory() as directory:
                 assert drums.quantize.get_sensitive()
         finally:
             drums.commands=transport;drums.player.player=None
-        assert window.drums.sync.ports==[20010,20011,20012,20013]
+        assert window.drums.sync.ports==[20010,20011,20012]
         print('Shared sync targets:',window.drums.sync.client,flush=True)
+        # The editor kits share the same bank with four columns instead of two.
+        from looper_panel import LooperBank
+        editor=Gtk.Window();scroll=Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.NEVER,Gtk.PolicyType.AUTOMATIC)
+        bank=LooperBank(3,lambda *args:None,columns=4)
+        scroll.add(bank);editor.add(scroll);editor.show_all()
+        try:
+            for width in (1100,390):
+                editor.resize(width,600);pump();pump()
+                states=[dict(ready=True,state=5,loop_seconds=300.,loop_pos=100.,
+                             in_peak_meter=.5,out_peak_meter=1.1,wet=.5)]*4
+                bank.update(states,4);pump()
+                cards=[bank.master,*[frame for frame,_,_ in bank.panels]]
+                positions=[frame.translate_coordinates(bank,0,0) for frame in cards]
+                if width==1100:assert len({y for x,y in positions})==1,positions
+                else:assert len({x for x,y in positions})==1,positions
+                assert editor.get_size().width==width,editor.get_size()
+                assert all(x+frame.get_allocated_width()<=width
+                           for (x,y),frame in zip(positions,cards))
+                legend=bank.guide_captions['select'].get_parent().get_parent().get_parent()
+                assert legend.translate_coordinates(bank,0,0)[1]>max(y+frame.get_allocated_height() for (x,y),frame in zip(positions,cards))
+                heights=[button.get_allocated_height() for button in bank.master_buttons.values()]
+                assert len(set(heights))==1 and min(heights)<=32,heights
+                widths=[button.get_allocated_width() for button in bank.master_buttons.values()]
+                assert abs(widths[0]-widths[1])<=1,widths
+                assert bank.master_buttons['record_play'].get_sensitive()
+                assert bank.master_buttons['overdub'].get_sensitive()
+                assert bank.master_buttons['pause'].get_sensitive()
+                assert bank.master_panel.cycle.fraction==100./300.
+                if width==1100:assert len({frame.get_allocated_height() for frame in cards})==1
+                print('Four-column shared bank:',width,'OK',flush=True)
+        finally:editor.destroy()
     finally:window.window.destroy();pump()

@@ -3,7 +3,7 @@ import json, os, signal, socket, subprocess, sys, time
 from pathlib import Path
 from app_resources import application_root, app_icon, APPS, application_id
 from drums_config import RUNTIME, STATUS, LOOPER_SOCKET
-from multi_loop import Selection, instance, LooperPedals
+from multi_loop import Selection, instance, LooperPedals, send_command
 from tonelib_inputs import tonelib_inputs, input_routes, load_controls, save_controls
 from jack_graph import JackGraph
 
@@ -44,7 +44,7 @@ class Window:
         from looper_panel import LooperBank
         from window_layout import content_geometry
         self.Gtk=Gtk;self.GLib=GLib;self.closed=False
-        self.count=CONFIG['instances'];self.selection=Selection(self.count);self.children=[];self.graph=None;self.seq=None;self.source=None;self.scan=0
+        self.count=CONFIG['instances'];self.selection=Selection(self.count,CONFIG.get('chocolate_contexts',()),CONFIG.get('chocolate_bindings'));self.children=[];self.graph=None;self.seq=None;self.source=None;self.scan=0
         self.pedals=LooperPedals(self.selection,self.command,self.command_for,'Quad Looper Chocolate')
         self.run_workers=workers;self.ready=False
         RUNTIME.mkdir(parents=True,exist_ok=True)
@@ -70,11 +70,14 @@ class Window:
         self.body=box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=4);box.set_border_width(6);outer.add(box)
         self.drums=DrumsBar(responsive=True)
         self.drums.player.save()
-        box.pack_start(ModuleFrame('Batteria · Sync condiviso','drums',self.drums),False,False,0)
+        self.drums_frame=ModuleFrame('Batteria · Sync condiviso','drums',self.drums)
+        box.pack_start(self.drums_frame,False,False,0)
         from midimix_panel import MidimixPanel
         self.midimix=MidimixPanel(responsive=True)
-        box.pack_start(ModuleFrame('Ingressi Ardour · MIDImix','mixer',self.midimix),False,False,0)
-        self.looper_bank=LooperBank(self.count,self.command_for)
+        self.mixer_frame=ModuleFrame('Ingressi Ardour · MIDImix','mixer',self.midimix)
+        box.pack_start(self.mixer_frame,False,False,0)
+        self.looper_bank=LooperBank(self.count,self.command_for,columns=CONFIG['looper_columns'])
+        self.looper_bank.attach_contexts({'drums':self.drums_frame,'mixer':self.mixer_frame})
         box.pack_start(self.looper_bank,False,False,0)
         self.selected=self.looper_bank.selected;self.looper_grid=self.looper_bank.flow
         self.panels=self.looper_bank.panels;self.compact_panels=self.looper_bank.widgets
@@ -102,7 +105,7 @@ class Window:
     def command(self,text):
         try:
             for number,action in self.selection.dispatch(text):
-                self.control.sendto(action.encode(),str(RUNTIME/instance(CONFIG,number)['socket']))
+                send_command(self.control,CONFIG,number,action)
         except (OSError,ValueError) as exc:self.drums.status.set_text(str(exc))
         self.render_selection()
 
@@ -123,6 +126,7 @@ class Window:
             except (OSError,ValueError):state={'ready':False}
             states.append(state)
             self.compact_panels[number-1].update(state)
+        self.looper_bank.update_master(self.drums.transport_state(states))
         self.ready=all(s.get('ready') for s in states)
         tmp=STATUS.with_suffix('.tmp');tmp.write_text(json.dumps(dict(ready=all(s['ready'] for s in states),engine_pid=[s.get('engine_pid') for s in states],selected=self.selection.selected)));tmp.replace(STATUS)
         (RUNTIME/'triple-looper-gui.json').write_text(json.dumps(dict(ready=True,pid=os.getpid())))

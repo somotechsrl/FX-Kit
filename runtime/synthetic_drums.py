@@ -182,6 +182,7 @@ class SyntheticDrums:
         """Prepare off the GTK thread; invoke completed(error) on its main loop."""
         from gi.repository import GLib
         self.stop()
+        self.clock_resuming=False
         self.record_intro=record
         self.realign_on_start=realign
         self._intro_lead=round(.2*RATE) if record or realign else 0

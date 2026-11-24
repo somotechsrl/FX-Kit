@@ -2,7 +2,7 @@
 set -euo pipefail
 app=${1:-folder}
 [[ $app != quad-looper-kit ]] || app=triple-looper-kit
-case "$app" in folder|self-test|tsmega-kit|tonelib-kit|tlzoom-kit|sonicmaster-kit|triple-looper-kit|glzoom-kit) ;; *) echo 'Applicazione FX-Kit sconosciuta' >&2; exit 2;; esac
+case "$app" in folder|self-test|tsmega-kit|tonelib-kit|tlzoom-kit|sonicmaster-kit|triple-looper-kit|guitarix-kit|glzoom-kit) ;; *) echo 'Applicazione FX-Kit sconosciuta' >&2; exit 2;; esac
 base=${FX_KIT_BASE:-/usr/lib/fx-kit}
 engine_run=${FX_KIT_ENGINE_RUN:-/run/fx-kit}
 launcher=${FX_KIT_LAUNCHER:-/usr/bin/fx-kit}
@@ -38,7 +38,7 @@ fi
 case "$app" in
     tsmega-kit|tonelib-kit|sonicmaster-kit)
         if [[ -d /dev/snd ]]; then args+=(--mount type=bind,src=/dev/snd,dst=/dev/snd --device-cgroup-rule "c 116:* rwm"); fi;;
-    tlzoom-kit|glzoom-kit|triple-looper-kit)
+    tlzoom-kit|glzoom-kit|guitarix-kit|triple-looper-kit)
         if [[ -c /dev/snd/seq ]]; then args+=(--device /dev/snd/seq); fi;;
 esac
 args+=(-e "HOME=$HOME" -e "USER=${USER:-localuser}" -e "XDG_RUNTIME_DIR=$runtime" -e "DISPLAY=${DISPLAY:-:0}" -e "DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-unix:path=$runtime/bus}")
@@ -50,7 +50,7 @@ for variable in XDG_CONFIG_HOME XDG_DATA_HOME XDG_CURRENT_DESKTOP GTK_THEME; do
 done
 image=$(cat "$base/image-name")
 args+=(--label "org.fx-kit.bundle=$image")
-case "$app" in tsmega-kit|tonelib-kit|tlzoom-kit|glzoom-kit|sonicmaster-kit|triple-looper-kit)
+case "$app" in tsmega-kit|tonelib-kit|tlzoom-kit|glzoom-kit|sonicmaster-kit|guitarix-kit|triple-looper-kit)
     if ! "${docker[@]}" "${args[@]}" "$image" jack-probe; then
         server="fx-kit-jack-$uid"
         if "${docker[@]}" container inspect "$server" >/dev/null 2>&1; then
@@ -78,7 +78,7 @@ if [[ $app == folder ]]; then
         if [[ -f $request ]]; then
             read -r next < "$request" || next=
             rm -f "$request"
-            case "$next" in tsmega-kit|tonelib-kit|tlzoom-kit|sonicmaster-kit|triple-looper-kit|glzoom-kit)
+            case "$next" in tsmega-kit|tonelib-kit|tlzoom-kit|sonicmaster-kit|triple-looper-kit|guitarix-kit|glzoom-kit)
                 "$launcher" "$next" &
                 ;;
             esac

@@ -7,8 +7,21 @@
   "channels": 2,
   "ardour_track": "FX-Kit",
   "audio_source": "pocket",
-  "instances": 2,
+  "instances": 3,
   "primary_client": true,
   "instance_prefix": "sonicmaster-kit",
-  "stop_drums": false
+  "stop_drums": false,
+  "looper_columns": 4,
+  "chocolate_contexts": [
+    "drums",
+    "mixer",
+    "editor"
+  ],
+  "chocolate_bindings": {
+    "drums": {
+      "record_play": "drums:start",
+      "overdub": "drums:stop",
+      "pause": "drums:pause"
+    }
+  }
 }

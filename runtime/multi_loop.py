@@ -2,6 +2,10 @@
 import json,time
 
 ACTIONS=('record_play','overdub','pause','next')
+CONTEXT_NAMES={'drums':'Batteria','mixer':'MIDImix','editor':'Effetto'}
+
+def context_name(context):
+    return CONTEXT_NAMES.get(context, 'Master Loop Control' if context==0 else f'Loop {context}')
 
 
 def instance(config, number):
@@ -13,29 +17,51 @@ def instance(config, number):
                 status=f'{config.get("instance_prefix","triple-looper")}-{number}.status.json')
 
 
+def send_command(transport,config,number,action):
+    """Master commands go to the drum coordinator; loop commands to their engine."""
+    from drums_config import RUNTIME,DRUMS_SOCKET
+    payload=json.dumps(dict(action=action)).encode() if number==0 else action.encode()
+    destination=DRUMS_SOCKET if number==0 else RUNTIME/instance(config,number)['socket']
+    transport.sendto(payload,str(destination))
+
+
 def pedal_action(raw):
     if len(raw)==3 and raw[0]&0xf0==0xb0 and 80<=raw[1]<=83 and raw[2]>0:
         return ACTIONS[raw[1]-80]
 
 
 class Selection:
-    def __init__(self,count=4):self.count=count;self.selected=1
+    def __init__(self,count=4,contexts=(),bindings=None):
+        self.count=count;self.selected=1
+        self.bindings={0:{'record_play':'master:start','overdub':'master:pause','pause':'master:stop'},**(bindings or {})}
+        self.contexts=tuple(range(count+1))+tuple(contexts)
+        if len(set(self.contexts))!=len(self.contexts) or any(c not in CONTEXT_NAMES for c in contexts):
+            raise ValueError('Contesti Chocolate non validi')
     def dispatch(self,text):
         if text=='next':
-            self.selected=self.selected%self.count+1
+            self.selected=self.contexts[(self.contexts.index(self.selected)+1)%len(self.contexts)]
             return []
         if text.startswith('select:'):
-            number=int(text.partition(':')[2])
-            if 1<=number<=self.count:self.selected=number
+            value=text.partition(':')[2]
+            number=int(value) if value.isdigit() else value
+            if number in self.contexts:self.selected=number
             return []
+        if text in ('drums:toggle','drums:start','drums:stop','drums:pause'):return [(0,text)]
+        if text.startswith('master:'):
+            return [(0,text)] if text in ('master:start','master:stop','master:pause','master:toggle') else []
+        if text in ('master-hold','master-pause','master-resume'):
+            return [(i,text) for i in range(1,self.count+1)]
+        if self.selected in self.bindings and text in ('record','record_play','overdub','pause','undo','clear','save'):
+            action=self.bindings[self.selected].get(text)
+            return [(0,action)] if action else []
         if text.startswith('{'):
             data=json.loads(text)
-            if data.get('action')=='loop-volume':return [(self.selected,text)]
+            if data.get('action')=='loop-volume':return [(self.selected,text)] if isinstance(self.selected,int) and self.selected>0 else []
             if data.get('token'):
                 # Tokens are unique to the requesting Kit; others ignore them.
                 return [(i,text) for i in range(1,self.count+1)]
         if text in ('record','record_play','overdub','undo','pause','clear','save'):
-            return [(self.selected,text)]
+            return [(self.selected,text)] if isinstance(self.selected,int) and self.selected>0 else []
         return []
 
 
@@ -43,25 +69,25 @@ class PedalGestures:
     """B/C use release for short actions and one hold action without a false tap."""
     def __init__(self,hold_seconds=.8):
         self.hold_seconds=hold_seconds;self.reset()
-    def reset(self):self.pressed={};self.fired=set();self.last_cc=None
-    def feed(self,raw,now=None):
+    def reset(self):self.pressed={};self.fired=set();self.last_cc=None;self.holds={}
+    def feed(self,raw,now=None,hold=True):
         now=time.monotonic() if now is None else now
         if len(raw)!=3 or raw[0]&0xf0!=0xb0 or not 80<=raw[1]<=83:return None
         cc=raw[1];self.last_cc=cc
         if cc not in (81,82):return pedal_action(raw)
         if raw[2]>0:
-            if cc not in self.pressed:self.pressed[cc]=now;self.fired.discard(cc)
+            if cc not in self.pressed:self.pressed[cc]=now;self.holds[cc]=hold;self.fired.discard(cc)
             return None
         if cc not in self.pressed:return None
         started=self.pressed.pop(cc)
-        action=None if cc in self.fired else self.hold_action(cc) if now-started>=self.hold_seconds else ACTIONS[cc-80]
-        self.fired.discard(cc);return action
+        action=None if cc in self.fired else self.hold_action(cc) if self.holds.pop(cc,True) and now-started>=self.hold_seconds else ACTIONS[cc-80]
+        self.fired.discard(cc);self.holds.pop(cc,None);return action
     @staticmethod
     def hold_action(cc):return 'undo' if cc==81 else 'clear'
     def poll(self,now=None):
         now=time.monotonic() if now is None else now
         for cc,started in self.pressed.items():
-            if cc not in self.fired and now-started>=self.hold_seconds:
+            if self.holds.get(cc,True) and cc not in self.fired and now-started>=self.hold_seconds:
                 self.fired.add(cc);self.last_cc=cc;return self.hold_action(cc)
 
 
@@ -84,7 +110,7 @@ class LooperPedals:
             if origin!=self.source:continue
             if len(raw)==3 and raw[0]&0xf0==0xb0 and raw[1] in (81,82) and raw[2]>0 and raw[1] not in self.gestures.pressed:
                 self.targets[raw[1]]=self.selection.selected
-            action=self.gestures.feed(raw)
+            action=self.gestures.feed(raw,hold=isinstance(self.selection.selected,int) and self.selection.selected>0)
             if action:self.command_for(self.targets[self.gestures.last_cc],action) if action in ('overdub','undo','pause','clear') else self.command(action)
         action=self.gestures.poll()
         if action:self.command_for(self.targets[self.gestures.last_cc],action)

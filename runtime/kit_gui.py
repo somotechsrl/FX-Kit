@@ -111,7 +111,7 @@ class Container(GfxHeader):
   style.load_from_data(b'headerbar {background:#202225;color:#f7f7f7;} headerbar .title, headerbar button {color:#f7f7f7;} headerbar button.tsma-bank {background:#30383b;font-weight:bold;} headerbar .tsma-bank {padding:6px 10px; border-radius:4px; margin:0; font-weight:bold;} headerbar .tsma-bank.effect-on {background:#21633e;} headerbar button.tsma-bank.effect-off {background:#44484b;color:#d0d0d0;} window.tsma-shell decoration {border:3px solid #52606d; border-radius:8px;}')
   Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(),style,Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
   self.window.move(self.geometry['x'],self.geometry['y'])
-  self.editor_pane=NativePane('editor',INFO['editor_process'],INFO['window_title'],(848,300),ROOT,RUNTIME,self.log)
+  self.editor_pane=NativePane('editor',INFO['editor_process'],INFO['window_title'],tuple(INFO.get('editor_minimum',(848,300))),ROOT,RUNTIME,self.log)
   self.editor_pane.set_visual(visual)
   self.area=self.editor_pane
   editor_content=self.editor_pane
@@ -130,7 +130,7 @@ class Container(GfxHeader):
    self.menu_guard.connect('scroll-event',lambda *_:True)
    overlay.add_overlay(self.menu_guard);editor_content=overlay
   self.editor_frame=ModuleFrame(INFO['editor_title'],'editor',editor_content)
-  self.looper_bank=LooperBank(CONFIG.get('instances',2),self.looper_command)
+  self.looper_bank=LooperBank(CONFIG['instances'],self.looper_command,columns=CONFIG['looper_columns'])
   self.looper_frame=self.looper_bank
   self.scroller=Gtk.ScrolledWindow()
   self.scroller.set_policy(Gtk.PolicyType.AUTOMATIC,Gtk.PolicyType.AUTOMATIC)
@@ -138,16 +138,18 @@ class Container(GfxHeader):
   body=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=6)
   for side in ('top','bottom','start','end'):getattr(body,'set_margin_'+side)(6)
   from drums_bar import DrumsBar
-  self.drums_bar=DrumsBar();self.drums_frame=ModuleFrame('Batteria','drums',self.drums_bar)
+  self.drums_bar=DrumsBar(responsive=True);self.drums_frame=ModuleFrame('Batteria','drums',self.drums_bar)
   body.pack_start(self.drums_frame,False,False,0)
-  self.midimix_panel=MidimixPanel();self.mixer_frame=ModuleFrame('MIDImix','mixer',self.midimix_panel)
+  self.midimix_panel=MidimixPanel(responsive=True);self.mixer_frame=ModuleFrame('MIDImix','mixer',self.midimix_panel)
   body.pack_start(self.mixer_frame,False,False,0)
   body.pack_start(self.scroller,True,True,0)
+  self.looper_bank.attach_contexts({'drums':self.drums_frame,'mixer':self.mixer_frame,'editor':self.editor_frame})
   body.pack_start(self.looper_frame,False,False,0);self.window.add(body)
   self.window.connect('delete-event',self.close)
   self.window.connect('configure-event',self.remember_geometry)
   self.window.connect('destroy',lambda *_:Gtk.main_quit())
   self.window.show_all()
+  if not INFO.get('device_indicator',True):self.bank_display.hide()
   GLib.idle_add(self.start)
   GLib.timeout_add(100,self.tick)
  def looper_command(self,number,action):
@@ -156,7 +158,7 @@ class Container(GfxHeader):
  def reload_midimix(self):
   import importlib,midimix_panel
   self.midimix_panel.close()
-  self.midimix_panel=importlib.reload(midimix_panel).MidimixPanel()
+  self.midimix_panel=importlib.reload(midimix_panel).MidimixPanel(responsive=True)
   self.mixer_frame.set_content(self.midimix_panel);self.mixer_frame.show_all()
   return False
  def update_bank(self):
@@ -169,6 +171,7 @@ class Container(GfxHeader):
   if chocolate:style.add_class('effect-on')
   else:style.remove_class('effect-on')
   self.device_status={'chocolate_connected':chocolate}
+  if not INFO.get('device_indicator',True):return
   if self.bank_monitor is not None:
    self.update_gfx_bank();return
   if APP in ('glzoom-kit','tlzoom-kit'):
@@ -215,7 +218,7 @@ class Container(GfxHeader):
    status=json.loads(STATUS.read_text())
    if time.time()-status.get('updated',0)>3:status['ready']=False
   except (OSError,ValueError):status={}
-  self.looper_bank.update(status.get('loops',[]),status.get('selected',1))
+  self.looper_bank.update(status.get('loops',[]),status.get('selected',1),self.drums_bar.transport_state(status.get('loops',[])))
   if self.ready:
    if not self.editor_pane.alive():
     self.close();self.window.destroy();return False
@@ -233,6 +236,11 @@ class Container(GfxHeader):
   self.closed=True;STATE.unlink(missing_ok=True)
   if self.ready:
    # Close gracefully while X is still alive so application settings can save.
+   if INFO.get('editor_close_window') and self.editor_pane.window_id:
+    call(['wmctrl','-ic',self.editor_pane.window_id],env=self.editor_pane.env)
+    from units import active
+    deadline=time.monotonic()+4
+    while active(INFO['editor_unit']) and time.monotonic()<deadline:time.sleep(.05)
    subprocess.run(['systemctl','--user','stop',INFO['editor_unit']+'.service',INFO['engine_unit']+'.service'],timeout=20)
    subprocess.run(['systemctl','--user','stop',*[APP.removesuffix('-kit')+suffix+'.service' for suffix in ('-device','-pedals','-graph')]],timeout=15,stderr=subprocess.DEVNULL)
   self.editor_pane.close()

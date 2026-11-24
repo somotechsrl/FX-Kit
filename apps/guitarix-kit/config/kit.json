@@ -1,0 +1,27 @@
+{
+  "sample_rate": 48000,
+  "buffer_size": 256,
+  "jack_client": "Guitarix_Looper",
+  "osc_port": 20030,
+  "loop_seconds": 300,
+  "channels": 2,
+  "ardour_track": "FX-Kit",
+  "audio_source": "ardour",
+  "instances": 3,
+  "primary_client": true,
+  "instance_prefix": "guitarix-kit",
+  "stop_drums": false,
+  "looper_columns": 4,
+  "chocolate_contexts": [
+    "drums",
+    "mixer",
+    "editor"
+  ],
+  "chocolate_bindings": {
+    "drums": {
+      "record_play": "drums:start",
+      "overdub": "drums:stop",
+      "pause": "drums:pause"
+    }
+  }
+}

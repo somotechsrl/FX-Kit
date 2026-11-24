@@ -1,0 +1,1013 @@
+{
+  "rilevamento": "22/11/2026 23:34 CET",
+  "sessione_salvata": "18/11/2026 20:49",
+  "ports": {
+    "system:capture_1": {
+      "output": true,
+      "connections": [
+        "PipeWire:capture_FL",
+        "ardour:physical_audio_input_monitor_enable"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "system:capture_2": {
+      "output": true,
+      "connections": [
+        "PipeWire:capture_FR",
+        "ardour:physical_audio_input_monitor_enable"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "system:playback_1": {
+      "output": false,
+      "connections": [
+        "PipeWire:playback_FL",
+        "ardour:Click/audio_out 1"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "system:playback_2": {
+      "output": false,
+      "connections": [
+        "PipeWire:playback_FR",
+        "ardour:Click/audio_out 2"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "PipeWire:playback_FL": {
+      "output": true,
+      "connections": [
+        "system:playback_1",
+        "ardour:FR Pipewire/audio_in 1"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "PipeWire:playback_FR": {
+      "output": true,
+      "connections": [
+        "system:playback_2",
+        "ardour:FR Pipewire/audio_in 2"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "PipeWire:playback_0": {
+      "output": true,
+      "connections": [],
+      "type": "8 bit raw midi"
+    },
+    "PipeWire:capture_FL": {
+      "output": false,
+      "connections": [
+        "system:capture_1",
+        "ardour:Pipewire/audio_out 1"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "PipeWire:capture_FR": {
+      "output": false,
+      "connections": [
+        "system:capture_2",
+        "ardour:Pipewire/audio_out 2"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "PipeWire:capture_0": {
+      "output": false,
+      "connections": [],
+      "type": "8 bit raw midi"
+    },
+    "a2j:Midi Through (capture): Midi Through Port-0": {
+      "output": true,
+      "connections": [
+        "ardour:physical_midi_input_monitor_enable"
+      ],
+      "type": "8 bit raw midi"
+    },
+    "a2j:Midi Through (playback): Midi Through Port-0": {
+      "output": false,
+      "connections": [],
+      "type": "8 bit raw midi"
+    },
+    "a2j:ZOOM G Series (capture): ZOOM G Series MIDI 1": {
+      "output": true,
+      "connections": [
+        "ardour:physical_midi_input_monitor_enable"
+      ],
+      "type": "8 bit raw midi"
+    },
+    "a2j:ZOOM G Series (playback): ZOOM G Series MIDI 1": {
+      "output": false,
+      "connections": [],
+      "type": "8 bit raw midi"
+    },
+    "a2j:Pocket Master (capture): Pocket Master MIDI 1": {
+      "output": true,
+      "connections": [
+        "ardour:physical_midi_input_monitor_enable"
+      ],
+      "type": "8 bit raw midi"
+    },
+    "a2j:Pocket Master (playback): Pocket Master MIDI 1": {
+      "output": false,
+      "connections": [],
+      "type": "8 bit raw midi"
+    },
+    "a2j:SINCO (capture): SINCO MIDI 1": {
+      "output": true,
+      "connections": [
+        "ardour:physical_midi_input_monitor_enable"
+      ],
+      "type": "8 bit raw midi"
+    },
+    "a2j:SINCO (playback): SINCO MIDI 1": {
+      "output": false,
+      "connections": [],
+      "type": "8 bit raw midi"
+    },
+    "a2j:MIDI Mix (capture): MIDI Mix MIDI 1": {
+      "output": true,
+      "connections": [
+        "ardour:physical_midi_input_monitor_enable",
+        "ardour:MIDI Control In"
+      ],
+      "type": "8 bit raw midi"
+    },
+    "a2j:MIDI Mix (playback): MIDI Mix MIDI 1": {
+      "output": false,
+      "connections": [
+        "ardour:MIDI Control Out"
+      ],
+      "type": "8 bit raw midi"
+    },
+    "a2j:UMC404HD 192k (capture): UMC404HD 192k MIDI 1": {
+      "output": true,
+      "connections": [
+        "ardour:physical_midi_input_monitor_enable"
+      ],
+      "type": "8 bit raw midi"
+    },
+    "a2j:UMC404HD 192k (playback): UMC404HD 192k MIDI 1": {
+      "output": false,
+      "connections": [],
+      "type": "8 bit raw midi"
+    },
+    "ardour:physical_audio_input_monitor_enable": {
+      "output": false,
+      "connections": [
+        "system:capture_1",
+        "system:capture_2",
+        "U192k_in:capture_2",
+        "U192k_in:capture_3",
+        "U192k_in:capture_4",
+        "U192k_in:capture_1",
+        "A100_in:capture_2",
+        "A100_in:capture_1"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:physical_midi_input_monitor_enable": {
+      "output": false,
+      "connections": [
+        "a2j:Midi Through (capture): Midi Through Port-0",
+        "a2j:ZOOM G Series (capture): ZOOM G Series MIDI 1",
+        "a2j:Pocket Master (capture): Pocket Master MIDI 1",
+        "a2j:SINCO (capture): SINCO MIDI 1",
+        "a2j:MIDI Mix (capture): MIDI Mix MIDI 1",
+        "a2j:UMC404HD 192k (capture): UMC404HD 192k MIDI 1"
+      ],
+      "type": "8 bit raw midi"
+    },
+    "A100_out:playback_1": {
+      "output": false,
+      "connections": [
+        "ardour:TO A100 Mixer/audio_out 1"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "A100_in:capture_1": {
+      "output": true,
+      "connections": [
+        "ardour:FR A100 Mixer/audio_in 1",
+        "ardour:physical_audio_input_monitor_enable"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "A100_out:playback_2": {
+      "output": false,
+      "connections": [
+        "ardour:TO A100 Mixer/audio_out 2"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "A100_in:capture_2": {
+      "output": true,
+      "connections": [
+        "ardour:FR A100 Mixer/audio_in 2",
+        "ardour:physical_audio_input_monitor_enable"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:MTC in": {
+      "output": false,
+      "connections": [],
+      "type": "8 bit raw midi"
+    },
+    "hdmi_spkr:playback_1": {
+      "output": false,
+      "connections": [
+        "ardour:HDMI Spkr/audio_out 1"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:LTC in": {
+      "output": false,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "hdmi_spkr:playback_2": {
+      "output": false,
+      "connections": [
+        "ardour:HDMI Spkr/audio_out 2"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:MIDI Clock in": {
+      "output": false,
+      "connections": [],
+      "type": "8 bit raw midi"
+    },
+    "hdmi_head:playback_1": {
+      "output": false,
+      "connections": [
+        "ardour:HDMI Head/audio_out 1"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "hdmi_head:playback_2": {
+      "output": false,
+      "connections": [
+        "ardour:HDMI Head/audio_out 2"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "U192k_in:capture_1": {
+      "output": true,
+      "connections": [
+        "ardour:UMC#1 Microphone/audio_in 1",
+        "ardour:UMC#1 Microphone/audio_in 2",
+        "ardour:physical_audio_input_monitor_enable"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "U192k_in:capture_2": {
+      "output": true,
+      "connections": [
+        "ardour:UMC#2/audio_in 1",
+        "ardour:physical_audio_input_monitor_enable",
+        "ardour:UMC#2/audio_in 2"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "U192k_in:capture_3": {
+      "output": true,
+      "connections": [
+        "ardour:UMC#3/audio_in 2",
+        "ardour:physical_audio_input_monitor_enable",
+        "ardour:UMC#3/audio_in 1"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "U192k_in:capture_4": {
+      "output": true,
+      "connections": [
+        "ardour:UMC #4/audio_in 1",
+        "ardour:physical_audio_input_monitor_enable",
+        "ardour:UMC #4/audio_in 2"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:LTC-Out": {
+      "output": true,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:Click/audio_out 1": {
+      "output": true,
+      "connections": [
+        "system:playback_1"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:Click/audio_out 2": {
+      "output": true,
+      "connections": [
+        "system:playback_2"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:MMC in": {
+      "output": false,
+      "connections": [],
+      "type": "8 bit raw midi"
+    },
+    "ardour:MMC out": {
+      "output": true,
+      "connections": [],
+      "type": "8 bit raw midi"
+    },
+    "ardour:Scene in": {
+      "output": false,
+      "connections": [],
+      "type": "8 bit raw midi"
+    },
+    "ardour:Scene out": {
+      "output": true,
+      "connections": [],
+      "type": "8 bit raw midi"
+    },
+    "ardour:x-virtual-keyboard": {
+      "output": true,
+      "connections": [],
+      "type": "8 bit raw midi"
+    },
+    "ardour:MTC out": {
+      "output": true,
+      "connections": [],
+      "type": "8 bit raw midi"
+    },
+    "ardour:MIDI Clock out": {
+      "output": true,
+      "connections": [],
+      "type": "8 bit raw midi"
+    },
+    "ardour:Cue Control in": {
+      "output": false,
+      "connections": [],
+      "type": "8 bit raw midi"
+    },
+    "ardour:Monitor/audio_in 1": {
+      "output": false,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:Monitor/audio_in 2": {
+      "output": false,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:Monitor/audio_out 1": {
+      "output": true,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:Monitor/audio_out 2": {
+      "output": true,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:UMC #4/audio_in 1": {
+      "output": false,
+      "connections": [
+        "U192k_in:capture_4"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:UMC #4/audio_in 2": {
+      "output": false,
+      "connections": [
+        "U192k_in:capture_4"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:UMC #4/midi_in 1": {
+      "output": false,
+      "connections": [],
+      "type": "8 bit raw midi"
+    },
+    "ardour:UMC #4/audio_out 1": {
+      "output": true,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:UMC #4/audio_out 2": {
+      "output": true,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:UMC #4/midi_out 1": {
+      "output": true,
+      "connections": [],
+      "type": "8 bit raw midi"
+    },
+    "ardour:UMC#2/audio_in 1": {
+      "output": false,
+      "connections": [
+        "U192k_in:capture_2"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:UMC#2/audio_in 2": {
+      "output": false,
+      "connections": [
+        "U192k_in:capture_2"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:UMC#2/midi_in 1": {
+      "output": false,
+      "connections": [],
+      "type": "8 bit raw midi"
+    },
+    "ardour:UMC#2/audio_out 1": {
+      "output": true,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:UMC#2/audio_out 2": {
+      "output": true,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:UMC#2/midi_out 1": {
+      "output": true,
+      "connections": [],
+      "type": "8 bit raw midi"
+    },
+    "ardour:UMC#3/audio_in 1": {
+      "output": false,
+      "connections": [
+        "U192k_in:capture_3"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:UMC#3/audio_in 2": {
+      "output": false,
+      "connections": [
+        "U192k_in:capture_3"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:UMC#3/midi_in 1": {
+      "output": false,
+      "connections": [],
+      "type": "8 bit raw midi"
+    },
+    "ardour:UMC#3/audio_out 1": {
+      "output": true,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:UMC#3/audio_out 2": {
+      "output": true,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:UMC#3/midi_out 1": {
+      "output": true,
+      "connections": [],
+      "type": "8 bit raw midi"
+    },
+    "ardour:UMC#1 Microphone/audio_in 1": {
+      "output": false,
+      "connections": [
+        "U192k_in:capture_1"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:UMC#1 Microphone/audio_in 2": {
+      "output": false,
+      "connections": [
+        "U192k_in:capture_1"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:UMC#1 Microphone/midi_in 1": {
+      "output": false,
+      "connections": [],
+      "type": "8 bit raw midi"
+    },
+    "ardour:UMC#1 Microphone/audio_out 1": {
+      "output": true,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:UMC#1 Microphone/audio_out 2": {
+      "output": true,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:UMC#1 Microphone/midi_out 1": {
+      "output": true,
+      "connections": [],
+      "type": "8 bit raw midi"
+    },
+    "ardour:FR A100 Mixer/audio_in 1": {
+      "output": false,
+      "connections": [
+        "A100_in:capture_1"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:FR A100 Mixer/audio_in 2": {
+      "output": false,
+      "connections": [
+        "A100_in:capture_2"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:FR A100 Mixer/midi_in 1": {
+      "output": false,
+      "connections": [],
+      "type": "8 bit raw midi"
+    },
+    "ardour:FR A100 Mixer/audio_out 1": {
+      "output": true,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:FR A100 Mixer/audio_out 2": {
+      "output": true,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:FR A100 Mixer/midi_out 1": {
+      "output": true,
+      "connections": [],
+      "type": "8 bit raw midi"
+    },
+    "ardour:TO A100 Mixer/audio_in 1": {
+      "output": false,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:TO A100 Mixer/audio_in 2": {
+      "output": false,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:TO A100 Mixer/audio_out 1": {
+      "output": true,
+      "connections": [
+        "A100_out:playback_1"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:TO A100 Mixer/audio_out 2": {
+      "output": true,
+      "connections": [
+        "A100_out:playback_2"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:Pipewire/audio_in 1": {
+      "output": false,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:Pipewire/audio_out 1": {
+      "output": true,
+      "connections": [
+        "PipeWire:capture_FL"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:Pipewire/audio_out 2": {
+      "output": true,
+      "connections": [
+        "PipeWire:capture_FR"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:FR Pipewire/audio_in 1": {
+      "output": false,
+      "connections": [
+        "PipeWire:playback_FL"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:FR Pipewire/audio_in 2": {
+      "output": false,
+      "connections": [
+        "PipeWire:playback_FR"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:FR Pipewire/midi_in 1": {
+      "output": false,
+      "connections": [],
+      "type": "8 bit raw midi"
+    },
+    "ardour:FR Pipewire/audio_out 1": {
+      "output": true,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:FR Pipewire/audio_out 2": {
+      "output": true,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:FR Pipewire/midi_out 1": {
+      "output": true,
+      "connections": [],
+      "type": "8 bit raw midi"
+    },
+    "ardour:HDMI Spkr/audio_in 1": {
+      "output": false,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:HDMI Spkr/audio_out 1": {
+      "output": true,
+      "connections": [
+        "hdmi_spkr:playback_1"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:HDMI Spkr/audio_out 2": {
+      "output": true,
+      "connections": [
+        "hdmi_spkr:playback_2"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:HDMI Head/audio_in 1": {
+      "output": false,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:HDMI Head/audio_out 1": {
+      "output": true,
+      "connections": [
+        "hdmi_head:playback_1"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:HDMI Head/audio_out 2": {
+      "output": true,
+      "connections": [
+        "hdmi_head:playback_2"
+      ],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:Jamulus OUT/audio_in 1": {
+      "output": false,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:Jamulus OUT/audio_in 2": {
+      "output": false,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:Jamulus OUT/midi_in 1": {
+      "output": false,
+      "connections": [],
+      "type": "8 bit raw midi"
+    },
+    "ardour:Jamulus OUT/audio_out 1": {
+      "output": true,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:Jamulus OUT/audio_out 2": {
+      "output": true,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:Jamulus OUT/midi_out 1": {
+      "output": true,
+      "connections": [],
+      "type": "8 bit raw midi"
+    },
+    "ardour:Jamulus IN/audio_in 1": {
+      "output": false,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:Jamulus IN/audio_out 1": {
+      "output": true,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:Jamulus IN/audio_out 2": {
+      "output": true,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:TO JackTrip/audio_in 1": {
+      "output": false,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:TO JackTrip/audio_out 1": {
+      "output": true,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:TO JackTrip/audio_out 2": {
+      "output": true,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:FR Jacktrip/audio_in 1": {
+      "output": false,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:FR Jacktrip/audio_in 2": {
+      "output": false,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:FR Jacktrip/midi_in 1": {
+      "output": false,
+      "connections": [],
+      "type": "8 bit raw midi"
+    },
+    "ardour:FR Jacktrip/audio_out 1": {
+      "output": true,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:FR Jacktrip/audio_out 2": {
+      "output": true,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:FR Jacktrip/midi_out 1": {
+      "output": true,
+      "connections": [],
+      "type": "8 bit raw midi"
+    },
+    "ardour:Carla IN/audio_in 1": {
+      "output": false,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:Carla IN/audio_out 1": {
+      "output": true,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:Carla IN/audio_out 2": {
+      "output": true,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:Carla OUT/audio_in 1": {
+      "output": false,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:Carla OUT/audio_in 2": {
+      "output": false,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:Carla OUT/midi_in 1": {
+      "output": false,
+      "connections": [],
+      "type": "8 bit raw midi"
+    },
+    "ardour:Carla OUT/audio_out 1": {
+      "output": true,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:Carla OUT/audio_out 2": {
+      "output": true,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:Carla OUT/midi_out 1": {
+      "output": true,
+      "connections": [],
+      "type": "8 bit raw midi"
+    },
+    "ardour:FX-Kit/audio_in 1": {
+      "output": false,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:FX-Kit/audio_in 2": {
+      "output": false,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:FX-Kit/midi_in 1": {
+      "output": false,
+      "connections": [],
+      "type": "8 bit raw midi"
+    },
+    "ardour:FX-Kit/audio_out 1": {
+      "output": true,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:FX-Kit/audio_out 2": {
+      "output": true,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:FX-Kit/midi_out 1": {
+      "output": true,
+      "connections": [],
+      "type": "8 bit raw midi"
+    },
+    "ardour:MIDI Control In": {
+      "output": false,
+      "connections": [
+        "a2j:MIDI Mix (capture): MIDI Mix MIDI 1"
+      ],
+      "type": "8 bit raw midi"
+    },
+    "ardour:MIDI Control Out": {
+      "output": true,
+      "connections": [
+        "a2j:MIDI Mix (playback): MIDI Mix MIDI 1"
+      ],
+      "type": "8 bit raw midi"
+    },
+    "ardour:auditioner/audio_out 1": {
+      "output": true,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    },
+    "ardour:auditioner/audio_out 2": {
+      "output": true,
+      "connections": [],
+      "type": "32 bit float mono audio"
+    }
+  },
+  "edges": [
+    [
+      "A100_in:capture_1",
+      "ardour:FR A100 Mixer/audio_in 1"
+    ],
+    [
+      "A100_in:capture_1",
+      "ardour:physical_audio_input_monitor_enable"
+    ],
+    [
+      "A100_in:capture_2",
+      "ardour:FR A100 Mixer/audio_in 2"
+    ],
+    [
+      "A100_in:capture_2",
+      "ardour:physical_audio_input_monitor_enable"
+    ],
+    [
+      "PipeWire:playback_FL",
+      "ardour:FR Pipewire/audio_in 1"
+    ],
+    [
+      "PipeWire:playback_FL",
+      "system:playback_1"
+    ],
+    [
+      "PipeWire:playback_FR",
+      "ardour:FR Pipewire/audio_in 2"
+    ],
+    [
+      "PipeWire:playback_FR",
+      "system:playback_2"
+    ],
+    [
+      "U192k_in:capture_1",
+      "ardour:UMC#1 Microphone/audio_in 1"
+    ],
+    [
+      "U192k_in:capture_1",
+      "ardour:UMC#1 Microphone/audio_in 2"
+    ],
+    [
+      "U192k_in:capture_1",
+      "ardour:physical_audio_input_monitor_enable"
+    ],
+    [
+      "U192k_in:capture_2",
+      "ardour:UMC#2/audio_in 1"
+    ],
+    [
+      "U192k_in:capture_2",
+      "ardour:UMC#2/audio_in 2"
+    ],
+    [
+      "U192k_in:capture_2",
+      "ardour:physical_audio_input_monitor_enable"
+    ],
+    [
+      "U192k_in:capture_3",
+      "ardour:UMC#3/audio_in 1"
+    ],
+    [
+      "U192k_in:capture_3",
+      "ardour:UMC#3/audio_in 2"
+    ],
+    [
+      "U192k_in:capture_3",
+      "ardour:physical_audio_input_monitor_enable"
+    ],
+    [
+      "U192k_in:capture_4",
+      "ardour:UMC #4/audio_in 1"
+    ],
+    [
+      "U192k_in:capture_4",
+      "ardour:UMC #4/audio_in 2"
+    ],
+    [
+      "U192k_in:capture_4",
+      "ardour:physical_audio_input_monitor_enable"
+    ],
+    [
+      "a2j:MIDI Mix (capture): MIDI Mix MIDI 1",
+      "ardour:MIDI Control In"
+    ],
+    [
+      "a2j:MIDI Mix (capture): MIDI Mix MIDI 1",
+      "ardour:physical_midi_input_monitor_enable"
+    ],
+    [
+      "a2j:Midi Through (capture): Midi Through Port-0",
+      "ardour:physical_midi_input_monitor_enable"
+    ],
+    [
+      "a2j:Pocket Master (capture): Pocket Master MIDI 1",
+      "ardour:physical_midi_input_monitor_enable"
+    ],
+    [
+      "a2j:SINCO (capture): SINCO MIDI 1",
+      "ardour:physical_midi_input_monitor_enable"
+    ],
+    [
+      "a2j:UMC404HD 192k (capture): UMC404HD 192k MIDI 1",
+      "ardour:physical_midi_input_monitor_enable"
+    ],
+    [
+      "a2j:ZOOM G Series (capture): ZOOM G Series MIDI 1",
+      "ardour:physical_midi_input_monitor_enable"
+    ],
+    [
+      "ardour:Click/audio_out 1",
+      "system:playback_1"
+    ],
+    [
+      "ardour:Click/audio_out 2",
+      "system:playback_2"
+    ],
+    [
+      "ardour:HDMI Head/audio_out 1",
+      "hdmi_head:playback_1"
+    ],
+    [
+      "ardour:HDMI Head/audio_out 2",
+      "hdmi_head:playback_2"
+    ],
+    [
+      "ardour:HDMI Spkr/audio_out 1",
+      "hdmi_spkr:playback_1"
+    ],
+    [
+      "ardour:HDMI Spkr/audio_out 2",
+      "hdmi_spkr:playback_2"
+    ],
+    [
+      "ardour:MIDI Control Out",
+      "a2j:MIDI Mix (playback): MIDI Mix MIDI 1"
+    ],
+    [
+      "ardour:Pipewire/audio_out 1",
+      "PipeWire:capture_FL"
+    ],
+    [
+      "ardour:Pipewire/audio_out 2",
+      "PipeWire:capture_FR"
+    ],
+    [
+      "ardour:TO A100 Mixer/audio_out 1",
+      "A100_out:playback_1"
+    ],
+    [
+      "ardour:TO A100 Mixer/audio_out 2",
+      "A100_out:playback_2"
+    ],
+    [
+      "system:capture_1",
+      "PipeWire:capture_FL"
+    ],
+    [
+      "system:capture_1",
+      "ardour:physical_audio_input_monitor_enable"
+    ],
+    [
+      "system:capture_2",
+      "PipeWire:capture_FR"
+    ],
+    [
+      "system:capture_2",
+      "ardour:physical_audio_input_monitor_enable"
+    ]
+  ]
+}

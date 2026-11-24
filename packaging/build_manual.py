@@ -63,12 +63,12 @@ def header(canvas,doc):
     canvas.setFont('BodyBold',9);canvas.setFillColor(colors.white);canvas.drawString(18*mm,h-9*mm,'FX-Kit  /  Manuale d’uso')
     canvas.setFont('Body',8);canvas.drawRightString(w-18*mm,h-9*mm,'Pacchetti autonomi offline')
     canvas.setStrokeColor(colors.HexColor('#cfdcdf'));canvas.line(18*mm,15*mm,w-18*mm,15*mm)
-    canvas.setFillColor(GRAY);canvas.setFont('Body',7);canvas.drawString(18*mm,10*mm,f'FX-Kit {VERSION} · Italiano · 22 novembre 2026')
+    canvas.setFillColor(GRAY);canvas.setFont('Body',7);canvas.drawString(18*mm,10*mm,f'FX-Kit {VERSION} · Italiano · 24 novembre 2026')
     canvas.drawRightString(w-18*mm,10*mm,str(doc.page));canvas.restoreState()
 
-story.extend([Spacer(1,16*mm),p('SUONA. REGISTRA. SOVRAPPONI.','eyebrow'),p('FX-Kit','title'),p('Una guida pratica ai sei kit audio, ai looper condivisi e ai collegamenti con la tua DAW.','sub'),Spacer(1,8*mm)])
-diagram([('INGRESSO','Strumento / sorgente'),('EFFETTI','Se previsti dal kit'),('LOOPER','2 oppure 4 indipendenti'),('USCITA','DAW / ascolto')],'La batteria si aggiunge dopo i looper: non viene registrata insieme allo strumento.')
-table(['KIT','INTERFACCIA','LOOPER'],[(info['name'],info['editor_title'] or 'Solo looper + batteria','4 · griglia 2×2' if app=='triple-looper-kit' else '2 · affiancati') for app,info in APPS.items()],[38*mm,94*mm,42*mm])
+story.extend([Spacer(1,16*mm),p('SUONA. REGISTRA. SOVRAPPONI.','eyebrow'),p('FX-Kit','title'),p('Una guida pratica ai kit audio, ai looper condivisi e ai collegamenti con la tua DAW.','sub'),Spacer(1,8*mm)])
+diagram([('INGRESSO','Strumento / sorgente'),('EFFETTI','Se previsti dal kit'),('LOOPER','4 indipendenti'),('USCITA','DAW / ascolto')],'La batteria si aggiunge dopo i looper: non viene registrata insieme allo strumento.')
+table(['KIT','INTERFACCIA','LOOPER'],[(info['name'],info['editor_title'] or 'Solo looper + batteria','4 · griglia 2×2' if app=='triple-looper-kit' else '4 · affiancati') for app,info in APPS.items()],[38*mm,94*mm,42*mm])
 box('La stessa esperienza in tutte le app','REC/PLAY, DUB libero, Undo del DUB, Stop/Restart, Clear, volume e anello di avanzamento sono componenti condivisi. Chocolate mantiene gli stessi quattro comandi fisici.')
 body('Questa guida descrive il funzionamento corrente. I pacchetti autonomi comprendono il proprio runtime e si installano senza scaricare editor o immagini container. Ardour o un’altra DAW restano applicazioni del computer.')
 
@@ -92,16 +92,17 @@ if image.exists():
     from PIL import Image as PILImage
     with PILImage.open(image) as im:iw,ih=im.size
     story.extend([Image(str(image),width=WIDTH,height=WIDTH*ih/iw),Spacer(1,5)])
-body('<b>In alto:</b> batteria, Sync e ingressi/MIDImix. <b>Sopra il riquadro:</b> il micro-manuale Chocolate. <b>Nel riquadro:</b> i pannelli dei looper; il selezionato ha una freccia e un bordo evidenziato.')
+body('<b>In alto:</b> batteria, Sync e ingressi/MIDImix. <b>Primo riquadro:</b> Master Loop Control (contesto 0). <b>Sotto i loop:</b> la legenda Chocolate. <b>Nel riquadro:</b> i pannelli dei looper; il selezionato ha una freccia e un bordo evidenziato.')
 body('Ogni pannello mostra stato, posizione/durata, anello del ciclo, livelli IN/OUT e volume del singolo loop in dB. Il pulsante ↶ annulla l’ultimo DUB. In Quad la griglia è 2×2; su finestre strette si dispone in una colonna.')
 
 section(3,'Chocolate: quattro tasti','Le pressioni brevi di B e C vengono eseguite al rilascio. La pressione lunga dura circa 0,8 secondi e invia soltanto l’azione lunga.')
-rows=[('A','#60323b','REC/PLAY','Avvia una registrazione oppure chiude quella in corso. Con Sync On prepara l’intro e parte sul primo beat; con Sync Off registra liberamente.'),('B','#5a4725','Breve: DUB · lungo: Undo','DUB sovrappone subito, anche fuori battuta, senza intro né reset degli altri loop. Un secondo B breve chiude il DUB. B lungo annulla l’ultima sovrapposizione, anche ancora attiva.'),('C','#23524b','Breve: Stop/Restart · lungo: Clear','Stop ferma il loop selezionato; con Sync On ferma anche la batteria. Gli altri loop continuano. Restart riavvia il selezionato con intro e ripartenza dei Play. Clear cancella soltanto il selezionato.'),('D','#35434e','Seleziona il loop','Scorre 1 → 2 negli altri kit, oppure 1 → 2 → 3 → 4 in Quad. Cambiare selezione non cancella gli altri loop.')]
+rows=[('A','#60323b','REC/PLAY','Avvia una registrazione oppure chiude quella in corso. Con Sync On prepara l’intro e parte sul primo beat; con Sync Off registra liberamente.'),('B','#5a4725','Breve: DUB · lungo: Undo','DUB sovrappone subito, anche fuori battuta, senza intro né reset degli altri loop. Un secondo B breve chiude il DUB. B lungo annulla l’ultima sovrapposizione, anche ancora attiva.'),('C','#23524b','Breve: Stop/Restart · lungo: Clear','Stop ferma soltanto il loop selezionato. Restart riparte solo su quel loop, senza riavviare batteria o intro. Clear cancella soltanto il selezionato; tutto il resto continua.'),('D','#35434e','Seleziona il loop','Scorre Master (0), loop 1–3, Batteria, MIDImix ed Effetto dove presente; evidenzia sempre il contesto selezionato. Cambiare selezione non cancella gli altri loop.')]
 for key,color,title,description in rows:
     cell=Paragraph(key,styles['white'])
     item=Table([[cell,p('<b>'+title+'</b><br/>'+description)]],colWidths=[18*mm,156*mm])
     item.setStyle(TableStyle([('BACKGROUND',(0,0),(0,0),colors.HexColor(color)),('BACKGROUND',(1,0),(1,0),PALE),('VALIGN',(0,0),(-1,-1),'TOP'),('LEFTPADDING',(0,0),(-1,-1),10),('RIGHTPADDING',(0,0),(-1,-1),9),('TOPPADDING',(0,0),(-1,-1),10),('BOTTOMPADDING',(0,0),(-1,-1),7)]))
     story.extend([item,Spacer(1,8)])
+body('<b>Master Loop Control (0):</b> stesso formato dei tre loop, con circolino sul clock audio. A Play avvia o riprende dalla pausa; B Pause mette in pausa/riprende tutto; C Stop ferma batteria e tutti i loop; D Switch cambia contesto. In Batteria A Start avvia/riprende, B Stop ferma, C Pause mette in pausa/riprende soltanto la batteria; D cambia contesto. MIDImix ed Effetto sono selezionabili ma i loro tasti restano da definire.')
 box('Undo non è Clear','Undo protegge la registrazione di base e agisce sull’ultimo DUB tracciato nella sessione corrente del motore. Dopo aver chiuso e riaperto il kit, l’audio rimane ma la cronologia Undo non viene ricostruita. Un loop in pausa resta fermo anche dopo Undo.',AMBER)
 body('Per B/C il destinatario è il loop selezionato quando premi il tasto. Se tieni premuto e cambi selezione con D, l’azione lunga resta legata al destinatario iniziale.')
 
@@ -120,12 +121,12 @@ body('<b>1.</b> In Ardour usa il backend JACK e lo stesso server/frequenza del k
 box('Che cosa seleziona SOLO','La selezione del pannello identifica le sorgenti collegate agli ingressi della traccia Ardour scelta. Non va considerata automaticamente il segnale post-effetti o post-fader di quella traccia, né il pulsante Solo nativo di Ardour. Per una sorgente processata specifica, rendi esplicito il routing JACK desiderato.',AMBER)
 sub('MIDImix')
 body('La barra mostra i canali del banco corrente, livelli, MUTE e SOLO degli ingressi disponibili. Le frecce di banco aggiornano le corrispondenze. L’integrazione è pensata per Ardour; il kit prepara le configurazioni previste quando la DAW è chiusa, senza riavviarla durante la performance.')
-sub('Due o quattro looper, un solo monitor diretto')
+sub('Tre looper, un solo monitor diretto')
 body('Gli ingressi sono condivisi in parallelo. Il segnale diretto passa una sola volta; gli altri motori aggiungono soltanto i propri loop. Il volume di un pannello modifica quel loop, non il volume della batteria o la sorgente diretta.')
 
 section(6,'Altre DAW e porte JACK','Con altre DAW il collegamento audio è possibile tramite le porte esposte, mentre le automazioni Ardour e il pannello MIDImix non si trasferiscono automaticamente.')
-body('Usa il pannello connessioni JACK della tua DAW o un gestore compatibile. Individua le porte di ingresso/uscita del kit, collega una sorgente ai common_in_1/2 e porta i common_out_1/2 a un ritorno stereo. Collega anche l’uscita della batteria al ritorno. Nei kit a due looper il secondo replica il percorso del primo.')
-table(['APP','CLIENT LOOPER','BATTERIA'],[(info['name'],('TripleLooper_1 … _4' if app=='triple-looper-kit' else json.loads((ROOT/'apps'/app/'config/kit.json').read_text())['jack_client']+' e _2'),info['drums_client']) for app,info in APPS.items()],[30*mm,78*mm,66*mm])
+body('Usa il pannello connessioni JACK della tua DAW o un gestore compatibile. Individua le porte di ingresso/uscita del kit, collega una sorgente ai common_in_1/2 e porta i common_out_1/2 a un ritorno stereo. Collega anche l’uscita della batteria al ritorno. Nei kit con editor gli altri due looper replicano il percorso del primo.')
+table(['APP','CLIENT LOOPER','BATTERIA'],[(info['name'],('TripleLooper_1 … _3' if app=='triple-looper-kit' else json.loads((ROOT/'apps'/app/'config/kit.json').read_text())['jack_client']+' e _2 … _3'),info['drums_client']) for app,info in APPS.items()],[30*mm,78*mm,66*mm])
 sub('Le quattro porte da riconoscere')
 code('CLIENT:common_in_1    CLIENT:common_in_2\nCLIENT:common_out_1   CLIENT:common_out_2')
 body('I suffissi 1/2 identificano sinistra/destra. In Quad devi inviare la sorgente ai quattro motori in parallelo e sommare le loro uscite al ritorno; evita connessioni tra uscita e ingresso dei looper. Alcuni collegamenti sono mantenuti dal routing automatico del kit: una modifica manuale può essere ripristinata.')
@@ -134,11 +135,12 @@ body('Gli eventi Chocolate controllano i looper del kit; il MIDI diretto all’e
 
 section(7,'Quale kit scegliere','Le differenze riguardano editor e sorgente audio; i looper e la batteria rimangono condivisi.')
 table(['KIT','INGRESSO / EDITOR','NOTE'],[
-('TSMega','Tone Shifter Mega → ToneLib GFX','Ingresso fisico della Mega. Due looper dopo gli effetti.'),
+('TSMega','Tone Shifter Mega → ToneLib GFX','Ingresso fisico della Mega. Tre looper dopo gli effetti.'),
 ('Tonelib','Sorgente Ardour → ToneLib GFX','Tone Shifter per il controllo; selezione ingresso nel pannello.'),
 ('TlZoom','ToneLib Zoom + sorgente Ardour','Nella configurazione corrente il collegamento Zoom USB è di controllo; l’audio del looper viene dalla sorgente scelta.'),
 ('SonicMaster','Pocket Master + SonicMaster','Ingresso audio Pocket Master; il looper riceve la catena configurata per il kit.'),
 ('GLZoom','Guitar Lab + sorgente Ardour','Editor in Wine incluso solo nel pacchetto GLZoom. La comunicazione con il dispositivo dipende dal modello supportato.'),
+('Guitarix','Sorgente Ardour → Guitarix','Editor nativo e librerie inclusi; rack affiancati, tre looper e configurazione separata da Guitarix standalone.'),
 ('Quad Looper','Sorgente Ardour → quattro motori','Nessun editor effetti intermedio; griglia 2×2 e quattro sessioni indipendenti.')],[30*mm,72*mm,72*mm])
 sub('Pacchetti separati')
 table(['ICONA','COMANDO'],[(info['name']+' (autonomo)',Standalone(app,info['name'],VERSION).package) for app,info in APPS.items()],[66*mm,108*mm])

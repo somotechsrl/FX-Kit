@@ -13,16 +13,18 @@ CSS = b"""
         .module-looper.looper-instance-2 {border-color:#c79b39; background:#363122;}
         .module-looper.looper-instance-3 {border-color:#cb6468; background:#38282c;}
         .module-looper.looper-instance-4 {border-color:#819bb7; background:#26313f;}
-        .module-looper.looper-selected {box-shadow:inset 0 0 0 1px #f0e1fc;}
+        .module-frame.looper-selected {box-shadow:inset 0 0 0 2px #f0e1fc;}
+        .module-frame button.context-title {min-height:0;min-width:0;padding:0 2px;border:0;background:transparent;color:inherit;box-shadow:none;}
 
 
         .looper-bank {border:1px solid #70858f; border-radius:7px; padding:5px; background:#20282d;}
         .looper-guide {border:1px solid #516674; border-radius:5px; padding:4px 6px; background:#26313b; font-size:11px;}
         .looper-guide label {color:#edf2f5;}
         .looper-guide flowboxchild {padding:0;}
-        .looper-caption {border:1px solid; border-radius:3px; padding:2px 5px;}
+        .looper-caption {border:0; border-radius:2px; padding:1px 3px; font-size:10px; opacity:.7;}
+
         .compact-looper label, .compact-looper progressbar {color:#f0e1fc; text-shadow:none; min-width:0;}
-        .compact-looper button {min-width:0; min-height:26px; padding:0 8px; font-size:12px; color:#f0e1fc; background:#3b3444; border-color:#776686;}
+        .compact-looper button {min-width:0; min-height:26px; padding:0 5px; font-size:11px; color:#f0e1fc; background:#3b3444; border-color:#776686;}
         .looper-grid flowboxchild, .compact-looper flowboxchild {padding:0;}
         .compact-looper scale {min-height:18px; padding:0 5px;}
         .compact-looper scale slider {min-width:12px; min-height:12px; margin:-4px;}
@@ -42,8 +44,10 @@ CSS = b"""
         .compact-looper button.looper-clear:hover {background:#7c3c49;}
         .compact-looper button.looper-undo, .compact-looper button.looper-select, .looper-caption.looper-undo, .looper-caption.looper-select {background:#35434e; border-color:#84959c;}
         .compact-looper button:disabled {opacity:.5;}
+        .compact-looper progressbar { -GtkProgressBar-min-horizontal-bar-width: 0; }
         .compact-looper progressbar trough {min-width:0; min-height:10px;}
         .compact-looper progressbar progress {min-width:0;}
+        .module-frame.master-loop {background:linear-gradient(to bottom,#343044,#282b38); border-color:#a995ce;}
         .sonic-drums {background:#203336; color:#e9f1f1; border:1px solid #4c8588; font-size:11px;}
         .module-frame .sonic-drums {background:transparent; border:0;}
         .sonic-drums button, .sonic-drums combobox button.combo {min-height:24px; padding:0 5px; font-size:11px;}
@@ -92,6 +96,20 @@ class ModuleFrame(Gtk.Box):
         self.title.get_style_context().add_class('module-title')
         self.pack_start(self.title,False,False,0)
         self.content=None;self.set_content(content)
+    def bind_context(self,context,select):
+        self.remove(self.title)
+        button=Gtk.Button();button.get_style_context().add_class('context-title')
+        button.set_halign(Gtk.Align.START);button.add(self.title)
+        button.set_tooltip_text('Chocolate D · seleziona questo contesto')
+        button.connect('clicked',lambda _:select(context))
+        self.pack_start(button,False,False,0);self.reorder_child(button,0)
+        self.context_button=button
+
     def set_content(self,content):
         if self.content is not None:self.remove(self.content)
         self.content=content;self.pack_start(content,True,True,0)
+
+
+def highlight_context(frame,selected):
+    style=frame.get_style_context()
+    style.add_class('looper-selected') if selected else style.remove_class('looper-selected')

@@ -1,0 +1,7 @@
+<?xml version="1.0"?>
+<openbox_config xmlns="http://openbox.org/3.4/rc">
+  <focus><focusNew>yes</focusNew><followMouse>no</followMouse></focus>
+  <desktops><number>1</number></desktops>
+  <theme><name>Clearlooks</name><keepBorder>no</keepBorder></theme>
+  <applications><application type="normal"><decor>no</decor><focus>yes</focus></application></applications>
+</openbox_config>

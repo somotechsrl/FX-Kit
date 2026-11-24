@@ -15,7 +15,8 @@ def settings_path():
 
 
 def graph():
-    if os.environ.get('FX_KIT_APP') in ('sonicmaster-kit','triple-looper-kit'):
+    from app_resources import APPS, application_id
+    if APPS[application_id()].get('graph_backend')=='native' or os.environ.get('FX_KIT_APP') in ('sonicmaster-kit','triple-looper-kit'):
         from jack_graph import JackGraph
         if hasattr(graph,'client') and not graph.client.alive:
             graph.client.close();del graph.client
@@ -81,6 +82,14 @@ def save_controls(controls, path=None):
 
 def tonelib_inputs(g, track=ARDOUR_TRACK, controls=None):
     """Mirror enabled input sources, excluding the kit's own audio outputs."""
+    from app_resources import APPS, application_id, application_root
+    info=APPS[application_id()]
+    excluded=set(info.get('editor_clients',[])) | {info['drums_client']}
+    try:
+        config=json.loads((application_root()/'config/kit.json').read_text())
+        from multi_loop import instance
+        excluded.update(instance(config,i)['config']['jack_client'] for i in range(1,config.get('instances',1)+1))
+    except (OSError,ValueError,KeyError):pass
     channels = [set(), set()]
     routes = input_routes(g, track)
     if controls is None:
@@ -97,7 +106,7 @@ def tonelib_inputs(g, track=ARDOUR_TRACK, controls=None):
                 if source not in g or not g[source].get('output', False):
                     continue
                 client, _, name = source.partition(':')
-                if client in ('JUCEJack', 'TLZoom_Looper', 'TLZoom_Drums'):
+                if client in excluded or client in ('JUCEJack', 'TLZoom_Looper', 'TLZoom_Drums'):
                     continue
                 if re.fullmatch(ARDOUR_NAME, client, re.I) and name.startswith(track+'/'):
                     continue

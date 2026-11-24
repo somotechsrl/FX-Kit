@@ -9,7 +9,7 @@ class StandalonePackages(unittest.TestCase):
     def test_private_paths_do_not_overlap(self):
         specs=[Standalone(app,app,'0.1.9') for app in SLUGS]
         for prop in ('base','run','data','service','image','package','filename'):
-            self.assertEqual(len({getattr(s,prop) for s in specs}),6)
+            self.assertEqual(len({getattr(s,prop) for s in specs}),len(SLUGS))
         for spec in specs:
             self.assertIn('FX_KIT_ENGINE_BRIDGE=none',spec.unit())
             self.assertIn(spec.base+'/load-image',spec.unit())

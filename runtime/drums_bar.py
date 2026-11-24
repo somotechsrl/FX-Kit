@@ -24,6 +24,7 @@ class DrumsBar(Gtk.Box):
         self.runtime=Path(runtime) if runtime is not None else RUNTIME
         self.runtime.mkdir(parents=True,exist_ok=True)
         self.record_token=None;self.closed=False;self.start_generation=0
+        self.drums_paused=False;self.master_active=False;self.master_paused=False;self.master_commanded=False
         self.command_path=self.runtime/DRUMS_SOCKET.name
         self.command_path.unlink(missing_ok=True)
         self.commands=socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM)
@@ -93,16 +94,17 @@ class DrumsBar(Gtk.Box):
         self.grid.attach(gap,0,2,8,1)
 
         transport=Gtk.Box(spacing=6)
-        self.record_button=Gtk.Button(label='● REC')
-        self.record_button.set_tooltip_text('REC del looper: con quantizzazione On avvia intro e registrazione in sync; una seconda pressione chiude il loop.')
-        self.record_button.connect('clicked',lambda *_:self.send_engine('record'))
-        transport.pack_start(self.record_button,True,True,0)
-        self.play_button=Gtk.Button(label='▶ Avvia')
-        self.play_button.connect('clicked',self.play)
+        self.play_button=Gtk.Button(label='A · Start')
+        self.play_button.set_tooltip_text('Chocolate A · avvia o riprende soltanto la batteria')
+        self.play_button.connect('clicked',lambda _:self.drums_transport('start'))
         transport.pack_start(self.play_button,True,True,0)
-        self.stop_button=Gtk.Button(label='■ Stop')
-        self.stop_button.connect('clicked',self.stop)
-        transport.pack_start(self.stop_button,True,True,0)
+        self.drum_buttons={'start':self.play_button}
+        for action,label in (('stop','B · Stop'),('pause','C · Pause')):
+            button=Gtk.Button(label=label)
+            button.connect('clicked',lambda _,a=action:self.drums_transport(a))
+            transport.pack_start(button,True,True,0);self.drum_buttons[action]=button
+        self.transport=transport
+        transport.set_homogeneous(True)
         field('Riproduzione',transport,0,3)
         for column,key,label,low,high in ((1,'tempo','BPM',30,240),(2,'bars','Battute',1,32)):
             spin=Gtk.SpinButton.new_with_range(low,high,1)
@@ -116,13 +118,13 @@ class DrumsBar(Gtk.Box):
         self.quantize.set_active(self.player.quantized)
         self.quantize.set_tooltip_text('Imposta SooperLooper sul clock della batteria: Record e chiusura del loop a battuta. Off ripristina i comandi liberi.')
         self.quantize.connect('toggled',self.toggle_quantize)
-        field('Quantizzazione',self.quantize,5,3)
+        field('Sync',self.quantize,5,3)
         self.fade_duration=Gtk.SpinButton.new_with_range(0,MAX_SECONDS,.1)
         self.fade_duration.set_digits(1);self.fade_duration.set_numeric(True)
         self.fade_duration.set_value(self.player.stop_fade_seconds)
         self.fade_duration.set_tooltip_text('Sfumatura Stop e Clear del pedale: batteria e looper. 0 = stop immediato.')
         self.fade_duration.connect('value-changed',self.change_fade)
-        field('Fade Stop/Clear (s)',self.fade_duration,6,3)
+        field('Fade (s)',self.fade_duration,6,3)
         self.volume=Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL,-40,0,1)
         self.volume.set_draw_value(False);self.volume.set_size_request(130,-1)
         self.volume.set_value(self.player.db)
@@ -149,19 +151,29 @@ class DrumsBar(Gtk.Box):
         layout=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=2)
         self.field_boxes=[];self.field_flows=[]
         captions=Gtk.SizeGroup(mode=Gtk.SizeGroupMode.VERTICAL)
-        # Keep library choices together and transport settings together.
-        for entries in (self.fields[:4],self.fields[4:]):
+        # Library, rhythm, then transport/timeline with a stable status viewport.
+        groups=(self.fields[:3],self.fields[5:12],
+                [self.fields[4],self.fields[12],self.fields[3]])
+        for index,entries in enumerate(groups):
             flow=Gtk.FlowBox();flow.set_selection_mode(Gtk.SelectionMode.NONE)
-            flow.set_min_children_per_line(1);flow.set_max_children_per_line(9)
+            flow.set_min_children_per_line(1);flow.set_max_children_per_line(len(entries))
             flow.set_column_spacing(4);flow.set_row_spacing(2)
-            flow.set_homogeneous(False);layout.pack_start(flow,False,False,0)
+            flow.set_homogeneous(False)
+            if index==0 and hasattr(self,'drums_icon'):
+                row=Gtk.Box(spacing=4);flow.set_hexpand(True)
+                self.grid.remove(self.drums_icon)
+                row.pack_start(flow,True,True,0);row.pack_end(self.drums_icon,False,False,0)
+                layout.pack_start(row,False,False,0)
+            else:layout.pack_start(flow,False,False,0)
             self.field_flows.append(flow)
             for caption,control,_,_,_ in entries:
                 self.grid.remove(caption);self.grid.remove(control)
                 field=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=2)
                 caption.set_halign(Gtk.Align.START);captions.add_widget(caption)
                 if not isinstance(control,Gtk.ScrolledWindow):self.control_heights.add_widget(control)
-                field.pack_start(caption,False,False,0);field.pack_start(control,False,False,0)
+                if control is not self.status:field.pack_start(caption,False,False,0)
+                else:control.get_accessible().set_name('Stato operativo')
+                field.pack_start(control,False,False,0)
                 flow.add(field);self.field_boxes.append(field)
         self.grid=layout
         self.pack_start(layout,False,False,0)
@@ -171,8 +183,9 @@ class DrumsBar(Gtk.Box):
         self.player.save()
 
     def refresh_sync(self):
+        if self.drums_paused:return
         selection=self.player.playing_selection if self.player.player is not None else self.player.selection
-        self.sync.update(self.player.quantized,selection['tempo'],
+        self.sync.update(self.player.quantized or self.master_active,selection['tempo'],
                          self.player.patterns[selection['pattern']]['meter'],self.player)
 
     def toggle_quantize(self, button):
@@ -198,30 +211,112 @@ class DrumsBar(Gtk.Box):
         except (OSError,ValueError):return True
         if not isinstance(data,dict):return True
         action,token=data.get('action'),data.get('token')
-        if action=='fade-stop' and isinstance(token,dict):
+        if action in ('drums:start','drums:stop','drums:pause'):
+            self.drums_transport(action.partition(':')[2])
+        elif action=='drums:toggle':
+            self.toggle_drums()
+        elif action in ('master:start','master:stop','master:pause','master:toggle'):
+            self.master_transport(action.partition(':')[2])
+        elif action=='fade-stop' and isinstance(token,dict):
             self.player.fade_stop(token.get('seconds'),token.get('started'))
         elif action=='restart-at-bar':
             if self.record_token:
                 self.send_engine('restart-failed',token);self.status.set_text('Attendi la fine dell’intro REC.');return True
             self.refresh_sync()
             def ready():self.send_engine('restart-ready',token)
-            if len(self.sync.ports)>1 or not self.sync.at_next_bar(ready):
-                self.play(restart_token=token)
+            if not self.sync.at_next_bar(ready):ready()
         elif action=='record-intro' and self.player.quantized:
             if len(self.sync.ports)>1 and self.record_token and self.record_token!=token:
                 self.send_engine('intro-failed',token);return True
             self.record_token=token
             self.quantize.set_sensitive(False)
-            self.record_button.set_label('Annulla REC')
             self.play(record=True)
         elif token==self.record_token and action in ('cancel-intro','record-started'):
             self.record_token=None
             self.quantize.set_sensitive(True);self.play_button.set_sensitive(True)
-            self.record_button.set_label('● REC')
             self.player.record_intro=False
             if action=='cancel-intro':
                 self.start_generation+=1;self.player.stop();self.sync.cancel_hold();self.refresh_sync()
         return True
+
+    def transport_state(self,loops):
+        """Master position comes from audio telemetry, never a GUI timer."""
+        ready=bool(loops) and all(s.get('ready') for s in loops)
+        position,duration=self.player.progress()
+        if self.player.player is not None:
+            state=14 if self.master_paused else 4
+            return dict(ready=ready,state=state,loop_pos=position,loop_seconds=duration)
+        source=next((s for s in loops if s.get('state') in (2,3,4,5)),loops[0] if loops else {})
+        return dict(source,ready=ready,state=4 if source.get('state') in (2,3,4,5) else 14)
+
+    def toggle_drums(self,*_):
+        self.send_engine('select:drums')
+        if self.player.player is not None or self.player.loading or self.sync.preparing:self.stop()
+        else:self.play(local=True)
+
+    def drums_transport(self,action):
+        from gi.repository import Gst
+        self.send_engine('select:drums')
+        if action=='stop':self.stop();return
+        if self.player.loading or self.sync.preparing:
+            if action=='pause':self.stop()
+            return
+        if self.player.player is None:
+            if action=='start':self.play(local=True)
+            return
+        if action=='start' and not self.drums_paused:return
+        self.drums_paused=not self.drums_paused if action=='pause' else False
+        if self.drums_paused:
+            if self.sync.clock is not None:self.sync.clock.stop();self.sync.clock=None
+            self.player.player.set_state(Gst.State.PAUSED)
+        else:
+            self.player.clock_resuming=True
+            self.player.player.set_state(Gst.State.PLAYING)
+            self.sync.key=None;self.refresh_sync()
+        self.status.set_text('Batteria in pausa' if self.drums_paused else 'In riproduzione')
+
+    def master_transport(self,action):
+        from gi.repository import Gst
+        if action=='start' and self.master_paused:
+            self.master_transport('pause');return
+        if action=='toggle':
+            running=self.player.player is not None or self.player.loading or self.sync.preparing or self.master_paused
+            if not self.master_commanded:
+                running=running or any(self.sync.read_loop(path).get('state') in (2,3,4,5) for path in self.sync.status_paths)
+            self.master_transport('stop' if running else 'start');return
+        if action=='pause':
+            self.drums_paused=False
+            # Pausing during preparation cancels that start before it can fire.
+            if self.player.loading or self.sync.preparing:
+                self.master_transport('stop');return
+            if self.master_paused:
+                self.master_paused=False;self.sync.master_paused=False
+                self.player.clock_resuming=True
+                if self.player.player is not None:self.player.player.set_state(Gst.State.PLAYING)
+                self.send_engine('master-resume');self.sync.key=None;self.refresh_sync()
+                if self.sync.held:self.sync.at_next_bar(self.sync.commit_start)
+                self.status.set_text('Master · in riproduzione')
+            else:
+                self.master_paused=True;self.sync.master_paused=True
+                if self.sync.clock is not None:self.sync.clock.stop();self.sync.clock=None
+                if self.player.player is not None:self.player.player.set_state(Gst.State.PAUSED)
+                self.send_engine('master-pause')
+                self.status.set_text('Master · in pausa')
+            return
+        self.start_generation+=1;self.master_commanded=True
+        self.master_paused=False;self.drums_paused=False;self.sync.master_paused=False
+        self.player.clock_resuming=False
+        if self.sync.clock is not None:self.sync.clock.stop();self.sync.clock=None
+        self.sync.key=None
+        self.sync.held.clear();self.sync.preparing=False
+        if self.record_token:self.send_engine('intro-failed',self.record_token)
+        self.record_token=None;self.quantize.set_sensitive(True)
+        self.send_engine('master-hold')
+        self.player.stop();self.master_active=action=='start'
+        if action=='start':self.play(master=True)
+        else:
+            self.play_button.set_sensitive(True);self.refresh_sync()
+            self.status.set_text('Master · fermo')
 
     def change_genre(self, *_):
         self.restoring = True
@@ -249,13 +344,15 @@ class DrumsBar(Gtk.Box):
         self.player.selection = self.player.validate(draft)
         self.player.save()
         self.refresh_sync()
-        self.status.set_text('Impostazioni salvate · premi Avvia')
+        self.status.set_text('Impostazioni salvate · premi A Start')
 
-    def play(self, *_, record=False, restart_token=None):
+    def play(self, *_, record=False, restart_token=None, master=False, local=False):
+        self.drums_paused=False
         self.start_generation+=1;generation=self.start_generation
-        realign=len(self.sync.ports)>1 and self.player.quantized
+        realign=not local and (master or len(self.sync.ports)>1 and self.player.quantized)
         if realign:
-            self.sync.hold_playback();self.player.stop()
+            self.sync.hold_playback(include_paused=True) if master else self.sync.hold_playback()
+            self.player.stop()
         self.play_button.set_sensitive(False)
         self.status.set_text('Preparazione batteria…')
         def complete(error):
@@ -290,6 +387,10 @@ class DrumsBar(Gtk.Box):
         if self.record_token:
             self.send_engine('intro-failed',self.record_token);return
         self.start_generation+=1;self.sync.cancel_hold()
+        if self.drums_paused and self.player.player is not None:
+            from gi.repository import Gst
+            self.player.player.set_state(Gst.State.PLAYING)
+        self.drums_paused=False
         self.player.fade_stop()
         self.play_button.set_sensitive(True)
         self.status.set_text('Batteria ferma')
@@ -316,6 +417,10 @@ class DrumsBar(Gtk.Box):
         elif self.player.error:
             self.status.set_text(self.player.error)
             self.status.set_tooltip_text(self.player.error)
+        elif self.drums_paused:
+            self.status.set_text('Batteria in pausa')
+        elif self.master_paused:
+            self.status.set_text('Master · in pausa')
         elif intro:
             self.status.set_text(f'Intro · {intro[0]} / {intro[1]}' if intro[0] else ('Preparazione REC…' if self.player.record_intro else 'Preparazione batteria…'))
         elif self.player._stop_fade is not None:

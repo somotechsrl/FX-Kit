@@ -82,6 +82,7 @@ class Kit:
  def action(self,action):
   if action=='save':self.save();return
   if not self.ready or self.state<0:print('Looper non ancora pronto',flush=True);return
+  if action.startswith('master-'):self.master_transport(action);return
   if action=='undo':self.undo_dub();return
   if getattr(self,'undo_pause',None) is not None:self.after_undo_action=action;return
   if self.fade_completion is not None:
@@ -117,6 +118,26 @@ class Kit:
   if action=='clear' or (action=='pause' and self.state!=14):
    self.begin_stop_fade(action);return
   self.apply_action(action)
+ def master_transport(self,action):
+  """Global transport never takes the per-loop Stop/Restart toggle path."""
+  if action=='master-resume':
+   if getattr(self,'master_was_playing',False) and self.state==14:
+    self.send('/sl/0/set','mute_quantized',0.);self.hit('pause_off');self.state=4
+   self.master_was_playing=False
+   return
+  self.master_was_playing=action=='master-pause' and self.state in (2,3,4,5)
+  self.pending_restart=None
+  if self.pending_intro:self.cancel_intro()
+  self.stop_fade=None;self.fade_completion=None;self.after_fade_action=None
+  self.undo_pause=None;self.after_undo_action=None
+  self.send('/set','wet',self.output_wet)
+  self.send('/sl/0/set','quantize',0.)
+  self.send('/sl/0/set','mute_quantized',0.)
+  if self.state in (2,3):self.hit('record')
+  elif self.state==5:self.hit('overdub')
+  if self.state in (1,2,3,4,5,14):
+   self.hit('pause_on');self.state=14;self.save_at=time.monotonic()+.7
+
  def apply_action(self,action):
   commands,new_state,save=transition(action,self.state,self.length)
   for name in commands:self.hit(name)
@@ -156,9 +177,6 @@ class Kit:
   try:seconds=fade_seconds(json.loads(DRUM_SETTINGS.read_text()).get('stop_fade_seconds',DEFAULT_SECONDS))
   except (OSError,ValueError,AttributeError):seconds=DEFAULT_SECONDS
   fade=StopFade(seconds)
-  try:
-   if CONFIG.get('stop_drums',True) or self.quantized():self.notify_drums('fade-stop',dict(seconds=seconds,started=fade.started))
-  except OSError:pass
   if action=='clear' and (self.state in (0,14) or self.length<=0 and self.state not in (2,3,5)):
    self.apply_action('clear');return
   commands,new_state,save=transition('pause',self.state,self.length)

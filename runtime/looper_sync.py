@@ -86,11 +86,14 @@ class TickGrid:
             return self.intro+tick*(self.intro-self.lead)/self.intro_ticks
         return self.intro+tick*self.frames/self.ticks-self.offset
 
-    def next_bar(self, frame):
+    def next_tick(self, frame):
         if frame<self.intro and self.intro_ticks:
             tick=(frame-self.intro)*self.intro_ticks/(self.intro-self.lead)
         else:tick=(frame-self.intro+self.offset)*self.ticks/self.frames
-        return math.ceil(tick/self.bar)*self.bar
+        return math.ceil(tick)
+
+    def next_bar(self,frame):
+        return math.ceil(self.next_tick(frame)/self.bar)*self.bar
 
 
 class DrumClock:
@@ -134,6 +137,8 @@ class DrumClock:
             record_intro=getattr(self.player,'record_intro',False)
             tick=(-self.grid.intro_ticks if record_intro or self.realign
                   else self.grid.next_bar(position*self.grid.rate/Gst.SECOND))
+            if getattr(self.player,'clock_resuming',False):
+                tick=self.grid.next_tick(position*self.grid.rate/Gst.SECOND)
             first=True
             if self.realign and tick==0:self.realign(True)
             while not self.cancel.is_set():
@@ -200,10 +205,11 @@ class LooperSync:
         self.error=''
         self.retry_at=0
         self.closed=False
+        self.master_paused=False;self.hold_all=False
         self.preparing=False;self.held={};self.restoring={};self.restore_until=0
 
     def update(self, enabled, tempo, meter, player):
-        if self.closed or self.preparing:return
+        if self.closed or self.preparing or self.master_paused:return
         if self.restoring:
             for port,(path,pid) in list(self.restoring.items()):
                 state=self.read_loop(path)
@@ -259,8 +265,9 @@ class LooperSync:
                 self.socket.sendto(encode('/sl/0/get','state',self.url,prefix+str(port)),('127.0.0.1',port))
             self.hold_query_at=time.monotonic()+.03
 
-    def hold_playback(self):
+    def hold_playback(self,include_paused=False):
         """Pause live playback and wait for engine acknowledgement before count-in."""
+        self.hold_all=include_paused
         self.preparing=True;self.restoring.clear()
         if self.clock is not None:self.clock.stop();self.clock=None
         self.key=None;self.hold_token=secrets.token_hex(8)
@@ -274,7 +281,9 @@ class LooperSync:
             held={}
             for port,path in zip(self.ports,self.status_paths):
                 state=self.read_loop(path);actual=self.hold_states[port];previous=self.held.get(port)
-                if previous and state.get('engine_pid')==previous[1] and actual==14:
+                if self.hold_all and actual in (1,2,3,4,5,14):
+                    held[port]=(path,state.get('engine_pid'))
+                elif previous and state.get('engine_pid')==previous[1] and actual==14:
                     held[port]=previous
                 elif actual==4 and (not state.get('transport_busy') or state.get('intro_pending')):
                     held[port]=(path,state.get('engine_pid'))
@@ -285,7 +294,7 @@ class LooperSync:
             self.query_hold()
         return all(self.hold_states.get(port)==14 for port in self.held)
 
-    def commit_start(self):self.held.clear();self.hold_stage=None
+    def commit_start(self):self.held.clear();self.hold_stage=None;self.hold_all=False
 
     def cancel_hold(self):
         """Cancel preparation and restore only the playback we suspended."""
