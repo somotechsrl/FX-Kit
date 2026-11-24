@@ -13,6 +13,7 @@ class StatusMessage(Gtk.ScrolledWindow):
         self.label=Gtk.Label(label=text,xalign=0,yalign=0)
         self.label.set_line_wrap(True);self.label.set_max_width_chars(28)
         self.label.set_selectable(True);self.add(self.label)
+    def do_get_preferred_width(self):return 200,200
     def set_text(self,text):
         if time.monotonic()>=self.notice_until:self.label.set_text(text)
     def notify(self,text,seconds=4):

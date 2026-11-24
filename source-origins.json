@@ -14,9 +14,5 @@
   "sonicmaster-kit": {
     "revision": "63b9a466664443e7bce35c99388b78c187a1ca01",
     "working_tree_modified": true
-  },
-  "glzoom-kit": {
-    "revision": "40a3b2d5a267b086be61b36901618bb7666e5828",
-    "working_tree_modified": true
   }
 }

@@ -25,7 +25,7 @@ def graph():
     state = Path(os.environ.get('XDG_RUNTIME_DIR', '/tmp'))/f'jack-hooks-{os.getuid()}'
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as stream:
         stream.settimeout(.2)
-        stream.connect(str(state/('glzoom-monitor-graph.sock' if os.environ.get('FX_KIT_APP')=='glzoom-kit' else 'tlzoom-monitor-graph.sock' if os.environ.get('FX_KIT_APP')=='tlzoom-kit' else 'monitor-graph.sock')))
+        stream.connect(str(state/('tlzoom-monitor-graph.sock' if os.environ.get('FX_KIT_APP')=='tlzoom-kit' else 'monitor-graph.sock')))
         stream.sendall(b'graph\n')
         data = b''
         while not data.endswith(b'\n'):

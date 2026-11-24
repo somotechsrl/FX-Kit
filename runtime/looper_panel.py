@@ -3,7 +3,9 @@ import math,json
 from gi.repository import Gtk
 from midimix_panel import db_text, meter_fraction
 from controls import LOOP_MIN_DB,loop_db
-from multi_loop import context_name
+from multi_loop import context_name,master_state
+from context_controls import ContextButton,ContextToggleButton,set_action_context
+from section_style import context_title
 
 
 class LooperCycle(Gtk.DrawingArea):
@@ -56,14 +58,13 @@ class LooperPanel(Gtk.Box):
         self.get_style_context().add_class('compact-looper')
         self.updating=False;self.dragging=False;self.command=command;self.is_master=number==0
         header=Gtk.Box(spacing=6);self.header=header
-        self.title=Gtk.Button(label='Master Loop Control' if self.is_master else f'SooperLooper {number}')
+        self.title=context_title('Master Loop Control' if self.is_master else f'SooperLooper {number}')
         self.title.get_style_context().add_class('looper-select')
-        self.title.get_child().set_width_chars(15)
         self.title.set_tooltip_text('Chocolate D · seleziona questo contesto')
         self.title.connect('clicked',lambda _:command(f'select:{number}'))
         self.info=Gtk.Label(label='In attesa',xalign=0)
         self.info.set_width_chars(9)
-        self.undo=Gtk.Button(label='B · ↶')
+        self.undo=ContextButton(label='B · ↶')
         self.undo.get_style_context().add_class('looper-undo')
         self.undo.set_tooltip_text('Annulla ultimo DUB · B lungo')
         self.undo.get_accessible().set_name('Annulla ultimo DUB')
@@ -84,7 +85,7 @@ class LooperPanel(Gtk.Box):
         self.buttons={}
         actions=(('A · PLAY','record_play'),('B · Pause','overdub'),('C · Stop','pause'),('D · Switch','next')) if self.is_master else (('A · REC/PLAY','record_play'),('B · DUB/↶','overdub'),('C · STOP/↻','pause'),('D · Switch','next'))
         for label,action in actions:
-            button=Gtk.ToggleButton(label=label) if action=='overdub' and not self.is_master else Gtk.Button(label=label)
+            button=ContextToggleButton(label=label) if action=='overdub' and not self.is_master else Gtk.Button(label=label) if action=='next' else ContextButton(label=label)
             button.get_style_context().add_class({'record_play':'looper-rec','overdub':'looper-dub','pause':'looper-transport','clear':'looper-clear','next':'looper-select'}[action])
             button.set_tooltip_text({'record_play':'Chocolate A · registra o chiude la registrazione',
                                      'overdub':'Chocolate B breve: DUB · B lungo: Undo (anche con B · ↶)',
@@ -101,7 +102,7 @@ class LooperPanel(Gtk.Box):
                                          'next':'D · Switch / cambia contesto'}[action])
             row.pack_start(button,True,True,0);self.buttons[action]=button
         if not self.is_master:
-            clear=Gtk.Button(label='C · ×')
+            clear=ContextButton(label='C · ×')
             clear.get_style_context().add_class('looper-clear')
             clear.set_tooltip_text('Chocolate C lungo (0,8 s) · cancella il loop selezionato')
             clear.get_accessible().set_name('Cancella loop · C lungo')
@@ -132,6 +133,9 @@ class LooperPanel(Gtk.Box):
         volume_row.pack_start(self.volume_value,False,False,0)
         readings.pack_start(volume_row,False,False,0)
         self.update({})
+
+    def set_context_active(self,active):
+        set_action_context([self.undo,*self.buttons.values()],active)
 
     def volume_drag(self,widget,event,dragging):
         self.dragging=dragging
@@ -180,7 +184,7 @@ class LooperPanel(Gtk.Box):
 
 class LooperBank(Gtk.Box):
     """Shared responsive looper bank with an explicit column limit."""
-    def __init__(self,count,command_for,columns=2):
+    def __init__(self,count,command_for,columns=2,include_master=True):
         super().__init__(orientation=Gtk.Orientation.VERTICAL,spacing=3)
         from section_style import ModuleFrame
         self.count=count;self.panels=[];self.widgets=[]
@@ -200,7 +204,7 @@ class LooperBank(Gtk.Box):
             label.get_style_context().add_class('looper-caption');label.get_style_context().add_class('looper-'+kind)
             captions.add(label);self.guide_captions[kind]=label
         guide.pack_start(captions,False,False,0)
-        label=Gtk.Label(label='Loop: B breve DUB, lungo Undo · C breve Stop/Restart, lungo Clear (0,8 s). Master: A Play, B Pause, C Stop · Batteria: A Start, B Stop, C Pause · D cambia contesto. MIDImix ed Effetto: tasti da definire.',xalign=0)
+        label=Gtk.Label(label='Loop: B breve DUB, lungo Undo · C breve Stop/Restart, lungo Clear (0,8 s). Master: A Play, B Pause, C Stop · Batteria: A Start, B Stop, C Pause · D cambia contesto. Gli altri contesti seguono le assegnazioni del kit.',xalign=0)
         label.set_line_wrap(True);label.set_selectable(True);guide.pack_start(label,False,False,0)
         self.master_panel=LooperPanel(0,lambda action:self.change_context() if action=='next' else command_for(0,action))
         self.master=ModuleFrame('', 'looper', self.master_panel)
@@ -217,7 +221,7 @@ class LooperBank(Gtk.Box):
         self.flow.set_column_spacing(6);self.flow.set_row_spacing(6)
         self.flow.get_style_context().add_class('looper-grid')
         group.pack_start(self.flow,False,False,0)
-        self.flow.add(self.master)
+        if include_master:self.flow.add(self.master)
         for number in range(1,count+1):
             panel=LooperPanel(number,lambda action,n=number:self.change_context() if action=='next' else command_for(n,action))
             frame=ModuleFrame('','looper',panel)
@@ -259,8 +263,7 @@ class LooperBank(Gtk.Box):
 
     def update(self,states,selected,master=None):
         if master is None:
-            source=next((s for s in states if s.get('state')==4),states[0] if states else {})
-            master=dict(source,ready=bool(states) and all(s.get('ready') for s in states))
+            master=master_state(states)
         self.update_master(master)
         for index,panel in enumerate(self.widgets):panel.update(states[index] if index<len(states) else {})
         self.render_selection(selected)

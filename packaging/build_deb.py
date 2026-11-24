@@ -29,7 +29,7 @@ install('packaging/fx-kit-engine.service','/usr/lib/systemd/system/fx-kit-engine
 subprocess.run(['cc','-O2','-Wall','-Wextra','-static',str(ROOT/'packaging/create-bridge.c'),'-o',str(base/'create-bridge')],check=True)
 image=ROOT/'.cache-build/images.tar'
 image_id=subprocess.check_output([*ENGINE,'image','inspect','--format={{.Id}}','fx-kit-runtime:'+VERSION],text=True).strip()
-info={'version':VERSION,'image':image_id,'docker_static_version':'29.9.3','docker_archive_sha256':hashlib.file_digest(archive.open('rb'),'sha256').hexdigest(),'applications':{app:(ROOT/'apps'/app/'VERSION').read_text().strip() for app in json.loads((ROOT/'apps.json').read_text())},'source_origins':json.loads((ROOT/'source-origins.json').read_text()),'validation':'Dependency and GUI checks without hardware; Guitar Lab device handshake remains unverified.'}
+info={'version':VERSION,'image':image_id,'docker_static_version':'29.9.3','docker_archive_sha256':hashlib.file_digest(archive.open('rb'),'sha256').hexdigest(),'applications':{app:(ROOT/'apps'/app/'VERSION').read_text().strip() for app in json.loads((ROOT/'apps.json').read_text())},'source_origins':json.loads((ROOT/'source-origins.json').read_text()),'validation':'Dependency and GUI checks; native USB MIDI effect controllers.'}
 stamp=ROOT/'.cache-build/image-id.txt'
 if not image.exists() or not stamp.exists() or stamp.read_text().strip()!=image_id:
     temporary=image.with_suffix('.tar.tmp')
@@ -50,20 +50,16 @@ shutil.copy2(image,base/'images.tar')
 digest=hashlib.file_digest(image.open('rb'),'sha256').hexdigest()
 (base/'images.sha256').write_text(digest+'  images.tar\n')
 apps=json.loads((ROOT/'apps.json').read_text())
-icons={}
-for app,info in apps.items():
-    src=ROOT/'.cache-build/context/apps'/app/info['icon']
-    extension=src.suffix;dest=f'/usr/share/icons/hicolor/'+('scalable' if extension=='.svg' else '256x256')+'/apps/'+app+extension
-    install(str(src.relative_to(ROOT)),dest);icons[app]=app
-    file=STAGE/'usr/share/applications'/(app+'.desktop');file.parent.mkdir(parents=True,exist_ok=True)
-    file.write_text(f'[Desktop Entry]\nType=Application\nName={info["name"]}\nExec=/usr/bin/fx-kit {app}\nIcon={app}\nTerminal=false\nCategories=AudioVideo;Audio;\nStartupWMClass={info["name"]}\nX-FX-Kit=true\n')
+for icon_size in (48,64,128,256,512):
+    install(f'assets/icons/fx-kit-{icon_size}.png',f'/usr/share/icons/hicolor/{icon_size}x{icon_size}/apps/fx-kit.png')
 folder=STAGE/'usr/share/applications/fx-kit.desktop'
-folder.write_text('[Desktop Entry]\nType=Application\nName=FX-Kit\nComment=Le applicazioni audio FX-Kit\nExec=/usr/bin/fx-kit folder\nIcon=folder-music\nTerminal=false\nCategories=AudioVideo;Audio;\nStartupWMClass=FX-Kit\n')
+folder.parent.mkdir(parents=True,exist_ok=True)
+folder.write_text('[Desktop Entry]\nType=Application\nName=FX-Kit\nComment=Zoom, Pocket Master, quattro loop, batteria e mixer\nExec=/usr/bin/fx-kit folder\nIcon=fx-kit\nTerminal=false\nCategories=AudioVideo;Audio;\nStartupWMClass=FX-Kit\n')
 install('README.md','/usr/share/doc/fx-kit/README.md')
 install('docs/manuale-fx-kit.pdf','/usr/share/doc/fx-kit/manuale-fx-kit.pdf')
 control=STAGE/'DEBIAN';control.mkdir()
 size=sum(p.stat().st_size for p in STAGE.rglob('*') if p.is_file())//1024
-(control/'control').write_text(f'Package: fx-kit\nVersion: {VERSION}\nArchitecture: amd64\nMaintainer: Somotech <noreply@github.com>\nSection: sound\nPriority: optional\nInstalled-Size: {size}\nDepends: bash, libc6 (>= 2.35), systemd, adduser, util-linux\nConflicts: tsmega-kit, tonelib-kit, tlzoom-kit, sonicmaster-kit, glzoom-kit\nReplaces: tsmega-kit, tonelib-kit, tlzoom-kit, sonicmaster-kit, glzoom-kit\nDescription: Audio kits with a shared offline container runtime\n TSMega, Tonelib, TlZoom, SonicMaster, GLZoom, Guitarix and Quad Looper.\n Includes the container engine, Wine, native editors and audio runtime.\n Existing Ardour sessions, configuration and presets remain user-owned.\n')
+(control/'control').write_text(f'Package: fx-kit\nVersion: {VERSION}\nArchitecture: amd64\nMaintainer: Somotech <noreply@github.com>\nSection: sound\nPriority: optional\nInstalled-Size: {size}\nDepends: bash, libc6 (>= 2.35), systemd, adduser, util-linux\nConflicts: tsmega-kit, tonelib-kit, tlzoom-kit, sonicmaster-kit, glzoom-kit\nReplaces: tsmega-kit, tonelib-kit, tlzoom-kit, sonicmaster-kit, glzoom-kit\nDescription: Audio kits with a shared offline container runtime\n Zoom, Pocket Master or NO FX with four loopers, drums and mixer.\n Includes the container engine, native editors and audio runtime.\n Existing Ardour sessions, configuration and presets remain user-owned.\n')
 for name in ('postinst','prerm'):install('packaging/'+name,'/DEBIAN/'+name,0o755)
 target=DIST/f'fx-kit_{VERSION}_amd64.deb'
 subprocess.run(['dpkg-deb','--root-owner-group','--threads-max=4','-Zzstd','-z9','--build',str(STAGE),str(target)],check=True)

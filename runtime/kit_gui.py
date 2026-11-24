@@ -13,7 +13,7 @@ from midimix_panel import MidimixPanel
 from native_pane import NativePane,normal_tonelib_window,host_visual
 from looper_panel import LooperBank
 from section_style import ModuleFrame
-from app_resources import APPS, application_id, application_root, app_icon
+from app_resources import APPS, application_id, application_root, app_icon, editor_interface
 from drums_config import RUNTIME, STATUS
 from gfx_header import GfxHeader
 APP=application_id();INFO=APPS[APP];ROOT=application_root()
@@ -40,10 +40,10 @@ def connection_details(kind,status):
   rows.append(('Dispositivo',port.get('name','Zoom' if kind=='zoom' else 'Chocolate')))
   if port.get('port_name'):rows.append(('Porta MIDI',port['port_name']))
  if kind=='zoom' and status.get('audio_source')=='ardour':
-  rows.append(('Audio USB Zoom','Disattivato: solo controllo MIDI'))
+  rows.append(('Ingresso audio',status.get('audio_label','Mixer · SOLO')))
   selected=status.get('selected_input')
   if selected:rows.append(('Ingresso del looper',selected.partition(':')[2]))
-  rows.append(('Audio da Ardour','Pronto' if status.get('audio_ready') else 'In attesa di un ingresso'))
+  rows.append(('Ingresso','Pronto' if status.get('audio_ready') else 'In attesa di un ingresso'))
  elif kind=='zoom':
   rows.append(('Audio','Pronto' if status.get('audio_ready') else 'Non disponibile'))
   device=status.get('device') or {}
@@ -111,27 +111,31 @@ class Container(GfxHeader):
   style.load_from_data(b'headerbar {background:#202225;color:#f7f7f7;} headerbar .title, headerbar button {color:#f7f7f7;} headerbar button.tsma-bank {background:#30383b;font-weight:bold;} headerbar .tsma-bank {padding:6px 10px; border-radius:4px; margin:0; font-weight:bold;} headerbar .tsma-bank.effect-on {background:#21633e;} headerbar button.tsma-bank.effect-off {background:#44484b;color:#d0d0d0;} window.tsma-shell decoration {border:3px solid #52606d; border-radius:8px;}')
   Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(),style,Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
   self.window.move(self.geometry['x'],self.geometry['y'])
-  self.editor_pane=NativePane('editor',INFO['editor_process'],INFO['window_title'],tuple(INFO.get('editor_minimum',(848,300))),ROOT,RUNTIME,self.log)
-  self.editor_pane.set_visual(visual)
-  self.area=self.editor_pane
-  editor_content=self.editor_pane
-  if INFO['editor_process']=='ToneLib-GFX':
-   overlay=Gtk.Overlay();overlay.add(self.editor_pane)
-   self.menu_guard=Gtk.EventBox();self.menu_guard.set_visible_window(True);self.menu_guard.set_above_child(True)
-   self.menu_guard.set_halign(Gtk.Align.START);self.menu_guard.set_valign(Gtk.Align.START);self.menu_guard.set_size_request(48,40)
-   self.menu_guard.set_tooltip_text('Menu di ToneLib GFX disabilitato nel kit')
-   self.menu_guard.get_style_context().add_class('gfx-menu-disabled')
-   menu_icon=Gtk.Image.new_from_icon_name('open-menu-symbolic',Gtk.IconSize.MENU);menu_icon.set_sensitive(False)
-   self.menu_guard.add(menu_icon)
-   guard_style=Gtk.CssProvider();guard_style.load_from_data(b'.gfx-menu-disabled {background:#292929;color:#777;}')
-   self.menu_guard.get_style_context().add_provider(guard_style,Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-   self.menu_guard.connect('button-press-event',lambda *_:True)
-   self.menu_guard.connect('button-release-event',lambda *_:True)
-   self.menu_guard.connect('scroll-event',lambda *_:True)
-   overlay.add_overlay(self.menu_guard);editor_content=overlay
+  self.custom_editor=editor_interface(CONFIG)=='panel'
+  self.editor_pane=None
+  editor_content=Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+  if not self.custom_editor:
+   self.editor_pane=NativePane('editor',INFO['editor_process'],INFO['window_title'],tuple(INFO.get('editor_minimum',(848,300))),ROOT,RUNTIME,self.log)
+   self.editor_pane.set_visual(visual)
+   self.area=self.editor_pane
+   editor_content=self.editor_pane
+   if INFO['editor_process']=='ToneLib-GFX':
+    overlay=Gtk.Overlay();overlay.add(self.editor_pane)
+    self.menu_guard=Gtk.EventBox();self.menu_guard.set_visible_window(True);self.menu_guard.set_above_child(True)
+    self.menu_guard.set_halign(Gtk.Align.START);self.menu_guard.set_valign(Gtk.Align.START);self.menu_guard.set_size_request(48,40)
+    self.menu_guard.set_tooltip_text('Menu di ToneLib GFX disabilitato nel kit')
+    self.menu_guard.get_style_context().add_class('gfx-menu-disabled')
+    menu_icon=Gtk.Image.new_from_icon_name('open-menu-symbolic',Gtk.IconSize.MENU);menu_icon.set_sensitive(False)
+    self.menu_guard.add(menu_icon)
+    guard_style=Gtk.CssProvider();guard_style.load_from_data(b'.gfx-menu-disabled {background:#292929;color:#777;}')
+    self.menu_guard.get_style_context().add_provider(guard_style,Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    self.menu_guard.connect('button-press-event',lambda *_:True)
+    self.menu_guard.connect('button-release-event',lambda *_:True)
+    self.menu_guard.connect('scroll-event',lambda *_:True)
+    overlay.add_overlay(self.menu_guard);editor_content=overlay
   self.effect_panel=None
-  self.editor_frame=ModuleFrame(INFO['editor_title'],'editor',editor_content)
-  self.looper_bank=LooperBank(CONFIG['instances'],self.looper_command,columns=CONFIG['looper_columns'])
+  self.editor_frame=ModuleFrame(CONFIG['effect_control'].get('title','Effetti') if self.custom_editor else INFO['editor_title'],'editor',editor_content)
+  self.looper_bank=LooperBank(CONFIG['instances'],self.looper_command,columns=CONFIG['looper_columns'],include_master=False)
   self.looper_frame=self.looper_bank
   self.scroller=Gtk.ScrolledWindow()
   self.scroller.set_policy(Gtk.PolicyType.AUTOMATIC,Gtk.PolicyType.AUTOMATIC)
@@ -141,16 +145,26 @@ class Container(GfxHeader):
   from drums_bar import DrumsBar
   self.drums_bar=DrumsBar(responsive=True);self.drums_frame=ModuleFrame('Batteria','drums',self.drums_bar)
   if CONFIG.get('effect_control'):
-   from effect_panel import EffectPanel
-   self.effect_panel=EffectPanel(CONFIG,RUNTIME,self.looper_command,self.drums_bar.status)
-   editor_layout=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=4)
-   self.editor_frame.remove(editor_content)
-   editor_layout.pack_start(self.effect_panel,False,False,0);editor_layout.pack_start(editor_content,True,True,0)
-   self.editor_frame.add(editor_layout);self.editor_frame.content=editor_layout
-  body.pack_start(self.drums_frame,False,False,0)
-  self.midimix_panel=MidimixPanel(responsive=True);self.mixer_frame=ModuleFrame('MIDImix','mixer',self.midimix_panel)
-  body.pack_start(self.mixer_frame,False,False,0)
-  body.pack_start(self.scroller,True,True,0)
+   if self.custom_editor:
+    from effect_editor import EffectEditor
+    self.effect_panel=EffectEditor(CONFIG,RUNTIME,self.looper_command,self.drums_bar.status)
+    self.editor_frame.set_content(self.effect_panel);self.area=self.effect_panel
+   else:
+    from effect_panel import EffectPanel
+    self.effect_panel=EffectPanel(CONFIG,RUNTIME,self.looper_command,self.drums_bar.status)
+    editor_layout=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=4)
+    self.editor_frame.remove(editor_content)
+    editor_layout.pack_start(self.effect_panel,False,False,0);editor_layout.pack_start(editor_content,True,True,0)
+    self.editor_frame.add(editor_layout);self.editor_frame.content=editor_layout
+  self.midimix_panel=MidimixPanel(responsive=True,status_message=self.drums_bar.status);self.mixer_frame=ModuleFrame('Mixer · MIDImix','mixer',self.midimix_panel)
+  from compact_fields import PanelPair
+  self.performance_panels=PanelPair(self.drums_frame,self.mixer_frame)
+  body.pack_start(self.performance_panels,False,False,0)
+  from compact_fields import PanelAside
+  if self.custom_editor:
+   self.scroller.set_propagate_natural_height(True);self.scroller.set_min_content_height(CONFIG['effect_control'].get('panel_height',180));self.scroller.set_max_content_height(220)
+  self.editor_row=PanelAside(self.scroller,self.looper_bank.master)
+  body.pack_start(self.editor_row,not self.custom_editor,not self.custom_editor,0)
   self.looper_bank.attach_contexts({'drums':self.drums_frame,'mixer':self.mixer_frame,'editor':self.editor_frame})
   body.pack_start(self.looper_frame,False,False,0);self.window.add(body)
   self.window.connect('delete-event',self.close)
@@ -164,9 +178,10 @@ class Container(GfxHeader):
   self.drums_bar.send_engine(f'select:{number}');self.drums_bar.send_engine(action)
   self.looper_bank.render_selection(number)
  def reload_midimix(self):
-  import importlib,midimix_panel
+  import importlib,midimix_panel,section_style
+  importlib.reload(section_style).apply_section_style()
   self.midimix_panel.close()
-  self.midimix_panel=importlib.reload(midimix_panel).MidimixPanel(responsive=True)
+  self.midimix_panel=importlib.reload(midimix_panel).MidimixPanel(responsive=True,status_message=self.drums_bar.status)
   self.mixer_frame.set_content(self.midimix_panel);self.mixer_frame.show_all()
   return False
  def update_bank(self):
@@ -182,14 +197,17 @@ class Container(GfxHeader):
   if not INFO.get('device_indicator',True):return
   if self.bank_monitor is not None:
    self.update_gfx_bank();return
-  if APP in ('glzoom-kit','tlzoom-kit'):
+  if APP=='tlzoom-kit':
    try:status=json.loads((RUNTIME/(APP.removesuffix('-kit')+'-device.json')).read_text())
    except (OSError,ValueError):status={}
    self.device_status.update(status)
    connected=status.get('editor_connected',False);caption='Zoom'
+   if editor_interface(CONFIG)=='panel':
+    panel=getattr(self,'effect_panel',None);connected=bool(panel and panel.state.get('connected'));self.device_status['editor_connected']=connected
+    if panel:caption='NO FX' if panel.device_id=='none' else panel.label
   else:
    connected='"Pocket Master"' in text;caption='Pocket Master'
-  self.bank_display.set_label(caption+' · '+('MIDI collegato' if connected else 'in attesa USB'))
+  self.bank_display.set_label(caption if caption=='NO FX' else caption+' · '+('MIDI collegato' if connected else 'in attesa USB'))
   style=self.bank_display.get_style_context()
   if connected:style.add_class('effect-on')
   else:style.remove_class('effect-on')
@@ -212,6 +230,8 @@ class Container(GfxHeader):
   return False
  def start(self):
   try:
+   if self.custom_editor:
+    self.ready=True;STATE.write_text(json.dumps(dict(ready=True,display=None,xauthority=None,pid=os.getpid(),interface='panel')));return False
    self.editor_pane.start(self.window)
    self.env=self.editor_pane.env;self.display=self.editor_pane.display
    self.ready=True
@@ -228,7 +248,7 @@ class Container(GfxHeader):
   except (OSError,ValueError):status={}
   if self.effect_panel:self.effect_panel.poll(status.get('selected',1))
   self.looper_bank.update(status.get('loops',[]),status.get('selected',1),self.drums_bar.transport_state(status.get('loops',[])))
-  if self.ready:
+  if self.ready and self.editor_pane is not None:
    if not self.editor_pane.alive():
     self.close();self.window.destroy();return False
    self.editor_pane.tick()
@@ -253,7 +273,7 @@ class Container(GfxHeader):
     while active(INFO['editor_unit']) and time.monotonic()<deadline:time.sleep(.05)
    subprocess.run(['systemctl','--user','stop',INFO['editor_unit']+'.service',INFO['engine_unit']+'.service'],timeout=20)
    subprocess.run(['systemctl','--user','stop',*[APP.removesuffix('-kit')+suffix+'.service' for suffix in ('-device','-pedals','-graph')]],timeout=15,stderr=subprocess.DEVNULL)
-  self.editor_pane.close()
+  if self.editor_pane:self.editor_pane.close()
   self.log.close();return False
 
 if __name__=='__main__':

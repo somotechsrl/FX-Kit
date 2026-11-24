@@ -1,0 +1,147 @@
+"""Shared compact effect controller: centered chain and a drum-style selector."""
+import json
+import gi
+gi.require_version("PangoCairo","1.0")
+from gi.repository import Gtk,Pango,PangoCairo
+from compact_fields import CompactFields,CenteredFields
+from context_controls import ContextButton,set_action_context
+from effect_panel import EffectPanel
+import time
+import device_settings
+from app_resources import application_id
+
+
+class EffectChain(CenteredFields):
+    def do_draw(self,context):
+        width=self.get_allocated_width()
+        rows={y:h for child,x,y,w,h in self.placements(width)[0]}
+        context.set_source_rgb(.55,.61,.58);context.set_line_width(2)
+        for y,height in rows.items():
+            middle=y+height*.38;context.move_to(8,middle);context.line_to(max(8,width-8),middle);context.stroke()
+            for x in (8,width-8):context.arc(x,middle,3,0,6.2832);context.fill()
+        return Gtk.Container.do_draw(self,context)
+
+
+class PedalFace(Gtk.DrawingArea):
+    def __init__(self,name):
+        super().__init__();self.name=name;self.set_size_request(70,40);self.connect('draw',self.paint)
+    def paint(self,widget,context):
+        width=self.get_allocated_width();height=self.get_allocated_height()
+        context.set_source_rgb(.1,.12,.12);context.rectangle(5,4,width-10,height-7);context.fill()
+        context.set_source_rgb(.77,.74,.43);context.rectangle(8,5,width-16,height-11);context.fill()
+        context.set_source_rgb(.15,.17,.12)
+        for x in (width*.25,width*.5,width*.75):context.arc(x,13,2,0,6.2832);context.fill()
+        layout=self.create_pango_layout(self.name);layout.set_font_description(Pango.FontDescription('Sans Bold 7'))
+        text_width,text_height=layout.get_pixel_size();context.move_to((width-text_width)/2,21);PangoCairo.show_layout(context,layout)
+        return False
+
+
+class EffectEditor(EffectPanel):
+    def __init__(self,*args,**kwargs):
+        self.rendering=False;self.chain_key=None;self.patch_key=None;self.cards={}
+        super().__init__(*args,**kwargs);self.get_style_context().add_class('effect-controller')
+        for widget in (self.patch,self.effect,self.control_row):self.remove(widget)
+        self.effect.set_size_request(-1,26)
+        self.chain=EffectChain(spacing=6,row_spacing=6);self.pack_start(self.chain,False,False,0)
+        self.no_fx=Gtk.Label(label='NO FX');self.no_fx.set_size_request(-1,70)
+        self.no_fx.get_style_context().add_class('effect-empty')
+        self.pack_start(self.no_fx,False,False,0)
+        footer=CompactFields(spacing=12,row_spacing=6);footer.get_style_context().add_class('looper-guide')
+        footer.get_style_context().add_class('editor-guide')
+        self.patch_selector=Gtk.ComboBoxText();renderer=self.patch_selector.get_cells()[0]
+        renderer.set_property('max-width-chars',24);renderer.set_property('ellipsize',Pango.EllipsizeMode.END)
+        self.patch_selector.connect('changed',self.choose_patch)
+        controls=[]
+        if self.profiles:
+            self.device_selector=Gtk.ComboBoxText()
+            for ident,profile in self.profiles.items():self.device_selector.append(ident,profile['label'])
+            self.device_selector.set_active_id(self.device_id)
+            self.device_selector.connect('changed',lambda widget:self.choose_device(widget.get_active_id()))
+            controls.append(('Dispositivo',self.device_selector))
+            self.audio_selector=Gtk.ComboBoxText()
+            self.audio_selector.append('auto','Automatico · USB dispositivo')
+            self.audio_selector.append('mixer','Mixer · SOLO')
+            renderer=self.audio_selector.get_cells()[0]
+            renderer.set_property('max-width-chars',25);renderer.set_property('ellipsize',Pango.EllipsizeMode.END)
+            self.audio_selector.set_active_id(device_settings.load().get('audio_source','auto'))
+            self.audio_selector.connect('changed',self.choose_audio)
+            self.audio_keys=None;self.next_audio_refresh=0;self.audio_message=None
+            controls.append(('Ingresso audio',self.audio_selector))
+        controls.extend((('Patch',self.patch_selector),('Chocolate',self.control_row),('Effetto',self.effect)))
+        for label,control in controls:
+            field=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=3)
+            caption=Gtk.Label(label=label,xalign=0);caption.get_style_context().add_class('sonic-field-label')
+            field.pack_start(caption,False,False,0);field.pack_start(control,False,False,0);footer.add(field)
+        self.pack_start(footer,False,False,0);self.render({})
+    def operation(self,op,**values):
+        self.command_for('editor',json.dumps(dict(action='editor-control',command=dict(op=op,**values))))
+    def choose_patch(self,widget):
+        if not self.rendering and widget.get_active_id():self.operation('patch-select',number=int(widget.get_active_id()))
+    def choose_audio(self,widget):
+        if not self.rendering and widget.get_active_id():
+            device_settings.save(audio_source=widget.get_active_id())
+            self.status.notify('Ingresso audio · '+widget.get_active_text())
+    def refresh_audio(self):
+        try:
+            status=json.loads((self.path.parent/(application_id().removesuffix('-kit')+'-device.json')).read_text())
+        except (OSError,ValueError):status={}
+        options=[('auto','Automatico · USB dispositivo'),('mixer','Mixer · SOLO')]
+        options.extend((item['id'],item['label']) for item in status.get('audio_sources',[]))
+        choice=device_settings.load().get('audio_source','auto')
+        if choice not in dict(options):options.append((choice,choice.removeprefix('jack:')+' · non disponibile'))
+        self.rendering=True
+        try:
+            if options!=self.audio_keys:
+                self.audio_keys=options;self.audio_selector.remove_all()
+                for ident,label in options:self.audio_selector.append(ident,label)
+            self.audio_selector.set_active_id(choice)
+            message=status.get('message')
+            self.audio_selector.set_tooltip_text(message)
+            if message and message!=self.audio_message:self.status.notify(message)
+            self.audio_message=message
+        finally:self.rendering=False
+    def render(self,state):
+        super().render(state)
+        if not hasattr(self,'patch_selector'):return
+        self.rendering=True
+        try:
+            no_fx=self.device_id=='none' and self.pending_device is None
+            self.no_fx.set_no_show_all(not no_fx);self.no_fx.set_visible(no_fx)
+            self.chain.set_no_show_all(no_fx);self.chain.set_visible(not no_fx)
+            patches=state.get('patches',[]);key=tuple((p['number'],p['name']) for p in patches)
+            if key!=self.patch_key:
+                self.patch_key=key;model=self.patch_selector.get_model()
+                if len(model)!=len(patches):
+                    self.patch_selector.remove_all()
+                    for patch in patches:self.patch_selector.append(str(patch['number']),f'{patch["number"]:03d} · {patch["name"]}')
+                else:
+                    for index,patch in enumerate(patches):model[index][0]=f'{patch["number"]:03d} · {patch["name"]}'
+            if state:self.patch_selector.set_active_id(str(state['patch_number']))
+            self.patch_selector.set_sensitive(bool(state))
+            effects=state.get('effects',[]);key=tuple((effect['slot'],effect['id'],effect['name']) for effect in effects)
+            if key!=self.chain_key:
+                self.chain_key=key;self.cards={}
+                for child in self.chain.get_children():self.chain.remove(child)
+                for effect in effects:
+                    frame=Gtk.Frame();frame.get_style_context().add_class('effect-chain-card')
+                    content=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=3);content.set_border_width(3)
+                    title=Gtk.Button();title.add(PedalFace(effect['name']));title.set_tooltip_text(effect['name'])
+                    title.get_accessible().set_name('Seleziona '+effect['name'])
+                    title.connect('clicked',lambda _,slot=effect['slot']:self.operation('select-effect',patch=self.state['patch_number'],slot=slot))
+                    toggle=ContextButton()
+                    toggle.connect('clicked',lambda _,slot=effect['slot'],ident=effect['id']:self.operation('toggle',patch=self.state['patch_number'],slot=slot,effect_id=ident))
+                    content.pack_start(title,False,False,0);content.pack_start(toggle,False,False,0);frame.add(content);self.chain.add(frame)
+                    self.cards[effect['slot']]=(frame,toggle)
+                self.chain.show_all()
+            for effect in effects:
+                frame,toggle=self.cards[effect['slot']];style=frame.get_style_context()
+                style.add_class('selected') if effect['slot']==state.get('effect_slot') else style.remove_class('selected')
+                toggle.set_label('On' if effect['enabled'] else 'Off')
+                toggle.get_style_context().remove_class('transport-stop' if effect['enabled'] else 'transport-play')
+                toggle.get_style_context().add_class('transport-play' if effect['enabled'] else 'transport-stop')
+        finally:self.rendering=False
+    def poll(self,selected):
+        super().poll(selected)
+        set_action_context((toggle for frame,toggle in self.cards.values()),selected=='editor')
+        if self.profiles and time.monotonic()>=self.next_audio_refresh:
+            self.next_audio_refresh=time.monotonic()+1;self.refresh_audio()

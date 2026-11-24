@@ -40,6 +40,7 @@ class Sequencer:
             'snd_seq_create_simple_port': ([C.c_void_p, C.c_char_p, C.c_uint, C.c_uint], C.c_int),
             'snd_seq_connect_from': ([C.c_void_p, C.c_int, C.c_int, C.c_int], C.c_int),
             'snd_seq_connect_to': ([C.c_void_p, C.c_int, C.c_int, C.c_int], C.c_int),
+            'snd_seq_drop_input': ([C.c_void_p], C.c_int),
             'snd_seq_event_input': ([C.c_void_p, C.POINTER(C.c_void_p)], C.c_int),
             'snd_seq_event_output_direct': ([C.c_void_p, C.c_void_p], C.c_int),
             'snd_midi_event_new': ([C.c_size_t, C.POINTER(C.c_void_p)], C.c_int),
@@ -86,6 +87,10 @@ class Sequencer:
             if length > 0: result.append(((header[12], header[13]), raw.raw[:length]))
         return result
 
+    def discard_pending(self):
+        """Discard only this client's stale replies before a new transaction."""
+        self.check(self.lib.snd_seq_drop_input(self.handle))
+
     def send(self, target, data):
         if not data or data[0] != 0xF0 or data[-1] != 0xF7: raise ValueError('Only complete configuration SysEx is accepted.')
         self._send_midi(target,data)
@@ -125,3 +130,17 @@ class Sequencer:
 
     def __enter__(self): return self
     def __exit__(self, *_): self.close()
+
+
+class MidiFrames:
+    """ALSA may split SysEx at arbitrary byte boundaries."""
+    def __init__(self):self.buffer=bytearray()
+    def feed(self,raw):
+        if raw and raw[0]==0xf0:self.buffer.clear()
+        if not self.buffer and (not raw or raw[0]!=0xf0):return [raw]
+        if raw and (0x80<=raw[0]<0xf0 or raw[0]>=0xf8):return [raw]
+        self.buffer.extend(raw)
+        if len(self.buffer)>65536:self.buffer.clear();raise ValueError('Risposta Zoom troppo lunga')
+        if self.buffer and self.buffer[-1]==0xf7:
+            frame=bytes(self.buffer);self.buffer.clear();return [frame]
+        return []

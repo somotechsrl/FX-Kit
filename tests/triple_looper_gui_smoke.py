@@ -27,13 +27,36 @@ with tempfile.TemporaryDirectory() as directory:
             time.sleep(.01)
     try:
         pump();time.sleep(.5);pump()
-        for width in (1100,390):
+        for width in (1600,1100,390):
             window.window.resize(width,850);pump()
             window.window.resize(width,600);pump();pump()
             assert window.window.get_size().height==600,window.window.get_size()
             assert window.window.get_size().width<=width,(width,window.window.get_size())
             window.command('next');pump()
             assert window.drums.grid.get_allocated_width()<=window.drums.get_allocated_width(),(width,window.drums.grid.get_allocated_width(),window.drums.get_allocated_width())
+            left=window.drums_frame.get_allocation();right=window.mixer_frame.get_allocation()
+            left_pos=window.drums_frame.translate_coordinates(window.body,0,0);right_pos=window.mixer_frame.translate_coordinates(window.body,0,0)
+            if width>=1100:
+                assert left_pos[1]==right_pos[1] and left_pos[0]<right_pos[0],(left_pos,right_pos)
+                assert left.height==right.height and abs(left.width-right.width)<=1,(left,right)
+                assert window.drums_frame.title.get_allocated_height()==window.mixer_frame.title.get_allocated_height()
+            else:assert left_pos[0]==right_pos[0] and left_pos[1]<right_pos[1],(left_pos,right_pos)
+            assert not window.midimix.mutes
+            for index,frame in enumerate(window.midimix.boxes):
+                volume=window.midimix.volumes[index];vu=window.midimix.vus[index];solo=window.midimix.solos[index]
+                assert volume.get_orientation()==vu.get_orientation()==Gtk.Orientation.HORIZONTAL
+                assert abs(volume.get_allocated_height()-vu.get_allocated_height())<=1
+                assert solo.translate_coordinates(frame,0,0)[1]<volume.translate_coordinates(frame,0,0)[1]<vu.translate_coordinates(frame,0,0)[1]
+                assert window.midimix.labels[index].translate_coordinates(frame,0,0)[1]<solo.translate_coordinates(frame,0,0)[1]
+            field_positions=[box.translate_coordinates(window.drums,0,0) for box in window.drums.field_boxes]
+            if window.drums.get_allocated_width()>=500:assert len({pos[1] for pos in field_positions[:3]})==1,field_positions[:3]
+            for _,control,*_ in window.drums.fields:
+                if control is not window.drums.status:
+                    assert control.get_allocated_width()<=control.get_preferred_width()[1]+2,(width,control.get_allocated_width(),control.get_preferred_width())
+            rectangles=[(*box.translate_coordinates(window.drums,0,0),box.get_allocated_width(),box.get_allocated_height()) for box in window.drums.field_boxes]
+            for index,(x,y,w,h) in enumerate(rectangles):
+                for a,b,c,d in rectangles[index+1:]:
+                    assert not (x<a+c and a<x+w and y<b+d and b<y+h),(width,(x,y,w,h),(a,b,c,d))
             assert not hasattr(window.drums,'record_button')
             assert window.drums.play_button.get_label()=='A · Start'
             heights=[control.get_allocated_height() for _,control,*_ in window.drums.fields if control is not window.drums.status]
@@ -44,13 +67,16 @@ with tempfile.TemporaryDirectory() as directory:
             window.drums.status.set_text('Errore dettagliato ' * 100);pump()
             after=window.drums.status.get_allocation()
             assert (before.width,before.height)==(after.width,after.height),((before.width,before.height),(after.width,after.height))
-            assert str(window.selection.selected) in window.selected.get_text()
+            from multi_loop import context_name
+            assert window.selected.get_text()=='Chocolate → '+context_name(window.selection.selected)
             for frame,title,info in window.panels:
                 assert frame.get_allocation().width<=width
                 assert title.get_allocation().height>0
-            a,b,c,d=[frame.translate_coordinates(window.body,0,0) for frame in [window.looper_bank.master,*[f for f,_,_ in window.panels]]]
-            if width>700:assert a[1]==b[1] and c[1]==d[1] and a[0]<b[0] and a[1]<c[1],(a,b,c,d)
-            else:assert a[0]==b[0]==c[0]==d[0] and a[1]<b[1]<c[1]<d[1],(a,b,c,d)
+            positions=[frame.translate_coordinates(window.body,0,0) for frame,_,_ in window.panels]
+            assert len(positions)==4
+            if width>=1400:assert len({pos[1] for pos in positions})==1,positions
+            elif width>=700:assert len({pos[1] for pos in positions})==2,positions
+            else:assert len({pos[0] for pos in positions})==1,positions
             print('Quad Looper layout:',width,'OK',flush=True)
         import socket
         from multi_loop import instance
@@ -85,6 +111,17 @@ with tempfile.TemporaryDirectory() as directory:
             assert panel.meters['out_peak_meter'][0].get_style_context().has_class('clip')
             assert [b.get_label() for b in panel.buttons.values()]==['A · REC/PLAY','B · DUB/↶','C · STOP/↻','D · Switch','C · ×']
         finally:receiver.close()
+        window.looper_bank.update([dict(ready=True,state=4,loop_seconds=8,wet=.5)]*3,1)
+        assert window.compact_panels[0].buttons['record_play'].get_sensitive()
+        assert not window.compact_panels[1].buttons['record_play'].get_sensitive()
+        assert not window.looper_bank.master_buttons['record_play'].get_sensitive()
+        assert all(panel.buttons['next'].get_sensitive() and panel.title.get_sensitive() for panel in window.compact_panels)
+        window.looper_bank.render_selection('drums')
+        assert all(button.get_sensitive() for button in window.drums.drum_buttons.values())
+        assert not window.compact_panels[0].buttons['record_play'].get_sensitive()
+        window.looper_bank.render_selection(1)
+        assert not any(button.get_sensitive() for button in window.drums.drum_buttons.values())
+        assert window.compact_panels[0].buttons['record_play'].get_sensitive()
         for context,frame in window.looper_bank.context_frames.items():
             window.command('select:'+context);pump()
             assert frame.get_style_context().has_class('looper-selected'),context
@@ -100,6 +137,11 @@ with tempfile.TemporaryDirectory() as directory:
             a=button.get_style_context().get_background_color(Gtk.StateFlags.NORMAL)
             b=caption.get_style_context().get_background_color(Gtk.StateFlags.NORMAL)
             assert a.to_string()==b.to_string(),(kind,a.to_string(),b.to_string())
+        loops=[dict(ready=True,state=4,loop_seconds=length,loop_pos=position,wet=.5) for length,position in ((4.,1.),(12.,5.),(8.,3.))]
+        state=window.drums.transport_state(loops)
+        window.looper_bank.update(loops,0,state)
+        assert window.looper_bank.master_panel.position.get_text()=='5.00 / 12.00 s'
+        assert window.looper_bank.master_panel.cycle.fraction==5./12.
         master=window.looper_bank.master_panel
         master.update(dict(ready=True,state=4))
         for drum_action,master_action in (('start','record_play'),('pause','overdub'),('stop','pause')):
@@ -145,7 +187,7 @@ with tempfile.TemporaryDirectory() as directory:
                 assert drums.quantize.get_sensitive()
         finally:
             drums.commands=transport;drums.player.player=None
-        assert window.drums.sync.ports==[20010,20011,20012]
+        assert window.drums.sync.ports==[20010,20011,20012,20013]
         print('Shared sync targets:',window.drums.sync.client,flush=True)
         # The editor kits share the same bank with four columns instead of two.
         from looper_panel import LooperBank
@@ -158,7 +200,7 @@ with tempfile.TemporaryDirectory() as directory:
                 editor.resize(width,600);pump();pump()
                 states=[dict(ready=True,state=5,loop_seconds=300.,loop_pos=100.,
                              in_peak_meter=.5,out_peak_meter=1.1,wet=.5)]*4
-                bank.update(states,4);pump()
+                bank.update(states,0);pump()
                 cards=[bank.master,*[frame for frame,_,_ in bank.panels]]
                 positions=[frame.translate_coordinates(bank,0,0) for frame in cards]
                 if width==1100:assert len({y for x,y in positions})==2,positions

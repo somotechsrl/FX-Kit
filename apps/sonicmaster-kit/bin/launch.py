@@ -51,8 +51,10 @@ def main():
     missing = [name for name in needed if not shutil.which(name)]
     if missing: raise RuntimeError('Dipendenze mancanti: '+', '.join(missing)+'. Esegui ./install-sonicmaster.')
     from dependencies import sonicmaster_executable, configure_pocket_autoconnect
-    editor = sonicmaster_executable(ROOT)
-    if editor is None: raise RuntimeError('SonicMaster non trovato. Installa l’editor o imposta SONICMASTER_EXECUTABLE.')
+    from app_resources import editor_interface
+    custom = editor_interface(CONFIG)=='panel'
+    editor = None if custom else sonicmaster_executable(ROOT)
+    if editor is None and not custom: raise RuntimeError('SonicMaster non trovato. Installa l’editor o imposta SONICMASTER_EXECUTABLE.')
     ports = run('jack_lsp',check=False).stdout.splitlines()
     if any(port.startswith('TSMA_Looper:') for port in ports):
         raise RuntimeError('Chiudi TSMega prima di avviare SonicMaster: condividono Chocolate e la traccia FX-Kit.')
@@ -86,6 +88,9 @@ def main():
             return gui.get('ready') and Path(f'/proc/{gui["pid"]}').exists()
         except (OSError,ValueError,KeyError):return False
     wait_for(gui_ready,15,'Finestra del kit non pronta: consulta log/gui.log.')
+    if custom:
+        print('Pocket Master pronto: controller USB MIDI integrato.',flush=True)
+        return
     display = {'DISPLAY':gui['display'],'XAUTHORITY':gui['xauthority'],'GDK_BACKEND':'x11'}
     editor_running=False
     for pid in run('pgrep','-x','sonicmaster',check=False).stdout.split():

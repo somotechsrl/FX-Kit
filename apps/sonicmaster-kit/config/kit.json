@@ -7,7 +7,7 @@
   "channels": 2,
   "ardour_track": "FX-Kit",
   "audio_source": "pocket",
-  "instances": 3,
+  "instances": 4,
   "primary_client": true,
   "instance_prefix": "sonicmaster-kit",
   "stop_drums": false,
@@ -22,6 +22,31 @@
       "record_play": "drums:start",
       "overdub": "drums:stop",
       "pause": "drums:pause"
+    },
+    "editor": {
+      "record_play": "editor:patch-next",
+      "patch_previous": "editor:patch-previous",
+      "overdub": "editor:effect-next",
+      "pause": "editor:toggle"
+    }
+  },
+  "effect_control": {
+    "backend": "pocket-master",
+    "midi_names": [
+      "Pocket Master"
+    ],
+    "device_id": 110,
+    "max_effect_slots": 9,
+    "timeout_seconds": 0.8,
+    "interface": "panel",
+    "title": "Pocket Master \u00b7 Effetti",
+    "page_size": 12,
+    "panel_height": 180,
+    "label": "Pocket Master"
+  },
+  "chocolate_hold_bindings": {
+    "editor": {
+      "record_play": "patch_previous"
     }
   }
 }

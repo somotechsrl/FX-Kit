@@ -95,7 +95,6 @@ def build_image(base,spec,base_id):
     filter_rootfs(base,flat,spec)
     changes=['USER 1000:1000','WORKDIR /home/kit','ENTRYPOINT ["/usr/bin/python3","/opt/fx-kit/runtime/entry.py"]']
     env=['PATH=/opt/fx-kit/runtime:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin','PYTHONPATH=/opt/fx-kit/runtime','GDK_BACKEND=x11']
-    if spec.app=='glzoom-kit':env+=['WINEPREFIX=/wineprefix','WINEDEBUG=-all','WINEDLLOVERRIDES=winemenubuilder.exe=d']
     changes+=['ENV '+value for value in env]
     args=['import']
     for change in changes:args+=['--change',change]

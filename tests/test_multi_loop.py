@@ -115,7 +115,22 @@ class MultiLoop(unittest.TestCase):
         s.dispatch('select:1');self.assertEqual(s.dispatch('patch_previous'),[])
         self.assertEqual(s.long_actions(),{81:'undo',82:'clear'})
         text=json.dumps(dict(action='master-stop',seconds=2,started=100))
-        self.assertEqual(s.dispatch(text),[(i,text) for i in (1,2,3)])
+        self.assertEqual(s.dispatch(text),[(i,text) for i in range(1,config['instances']+1)])
+
+    def test_master_tracks_longest_loop_even_with_a_shorter_drum_cycle(self):
+        from multi_loop import master_state
+        loops=[dict(ready=True,state=4,loop_seconds=length,loop_pos=position)
+               for length,position in ((4.,1.),(12.,5.),(8.,3.))]
+        drums=dict(state=4,loop_seconds=2.,loop_pos=.5)
+        state=master_state(loops,drums)
+        self.assertEqual((state['loop_seconds'],state['loop_pos']),(12.,5.))
+        loops[1]['state']=14
+        self.assertEqual(master_state(loops,drums)['loop_pos'],5.)
+        loops[1]['loop_seconds']=0
+        self.assertEqual(master_state(loops,drums)['loop_seconds'],8.)
+        for loop in loops:loop['loop_seconds']=0
+        self.assertEqual(master_state(loops,drums)['loop_seconds'],2.)
+        self.assertFalse(master_state([])['ready'])
 
     def test_dual_primary_routes_are_mirrored_without_feedback(self):
         config=dict(instances=2,jack_client='Original',osc_port=19951,primary_client=True,instance_prefix='kit')

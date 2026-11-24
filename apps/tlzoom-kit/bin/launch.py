@@ -3,6 +3,7 @@
 import fcntl,json,os,shutil,subprocess,sys,time
 from pathlib import Path
 from profile import install_profile,fresh_qjackctl
+from app_resources import editor_interface
 PYTHON=os.environ.get('TSMA_PYTHON','/usr/bin/python3')
 ROOT=Path(__file__).resolve().parents[1];HOME=Path.home();CONFIG=json.loads((ROOT/'config/kit.json').read_text())
 RUNTIME=Path(os.environ.get('XDG_RUNTIME_DIR','/tmp'))/f'jack-hooks-{os.getuid()}'
@@ -67,21 +68,7 @@ def main():
    return gui.get('ready',False) and Path(f'/proc/{gui["pid"]}').exists()
   except (OSError,ValueError,KeyError):return False
  wait_for(gui_ready,15,'Contenitore grafico non pronto: consulta log/gui.log.')
- gui_env=['--setenv=DISPLAY='+gui['display'],'--setenv=XAUTHORITY='+gui['xauthority'],'--setenv=GDK_BACKEND=x11']
- if process('ToneLib-Zoom') and not on_display('ToneLib-Zoom',gui['display']):
-  # Move the already-open editor into the kit through a graceful close/reopen.
-  for row in run('wmctrl','-lp',check=False).stdout.splitlines():
-   fields=row.split()
-   if len(fields)>2 and fields[2] in run('pgrep','-x','ToneLib-Zoom',check=False).stdout.split():run('wmctrl','-ic',fields[0],check=False)
-  wait_for(lambda:not process('ToneLib-Zoom'),8,'Chiudi ToneLib Zoom per aprirlo nel contenitore.')
- if not process('ToneLib-Zoom'):
-  tonelib=ROOT/'vendor/ToneLib-Zoom'
-  if not tonelib.is_file():tonelib=Path(shutil.which('ToneLib-Zoom') or '/nonexistent')
-  if not tonelib.exists():raise RuntimeError('ToneLib Zoom assente: esegui install-tonelib.')
-  unit('tlzoom-editor',gui_env+[str(tonelib)])
- wait_for(lambda:process('ToneLib-Zoom'),8,'ToneLib non è partito.')
- print('Kit avviato: Zoom USB → SooperLooper → Zoom USB; traccia FX-Kit se presente.')
- run('notify-send','--app-name=TlZoom','--icon='+str(ROOT/'tlzoom-icon.png'),'TlZoom','ToneLib Zoom e SooperLooper pronti. Zoom si collega automaticamente via USB.',check=False)
+ print('FX-Kit pronto: controller effetti, batteria e quattro looper.',flush=True)
 
 if __name__=='__main__':
  (ROOT/'log').mkdir(exist_ok=True);RUNTIME.mkdir(mode=0o700,parents=True,exist_ok=True)

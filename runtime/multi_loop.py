@@ -1,11 +1,21 @@
 """Identity and command selection for independent engines sharing one clock."""
-import json,time
+import json,math,time
 
 ACTIONS=('record_play','overdub','pause','next')
 CONTEXT_NAMES={'drums':'Batteria','mixer':'MIDImix','editor':'Effetto'}
 
 def context_name(context):
     return CONTEXT_NAMES.get(context, 'Master Loop Control' if context==0 else f'Loop {context}')
+
+
+def master_state(loops,fallback=None):
+    """Use audio telemetry from the longest valid recording as master reference."""
+    available=[state for state in loops if state.get('ready') and
+               isinstance(state.get('loop_seconds'),(int,float)) and
+               math.isfinite(state['loop_seconds']) and state['loop_seconds']>0]
+    source=max(available,key=lambda state:state['loop_seconds'],default=fallback or {})
+    return dict(source,ready=bool(loops) and all(state.get('ready') for state in loops),
+                state=4 if source.get('state') in (2,3,4,5) else 14)
 
 
 def instance(config, number):
@@ -60,6 +70,7 @@ class Selection:
             return [('editor' if action.startswith('editor:') else 0,action)] if action else []
         if text.startswith('{'):
             data=json.loads(text)
+            if data.get('action')=='editor-control':return [('editor',text)] if self.selected=='editor' else []
             if data.get('action')=='master-stop':return [(i,text) for i in range(1,self.count+1)]
             if data.get('action')=='loop-volume':return [(self.selected,text)] if isinstance(self.selected,int) and self.selected>0 else []
             if data.get('token'):

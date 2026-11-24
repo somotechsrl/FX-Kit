@@ -10,6 +10,7 @@ from drums_config import RUNTIME, LOOPER_SOCKET, DRUMS_SOCKET
 from app_resources import app_icon, APPS, application_id
 from drum_patterns import FILL_INTERVALS
 from stop_fade import MAX_SECONDS
+from context_controls import ContextButton,set_action_context
 
 
 class DrumsBar(Gtk.Box):
@@ -78,10 +79,13 @@ class DrumsBar(Gtk.Box):
             self.controls[key]=control
             field(label,control,column,row,span)
 
-        combo('kit',[(key,item['label']) for key,item in self.player.kits.items()],'Batteria',18,0)
+        combo('kit',[(key,item['label']) for key,item in self.player.kits.items()],'Kit',18,0)
         self.genre=Gtk.ComboBoxText()
         genres={item['genre']:item['genreLabel'] for item in self.player.patterns.values()}
         for key,label in genres.items():self.genre.append(key,label)
+        genre_renderer=self.genre.get_cells()[0]
+        genre_renderer.set_property('ellipsize',Pango.EllipsizeMode.END)
+        genre_renderer.set_property('max-width-chars',16)
         self.genre.set_active_id(self.player.patterns[self.player.selection['pattern']]['genre'])
         self.genre.connect('changed',self.change_genre)
         field('Genere',self.genre,1,span=2)
@@ -94,13 +98,13 @@ class DrumsBar(Gtk.Box):
         self.grid.attach(gap,0,2,8,1)
 
         transport=Gtk.Box(spacing=6)
-        self.play_button=Gtk.Button(label='A · Start')
+        self.play_button=ContextButton(label='A · Start')
         self.play_button.set_tooltip_text('Chocolate A · avvia o riprende soltanto la batteria')
         self.play_button.connect('clicked',lambda _:self.drums_transport('start'))
         transport.pack_start(self.play_button,True,True,0)
         self.drum_buttons={'start':self.play_button}
         for action,label in (('stop','B · Stop'),('pause','C · Pause')):
-            button=Gtk.Button(label=label)
+            button=ContextButton(label=label)
             button.connect('clicked',lambda _,a=action:self.drums_transport(a))
             transport.pack_start(button,True,True,0);self.drum_buttons[action]=button
         for action,button in self.drum_buttons.items():button.get_style_context().add_class({'start':'transport-play','pause':'transport-pause','stop':'transport-stop'}[action])
@@ -109,7 +113,7 @@ class DrumsBar(Gtk.Box):
         field('Riproduzione',transport,0,3)
         for column,key,label,low,high in ((1,'tempo','BPM',30,240),(2,'bars','Battute',1,32)):
             spin=Gtk.SpinButton.new_with_range(low,high,1)
-            spin.set_value(self.player.selection[key]);spin.set_numeric(True)
+            spin.set_value(self.player.selection[key]);spin.set_numeric(True);spin.set_width_chars(len(str(high)))
             spin.connect('value-changed',self.changed)
             self.controls[key]=spin
             field(label,spin,column,3)
@@ -121,7 +125,7 @@ class DrumsBar(Gtk.Box):
         self.quantize.connect('toggled',self.toggle_quantize)
         field('Sync',self.quantize,5,3)
         self.fade_duration=Gtk.SpinButton.new_with_range(0,MAX_SECONDS,.1)
-        self.fade_duration.set_digits(1);self.fade_duration.set_numeric(True)
+        self.fade_duration.set_digits(1);self.fade_duration.set_numeric(True);self.fade_duration.set_width_chars(4)
         self.fade_duration.set_value(self.player.stop_fade_seconds)
         self.fade_duration.set_tooltip_text('Sfumatura Stop e Clear del pedale: batteria e looper. 0 = stop immediato.')
         self.fade_duration.connect('value-changed',self.change_fade)
@@ -149,27 +153,25 @@ class DrumsBar(Gtk.Box):
     def build_responsive_fields(self,scroll):
         """Wrap complete shared fields according to their theme's real widths."""
         self.remove(scroll)
-        layout=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=2)
+        layout=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=6)
         self.field_boxes=[];self.field_flows=[]
         captions=Gtk.SizeGroup(mode=Gtk.SizeGroupMode.VERTICAL)
         # Library, rhythm, then transport/timeline with a stable status viewport.
-        groups=(self.fields[:3],self.fields[5:12],
+        groups=(self.fields[:3],self.fields[5:9],self.fields[9:12],
                 [self.fields[4],self.fields[12],self.fields[3]])
+        from compact_fields import CompactFields
         for index,entries in enumerate(groups):
-            flow=Gtk.FlowBox();flow.set_selection_mode(Gtk.SelectionMode.NONE)
-            flow.set_min_children_per_line(1);flow.set_max_children_per_line(len(entries))
-            flow.set_column_spacing(4);flow.set_row_spacing(2)
-            flow.set_homogeneous(False)
+            flow=CompactFields()
             if index==0 and hasattr(self,'drums_icon'):
-                row=Gtk.Box(spacing=4);flow.set_hexpand(True)
+                row=Gtk.Box(spacing=4)
                 self.grid.remove(self.drums_icon)
-                row.pack_start(flow,True,True,0);row.pack_end(self.drums_icon,False,False,0)
+                row.pack_start(flow,False,False,0);row.pack_start(self.drums_icon,False,False,0)
                 layout.pack_start(row,False,False,0)
             else:layout.pack_start(flow,False,False,0)
             self.field_flows.append(flow)
             for caption,control,_,_,_ in entries:
                 self.grid.remove(caption);self.grid.remove(control)
-                field=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=2)
+                field=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=2);field.set_halign(Gtk.Align.START)
                 caption.set_halign(Gtk.Align.START);captions.add_widget(caption)
                 if not isinstance(control,Gtk.ScrolledWindow):self.control_heights.add_widget(control)
                 if control is not self.status:field.pack_start(caption,False,False,0)
@@ -178,6 +180,9 @@ class DrumsBar(Gtk.Box):
                 flow.add(field);self.field_boxes.append(field)
         self.grid=layout
         self.pack_start(layout,False,False,0)
+
+    def set_context_active(self,active):
+        set_action_context(self.drum_buttons.values(),active)
 
     def change_fade(self, control):
         self.player.stop_fade_seconds=control.get_value()
@@ -242,13 +247,10 @@ class DrumsBar(Gtk.Box):
 
     def transport_state(self,loops):
         """Master position comes from audio telemetry, never a GUI timer."""
-        ready=bool(loops) and all(s.get('ready') for s in loops)
+        from multi_loop import master_state
         position,duration=self.player.progress()
-        if self.player.player is not None:
-            state=14 if self.master_paused else 4
-            return dict(ready=ready,state=state,loop_pos=position,loop_seconds=duration)
-        source=next((s for s in loops if s.get('state') in (2,3,4,5)),loops[0] if loops else {})
-        return dict(source,ready=ready,state=4 if source.get('state') in (2,3,4,5) else 14)
+        fallback=dict(state=14 if self.master_paused else 4,loop_pos=position,loop_seconds=duration) if self.player.player is not None else None
+        return master_state(loops,fallback)
 
     def toggle_drums(self,*_):
         self.send_engine('select:drums')

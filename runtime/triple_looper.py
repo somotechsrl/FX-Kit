@@ -70,14 +70,25 @@ class Window:
         self.body=box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=4);box.set_border_width(6);outer.add(box)
         self.drums=DrumsBar(responsive=True)
         self.drums.player.save()
-        self.drums_frame=ModuleFrame('Batteria · Sync condiviso','drums',self.drums)
-        box.pack_start(self.drums_frame,False,False,0)
+        self.drums_frame=ModuleFrame('Batteria','drums',self.drums)
         from midimix_panel import MidimixPanel
-        self.midimix=MidimixPanel(responsive=True)
-        self.mixer_frame=ModuleFrame('Ingressi Ardour · MIDImix','mixer',self.midimix)
-        box.pack_start(self.mixer_frame,False,False,0)
-        self.looper_bank=LooperBank(self.count,self.command_for,columns=CONFIG['looper_columns'])
-        self.looper_bank.attach_contexts({'drums':self.drums_frame,'mixer':self.mixer_frame})
+        self.midimix=MidimixPanel(responsive=True,status_message=self.drums.status)
+        self.mixer_frame=ModuleFrame('Mixer · MIDImix','mixer',self.midimix)
+        from compact_fields import PanelPair
+        self.performance_panels=PanelPair(self.drums_frame,self.mixer_frame)
+        box.pack_start(self.performance_panels,False,False,0)
+        self.looper_bank=LooperBank(self.count,self.command_for,columns=CONFIG['looper_columns'],include_master=False)
+        contexts={'drums':self.drums_frame,'mixer':self.mixer_frame}
+        self.placeholder=None
+        if CONFIG.get('placeholder_editor'):
+            from placeholder_editor import PlaceholderEditor
+            self.placeholder=PlaceholderEditor(CONFIG['placeholder_editor'],self.window,ROOT,RUNTIME,self.log,self.drums.status.notify,enabled=workers)
+            self.editor_frame=ModuleFrame(CONFIG['placeholder_editor']['title'],'editor',self.placeholder)
+            from compact_fields import PanelAside
+            self.editor_row=PanelAside(self.editor_frame,self.looper_bank.master)
+            box.pack_start(self.editor_row,False,False,0);contexts['editor']=self.editor_frame
+        else:box.pack_start(self.looper_bank.master,False,False,0)
+        self.looper_bank.attach_contexts(contexts)
         box.pack_start(self.looper_bank,False,False,0)
         self.selected=self.looper_bank.selected;self.looper_grid=self.looper_bank.flow
         self.panels=self.looper_bank.panels;self.compact_panels=self.looper_bank.widgets
@@ -155,6 +166,7 @@ class Window:
         for child in self.children:
             try:child.wait(timeout=max(.1,deadline-time.monotonic()))
             except subprocess.TimeoutExpired:child.kill();child.wait()
+        if self.placeholder:self.placeholder.close()
         self.drums.close();self.midimix.close()
         self.pedals.close()
         if self.graph:self.graph.close()

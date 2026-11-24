@@ -13,7 +13,7 @@ def application_id():
     if app in APPS:return app
     for parent in Path(sys.argv[0]).absolute().parents:
         if parent.name in APPS:return parent.name
-    return 'glzoom-kit' if 'glzoom-kit' in APPS else next(iter(APPS))
+    return next(iter(APPS))
 
 
 def application_root():
@@ -26,3 +26,7 @@ def application_root():
 def app_icon(app=None):
     app=app or application_id()
     return BASE/'apps'/app/APPS[app]['icon']
+
+
+def editor_interface(config):
+    return config.get("effect_control",{}).get("interface","native")

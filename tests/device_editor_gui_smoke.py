@@ -1,0 +1,52 @@
+"""Check backend switching, stale results, NO FX and chain layout without MIDI."""
+import os,json,sys,tempfile,time
+from pathlib import Path
+ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT/'runtime'))
+import gi
+gi.require_version('Gtk','3.0')
+from gi.repository import Gtk
+from unittest.mock import patch
+from effect_editor import EffectEditor
+from effect_panel import BACKENDS
+from status_message import StatusMessage
+from section_style import ModuleFrame
+
+class Device:
+    def __init__(self,config):self.label=config['label'];self.closed=False;self.actions=[]
+    def execute(self,action=None):
+        self.actions.append(action);time.sleep(.015)
+        return dict(connected=True,patch_number=1,patch_count=2,patch_name=self.label,effect_count=9,effect_number=1,effect_name='Drive',effect_slot=0,enabled=True,
+                    patches=[dict(number=1,name=self.label),dict(number=2,name='Clean')],effects=[dict(slot=i,id=i+10,name='Drive '+str(i+1),enabled=bool(i%2)) for i in range(9)])
+    def close(self):self.closed=True
+
+with tempfile.TemporaryDirectory() as directory,patch.dict(os.environ,XDG_CONFIG_HOME=directory),patch.dict(BACKENDS,{'zoom-g-series':Device,'pocket-master':Device}):
+    config=json.loads((ROOT/'apps/tlzoom-kit/config/kit.json').read_text())
+    panel=EffectEditor(config,Path(directory),lambda *args:None,StatusMessage())
+    window=Gtk.Window();window.add(ModuleFrame('Effetti','editor',panel));window.show_all()
+    def pump():
+        until=time.monotonic()+.15
+        while time.monotonic()<until:
+            panel.poll('editor')
+            while Gtk.events_pending():Gtk.main_iteration_do(False)
+            time.sleep(.004)
+    try:
+        pump();assert panel.state['patch_name']=='Zoom'
+        for width in (1100,700,390):
+            window.resize(width,300);pump()
+            assert window.get_size().width==width,window.get_size()
+            positions=panel.chain.placements(panel.chain.get_allocated_width())[0]
+            assert len(positions)==9
+            assert all(x>=0 and x+w<=panel.chain.get_allocated_width() for child,x,y,w,h in positions),positions
+        panel.audio_selector.set_active_id('mixer');pump()
+        assert json.loads(panel.device_file.read_text())['audio_source']=='mixer'
+        old=panel.backend
+        panel.device_selector.set_active_id('pocket');pump()
+        assert old.closed and panel.label=='Pocket Master' and panel.state['patch_name']=='Pocket Master'
+        panel.device_selector.set_active_id('none');pump()
+        assert panel.no_fx.get_visible() and not panel.chain.get_visible() and not panel.state
+        assert not any(button.get_sensitive() for button in panel.buttons.values())
+        assert json.loads(panel.device_file.read_text())=={'device':'none','audio_source':'auto'}
+        panel.device_selector.set_active_id('zoom');pump()
+        assert not panel.no_fx.get_visible() and panel.chain.get_visible() and panel.state['connected']
+        print('Device selector: Zoom / Pocket Master / NO FX; centered chain at 1100, 700, 390: OK')
+    finally:panel.close();window.destroy()

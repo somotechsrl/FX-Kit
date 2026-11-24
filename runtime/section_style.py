@@ -44,7 +44,7 @@ CSS = b"""
         .compact-looper button.looper-clear:hover {background:#7c3c49;}
         .compact-looper button.looper-undo, .compact-looper button.looper-select, .looper-caption.looper-undo, .looper-caption.looper-select {background:#35434e; border-color:#84959c;}
         .compact-looper button:disabled {opacity:.5;}
-        .compact-looper progressbar { -GtkProgressBar-min-horizontal-bar-width: 0; }
+        .compact-looper progressbar, .sonic-mixer progressbar { -GtkProgressBar-min-horizontal-bar-width: 0; }
         .compact-looper progressbar trough {min-width:0; min-height:10px;}
         .compact-looper progressbar progress {min-width:0;}
         .module-frame.master-loop {background:linear-gradient(to bottom,#343044,#282b38); border-color:#a995ce;}
@@ -79,6 +79,20 @@ CSS = b"""
         .module-frame button.transport-stop:disabled, .module-frame button.context-switch:disabled {opacity:.5;}
         .module-frame .effect-controls button {min-height:24px;min-width:0;padding:0 4px;font-size:11px;}
         .module-frame .effect-controls label {font-size:11px;}
+        .effect-controller .effect-chain-card > border {border:2px solid #796746;border-radius:5px;}
+        .effect-controller .effect-chain-card.selected > border {border-color:#f0ce76;}
+        .effect-controller .effect-chain-card.selected {background:#48402a;}
+        .effect-controller list row {min-height:24px;padding:0 4px;}
+        .effect-controller list row:selected {background:#4c432b;}
+        .module-editor spinbutton {min-height:0;padding:0;font-size:11px;}
+        .module-editor spinbutton entry {min-height:24px;padding:0 5px;border:0;}
+        .module-editor combobox button {min-height:24px;padding:0 5px;font-size:11px;}
+        .module-frame button.context-select {min-height:26px;padding:0 5px;font-size:11px;color:#f0e1fc;background:#35434e;border:1px solid #84959c;}
+        .module-frame button.context-select:hover {background:#516674;}
+        .module-editor .editor-guide {background:#353121;border-color:#796746;}
+        .module-frame .effect-controller button {min-height:24px;padding:0 4px;}
+        .module-frame .sonic-field-label {font-size:10px;}
+
         .sonic-mixer {background:#26313f; color:#e5ebf3; border:1px solid #536d87;}
         .module-frame .sonic-mixer {background:transparent; border:0;}
         .sonic-mixer frame {background:#2d3a4b; border-color:#4e6075; border-radius:3px;}
@@ -97,6 +111,12 @@ def apply_section_style():
                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
 
+def context_title(text):
+    button=Gtk.Button(label=text);button.set_halign(Gtk.Align.START)
+    button.get_style_context().add_class('context-select');button.get_child().set_width_chars(20)
+    return button
+
+
 class ModuleFrame(Gtk.Box):
     """Common border, title, padding and alignment for all four modules."""
     def __init__(self,title,kind,content):
@@ -104,18 +124,12 @@ class ModuleFrame(Gtk.Box):
         apply_section_style()
         self.get_style_context().add_class('module-frame')
         self.get_style_context().add_class('module-'+kind)
-        self.title=Gtk.Label(label=title,xalign=0)
-        self.title.get_style_context().add_class('module-title')
+        self.title=context_title(title)
         self.pack_start(self.title,False,False,0)
         self.content=None;self.set_content(content)
     def bind_context(self,context,select):
-        self.remove(self.title)
-        button=Gtk.Button();button.get_style_context().add_class('context-title')
-        button.set_halign(Gtk.Align.START);button.add(self.title)
-        button.set_tooltip_text('Chocolate D · seleziona questo contesto')
-        button.connect('clicked',lambda _:select(context))
-        self.pack_start(button,False,False,0);self.reorder_child(button,0)
-        self.context_button=button
+        self.title.connect('clicked',lambda _:select(context));self.context_button=self.title
+        self.title.set_tooltip_text('Chocolate D · seleziona questo contesto')
 
     def set_content(self,content):
         if self.content is not None:self.remove(self.content)
@@ -123,5 +137,6 @@ class ModuleFrame(Gtk.Box):
 
 
 def highlight_context(frame,selected):
+    if frame.content is not None and hasattr(frame.content,'set_context_active'):frame.content.set_context_active(selected)
     style=frame.get_style_context()
     style.add_class('looper-selected') if selected else style.remove_class('looper-selected')

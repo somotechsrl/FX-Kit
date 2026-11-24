@@ -18,10 +18,10 @@ for file,digest in manifest['hashes'].items():
  with (ASSETS/file).open('rb') as source:assert hashlib.file_digest(source,'sha256').hexdigest()==digest,file
 assert len(list((BASE/'apps').glob('*/config/kit.json')))==1
 config=json.loads((BASE/'apps'/app/'config/kit.json').read_text())
-assert config['instances']==3
-assert config['looper_columns']==(2 if app=='triple-looper-kit' else 4)
+assert config['instances']==4
+assert config['looper_columns']==4
 assert len(list(BASE.rglob('*.ogg')))==sum(f.endswith('.ogg') for f in manifest['hashes'])
-assert bool(shutil.which('wine'))==(app=='glzoom-kit')
+assert not shutil.which('wine')
 assert (BASE/'apps'/app/'config/openbox.xml').is_file()
 assert (BASE/'LICENSES').is_dir()
 print(json.dumps(dict(app=app,banks=len(manifest['hashes']),drums_bytes=sum((ASSETS/f).stat().st_size for f in manifest['hashes']),wine=bool(shutil.which('wine')))))

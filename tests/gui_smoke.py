@@ -7,9 +7,7 @@ def windows():
 for name,command,title in [
     ('folder',['python3','/opt/fx-kit/runtime/entry.py','folder'],'FX-Kit'),
     ('ToneLib-GFX',['/opt/fx-kit/apps/tonelib-kit/vendor/ToneLib-GFX'],'ToneLib GFX'),
-    ('ToneLib-Zoom',['/opt/fx-kit/runtime/ToneLib-Zoom'],'ToneLib Zoom'),
     ('SonicMaster',['/opt/fx-kit/apps/sonicmaster-kit/vendor/sonicmaster/sonicmaster'],'SonicMaster'),
-    ('Guitar Lab',['python3','/opt/fx-kit/runtime/guitar_lab.py'],'ZOOM GuitarLab'),
 ]:
     with open('/tmp/'+name.replace(' ','-')+'.log','w+') as log:
         child=subprocess.Popen(command,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)

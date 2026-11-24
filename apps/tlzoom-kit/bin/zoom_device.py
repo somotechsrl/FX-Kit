@@ -105,42 +105,58 @@ def midi_connected(text=None,client_name='ToneLib Zoom',source_names=None):
 
 
 def main():
-    input_source=CONFIG.get('audio_source','ardour')
-    running=[True];children=[];current=None;retry=0;message='In attesa del mixer Ardour'
+    import device_settings
+    profiles=CONFIG.get('effect_control',{}).get('devices',{})
+    running=[True];children=[];current=None;retry=0
     for sig in (signal.SIGTERM,signal.SIGINT):signal.signal(sig,lambda *_:running.__setitem__(0,False))
     def stop_audio():
-        for p in children:
-            if p.poll() is None:p.terminate()
-        for p in children:
-            try:p.wait(timeout=3)
-            except subprocess.TimeoutExpired:p.kill();p.wait()
+        for child in children:
+            if child.poll() is None:child.terminate()
+        for child in children:
+            try:child.wait(timeout=3)
+            except subprocess.TimeoutExpired:child.kill();child.wait()
         children.clear()
-    log=(ROOT/'log/g5n-audio.log').open('a')
+    log=(ROOT/'log/device-audio.log').open('a')
     try:
         while running[0]:
-            cards=discover_cards() if input_source=='zoom' else [];card=cards[0] if len(cards)==1 else None
-            if card!=current or any(p.poll() is not None for p in children):
-                stop_audio();current=card;retry=time.monotonic()+1
+            prefs=device_settings.load();device=prefs.get('device',CONFIG.get('effect_control',{}).get('default_device','zoom'))
+            profile=profiles.get(device,{})
+            choice=prefs.get('audio_source','auto')
+            card=device_settings.capture_device(profile) if choice=='auto' else None
+            if card!=current:
+                stop_audio();current=card;retry=0
+            elif any(child.poll() is not None for child in children):
+                stop_audio();retry=time.monotonic()+3
             if card and not children and time.monotonic()>=retry:
-                for command,client in (('zita-a2j','Zoom_in'),('zita-j2a','Zoom_out')):
-                    children.append(subprocess.Popen([command,'-d',card['device'],'-r',str(card['rate']),'-p','256','-n','3','-c','2','-j',client],stdout=log,stderr=subprocess.STDOUT))
-                retry=time.monotonic()+5
-            audio=False
+                children.append(subprocess.Popen(['zita-a2j','-d',card['device'],'-r',str(card['rate']),'-p','256','-n','3','-c',str(card['channels']),'-j','FXKit_Device_in'],stdout=log,stderr=subprocess.STDOUT))
+                retry=time.monotonic()+3
+            audio=False;options=[];input_source='ardour';capture=None;selected_name='Mixer · SOLO'
             try:
-                ports=graph()
-                capture=CONFIG.get('external_capture') if not card else None
-                playback=CONFIG.get('external_playback') if not card else None
-                audio=audio_ready(ports,capture,playback,CONFIG['ardour_track'],input_source=input_source)
-                add,remove=plan(ports,kit=(RUNTIME/'tlzoom-kit.active').exists(),track=CONFIG['ardour_track'],capture=capture,playback=playback,input_source=input_source)
+                ports=graph();options=device_settings.audio_inputs(ports,CONFIG)
+                usb=[f'FXKit_Device_in:capture_{i}' for i in range(1,(card or {}).get('channels',2)+1)]
+                if card and all(port in ports for port in usb):
+                    capture=(usb+usb)[:2];input_source='device';selected_name=profile.get('label','USB')+' · USB'
+                elif choice.startswith('jack:'):
+                    selected=next((item for item in options if item['id']==choice),None)
+                    capture=selected['ports'] if selected else [choice[5:]]*2
+                    input_source='device';selected_name=choice[5:]
+                audio=all(port in ports for port in capture) if capture else audio_ready(ports,track=CONFIG['ardour_track'],input_source='ardour')
+                add,remove=plan(ports,kit=(RUNTIME/'tlzoom-kit.active').exists(),track=CONFIG['ardour_track'],capture=capture,input_source=input_source)
                 for command,edges in (('jack_disconnect',remove),('jack_connect',add)):
                     for source,dest in edges:subprocess.run([command,source,dest],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=2)
-                if input_source=='ardour':message='Ingresso dal mixer Ardour pronto' if audio else 'Seleziona un ingresso con SOLO nel mixer Ardour integrato.'
-                else:message='Audio USB pronto' if audio else 'Audio USB non disponibile.'
+                if audio:message='Ingresso audio: '+selected_name
+                elif choice=='auto' and profile.get('audio_names'):message='Audio USB non disponibile: scegli una sorgente audio o SOLO nel mixer.'
+                else:message='Seleziona una sorgente audio o SOLO nel mixer.'
             except (OSError,ValueError,subprocess.TimeoutExpired) as exc:message=str(exc)
-            midi=zoom_ports()
+            midi=devices(names=tuple(profile.get('midi_names',[]))) if profile.get('midi_names') else []
             try:selected=load_controls()['solo']
             except (OSError,ValueError):selected=None
-            data={'audio_source':input_source,'usb_audio_enabled':input_source=='zoom','selected_input':selected,'present':bool(midi),'midi_ports':midi,'chocolate_ports':devices(names=('SINCO',)),'editor_connected':midi_connected(),'audio_ready':audio,'chocolate_connected':midi_connected(client_name='TlZoom Controls',source_names=('SINCO',)),'device':card,'message':message,'updated':time.time()}
+            data={'audio_source':'usb' if capture and choice=='auto' else 'jack' if capture else 'ardour',
+                  'audio_sources':options,'audio_choice':choice,'audio_label':selected_name,
+                  'usb_audio_enabled':bool(capture and choice=='auto'),'selected_input':selected,
+                  'present':bool(midi),'midi_ports':midi,'chocolate_ports':devices(names=('SINCO',)),
+                  'editor_connected':False,'audio_ready':audio,'chocolate_connected':midi_connected(client_name='TlZoom Controls',source_names=('SINCO',)),
+                  'device':card,'message':message,'updated':time.time()}
             tmp=STATUS.with_suffix('.tmp');tmp.write_text(json.dumps(data)+'\n');tmp.replace(STATUS)
             time.sleep(.5)
     finally:stop_audio();STATUS.unlink(missing_ok=True);log.close()

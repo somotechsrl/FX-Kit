@@ -27,11 +27,10 @@ class StandalonePackages(unittest.TestCase):
         self.assertTrue(quad.keep('.dockerenv'))
         self.assertFalse(quad.keep('usr/local/bin/ToneLib-GFX'))
         zoom=Standalone('tlzoom-kit','TlZoom','0.1.9')
-        self.assertTrue(zoom.keep('opt/fx-kit/legacy/usr/lib/libneeded.so'))
+        self.assertFalse(zoom.keep('opt/fx-kit/legacy/usr/lib/libneeded.so'))
         self.assertFalse(zoom.keep('opt/fx-kit/legacy/usr/share/tlzoom-kit/kit/data/drums/old.ogg'))
-        wine=Standalone('glzoom-kit','GLZoom','0.1.9')
-        self.assertTrue(wine.keep('usr/lib/i386-linux-gnu/libc.so.6'))
-        self.assertTrue(wine.keep('opt/fx-kit/guitar-lab/Guitar Lab.exe'))
+        self.assertNotIn('glzoom-kit',SLUGS)
+        self.assertFalse(zoom.keep('opt/fx-kit/guitar-lab/Guitar Lab.exe'))
 
     def test_cross_app_config_and_root_relative_hardlink_are_materialized(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -42,16 +41,16 @@ class StandalonePackages(unittest.TestCase):
                 add('usr/bin/perl',b'program')
                 item=tarfile.TarInfo('usr/bin/perl5');item.type=tarfile.LNKTYPE;item.linkname='usr/bin/perl';tar.addfile(item)
                 add('opt/fx-kit/apps/tsmega-kit/config/openbox.xml',b'<openbox/>')
-                item=tarfile.TarInfo('opt/fx-kit/apps/triple-looper-kit/config/openbox.xml');item.type=tarfile.SYMTYPE;item.linkname='../../tsmega-kit/config/openbox.xml';tar.addfile(item)
+                item=tarfile.TarInfo('opt/fx-kit/apps/tlzoom-kit/config/openbox.xml');item.type=tarfile.SYMTYPE;item.linkname='../../tsmega-kit/config/openbox.xml';tar.addfile(item)
                 add('opt/fx-kit/apps/tonelib-kit/data/drums/test.ogg',b'bank')
                 add('opt/fx-kit/apps/tonelib-kit/LICENSES/test.txt',b'attribution')
-            filter_rootfs(source,target,Standalone('triple-looper-kit','Quad','0.1.9'))
+            filter_rootfs(source,target,Standalone('tlzoom-kit','Quad','0.1.9'))
             with tarfile.open(target) as tar:
                 self.assertEqual(tar.extractfile('usr/bin/perl5').read(),b'program')
-                self.assertEqual(tar.extractfile('opt/fx-kit/apps/triple-looper-kit/config/openbox.xml').read(),b'<openbox/>')
+                self.assertEqual(tar.extractfile('opt/fx-kit/apps/tlzoom-kit/config/openbox.xml').read(),b'<openbox/>')
                 self.assertEqual(tar.extractfile('opt/fx-kit/data/drums/test.ogg').read(),b'bank')
                 self.assertEqual(tar.extractfile('opt/fx-kit/LICENSES/test.txt').read(),b'attribution')
-                self.assertEqual(list(json.load(tar.extractfile('opt/fx-kit/apps.json'))),['triple-looper-kit'])
+                self.assertEqual(list(json.load(tar.extractfile('opt/fx-kit/apps.json'))),['tlzoom-kit'])
                 self.assertNotIn('opt/fx-kit/apps/tsmega-kit/config/openbox.xml',tar.getnames())
 
     def test_shared_launcher_uses_private_socket_and_image(self):

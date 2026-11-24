@@ -1,146 +1,15 @@
 {
-  "tsmega-kit": {
-    "name": "TSMega",
-    "source": "TSMega-kit",
-    "icon": "icona.svg",
-    "editor_title": "ToneLib GFX",
-    "editor_process": "ToneLib-GFX",
-    "gui_state": "tsma-gui.json",
-    "editor_unit": "tsma-tonelib",
-    "engine_unit": "tsmega-kit",
-    "looper_socket": "tsma-looper.sock",
-    "drums_client": "TSMega_Drums",
-    "window_title": "ToneLib GFX"
-  },
-  "tonelib-kit": {
-    "name": "Tonelib",
-    "source": "Tonelib-kit",
-    "icon": "icona.png",
-    "editor_title": "ToneLib GFX",
-    "editor_process": "ToneLib-GFX",
-    "gui_state": "tsma-gui.json",
-    "editor_unit": "tsma-tonelib",
-    "engine_unit": "tonelib-kit",
-    "looper_socket": "tsma-looper.sock",
-    "drums_client": "Tonelib_Drums",
-    "window_title": "ToneLib GFX"
-  },
   "tlzoom-kit": {
-    "name": "TlZoom",
+    "name": "FX-Kit",
     "source": "TlZoom-kit",
-    "icon": "tlzoom-icon.png",
-    "editor_title": "ToneLib Zoom",
-    "editor_process": "ToneLib-Zoom",
+    "icon": "../../runtime/fx-kit.png",
+    "editor_title": "Effetti",
+    "editor_process": null,
     "gui_state": "tlzoom-gui.json",
     "editor_unit": "tlzoom-editor",
     "engine_unit": "tlzoom-kit",
     "looper_socket": "tlzoom-looper.sock",
     "drums_client": "TLZoom_Drums",
-    "window_title": "ToneLib Zoom"
-  },
-  "sonicmaster-kit": {
-    "name": "SonicMaster",
-    "source": "SonicMaster-kit",
-    "icon": "icona.svg",
-    "editor_title": "SonicMaster",
-    "editor_process": "sonicmaster",
-    "gui_state": "sonicmaster-gui.json",
-    "editor_unit": "sonicmaster-editor",
-    "engine_unit": "sonicmaster-engine",
-    "looper_socket": "looper.sock",
-    "drums_client": "SonicMaster_Backing",
-    "window_title": "SonicMaster"
-  },
-  "glzoom-kit": {
-    "name": "GLZoom",
-    "source": "GLZoom-kit",
-    "icon": "glzoom-icon.png",
-    "editor_title": "Guitar Lab",
-    "editor_process": null,
-    "gui_state": "glzoom-gui.json",
-    "editor_unit": "glzoom-editor",
-    "engine_unit": "glzoom-kit",
-    "looper_socket": "glzoom-looper.sock",
-    "drums_client": "GLZoom_Drums",
-    "window_title": "ZOOM GuitarLab"
-  },
-  "triple-looper-kit": {
-    "name": "Quad Looper",
-    "source": "FX-Kit",
-    "icon": "icon.svg",
-    "editor_title": "",
-    "editor_process": null,
-    "gui_state": "triple-looper-gui.json",
-    "editor_unit": "triple-looper-gui",
-    "engine_unit": "triple-looper-kit",
-    "looper_socket": "triple-looper.sock",
-    "drums_client": "TripleLooper_Drums",
-    "window_title": "Quad Looper"
-  },
-  "guitarix-kit": {
-    "name": "Guitarix",
-    "source": "FX-Kit",
-    "icon": "icon.svg",
-    "editor_title": "Guitarix",
-    "editor_process": "guitarix",
-    "gui_state": "guitarix-gui.json",
-    "editor_unit": "guitarix-editor",
-    "engine_unit": "guitarix-kit",
-    "looper_socket": "guitarix-looper.sock",
-    "drums_client": "Guitarix_Drums",
-    "window_title": "Guitarix:",
-    "editor_minimum": [
-      848,
-      350
-    ],
-    "device_indicator": false,
-    "graph_backend": "native",
-    "editor_clients": [
-      "FXKit_Guitarix"
-    ],
-    "editor_command": [
-      "guitarix",
-      "-J",
-      "-D",
-      "-n",
-      "FXKit_Guitarix"
-    ],
-    "editor_settings": {
-      "guitarix/ui_rc": {
-        "system.mainwin_visible": 1,
-        "system.mainwin_x": 0,
-        "system.mainwin_y": 0,
-        "system.mainwin_height": 400,
-        "system.mainwin_rack_height": 400,
-        "system.order_rack_h": 1,
-        "system.show_presets": 0,
-        "system.show_toolbar": 0,
-        "system.show_rack": 1,
-        "system.show_tooltips": 1,
-        "system.preset_window_height": 120
-      }
-    },
-    "audio_editor": {
-      "inputs": [
-        "FXKit_Guitarix:in_0"
-      ],
-      "input_channels": [
-        "FXKit_Guitarix:in_0",
-        "FXKit_Guitarix:in_0"
-      ],
-      "outputs": [
-        "FXKit_Guitarix:out_0",
-        "FXKit_Guitarix:out_1"
-      ],
-      "fallback_outputs": [
-        [
-          "PipeWire:capture_FL"
-        ],
-        [
-          "PipeWire:capture_FR"
-        ]
-      ]
-    },
-    "editor_close_window": true
+    "window_title": "FX-Kit"
   }
 }

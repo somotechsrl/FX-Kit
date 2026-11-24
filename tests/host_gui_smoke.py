@@ -52,8 +52,10 @@ def child(app, directory):
             while not window.ready and GLib.get_monotonic_time() < deadline:
                 Gtk.main_iteration_do(False)
             assert window.ready, 'Nested displays did not start'
-            assert window.editor_pane.alive()
-            assert len(window.looper_bank.widgets)==3
+            if window.custom_editor:
+                assert window.editor_pane is None and window.effect_panel.__class__.__name__=='EffectEditor'
+            else:assert window.editor_pane.alive()
+            assert len(window.looper_bank.widgets)==4
             assert window.looper_bank.widgets[0].__class__ is window.looper_bank.widgets[1].__class__
             assert window.window.get_title() == kit_gui.INFO['name']
             assert not window.window.get_title().endswith('-kit')
@@ -67,6 +69,10 @@ def child(app, directory):
                     time.sleep(.01)
                 positions=[frame.translate_coordinates(window.window,0,0)
                            for frame,_,_ in window.looper_bank.panels]
+                if width>=1100:
+                    assert window.midimix_panel.track_columns==4,window.midimix_panel.track_columns
+                    positions_mixer=[box.translate_coordinates(window.midimix_panel,0,0) for box in window.midimix_panel.boxes]
+                    assert len({y for x,y in positions_mixer})==2,positions_mixer
                 if width>=1500:
                     assert len({y for x,y in positions})==1,positions
                     assert [x for x,y in positions]==sorted({x for x,y in positions}),positions

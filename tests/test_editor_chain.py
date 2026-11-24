@@ -11,7 +11,7 @@ from tonelib_inputs import tonelib_inputs
 class EditorChain(unittest.TestCase):
     def setUp(self):
         self.config=json.loads((BASE/'apps/guitarix-kit/config/kit.json').read_text())
-        self.info=APPS['guitarix-kit'];self.g={}
+        self.info={'editor_clients':['FXKit_Guitarix'],'drums_client':'Guitarix_Drums','audio_editor':{'inputs':['FXKit_Guitarix:in_0'],'input_channels':['FXKit_Guitarix:in_0']*2,'outputs':['FXKit_Guitarix:out_0','FXKit_Guitarix:out_1']}};self.g={}
         def port(name,output=False,connections=()):self.g[name]={'output':output,'connections':list(connections)}
         port('USB:left',True);port('USB:right',True)
         port('ardour:Guitar/audio_in 1',connections=['USB:left'])
@@ -23,6 +23,7 @@ class EditorChain(unittest.TestCase):
             port(f'ardour:FX-Kit/audio_in {i}')
             for client in ('Guitarix_Looper','Guitarix_Looper_2'):
                 port(f'{client}:common_in_{i}');port(f'{client}:common_out_{i}',True)
+        catalog=patch.dict(APPS,{'guitarix-kit':self.info});catalog.start();self.addCleanup(catalog.stop)
         self.env=patch.dict(os.environ,FX_KIT_APP='guitarix-kit',FX_KIT_AUDIO_SOURCE='ardour',FX_KIT_ROOT=str(BASE/'apps/guitarix-kit'));self.env.start();self.addCleanup(self.env.stop)
 
     def test_selected_source_is_processed_once_drums_bypass_both_recorders(self):

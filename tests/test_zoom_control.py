@@ -11,9 +11,14 @@ PREFIX=b'\xf0\x52\x00\x6e'
 TARGET=dict(client=24,port=0,name='ZOOM G Series',port_name='MIDI')
 
 
-def patch_reply(enabled=True):
+def patch_reply(enabled=True,identities=(2,1,0,5),values=None):
     # Two effects separated by a continuation record and an empty slot.
-    records=b''.join(((identity<<1)|int(enabled)).to_bytes(24,'little') for identity in (2,1,0,5))
+    records=bytearray()
+    for slot,identity in enumerate(identities):
+        record=(identity<<1)|int(enabled);shift=30
+        for index,width in enumerate((12,12,12,12,12,8,8,8,12,12,12,12)):
+            record|=((values[index] if slot==0 and values and index<len(values) else 0)<<shift);shift+=width
+        records.extend(record.to_bytes(24,'little'))
     body=b'EDTB'+struct.pack('<I',len(records))+records+b'PPRM'+struct.pack('<I',12)+bytes(12)
     data=b'PTCF'+struct.pack('<IIII',52+len(body),1,4,1)+bytes(6)+b'TEST PATCH'+struct.pack('<IIII',2,1,0,5)+body
     packed=bytearray()
@@ -25,9 +30,10 @@ def patch_reply(enabled=True):
 
 
 class FakeMidi:
-    def __init__(self,name):self.queue=[];self.writes=[];self.programs=[];self.number=3;self.enabled=True;self.closed=False
+    def __init__(self,name):self.queue=[];self.writes=[];self.programs=[];self.number=3;self.enabled=True;self.closed=False;self.identities=(2,1,0,5);self.values=[70,1,57,67]+[0]*8
     def connect(self,target):pass
     def close(self):self.closed=True
+    def discard_pending(self):self.queue=[]
     def pending(self):
         queue=self.queue;self.queue=[];return [((24,0),raw) for raw in queue]
     def reply(self,raw):
@@ -37,10 +43,15 @@ class FakeMidi:
         if body==b'\x44':self.reply(PREFIX+b'\x43\x08\0\x60\x05\0\0\x04\0\xf7')
         elif body==b'\x33':
             bank,index=divmod(self.number,4);self.queue.extend((bytes((0xb0,32,bank)),bytes((0xc0,index))))
-        elif body==b'\x64\x13':self.reply(patch_reply(self.enabled))
+        elif body==b'\x64\x13':self.reply(patch_reply(self.enabled,self.identities,self.values))
+        elif body[:1]==b'\x46':
+            current=patch_reply(self.enabled,self.identities,self.values)
+            self.reply(PREFIX+b'\x45'+body[1:]+current[7:])
         elif body[:2]==b'\x64\x02':
             slot=body[2];self.reply(PREFIX+bytes((0x64,1,slot,1,0,0))+f'FX {slot+1}'.encode().ljust(10,b'\0')+b'\xf7')
-        elif body[:3]==b'\x64\x03\0':self.enabled=bool(body[5])
+        elif body[:3]==b'\x64\x03\0':
+            if body[4]==0:self.enabled=bool(body[5])
+            else:self.values[body[4]-2]=sum(value<<(7*i) for i,value in enumerate(body[5:10]))
     def send_program(self,target,bank,program):self.programs.append((bank,program));self.number=bank*4+program
 
 
@@ -83,6 +94,23 @@ class ZoomTests(unittest.TestCase):
         self.driver.execute();self.midi.number+=1
         with self.assertRaisesRegex(ValueError,'Patch cambiata'):self.driver.execute('toggle')
         self.assertTrue(self.midi.enabled)
+    def test_patch_pages_read_g5n_reply_without_switching_or_writing_patches(self):
+        self.driver.config['page_size']=4
+        state=self.driver.execute()
+        self.assertEqual([p['number'] for p in state['patches']],list(range(1,9)))
+        self.assertTrue(all(p['name'] for p in state['patches'][:4]))
+        self.assertEqual(self.midi.programs,[])
+        state=self.driver.execute()
+        self.assertTrue(all(p['name'] for p in state['patches']))
+        self.assertEqual(self.midi.programs,[])
+        self.assertFalse(any(raw[4] in (0x45,0x28,0x60) for raw in self.midi.writes))
+
+    def test_old_replies_and_partial_sysex_are_discarded_before_query(self):
+        self.driver.connect()
+        self.midi.queue=[bytes((0xc0,127))]
+        self.driver.frames.feed(PREFIX+b'\x64')
+        self.assertEqual(self.driver.execute()['patch_number'],4)
+
     def test_ambiguous_devices_never_receive_commands(self):
         self.driver.discover=lambda **_: [TARGET,dict(TARGET,client=25)]
         with self.assertRaises(OSError):self.driver.execute('toggle')

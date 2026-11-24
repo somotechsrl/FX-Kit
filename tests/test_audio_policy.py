@@ -12,7 +12,7 @@ from tonelib_inputs import ARDOUR_TRACK, input_routes
 class AudioPolicy(unittest.TestCase):
     def test_all_five_apps_return_to_fx_kit(self):
         for app,client in [('tsmega-kit','TSMA_Looper'),('tonelib-kit','TSMA_Looper'),
-                           ('tlzoom-kit','TLZoom_Looper'),('glzoom-kit','GLZoom_Looper'),
+                           ('tlzoom-kit','TLZoom_Looper'),
                            ('sonicmaster-kit','SonicMaster_Looper')]:
             with self.subTest(app=app):
                 graph={}
@@ -23,14 +23,14 @@ class AudioPolicy(unittest.TestCase):
                     module=routing
                     args={}
                 else:
-                    path=ROOT/'apps'/app/('bin/zoom_device.py' if app in ('tlzoom-kit','glzoom-kit') else 'config/Jack/Drivers.d/tsmega-routing.py')
+                    path=ROOT/'apps'/app/('bin/zoom_device.py' if app=='tlzoom-kit' else 'config/Jack/Drivers.d/tsmega-routing.py')
                     if path.is_symlink():path=ROOT/'runtime'/Path(os.readlink(path)).name
                     sys.path.insert(0,str(ROOT/'apps'/app/'bin'))
                     spec=importlib.util.spec_from_file_location(app.replace('-','_'),path)
                     module=importlib.util.module_from_spec(spec)
                     with patch.dict(os.environ,{'FX_KIT_APP':app}):spec.loader.exec_module(module)
                     args={'kit':True}
-                    if app in ('tlzoom-kit','glzoom-kit'):args.update(input_source='ardour',controls={'solo':None})
+                    if app=='tlzoom-kit':args.update(input_source='ardour',controls={'solo':None})
                 added,_=module.plan(graph,**args)
                 self.assertEqual(set(added),{(f'{client}:common_out_{i}',f'ardour:FX-Kit/audio_in {i}') for i in (1,2)})
                 self.assertEqual(input_routes(graph),{})  # Return cannot feed itself.
@@ -40,6 +40,7 @@ class AudioPolicy(unittest.TestCase):
         spec=importlib.util.spec_from_file_location('tsmega_usb',ROOT/'runtime/gfx_routing.py')
         module=importlib.util.module_from_spec(spec)
         with patch.dict(os.environ,{'FX_KIT_APP':'tsmega-kit'}):spec.loader.exec_module(module)
+        module.APP='tsmega-kit';module.APPS={'tsmega-kit':{'drums_client':'TSMega_Drums'}}
         graph={'TSMEGA_in:capture_1':{'output':True,'connections':[]}}
         for i in (1,2):
             for name,output in [(f'JUCEJack:in_{i}',False),(f'JUCEJack:out_{i}',True),

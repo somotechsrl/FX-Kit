@@ -6,7 +6,7 @@
   "loop_seconds": 300,
   "channels": 2,
   "ardour_track": "FX-Kit",
-  "instances": 3,
+  "instances": 4,
   "primary_client": true,
   "instance_prefix": "tonelib-kit",
   "stop_drums": false,

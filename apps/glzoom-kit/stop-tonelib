@@ -1,5 +1,0 @@
-#!/bin/bash
-# Stop only GLZoom-kit processes; keep JACK and workstation drivers alive.
-systemctl --user stop glzoom-gui.service 2>/dev/null
-systemctl --user stop glzoom-looper-gui.service glzoom-editor.service glzoom-kit.service glzoom-device.service glzoom-pedals.service glzoom-graph.service 2>/dev/null
-exit 0

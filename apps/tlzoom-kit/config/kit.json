@@ -7,7 +7,7 @@
   "channels": 2,
   "ardour_track": "FX-Kit",
   "audio_source": "ardour",
-  "instances": 3,
+  "instances": 4,
   "primary_client": true,
   "instance_prefix": "tlzoom-kit",
   "stop_drums": false,
@@ -42,6 +42,51 @@
     ],
     "device_id": 110,
     "max_effect_slots": 9,
-    "timeout_seconds": 0.8
+    "timeout_seconds": 0.8,
+    "interface": "panel",
+    "title": "Effetti",
+    "page_size": 12,
+    "panel_height": 150,
+    "devices": {
+      "zoom": {
+        "backend": "zoom-g-series",
+        "midi_names": [
+          "ZOOM G Series"
+        ],
+        "device_id": 110,
+        "max_effect_slots": 9,
+        "timeout_seconds": 0.8,
+        "interface": "panel",
+        "title": "Zoom \u00b7 Effetti",
+        "page_size": 12,
+        "panel_height": 180,
+        "label": "Zoom",
+        "audio_names": [
+          "ZOOM G Series"
+        ]
+      },
+      "pocket": {
+        "backend": "pocket-master",
+        "midi_names": [
+          "Pocket Master"
+        ],
+        "device_id": 110,
+        "max_effect_slots": 9,
+        "timeout_seconds": 0.8,
+        "interface": "panel",
+        "title": "Zoom \u00b7 Effetti",
+        "page_size": 12,
+        "panel_height": 180,
+        "label": "Pocket Master",
+        "audio_names": [
+          "Pocket Master"
+        ]
+      },
+      "none": {
+        "label": "Nessuno",
+        "backend": "none"
+      }
+    },
+    "default_device": "zoom"
   }
 }

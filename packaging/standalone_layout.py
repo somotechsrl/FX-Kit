@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 
 SLUGS={'tsmega-kit':'tsmega','tonelib-kit':'tonelib','tlzoom-kit':'tlzoom',
-       'sonicmaster-kit':'sonicmaster','glzoom-kit':'glzoom','triple-looper-kit':'quad-looper',
+       'sonicmaster-kit':'sonicmaster','triple-looper-kit':'quad-looper',
        'guitarix-kit':'guitarix'}
 
 def is_native_looper_gui(path):
@@ -42,13 +42,12 @@ class Standalone:
             if parts[4:6]==('data','drums'):return False
         if name=='usr/local/bin/ToneLib-GFX' and self.app not in ('tsmega-kit','tonelib-kit'):return False
         if name.startswith('opt/fx-kit/legacy/usr/share/tlzoom-kit/kit/data/drums'):return False
-        if name.startswith('opt/fx-kit/legacy') and self.app!='tlzoom-kit':return False
-        if name.startswith('opt/fx-kit/guitar-lab') and self.app!='glzoom-kit':return False
-        if self.app!='glzoom-kit':
-            for prefix in ('usr/lib/i386-linux-gnu','lib/i386-linux-gnu','usr/lib/x86_64-linux-gnu/wine',
-                           'usr/lib/wine','usr/share/wine','usr/share/doc/wine','usr/share/fonts/wine'):
-                if name==prefix or name.startswith(prefix+'/'):return False
-            if len(parts)>2 and parts[:2] in (('usr','bin'),('etc','alternatives')) and parts[2].startswith('wine'):return False
+        if name.startswith('opt/fx-kit/legacy'):return False
+        if name.startswith('opt/fx-kit/guitar-lab'):return False
+        for prefix in ('usr/lib/i386-linux-gnu','lib/i386-linux-gnu','usr/lib/x86_64-linux-gnu/wine',
+                       'usr/lib/wine','usr/share/wine','usr/share/doc/wine','usr/share/fonts/wine'):
+            if name==prefix or name.startswith(prefix+'/'):return False
+        if len(parts)>2 and parts[:2] in (('usr','bin'),('etc','alternatives')) and parts[2].startswith('wine'):return False
         return True
     def launcher(self):
         return f'''#!/bin/bash

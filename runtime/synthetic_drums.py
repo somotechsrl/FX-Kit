@@ -21,7 +21,7 @@ import numpy as np
 
 from app_resources import BASE, application_id
 ASSETS = BASE/'data/drums'
-if not ASSETS.is_dir():ASSETS = BASE/'apps/tonelib-kit/data/drums'
+if not ASSETS.is_dir():ASSETS = BASE/'apps'/application_id()/'data/drums'
 RATE = 44100
 _RENDER_LOCK = threading.Lock()
 

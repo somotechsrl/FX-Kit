@@ -6,7 +6,7 @@ base=Path('/opt/fx-kit');runtime=Path(os.environ['XDG_RUNTIME_DIR'])
 sys.path.insert(0,str(base/'runtime'))
 from entry import prepare
 os.environ['FX_KIT_UNITS']=str(runtime/'probe-units')
-for app,state in [('tsmega-kit','tsma-gui.json'),('tonelib-kit','tsma-gui.json'),('tlzoom-kit','tlzoom-gui.json'),('sonicmaster-kit','sonicmaster-gui.json'),('glzoom-kit','glzoom-gui.json')]:
+for app,state in [('tsmega-kit','tsma-gui.json'),('tonelib-kit','tsma-gui.json'),('tlzoom-kit','tlzoom-gui.json'),('sonicmaster-kit','sonicmaster-gui.json')]:
     os.environ['FX_KIT_APP']=app
     status=runtime/('sonicmaster-kit' if app=='sonicmaster-kit' else 'jack-hooks-'+str(os.getuid()))/state
     status.parent.mkdir(parents=True,exist_ok=True);status.unlink(missing_ok=True)

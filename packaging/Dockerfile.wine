@@ -1,8 +1,0 @@
-FROM ubuntu:24.04
-ENV DEBIAN_FRONTEND=noninteractive
-RUN dpkg --add-architecture i386 && apt-get update -qq && apt-get install -y --no-install-recommends wine wine64 wine32:i386 libwine:amd64 libwine:i386 libasound2-plugins:amd64 libasound2-plugins:i386 libgl1:amd64 libgl1:i386 fonts-dejavu-core fonts-liberation xauth x11-utils wmctrl xvfb p7zip-full cabextract ca-certificates curl file && rm -rf /var/lib/apt/lists/*
-RUN if id ubuntu >/dev/null 2>&1; then usermod -l kit -d /home/kit -m ubuntu; else useradd -m -u 1000 -s /bin/bash kit; fi
-ENV WINEPREFIX=/wineprefix WINEDEBUG=-all WINEDLLOVERRIDES=winemenubuilder.exe=d
-USER 1000:1000
-WORKDIR /home/kit
-CMD ["wine", "--version"]

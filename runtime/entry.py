@@ -40,12 +40,11 @@ def prepare(app):
     config['ardour_track']=ARDOUR_TRACK
     # Keep the existing kit ID and recordings when upgrading Triple to Quad.
     defaults=json.loads((source/'config/kit.json').read_text())
-    for key in ('instances','looper_columns','primary_client','instance_prefix','stop_drums','chocolate_contexts','chocolate_bindings','chocolate_hold_bindings','effect_control'):
+    for key in ('instances','looper_columns','primary_client','instance_prefix','stop_drums','chocolate_contexts','chocolate_bindings','chocolate_hold_bindings','effect_control','placeholder_editor'):
         if key in defaults:config[key]=defaults[key]
     if app=='tsmega-kit':config['audio_source']='tsmega'
-    if app in ('tlzoom-kit','glzoom-kit','sonicmaster-kit'):
+    if app in ('tlzoom-kit','sonicmaster-kit'):
         config['audio_source']='pocket' if app=='sonicmaster-kit' else 'ardour'
-        if app=='glzoom-kit':config['osc_port']=19971
         portable=root/'config/portable-drivers.conf'
         if portable.exists():portable.write_text(portable.read_text().replace('POCKET_MASTER_ENABLED=1','POCKET_MASTER_ENABLED=0'))
     file.write_text(json.dumps(config,indent=2)+'\n')
@@ -59,8 +58,6 @@ def check():
     Gst.init(None)
     for lib in ('libasound.so.2','libjack.so.0','libgtk-3.so.0','libXtst.so.6'):ctypes.CDLL(lib)
     programs=('sooperlooper','systemd-run','systemctl','jackdbus','jack_control','jack_lsp','zita-a2j','zita-j2a','Xephyr','openbox','xauth','xprop','xwininfo','xrandr','wmctrl','ffmpeg','a2jmidid')
-    if 'glzoom-kit' in APPS:programs+=('wine',)
-    if 'tlzoom-kit' in APPS:programs+=('ToneLib-Zoom',)
     programs+=tuple(info['editor_command'][0] for info in APPS.values() if info.get('editor_command'))
     for program in programs:
         if not shutil.which(program):raise RuntimeError('Missing runtime: '+program)
@@ -69,14 +66,11 @@ def check():
     for source in (BASE/'runtime').glob('*.py'):compile(source.read_bytes(),str(source),'exec')
     for app in APPS:
         root=BASE/'apps'/app
+        editor=json.loads((root/'config/kit.json').read_text()).get('placeholder_editor',{})
+        if editor and not shutil.which(editor['command'][0]):raise RuntimeError('Missing placeholder editor: '+editor['command'][0])
         for file in ('bin/gui.py','bin/launch.py','config/kit.json'):
             if not (root/file).is_file():raise RuntimeError(f'{app}: missing {file}')
         for file in (root/'bin').glob('*.py'):compile(file.read_bytes(),str(file),'exec')
-    if 'tlzoom-kit' in APPS:
-        legacy_env=dict(os.environ,LD_LIBRARY_PATH='/opt/fx-kit/legacy/usr/lib/x86_64-linux-gnu:/opt/fx-kit/legacy/usr/lib')
-        legacy=BASE/'legacy/usr/share/tlzoom-kit/kit/vendor/ToneLib-Zoom'
-        result=subprocess.run(['ldd',str(legacy)],env=legacy_env,capture_output=True,text=True)
-        if result.returncode or 'not found' in result.stdout:raise RuntimeError('ToneLib Zoom unresolved libraries\n'+result.stdout)
     binaries=[Path(shutil.which(info['editor_command'][0])) for info in APPS.values() if info.get('editor_command')]
     for app in ('tsmega-kit','tonelib-kit'):
         if app in APPS:binaries.append(BASE/'apps'/app/'vendor/ToneLib-GFX')
@@ -89,9 +83,6 @@ def check():
         if result.returncode or 'not found' in result.stdout:raise RuntimeError(str(binary)+'\n'+result.stdout+result.stderr)
     from synthetic_drums import library
     library()
-    if 'glzoom-kit' in APPS:
-        if not (BASE/'guitar-lab/Guitar Lab.exe').is_file():raise RuntimeError('Guitar Lab missing')
-        subprocess.run(['wine','--version'],check=True)
     print('FX-Kit: '+', '.join(info['name'] for info in APPS.values())+'; app payloads, GTK, drum assets, MIDI and audio dependencies verified. No hardware opened.')
 
 
@@ -167,7 +158,7 @@ def main():
             time.sleep(.1)
         raise SystemExit(child.wait())
     if args.app=='self-test':check();return
-    if args.app=='folder':folder();return
+    if args.app=='folder':args.app=next(iter(APPS))
     app=args.app;os.environ['FX_KIT_APP']=app
     root=prepare(app)
     os.environ['FX_KIT_ROOT']=str(root)

@@ -1,0 +1,3 @@
+Generated with the built-in imagegen tool, 2026-11-24.
+Final prompt: Premium Linux desktop app icon for FX-Kit: compact graphite metal guitar multi-effects pedal, slightly from above, simplified silhouette legible at 48 pixels. Four metallic footswitch rings with teal, muted gold, coral red and cool gray LEDs. A luminous teal waveform forms an infinity loop above the switches. Small engraved FX lettering, satin metal and restrained studio highlights. Single centered isolated icon on a genuinely transparent background, no brands or other text.
+Original: fx-kit.png. Dock/menu variants: fx-kit-{48,64,128,256,512}.png.

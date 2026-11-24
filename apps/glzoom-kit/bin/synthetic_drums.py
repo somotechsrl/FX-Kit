@@ -1,1 +1,0 @@
-/opt/fx-kit/runtime/synthetic_drums.py
