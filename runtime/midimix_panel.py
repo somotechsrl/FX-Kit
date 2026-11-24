@@ -49,7 +49,7 @@ class MidimixPanel(Gtk.Box):
         self.set_margin_start(6); self.set_margin_end(6)
         self.set_margin_top(1); self.set_margin_bottom(1)
         self.get_style_context().add_class('sonic-mixer')
-        self.state={};self.status_message=status_message;self.bank_buttons=[]
+        self.state={};self.status_message=status_message;self.bank_buttons=[];self.syncing_mutes=False
         self.status = Gtk.Label(label='Banco 1 · Tracce 1–8', xalign=0)
         self.status.set_ellipsize(Pango.EllipsizeMode.END)
         self.status.set_tooltip_text('Collegamento automatico ad Ardour. Bank Left/Right sul MIDImix aggiornano le otto corrispondenze.\nLe altre assegnazioni MIDI passano inalterate ad Ardour. Il collegamento originale viene ripristinato quando chiudi TlZoom.\nSe Ardour era già aperto alla prima installazione, la configurazione si applica automaticamente dopo la sua chiusura, senza riavviarlo durante il lavoro.')
@@ -72,8 +72,8 @@ class MidimixPanel(Gtk.Box):
         style.load_from_data(b"""
         .sonic-mixer .midimix-heading {font-size:11px;}
         .sonic-mixer .midimix-heading button {min-height:16px; min-width:20px; padding:0 4px;}
-        .tsma-mute {font-size:9px; padding:2px 3px; border-radius:3px; background:#343a40; color:#828990;}
-        .tsma-mute.active {background:#b33939; color:#fff; font-weight:bold;}
+        .tsma-mute {background:#343a40;}
+        .tsma-mute:checked {background:#b33939; color:#fff; font-weight:bold;}
         .tsma-track-name {font-size:10px;}
         .tonelib-solo:checked {background:#bd8d19; color:#fff; font-weight:bold;}
         .tsma-meter {font-size:10px; color:#fff; text-shadow:0 1px #111;}
@@ -100,8 +100,11 @@ class MidimixPanel(Gtk.Box):
             label.get_style_context().add_class('tsma-track-name');label.set_selectable(True)
             content=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=3);content.set_border_width(4)
             content.pack_start(label,False,False,0)
+            buttons=Gtk.Box(spacing=4);content.pack_start(buttons,False,False,0)
+            mute=ContextToggleButton(label='MUTE');mute.get_style_context().add_class('standard-toggle');mute.get_style_context().add_class('tsma-mute')
+            mute.connect('toggled',self.change_mute,number-1);buttons.pack_start(mute,False,False,0);self.mutes.append(mute)
             solo=ContextToggleButton(label='SOLO');solo.set_focus_on_click(False);solo.set_halign(Gtk.Align.START)
-            solo.get_style_context().add_class('tonelib-solo');solo.get_style_context().add_class('standard-toggle');content.pack_start(solo,False,False,0);self.solos.append(solo)
+            solo.get_style_context().add_class('tonelib-solo');solo.get_style_context().add_class('standard-toggle');buttons.pack_start(solo,False,False,0);self.solos.append(solo)
             for kind,collection in (('volume',self.volumes),('vu',self.vus)):
                 bar=Gtk.ProgressBar(show_text=False);bar.set_size_request(90,8)
                 bar.get_style_context().add_class('tsma-meter');bar.get_style_context().add_class('tsma-'+kind)
@@ -123,7 +126,7 @@ class MidimixPanel(Gtk.Box):
         self.timer = GLib.timeout_add(40, self.poll)
 
     def set_context_active(self,active):
-        set_action_context([*self.solos,*self.bank_buttons],active)
+        set_action_context([*self.solos,*self.mutes,*self.bank_buttons],active)
 
     def fit_tracks(self,widget,allocation):
         if not self.boxes:return
@@ -144,6 +147,18 @@ class MidimixPanel(Gtk.Box):
         for side in ('top','bottom','start','end'):getattr(text,'set_margin_'+side)(8)
         popover.add(text);popover.show_all();popover.popup()
 
+    def change_mute(self,button,index):
+        if self.syncing_mutes or self.closed or not self.state.get('active'):
+            return
+        names=self.state.get('names',[])
+        if index>=len(names) or names[index]=='—':return
+        command={'strip':(self.state.get('bank',1)-1)*8+index+1,
+                 'name':names[index],'mute':button.get_active()}
+        try:
+            self.worker.stdin.write((json.dumps(command)+'\n').encode());self.worker.stdin.flush()
+        except (BrokenPipeError,OSError):
+            if self.status_message:self.status_message.notify('Mixer non collegato')
+
     def change_bank(self, delta):
         if self.closed:
             return
@@ -161,6 +176,15 @@ class MidimixPanel(Gtk.Box):
             self.status_message.notify('MIDImix collegato' if state.get('active') else state['status'])
         names = state.get('names', [])
         self.input_solo.set_names(names)
+        self.syncing_mutes=True
+        try:
+            for i,button in enumerate(self.mutes):
+                values=state.get('mutes',[]);value=values[i] if i<len(values) else None
+                name=names[i] if i<len(names) else '—'
+                button.set_sensitive(bool(state.get('active')) and value is not None and name!='—')
+                button.set_active(bool(value))
+                button.set_tooltip_text('Silenzia la traccia · '+name)
+        finally:self.syncing_mutes=False
         for i, label in enumerate(self.labels):
             name = names[i] if i < len(names) else '—'
             text = name

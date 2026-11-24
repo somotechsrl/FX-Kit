@@ -78,10 +78,14 @@ def child(app, directory):
                     sync=window.drums_bar.quantize;solo=window.midimix_panel.solos[0]
                     assert sync.get_allocated_height()==solo.get_allocated_height(),(sync.get_allocated_height(),solo.get_allocated_height())
                     assert sync.get_allocated_width()==solo.get_allocated_width(),(sync.get_allocated_width(),solo.get_allocated_width())
-                    assert window.midimix_panel.track_columns==4,window.midimix_panel.track_columns
+                    assert window.midimix_panel.track_columns in (2,4),window.midimix_panel.track_columns
+                    mute=window.midimix_panel.mutes[0]
+                    assert mute.get_allocated_height()==solo.get_allocated_height()
+                    assert mute.get_allocated_width()==solo.get_allocated_width()
                     positions_mixer=[box.translate_coordinates(window.midimix_panel,0,0) for box in window.midimix_panel.boxes]
-                    assert len({y for x,y in positions_mixer})==2,positions_mixer
+                    assert len({y for x,y in positions_mixer})==8//window.midimix_panel.track_columns,positions_mixer
                 if width>=1500:
+                    assert window.midimix_panel.track_columns==4
                     assert len({y for x,y in positions})==1,positions
                     assert [x for x,y in positions]==sorted({x for x,y in positions}),positions
                 assert all(x+frame.get_allocated_width()<=window.window.get_allocated_width()

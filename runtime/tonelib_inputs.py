@@ -1,5 +1,6 @@
 """Shared Ardour input discovery and app-local exclusive solo routing policy."""
 import json
+import fcntl
 import os
 from pathlib import Path
 import re
@@ -41,7 +42,6 @@ def ardour_active(g):
 
 
 def input_routes(g, track=ARDOUR_TRACK):
-    if os.environ.get('FX_KIT_AUDIO_SOURCE') in ('pocket','tsmega'):return {}
     routes = {}
     for port, data in g.items():
         client, _, name = port.partition(':')
@@ -54,7 +54,6 @@ def input_routes(g, track=ARDOUR_TRACK):
 
 
 def load_controls(path=None):
-    if path is None and os.environ.get('FX_KIT_AUDIO_SOURCE') in ('pocket','tsmega'):return {'solo':None}
     try:
         data = (path or settings_path()).read_text()
     except FileNotFoundError:
@@ -62,7 +61,10 @@ def load_controls(path=None):
     value = json.loads(data)
     if not isinstance(value, dict) or 'solo' not in value or (value['solo'] is not None and not isinstance(value['solo'], str)):
         raise ValueError('Controlli ingressi ToneLib non validi')
-    return {'solo': value['solo']}
+    muted=value.get('muted_tracks',[])
+    if not isinstance(muted,list) or any(not isinstance(name,str) for name in muted):
+        raise ValueError('Stato Mute non valido')
+    return {'solo': value['solo'], 'muted_tracks': muted}
 
 
 def save_controls(controls, path=None):
@@ -78,6 +80,18 @@ def save_controls(controls, path=None):
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
+
+
+def update_controls(changes, path=None):
+    """Merge concurrent mixer/source updates without losing either control."""
+    path=path or settings_path()
+    path.parent.mkdir(parents=True,exist_ok=True)
+    with path.with_suffix('.lock').open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        controls=load_controls(path)
+        controls.update(changes)
+        save_controls(controls,path)
+    return controls
 
 
 def tonelib_inputs(g, track=ARDOUR_TRACK, controls=None):
@@ -98,7 +112,7 @@ def tonelib_inputs(g, track=ARDOUR_TRACK, controls=None):
         except (OSError, ValueError):
             return channels
     for route, inputs in routes.items():
-        if route != controls['solo']:
+        if route != controls['solo'] or route.partition(':')[2] in controls.get('muted_tracks',[]):
             continue
         for number, sources in inputs.items():
             targets = (0, 1) if len(inputs) == 1 else ((number-1) % 2,)

@@ -14,6 +14,7 @@
     "editor_clients": [
       "FXKit_Guitarix",
       "JUCEJack"
-    ]
+    ],
+    "graph_backend": "native"
   }
 }

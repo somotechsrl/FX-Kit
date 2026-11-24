@@ -21,7 +21,7 @@ from alsa_midi import Sequencer, devices
 from osc import encode, decode
 from midimix_setup import prepare, ardour_running
 sys.path.insert(0, '/opt/fx-kit/runtime')
-from tonelib_inputs import ARDOUR_TRACK, load_controls
+from tonelib_inputs import ARDOUR_TRACK, load_controls, update_controls
 
 ROOT = Path(__file__).resolve().parents[1]
 MAP_NAME = 'Akai MidiMix TSMA Live'
@@ -289,6 +289,28 @@ class InputSoloMute:
             self.names.mutes[index] = True
 
 
+    def logical_mute(self, name, muted):
+        return self.held[1] if self.held and self.held[0] == name else muted
+
+    def set_mute(self, name, muted):
+        """Keep the dry source muted while changing its user-owned state."""
+        if self.held and self.held[0] == name:
+            self.held = (name, muted)
+            return True
+        return False
+
+
+def set_track_mute(names, input_mute, command):
+    """Validate identity as well as index: stale bank clicks cannot hit another strip."""
+    index=command.get('strip');name=command.get('name');muted=command.get('mute')
+    if type(index) is not int or type(muted) is not bool or names.rows.get(index)!=name:
+        return False
+    if not input_mute.set_mute(name,muted):
+        names.send('/strip/mute',index,int(muted))
+        names.mutes[index]=muted
+    return True
+
+
 def worker():
     config = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home()/'.config')/'ardour8'
     install_map(config)
@@ -299,19 +321,25 @@ def worker():
     lease = selectors.DefaultSelector(); lease.register(sys.stdin, selectors.EVENT_READ)
     patch = Patch(); midi = None; source = None; bank = Bank(); detent = UnityDetent()
     max_gain = maximum_gain(config)
-    next_scan = 0; last_state = None; next_bank = 0
+    next_scan = 0; last_state = None; next_bank = 0; buffer=b''; muted_tracks=None
     status = 'Ardour Midimix · configurazione automatica in corso…'
     try:
         while True:
+            commands=[]
             if lease.select(.02):
                 data = os.read(sys.stdin.fileno(), 4096)
                 if not data:
                     break
-                for line in data.splitlines():
+                buffer+=data
+                while b'\n' in buffer:
+                    line,buffer=buffer.split(b'\n',1)
                     try:
-                        delta = json.loads(line).get('bank_delta')
+                        command=json.loads(line)
+                        delta=command.get('bank_delta')
                         if delta in (-1, 1):
                             bank.index = min(127, max(0, bank.index + delta)); next_bank = 0
+                        elif names.last_reply and time.monotonic()-names.last_reply<3:
+                            commands.append(command)
                     except (ValueError, AttributeError):
                         pass
             now = time.monotonic()
@@ -323,6 +351,8 @@ def worker():
                 except (OSError, ValueError):
                     selected = None
                 input_mute.update(selected, input_live)
+                for command in commands:
+                    set_track_mute(names,input_mute,command)
                 if now >= next_scan:
                     next_scan = now + 1
                     prepare(config)
@@ -363,12 +393,18 @@ def worker():
                         midi.emit(bank.command); next_bank = now + .5
                 active = bool(live)
                 if active:
+                    muted=[name for index,name in names.rows.items()
+                           if input_mute.logical_mute(name,names.mutes.get(index,False))]
+                    if muted != muted_tracks:
+                        update_controls({'muted_tracks':muted});muted_tracks=muted
+
+                if active:
                     status = f'Ardour Midimix · Banco {bank.index+1} · Tracce {bank.index*8+1}–{bank.index*8+8}'
                     if not patch.original:
                         status += ' · lettura OSC, mappa MIDI esistente'
                 state = {'active': active, 'status': status, 'bank': bank.index+1,
                          'names': [names.rows.get(bank.index*8+i+1, '—') if active else '—' for i in range(8)],
-                         'mutes': [names.mutes.get(bank.index*8+i+1) if active and bank.index*8+i+1 in names.rows else None for i in range(8)],
+                         'mutes': [input_mute.logical_mute(names.rows[bank.index*8+i+1], names.mutes.get(bank.index*8+i+1)) if active and bank.index*8+i+1 in names.rows else None for i in range(8)],
                          'gains': [names.gains.get(bank.index*8+i+1) if active and bank.index*8+i+1 in names.rows else None for i in range(8)],
                          'meters': [names.meters.get(bank.index*8+i+1) if active and bank.index*8+i+1 in names.rows else None for i in range(8)],
                          'fader': bank.last_fader if active and now-bank.touched < 1 else None}

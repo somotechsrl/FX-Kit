@@ -20,7 +20,8 @@ motori software del kit sono isolati da quelli delle applicazioni esterne.
 
 L'audio rimane locale: JACK, SooperLooper e GStreamer; nessun Web Audio.
 Pocket Master usa il proprio ingresso USB a 44,1 kHz, adattato ai 48 kHz del
-kit. Per Zoom e NO FX la sorgente è quella selezionata con SOLO nel mixer.
+kit. SOLO nel mixer seleziona una sorgente manuale anche con Pocket Master;
+disattivandolo torna l’USB automatico. Per Zoom e NO FX serve una sorgente SOLO.
 Guitarix e ToneLib GFX elaborano la stessa sorgente prima dei loop. Non è
 presente una seconda tendina audio. La batteria viene miscelata dopo i loop,
 senza essere registrata. I ritorni del kit sono esclusi dagli ingressi.
@@ -43,7 +44,10 @@ registrato più lungo; senza loop usa l'avanzamento della batteria.
 ## Interfaccia
 
 Batteria e mixer condividono la riga superiore. Il mixer mostra otto canali in
-due righe da quattro: descrizione evidenziata, SOLO, volume e VU orizzontali.
+due righe da quattro: descrizione evidenziata, MUTE e SOLO, volume e VU orizzontali.
+MUTE silenzia la traccia in Ardour e il suo ingresso nei looper; SOLO sceglie
+la sorgente del kit. Il mute automatico del segnale diretto resta separato
+dal comando MUTE e viene ripristinato quando si cambia sorgente o si chiude il kit.
 Il controller effetti ha una catena centrata, linea di segnale e selettori
 compatti, con master affiancato. Seguono quattro loop con i comandi in una
 sola riga. A larghezze ridotte i componenti condivisi si dispongono su più righe.

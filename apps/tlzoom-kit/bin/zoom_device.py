@@ -134,7 +134,7 @@ def main():
             try:
                 ports=graph()
                 usb=[f'FXKit_Device_in:capture_{i}' for i in range(1,(card or {}).get('channels',2)+1)]
-                if profile.get('audio_mode')=='usb':
+                if profile.get('audio_mode')=='usb' and not load_controls()['solo']:
                     capture=(usb+usb)[:2];input_source='device';selected_name=profile.get('label','USB')+' · USB'
                 audio=all(port in ports for port in capture) if capture else audio_ready(ports,track=CONFIG['ardour_track'],input_source='ardour')
                 if profile.get('audio_mode')=='processor':
