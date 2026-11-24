@@ -10,6 +10,10 @@
     "engine_unit": "tlzoom-kit",
     "looper_socket": "tlzoom-looper.sock",
     "drums_client": "TLZoom_Drums",
-    "window_title": "FX-Kit"
+    "window_title": "FX-Kit",
+    "editor_clients": [
+      "FXKit_Guitarix",
+      "JUCEJack"
+    ]
   }
 }

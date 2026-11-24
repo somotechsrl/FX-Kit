@@ -1,5 +1,5 @@
 """Dedicated native drum controls, below the application header."""
-from gi.repository import Gtk, Pango, GdkPixbuf
+from gi.repository import Gtk, Pango
 from gi.repository import GLib
 import json,os,socket,time
 from pathlib import Path
@@ -7,7 +7,6 @@ from synthetic_drums import ASSETS, SyntheticDrums
 from looper_sync import LooperSync
 from section_style import apply_section_style
 from drums_config import RUNTIME, LOOPER_SOCKET, DRUMS_SOCKET
-from app_resources import app_icon, APPS, application_id
 from drum_patterns import FILL_INTERVALS
 from stop_fade import MAX_SECONDS
 from context_controls import ContextButton,set_action_context
@@ -38,13 +37,6 @@ class DrumsBar(Gtk.Box):
         self.grid = Gtk.Grid(column_spacing=8,row_spacing=2)
         self.grid.set_margin_start(4);self.grid.set_margin_end(4)
         self.grid.set_margin_top(2);self.grid.set_margin_bottom(2)
-        if app_icon().is_file():
-            self.drums_icon=Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(
-                str(app_icon()),44,40,True))
-            self.drums_icon.set_halign(Gtk.Align.END);self.drums_icon.set_valign(Gtk.Align.START)
-            self.drums_icon.set_tooltip_text(APPS[application_id()]['name'])
-            self.drums_icon.get_accessible().set_name(APPS[application_id()]['name'])
-            self.grid.attach(self.drums_icon,8,0,1,2)
         scroll=Gtk.ScrolledWindow()
         scroll.set_policy(Gtk.PolicyType.AUTOMATIC,Gtk.PolicyType.NEVER)
         scroll.set_propagate_natural_height(True)
@@ -120,6 +112,7 @@ class DrumsBar(Gtk.Box):
         combo('fills',[(value,f'{value} batt.' if value else 'Off') for value in FILL_INTERVALS],'Fill',8,3,3)
         combo('intro',[(0,'Off'),(1,'1 batt.'),(2,'2 batt.')],'Intro',7,4,3)
         self.quantize=Gtk.ToggleButton(label='On' if self.player.quantized else 'Off')
+        self.quantize.get_style_context().add_class('standard-toggle')
         self.quantize.set_active(self.player.quantized)
         self.quantize.set_tooltip_text('Imposta SooperLooper sul clock della batteria: Record e chiusura del loop a battuta. Off ripristina i comandi liberi.')
         self.quantize.connect('toggled',self.toggle_quantize)
@@ -153,25 +146,23 @@ class DrumsBar(Gtk.Box):
     def build_responsive_fields(self,scroll):
         """Wrap complete shared fields according to their theme's real widths."""
         self.remove(scroll)
-        layout=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=6)
+        layout=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=10)
+        layout.set_border_width(4)
         self.field_boxes=[];self.field_flows=[]
         captions=Gtk.SizeGroup(mode=Gtk.SizeGroupMode.VERTICAL)
-        # Library, rhythm, then transport/timeline with a stable status viewport.
-        groups=(self.fields[:3],self.fields[5:9],self.fields[9:12],
-                [self.fields[4],self.fields[12],self.fields[3]])
+        # Sound, rhythm/sync, playback/fade/level, then position/status.
+        groups=(self.fields[:3],
+                [self.fields[i] for i in (5,6,8,7,9)],
+                [self.fields[i] for i in (4,10,11)],
+                [self.fields[12],self.fields[3]])
         from compact_fields import CompactFields
-        for index,entries in enumerate(groups):
-            flow=CompactFields()
-            if index==0 and hasattr(self,'drums_icon'):
-                row=Gtk.Box(spacing=4)
-                self.grid.remove(self.drums_icon)
-                row.pack_start(flow,False,False,0);row.pack_start(self.drums_icon,False,False,0)
-                layout.pack_start(row,False,False,0)
-            else:layout.pack_start(flow,False,False,0)
+        for entries in groups:
+            flow=CompactFields(spacing=10,row_spacing=6)
+            layout.pack_start(flow,False,False,0)
             self.field_flows.append(flow)
             for caption,control,_,_,_ in entries:
                 self.grid.remove(caption);self.grid.remove(control)
-                field=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=2);field.set_halign(Gtk.Align.START)
+                field=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=4);field.set_halign(Gtk.Align.START)
                 caption.set_halign(Gtk.Align.START);captions.add_widget(caption)
                 if not isinstance(control,Gtk.ScrolledWindow):self.control_heights.add_widget(control)
                 if control is not self.status:field.pack_start(caption,False,False,0)

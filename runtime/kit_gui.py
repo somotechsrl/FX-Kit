@@ -7,8 +7,8 @@ from pathlib import Path
 os.environ['GDK_BACKEND']='x11'
 import gi
 gi.require_version('Gtk','3.0');gi.require_version('GdkX11','3.0')
-from gi.repository import Gtk,Gdk,GdkX11,GLib,Pango
-from window_layout import load_geometry,save_geometry,fit_geometry
+from gi.repository import Gtk,Gdk,GdkX11,GLib,Pango,GdkPixbuf
+from window_layout import load_geometry,save_geometry,fit_geometry,content_window_height
 from midimix_panel import MidimixPanel
 from native_pane import NativePane,normal_tonelib_window,host_visual
 from looper_panel import LooperBank
@@ -87,8 +87,15 @@ class Container(GfxHeader):
   visual=host_visual(self.window)
   self.window.set_wmclass(APP,INFO['name'])
   self.window.set_icon_from_file(str(app_icon()))
-  self.window.set_default_size(width,height);self.window.set_size_request(848,600)
+  self.fit_width=None;self.fit_pending=False;self.height_limit=h-48
+  self.window.set_default_size(width,600 if editor_interface(CONFIG)=='panel' else height);self.window.set_size_request(848,600)
   header=Gtk.HeaderBar(title=INFO['name'],show_close_button=True)
+  brand=Gtk.Box(spacing=6)
+  logo=Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(str(app_icon()),30,30,True))
+  logo.get_accessible().set_name('Icona FX-Kit')
+  brand.pack_start(logo,False,False,0)
+  name=Gtk.Label(label=INFO['name']);name.get_style_context().add_class('title')
+  brand.pack_start(name,False,False,0);header.set_custom_title(brand)
   self.window.set_titlebar(header)
   self.tone_window=None;self.editor_window=None
   self.bank_monitor=self.effect_names=None
@@ -148,7 +155,8 @@ class Container(GfxHeader):
    if self.custom_editor:
     from effect_editor import EffectEditor
     self.effect_panel=EffectEditor(CONFIG,RUNTIME,self.looper_command,self.drums_bar.status)
-    self.editor_frame.set_content(self.effect_panel);self.area=self.effect_panel
+    self.effect_panel.configure_native(self.window,ROOT,RUNTIME,self.log)
+    self.editor_frame.set_content(self.effect_panel);self.editor_frame.set_heading_detail(self.effect_panel.patch);self.area=self.effect_panel
    else:
     from effect_panel import EffectPanel
     self.effect_panel=EffectPanel(CONFIG,RUNTIME,self.looper_command,self.drums_bar.status)
@@ -166,13 +174,21 @@ class Container(GfxHeader):
   self.editor_row=PanelAside(self.scroller,self.looper_bank.master)
   body.pack_start(self.editor_row,not self.custom_editor,not self.custom_editor,0)
   self.looper_bank.attach_contexts({'drums':self.drums_frame,'mixer':self.mixer_frame,'editor':self.editor_frame})
-  body.pack_start(self.looper_frame,False,False,0);self.window.add(body)
+  body.pack_start(self.looper_frame,False,False,0);self.body=body
+  self.viewport=None
+  if self.custom_editor:
+   self.viewport=Gtk.ScrolledWindow();self.viewport.set_shadow_type(Gtk.ShadowType.NONE)
+   self.viewport.set_policy(Gtk.PolicyType.NEVER,Gtk.PolicyType.AUTOMATIC)
+   self.viewport.add(body);self.window.add(self.viewport)
+  else:self.window.add(body)
   self.window.connect('delete-event',self.close)
   self.window.connect('configure-event',self.remember_geometry)
+  self.window.connect('size-allocate',lambda *_:self.schedule_height_fit())
   self.window.connect('destroy',lambda *_:Gtk.main_quit())
   self.window.show_all()
   if not INFO.get('device_indicator',True):self.bank_display.hide()
   GLib.idle_add(self.start)
+  self.schedule_height_fit()
   GLib.timeout_add(100,self.tick)
  def looper_command(self,number,action):
   self.drums_bar.send_engine(f'select:{number}');self.drums_bar.send_engine(action)
@@ -222,11 +238,24 @@ class Container(GfxHeader):
    value.set_selectable(True);value.set_valign(Gtk.Align.START)
    grid.attach(key,0,row,1,1);grid.attach(value,1,row,1,1)
   self.connection_popover.add(grid);self.connection_popover.show_all()
+ def schedule_height_fit(self):
+  if editor_interface(CONFIG)!='panel' or self.fit_pending:return
+  self.fit_pending=True;GLib.timeout_add(100,self.fit_height)
+ def fit_height(self):
+  self.fit_pending=False
+  if self.closed:return False
+  native=self.window.get_window()
+  if native is None or native.get_state() & (Gdk.WindowState.MAXIMIZED|Gdk.WindowState.FULLSCREEN):return False
+  width,height=self.window.get_size();self.fit_width=width
+  target=content_window_height(self.window,self.body,viewport=self.viewport,maximum=self.height_limit)
+  if abs(height-target)>2:self.window.resize(width,target)
+  return False
  def remember_geometry(self,*_):
   native=self.window.get_window()
   if native is None or native.get_state() & Gdk.WindowState.ICONIFIED:return False
   x,y=self.window.get_position();width,height=self.window.get_size()
   self.geometry.update(x=x,y=y,width=width,height=height)
+  if hasattr(self,'body'):self.schedule_height_fit()
   return False
  def start(self):
   try:

@@ -14,16 +14,17 @@ for name in ('runtime','apps'):
     if (STAGE/name).exists():shutil.rmtree(STAGE/name)
 common=STAGE/'runtime'
 shutil.copytree(ROOT/'runtime',common,ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
-# Match the Ubuntu 24.04 Mesa libraries of the common runtime.
-for source,name in [
-    ('/usr/lib/x86_64-linux-gnu/libEGL.so.1','libEGL.so.1'),
-    ('/usr/share/doc/libegl1/copyright','libEGL-copyright'),
-    ('/usr/lib/x86_64-linux-gnu/libEGL_mesa.so.0','libEGL_mesa.so.0'),
-    ('/usr/share/glvnd/egl_vendor.d/50_mesa.json','50_mesa.json'),
-    ('/usr/share/doc/libegl-mesa0/copyright','libEGL-mesa-copyright')]:
-    shutil.copy2(source,common/name)
-for obsolete in ('legacy','guitar-lab'):
-    if (STAGE/obsolete).exists():shutil.rmtree(STAGE/obsolete)
+subprocess.run(['cc','-shared','-fPIC','-O2',str(common/'loopback-bind.c'),'-ldl','-o',str(common/'loopback-bind.so')],check=True)
+vendor_source=ROOT/'.cache-build/vendor'
+for name in ('legacy','native','guitar-lab'):
+    if (STAGE/name).exists():shutil.rmtree(STAGE/name)
+native=STAGE/'native';native.mkdir()
+shutil.copy2(vendor_source/'ToneLib-GFX',native/'ToneLib-GFX')
+shutil.copytree(vendor_source/'sonicmaster',native/'sonicmaster',symlinks=True)
+shutil.copytree(ROOT/'apps/tonelib-kit/config/Gadwin',native/'gfx-profile/Gadwin',ignore=shutil.ignore_patterns('*.reginfo','*_temp*'))
+legacy=STAGE/'legacy';legacy.mkdir()
+shutil.copytree(vendor_source/'tlzoom-legacy/usr/lib',legacy/'usr/lib',symlinks=True)
+shutil.copy2(vendor_source/'tlzoom-legacy/usr/share/tlzoom-kit/kit/vendor/ToneLib-Zoom',legacy/'ToneLib-Zoom')
 for app in APPS:
     source=ROOT/'apps'/app;dest=STAGE/'apps'/app
     shutil.copytree(source,dest,symlinks=True,ignore=shutil.ignore_patterns('__pycache__','*.pyc'))

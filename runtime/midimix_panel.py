@@ -75,7 +75,6 @@ class MidimixPanel(Gtk.Box):
         .tsma-mute {font-size:9px; padding:2px 3px; border-radius:3px; background:#343a40; color:#828990;}
         .tsma-mute.active {background:#b33939; color:#fff; font-weight:bold;}
         .tsma-track-name {font-size:10px;}
-        .tonelib-solo {font-size:9px; padding:2px 3px; min-height:14px; min-width:0;}
         .tonelib-solo:checked {background:#bd8d19; color:#fff; font-weight:bold;}
         .tsma-meter {font-size:10px; color:#fff; text-shadow:0 1px #111;}
         .tsma-meter trough {min-width:0; min-height:10px; background:#20272b; border:0; border-radius:2px;}
@@ -88,7 +87,6 @@ class MidimixPanel(Gtk.Box):
         .sonic-mixer .strip-caption {font-size:9px;}
         .sonic-mixer flowboxchild {padding:0;}
         .sonic-mixer .tsma-track-name {font-size:10px;}
-        .sonic-mixer .tonelib-solo {min-height:24px;min-width:0;padding:0 5px;font-size:11px;}
         .sonic-mixer .tsma-track-name {font-weight:bold;}
         .sonic-mixer .tsma-meter trough, .sonic-mixer .tsma-meter progress {min-height:8px;}
         .tsma-vu progress {background:linear-gradient(to top,#207943,#43b964);}
@@ -103,7 +101,7 @@ class MidimixPanel(Gtk.Box):
             content=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=3);content.set_border_width(4)
             content.pack_start(label,False,False,0)
             solo=ContextToggleButton(label='SOLO');solo.set_focus_on_click(False);solo.set_halign(Gtk.Align.START)
-            solo.get_style_context().add_class('tonelib-solo');content.pack_start(solo,False,False,0);self.solos.append(solo)
+            solo.get_style_context().add_class('tonelib-solo');solo.get_style_context().add_class('standard-toggle');content.pack_start(solo,False,False,0);self.solos.append(solo)
             for kind,collection in (('volume',self.volumes),('vu',self.vus)):
                 bar=Gtk.ProgressBar(show_text=False);bar.set_size_request(90,8)
                 bar.get_style_context().add_class('tsma-meter');bar.get_style_context().add_class('tsma-'+kind)

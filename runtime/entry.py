@@ -81,6 +81,16 @@ def check():
         env=dict(os.environ,LD_LIBRARY_PATH=str(BASE/'apps/sonicmaster-kit/vendor/sonicmaster/lib'))
         result=subprocess.run(['ldd',str(binary)],env=env,capture_output=True,text=True)
         if result.returncode or 'not found' in result.stdout:raise RuntimeError(str(binary)+'\n'+result.stdout+result.stderr)
+    profiles=json.loads((BASE/'apps'/next(iter(APPS))/'config/kit.json').read_text()).get('effect_control',{}).get('devices',{})
+    for profile in profiles.values():
+        native=profile.get('native_editor')
+        if native and not shutil.which(native['command'][0]):raise RuntimeError('Missing native editor: '+native['command'][0])
+    for binary in (BASE/'native/ToneLib-GFX',BASE/'native/sonicmaster/sonicmaster',BASE/'legacy/ToneLib-Zoom'):
+        if not binary.is_file():continue
+        env=dict(os.environ)
+        if binary.parent.name=='legacy':env['LD_LIBRARY_PATH']=str(BASE/'legacy/usr/lib/x86_64-linux-gnu')+':'+str(BASE/'legacy/usr/lib')
+        result=subprocess.run(['ldd',str(binary)],env=env,capture_output=True,text=True)
+        if result.returncode or 'not found' in result.stdout:raise RuntimeError(str(binary)+'\n'+result.stdout+result.stderr)
     from synthetic_drums import library
     library()
     print('FX-Kit: '+', '.join(info['name'] for info in APPS.values())+'; app payloads, GTK, drum assets, MIDI and audio dependencies verified. No hardware opened.')

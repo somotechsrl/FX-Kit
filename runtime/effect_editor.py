@@ -7,7 +7,6 @@ from compact_fields import CompactFields,CenteredFields
 from context_controls import ContextButton,set_action_context
 from effect_panel import EffectPanel
 import time
-import device_settings
 from app_resources import application_id
 
 
@@ -38,7 +37,7 @@ class PedalFace(Gtk.DrawingArea):
 
 class EffectEditor(EffectPanel):
     def __init__(self,*args,**kwargs):
-        self.rendering=False;self.chain_key=None;self.patch_key=None;self.cards={}
+        self.parameter_popup=None;self.native_host=None;self.rendering=False;self.chain_key=None;self.patch_key=None;self.cards={}
         super().__init__(*args,**kwargs);self.get_style_context().add_class('effect-controller')
         for widget in (self.patch,self.effect,self.control_row):self.remove(widget)
         self.effect.set_size_request(-1,26)
@@ -58,51 +57,50 @@ class EffectEditor(EffectPanel):
             self.device_selector.set_active_id(self.device_id)
             self.device_selector.connect('changed',lambda widget:self.choose_device(widget.get_active_id()))
             controls.append(('Dispositivo',self.device_selector))
-            self.audio_selector=Gtk.ComboBoxText()
-            self.audio_selector.append('auto','Automatico · USB dispositivo')
-            self.audio_selector.append('mixer','Mixer · SOLO')
-            renderer=self.audio_selector.get_cells()[0]
-            renderer.set_property('max-width-chars',25);renderer.set_property('ellipsize',Pango.EllipsizeMode.END)
-            self.audio_selector.set_active_id(device_settings.load().get('audio_source','auto'))
-            self.audio_selector.connect('changed',self.choose_audio)
-            self.audio_keys=None;self.next_audio_refresh=0;self.audio_message=None
-            controls.append(('Ingresso audio',self.audio_selector))
-        controls.extend((('Patch',self.patch_selector),('Chocolate',self.control_row),('Effetto',self.effect)))
+            self.next_audio_refresh=0;self.audio_message=None
+        controls.extend((('Patch',self.patch_selector),('Chocolate',self.control_row)))
+        self.native_button=Gtk.Button(label='Apri editor');self.native_button.connect('clicked',self.open_native)
+        controls.append(('Editor nativo',self.native_button))
         for label,control in controls:
             field=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=3)
             caption=Gtk.Label(label=label,xalign=0);caption.get_style_context().add_class('sonic-field-label')
             field.pack_start(caption,False,False,0);field.pack_start(control,False,False,0);footer.add(field)
         self.pack_start(footer,False,False,0);self.render({})
+    def configure_native(self,host,root,runtime,log):
+        from native_editors import NativeEditors
+        self.native_host=NativeEditors(host,root,runtime,log,self.status.notify)
+        self.native_host.select(self.device_id,self.profiles.get(self.device_id,{}))
+    def open_native(self,*_):
+        if self.parameter_popup:self.parameter_popup.destroy();self.parameter_popup=None
+        if self.native_host:self.native_host.open()
+    def close(self):
+        if self.parameter_popup:self.parameter_popup.destroy();self.parameter_popup=None
+        if self.native_host:self.native_host.close()
+        super().close()
+    def open_effect(self,slot):
+        profile=self.profiles.get(self.device_id,{})
+        self.operation('select-effect' if profile.get('parameter_mode')=='native' else 'parameters',patch=self.state['patch_number'],slot=slot)
+        if profile.get('parameter_mode')=='native':self.open_native()
     def operation(self,op,**values):
         self.command_for('editor',json.dumps(dict(action='editor-control',command=dict(op=op,**values))))
     def choose_patch(self,widget):
         if not self.rendering and widget.get_active_id():self.operation('patch-select',number=int(widget.get_active_id()))
-    def choose_audio(self,widget):
-        if not self.rendering and widget.get_active_id():
-            device_settings.save(audio_source=widget.get_active_id())
-            self.status.notify('Ingresso audio · '+widget.get_active_text())
     def refresh_audio(self):
         try:
             status=json.loads((self.path.parent/(application_id().removesuffix('-kit')+'-device.json')).read_text())
         except (OSError,ValueError):status={}
-        options=[('auto','Automatico · USB dispositivo'),('mixer','Mixer · SOLO')]
-        options.extend((item['id'],item['label']) for item in status.get('audio_sources',[]))
-        choice=device_settings.load().get('audio_source','auto')
-        if choice not in dict(options):options.append((choice,choice.removeprefix('jack:')+' · non disponibile'))
-        self.rendering=True
-        try:
-            if options!=self.audio_keys:
-                self.audio_keys=options;self.audio_selector.remove_all()
-                for ident,label in options:self.audio_selector.append(ident,label)
-            self.audio_selector.set_active_id(choice)
-            message=status.get('message')
-            self.audio_selector.set_tooltip_text(message)
-            if message and message!=self.audio_message:self.status.notify(message)
-            self.audio_message=message
-        finally:self.rendering=False
+        message=status.get('message')
+        if message and message!=self.audio_message:self.status.notify(message)
+        self.audio_message=message
     def render(self,state):
         super().render(state)
         if not hasattr(self,'patch_selector'):return
+        self.patch.set_text(state['patch_name'] if state else ('NO FX' if self.device_id=='none' else '—'))
+        self.patch.set_xalign(1)
+        if self.native_host:self.native_host.select(self.device_id,self.profiles.get(self.device_id,{}))
+        self.native_button.set_sensitive(bool(self.profiles.get(self.device_id,{}).get('native_editor')))
+        if self.parameter_popup and (not state or self.parameter_popup.definition['patch']!=state['patch_number']):
+            self.parameter_popup.destroy();self.parameter_popup=None
         self.rendering=True
         try:
             no_fx=self.device_id=='none' and self.pending_device is None
@@ -127,7 +125,7 @@ class EffectEditor(EffectPanel):
                     content=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=3);content.set_border_width(3)
                     title=Gtk.Button();title.add(PedalFace(effect['name']));title.set_tooltip_text(effect['name'])
                     title.get_accessible().set_name('Seleziona '+effect['name'])
-                    title.connect('clicked',lambda _,slot=effect['slot']:self.operation('select-effect',patch=self.state['patch_number'],slot=slot))
+                    title.connect('clicked',lambda _,slot=effect['slot']:self.open_effect(slot))
                     toggle=ContextButton()
                     toggle.connect('clicked',lambda _,slot=effect['slot'],ident=effect['id']:self.operation('toggle',patch=self.state['patch_number'],slot=slot,effect_id=ident))
                     content.pack_start(title,False,False,0);content.pack_start(toggle,False,False,0);frame.add(content);self.chain.add(frame)
@@ -136,11 +134,17 @@ class EffectEditor(EffectPanel):
             for effect in effects:
                 frame,toggle=self.cards[effect['slot']];style=frame.get_style_context()
                 style.add_class('selected') if effect['slot']==state.get('effect_slot') else style.remove_class('selected')
-                toggle.set_label('On' if effect['enabled'] else 'Off')
+                toggle.set_label('On' if effect['enabled'] else 'Off');toggle.set_sensitive(effect.get('toggle_available',True))
                 toggle.get_style_context().remove_class('transport-stop' if effect['enabled'] else 'transport-play')
                 toggle.get_style_context().add_class('transport-play' if effect['enabled'] else 'transport-stop')
         finally:self.rendering=False
+        definition=state.get('parameter_editor')
+        if definition and definition['slot'] in self.cards:
+            from parameter_popup import ParameterPopup
+            if self.parameter_popup:self.parameter_popup.destroy()
+            self.parameter_popup=ParameterPopup(self.cards[definition['slot']][0],definition,lambda context,values:self.operation('set-parameters',patch=context['patch'],slot=context['slot'],effect_id=context['effect_id'],values=values),self.status.notify)
     def poll(self,selected):
+        self.suspended=bool(self.native_host and self.native_host.visible())
         super().poll(selected)
         set_action_context((toggle for frame,toggle in self.cards.values()),selected=='editor')
         if self.profiles and time.monotonic()>=self.next_audio_refresh:

@@ -11,10 +11,12 @@ from gi.repository import Gtk, Pango
 from multi_loop import context_socket
 from zoom_control import ZoomControl
 from pocket_control import PocketControl
+from guitarix_control import GuitarixControl
+from gfx_control import GfxControl
 from app_resources import editor_interface
 from context_controls import ContextButton,set_action_context
 
-BACKENDS={'zoom-g-series':ZoomControl,'pocket-master':PocketControl}
+BACKENDS={'zoom-g-series':ZoomControl,'pocket-master':PocketControl,'guitarix':GuitarixControl,'tonelib-gfx':GfxControl}
 
 
 class NoEffects:
@@ -75,7 +77,7 @@ class EffectPanel(Gtk.Box):
         self.backend.close();self.backend=backend
         self.device_id=device;self.label=profile.get('label',device);self.pending_device=None
         self.pending.clear()
-        device_settings.save(device=device,audio_source='auto')
+        device_settings.save(device=device,audio_source='auto' if profile.get('audio_mode')=='usb' else 'mixer')
         self.next_refresh=0;self.render({})
         self.status.notify('NO FX' if device=='none' else self.label+' · selezionato')
     def details(self,button):
@@ -94,11 +96,14 @@ class EffectPanel(Gtk.Box):
         lines=self.describe().split('\n') if state else ['Patch —','Effetto —']
         for label,text in zip((self.patch,self.effect),lines):label.set_text(text);label.set_tooltip_text(text)
         for button in self.buttons.values():button.set_sensitive(bool(state))
+        if state:
+            selected=next((e for e in state.get('effects',[]) if e['slot']==state.get('effect_slot')),None)
+            if selected and not selected.get('toggle_available',True):self.buttons['pause'].set_sensitive(False)
     def poll(self,selected):
         if self.closed:return
         set_action_context(self.buttons.values(),selected=='editor')
         while True:
-            try:command=self.socket.recv(512).decode()
+            try:command=self.socket.recv(65536).decode()
             except BlockingIOError:break
             except (ValueError,OSError):break
             if self.pending_device is not None or self.device_id=='none':continue
@@ -116,21 +121,21 @@ class EffectPanel(Gtk.Box):
                 if self.running_action and self.pending_device is None:
                     op=self.running_action.get('op','') if isinstance(self.running_action,dict) else self.running_action
                     text=f'Patch {state["patch_number"]:03d} · {state["patch_name"]}' if op.startswith('patch') else state['effect_name']+' · '+('On' if state['enabled'] else 'Off')
-                    self.status.notify(self.label+' · '+text)
+                    self.status.notify(self.label+' · '+('Parametri aggiornati' if op=='set-parameters' else text))
             except Exception as exc:
                 self.render({})
                 if self.pending_device is None and (self.running_action or selected=='editor'):self.status.notify(str(exc))
         if self.pending_device is not None and self.future is None:
             self.apply_device()
         if self.device_id=='none' and self.profiles:return
-        if not self.future and (self.pending or (self.custom or selected=='editor') and time.monotonic()>=self.next_refresh):
+        if not self.future and (self.pending or not getattr(self,'suspended',False) and (self.custom or selected=='editor') and time.monotonic()>=self.next_refresh):
             self.running_action=self.pending.popleft() if self.pending else None
             self.future=self.executor.submit(self.execute,self.running_action)
             self.next_refresh=time.monotonic()+1
     def execute(self,action):
         try:return self.backend.execute(action)
-        except Exception:
-            self.backend.close();raise
+        except OSError:
+            getattr(self.backend,'reset',self.backend.close)();raise
     def close(self):
         self.closed=True;self.socket.close();self.path.unlink(missing_ok=True)
         if self.future and not self.future.done():self.future.add_done_callback(lambda _:self.backend.close())

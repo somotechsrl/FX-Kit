@@ -37,15 +37,21 @@ with tempfile.TemporaryDirectory() as directory,patch.dict(os.environ,XDG_CONFIG
             positions=panel.chain.placements(panel.chain.get_allocated_width())[0]
             assert len(positions)==9
             assert all(x>=0 and x+w<=panel.chain.get_allocated_width() for child,x,y,w,h in positions),positions
-        panel.audio_selector.set_active_id('mixer');pump()
-        assert json.loads(panel.device_file.read_text())['audio_source']=='mixer'
+        commands=[];panel.command_for=lambda *args:commands.append(args)
+        definition=dict(patch=1,slot=0,effect_id=10,name='Drive',parameters=[dict(id='gain',name='Gain',min=0,max=100,step=1,value=42),dict(id='mode',name='Mode',options=[dict(value=0,label='A'),dict(value=1,label='B')],value=0)])
+        panel.render(dict(panel.state,parameter_editor=definition));pump()
+        assert panel.parameter_popup
+        panel.parameter_popup.controls['gain'].set_value(43);panel.parameter_popup.submit()
+        request=json.loads(commands[-1][1])['command']
+        assert request==dict(op='set-parameters',patch=1,slot=0,effect_id=10,values={'gain':43.0}),request
         old=panel.backend
         panel.device_selector.set_active_id('pocket');pump()
         assert old.closed and panel.label=='Pocket Master' and panel.state['patch_name']=='Pocket Master'
+        assert json.loads(panel.device_file.read_text())['audio_source']=='auto'
         panel.device_selector.set_active_id('none');pump()
         assert panel.no_fx.get_visible() and not panel.chain.get_visible() and not panel.state
         assert not any(button.get_sensitive() for button in panel.buttons.values())
-        assert json.loads(panel.device_file.read_text())=={'device':'none','audio_source':'auto'}
+        assert json.loads(panel.device_file.read_text())=={'device':'none','audio_source':'mixer'}
         panel.device_selector.set_active_id('zoom');pump()
         assert not panel.no_fx.get_visible() and panel.chain.get_visible() and panel.state['connected']
         print('Device selector: Zoom / Pocket Master / NO FX; centered chain at 1100, 700, 390: OK')

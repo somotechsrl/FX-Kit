@@ -9,6 +9,9 @@ firmware, effect installation and stored patch writes are outside this driver.
 import binascii
 import struct
 import time
+import json
+from pathlib import Path
+from parameter_controls import parameter_state,validate_changes,verify_changes
 
 
 from alsa_midi import MidiFrames
@@ -37,7 +40,10 @@ def decode_patch(frame,max_slots):
     effects=[]
     for slot in range(count):
         value=int.from_bytes(records[slot*24:slot*24+4],'little');identity=(value>>1)&0x1fffffff
-        if identity not in (0,1):effects.append(dict(slot=slot,id=identity,enabled=bool(value&1)))
+        if identity not in (0,1):
+            bits=int.from_bytes(records[slot*24:slot*24+24],'little')>>30;values=[]
+            for width in (12,12,12,12,12,8,8,8,12,12,12,12):values.append(bits&((1<<width)-1));bits>>=width
+            effects.append(dict(slot=slot,id=identity,enabled=bool(value&1),values=values))
     return dict(name=data[26:36].decode('ascii','replace').strip(),effects=effects)
 
 
@@ -121,6 +127,19 @@ class ZoomControl:
                 self.patch_page()
             self.state['patches']=[dict(number=number,name=self.names.get(number,'')) for number in range(1,self.patch_count+1)]
         return dict(self.state)
+    def parameters(self):
+        effect=self.effects[self.selected]
+        catalog=json.loads(Path(__file__).with_name('zoom_parameters.json').read_text())
+        definition=catalog.get(str(effect['id']))
+        if not definition:raise ValueError('Modello Zoom non ancora descritto: usa l’editor nativo')
+        parameters=[]
+        for index,desc in enumerate(definition.get('params',[])):
+            if index>=len(effect['values']):break
+            display=desc.get('display',{});offset=display.get('offset',0)
+            item=dict(id=str(index),name=desc['name'],min=offset,max=desc['max']+offset,step=1,value=effect['values'][index]+offset,offset=offset)
+            if 'options' in display:item['options']=[dict(value=i,label=name) for i,name in enumerate(display['options'])]
+            parameters.append(item)
+        return parameters
     def execute(self,action=None):
         previous=dict(self.state);state=self.snapshot(prefetch=not bool(action))
         if not action:return state
@@ -146,6 +165,16 @@ class ZoomControl:
             self.page=page
         elif op=='effect-next':
             if self.effects:self.selected=(self.selected+1)%len(self.effects)
+        elif op in ('parameters','set-parameters'):
+            parameters=self.parameters()
+            if op=='set-parameters':
+                changes=request.get('values');validated=validate_changes(parameters,changes)
+                self.send(b'\x50')
+                for parameter,value in validated:
+                    raw=int(value-parameter.get('offset',0))
+                    self.send(bytes((0x64,3,0,state['effect_slot'],int(parameter['id'])+2))+bytes((raw>>shift)&127 for shift in (0,7,14,21,28)))
+                time.sleep(.06);state=self.snapshot(prefetch=False);parameters=self.parameters();verify_changes(parameters,changes)
+            return parameter_state(state,parameters)
         elif op=='select-effect':pass
         elif op=='toggle':
             if not self.effects:raise ValueError('La patch non contiene effetti selezionabili')

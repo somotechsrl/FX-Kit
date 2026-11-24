@@ -60,3 +60,11 @@ def content_geometry(width,height,area,decorations=(24,48)):
     width=max(1,min(width,available_width-decorations[0]))
     height=max(1,min(height,available_height-decorations[1]))
     return dict(x=x+(available_width-width)//2,y=y+12,width=width,height=height)
+
+
+def content_window_height(window, content, minimum=600, maximum=None, viewport=None):
+    """Use the current width and measured chrome; ignore old saved excess height."""
+    width=content.get_allocated_width()
+    chrome=max(0,window.get_size()[1]-(viewport if viewport is not None else content).get_allocated_height())
+    height=max(minimum,content.get_preferred_height_for_width(width)[1]+chrome)
+    return min(height,maximum) if maximum is not None else height

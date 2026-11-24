@@ -24,6 +24,9 @@ def child(app, directory):
     from unittest.mock import patch
     import kit_gui
 
+    wm=subprocess.Popen(['openbox'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    time.sleep(.2)
+
     # Keep the real panel and its pipe handling, with no controller worker.
     original_popen = subprocess.Popen
     original_run = subprocess.run
@@ -70,6 +73,11 @@ def child(app, directory):
                 positions=[frame.translate_coordinates(window.window,0,0)
                            for frame,_,_ in window.looper_bank.panels]
                 if width>=1100:
+                    preferred=window.body.get_preferred_height_for_width(window.body.get_allocated_width())[1]
+                    assert window.body.get_allocated_height()-preferred<=4,(window.body.get_allocated_height(),preferred)
+                    sync=window.drums_bar.quantize;solo=window.midimix_panel.solos[0]
+                    assert sync.get_allocated_height()==solo.get_allocated_height(),(sync.get_allocated_height(),solo.get_allocated_height())
+                    assert sync.get_allocated_width()==solo.get_allocated_width(),(sync.get_allocated_width(),solo.get_allocated_width())
                     assert window.midimix_panel.track_columns==4,window.midimix_panel.track_columns
                     positions_mixer=[box.translate_coordinates(window.midimix_panel,0,0) for box in window.midimix_panel.boxes]
                     assert len({y for x,y in positions_mixer})==2,positions_mixer
@@ -82,6 +90,7 @@ def child(app, directory):
         finally:
             window.close()
             window.window.destroy()
+            wm.terminate();wm.wait(timeout=5)
 
 
 def main():

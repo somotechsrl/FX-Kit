@@ -26,6 +26,11 @@ class EditorChain(unittest.TestCase):
         catalog=patch.dict(APPS,{'guitarix-kit':self.info});catalog.start();self.addCleanup(catalog.stop)
         self.env=patch.dict(os.environ,FX_KIT_APP='guitarix-kit',FX_KIT_AUDIO_SOURCE='ardour',FX_KIT_ROOT=str(BASE/'apps/guitarix-kit'));self.env.start();self.addCleanup(self.env.stop)
 
+    def test_inactive_processor_never_touches_an_external_editor(self):
+        self.g['FXKit_Guitarix:in_0']['connections']=['USB:left']
+        self.g['FXKit_Guitarix:out_0']['connections']=['External:input']
+        added,removed=plan(self.g,self.config,self.info['audio_editor'],self.info['drums_client'],{'solo':'ardour:Guitar'},enabled=False)
+        self.assertFalse(any(a.startswith('FXKit_Guitarix:') or b.startswith('FXKit_Guitarix:') for a,b in added|removed))
     def test_selected_source_is_processed_once_drums_bypass_both_recorders(self):
         added,removed=plan(self.g,self.config,self.info['audio_editor'],self.info['drums_client'],{'solo':'ardour:Guitar'})
         self.assertIn(('USB:left','FXKit_Guitarix:in_0'),added)

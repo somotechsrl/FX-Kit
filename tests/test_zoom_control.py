@@ -61,6 +61,14 @@ class ZoomTests(unittest.TestCase):
         self.driver=ZoomControl(dict(midi_names=['ZOOM G Series'],device_id=110,max_effect_slots=9,timeout_seconds=.02),
                                 sequencer=lambda _:self.midi,discover=lambda **_: [TARGET])
         self.addCleanup(self.driver.close)
+    def test_all_live_parameters_and_value_readback(self):
+        self.midi.identities=(16777280,1,0,5)  # ZNR, four actual parameter fields.
+        state=self.driver.execute({'op':'parameters','slot':0})
+        params=state['parameter_editor']['parameters']
+        self.assertEqual(len(params),4)
+        result=self.driver.execute({'op':'set-parameters','patch':4,'slot':0,'effect_id':16777280,'values':{'2':58}})
+        self.assertEqual(result['parameter_editor']['parameters'][2]['value'],58)
+        self.assertEqual(self.midi.values[2],58)
     def test_buffer_decode_skips_continuation_and_empty_and_checks_crc(self):
         reply=patch_reply();patch=decode_patch(reply,9)
         self.assertEqual(patch['name'],'TEST PATCH')

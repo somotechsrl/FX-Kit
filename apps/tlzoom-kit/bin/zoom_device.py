@@ -121,7 +121,7 @@ def main():
         while running[0]:
             prefs=device_settings.load();device=prefs.get('device',CONFIG.get('effect_control',{}).get('default_device','zoom'))
             profile=profiles.get(device,{})
-            choice=prefs.get('audio_source','auto')
+            choice='auto' if profile.get('audio_mode')=='usb' else 'mixer'
             card=device_settings.capture_device(profile) if choice=='auto' else None
             if card!=current:
                 stop_audio();current=card;retry=0
@@ -130,29 +130,37 @@ def main():
             if card and not children and time.monotonic()>=retry:
                 children.append(subprocess.Popen(['zita-a2j','-d',card['device'],'-r',str(card['rate']),'-p','256','-n','3','-c',str(card['channels']),'-j','FXKit_Device_in'],stdout=log,stderr=subprocess.STDOUT))
                 retry=time.monotonic()+3
-            audio=False;options=[];input_source='ardour';capture=None;selected_name='Mixer · SOLO'
+            audio=False;input_source='ardour';capture=None;selected_name='Mixer · SOLO'
             try:
-                ports=graph();options=device_settings.audio_inputs(ports,CONFIG)
+                ports=graph()
                 usb=[f'FXKit_Device_in:capture_{i}' for i in range(1,(card or {}).get('channels',2)+1)]
-                if card and all(port in ports for port in usb):
+                if profile.get('audio_mode')=='usb':
                     capture=(usb+usb)[:2];input_source='device';selected_name=profile.get('label','USB')+' · USB'
-                elif choice.startswith('jack:'):
-                    selected=next((item for item in options if item['id']==choice),None)
-                    capture=selected['ports'] if selected else [choice[5:]]*2
-                    input_source='device';selected_name=choice[5:]
                 audio=all(port in ports for port in capture) if capture else audio_ready(ports,track=CONFIG['ardour_track'],input_source='ardour')
-                add,remove=plan(ports,kit=(RUNTIME/'tlzoom-kit.active').exists(),track=CONFIG['ardour_track'],capture=capture,input_source=input_source)
+                if profile.get('audio_mode')=='processor':
+                    from editor_chain import plan as processor_plan
+                    owned=True
+                    if profile.get('native_engine'):
+                        try:
+                            session=json.loads((ROOT/'state/native'/(device+'.json')).read_text())
+                            owned=time.time()-session.get('updated',0)<3 and Path('/proc/'+str(session['pid'])).exists()
+                        except (OSError,ValueError,KeyError):owned=False
+                    add,remove=processor_plan(ports,CONFIG,profile['audio_editor'],'TLZoom_Drums',load_controls(),enabled=owned)
+                    audio=owned and bool(any(tonelib_inputs(ports,CONFIG['ardour_track']))) and all(p in ports for p in profile['audio_editor']['inputs']+profile['audio_editor']['outputs'])
+                    selected_name=profile['label']+' · Mixer SOLO'
+                else:
+                    add,remove=plan(ports,kit=(RUNTIME/'tlzoom-kit.active').exists(),track=CONFIG['ardour_track'],capture=capture,input_source=input_source)
                 for command,edges in (('jack_disconnect',remove),('jack_connect',add)):
                     for source,dest in edges:subprocess.run([command,source,dest],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=2)
                 if audio:message='Ingresso audio: '+selected_name
-                elif choice=='auto' and profile.get('audio_names'):message='Audio USB non disponibile: scegli una sorgente audio o SOLO nel mixer.'
-                else:message='Seleziona una sorgente audio o SOLO nel mixer.'
+                elif choice=='auto':message='Pocket Master · audio USB non disponibile: controlla il collegamento.'
+                else:message='Seleziona una sorgente con SOLO nel mixer.'
             except (OSError,ValueError,subprocess.TimeoutExpired) as exc:message=str(exc)
             midi=devices(names=tuple(profile.get('midi_names',[]))) if profile.get('midi_names') else []
             try:selected=load_controls()['solo']
             except (OSError,ValueError):selected=None
             data={'audio_source':'usb' if capture and choice=='auto' else 'jack' if capture else 'ardour',
-                  'audio_sources':options,'audio_choice':choice,'audio_label':selected_name,
+                  'audio_choice':choice,'audio_label':selected_name,
                   'usb_audio_enabled':bool(capture and choice=='auto'),'selected_input':selected,
                   'present':bool(midi),'midi_ports':midi,'chocolate_ports':devices(names=('SINCO',)),
                   'editor_connected':False,'audio_ready':audio,'chocolate_connected':midi_connected(client_name='TlZoom Controls',source_names=('SINCO',)),

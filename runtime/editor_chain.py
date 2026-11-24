@@ -7,19 +7,19 @@ from multi_loop import instance
 from tonelib_inputs import tonelib_inputs, load_controls, ardour_active
 
 
-def plan(graph, config, editor, drums_client, controls):
+def plan(graph, config, editor, drums_client, controls,enabled=True):
     inputs=tonelib_inputs(graph,config['ardour_track'],controls)
-    wanted=set(); owned_inputs=set(editor['inputs']); owned_outputs=set(editor['outputs'])
+    wanted=set(); owned_inputs=set(editor['inputs']) if enabled else set(); owned_outputs=set(editor['outputs']) if enabled else set()
     # Mono editors receive both channels at their sole input; stereo mappings
     # remain channel-preserving. The mapping is part of the application profile.
-    for channel,target in enumerate(editor['input_channels']):
+    for channel,target in enumerate(editor['input_channels'] if enabled else []):
         wanted.update((source,target) for source in inputs[channel])
     clients=[instance(config,i)['config']['jack_client'] for i in range(1,config['instances']+1)]
     returns=[]
     for client in clients:
         for channel in (1,2):
             target=f'{client}:common_in_{channel}';owned_inputs.add(target)
-            wanted.add((editor['outputs'][channel-1],target))
+            if enabled:wanted.add((editor['outputs'][channel-1],target))
             source=f'{client}:common_out_{channel}';owned_outputs.add(source);returns.append((source,channel))
     for port,data in graph.items():
         if port.startswith(drums_client+':') and data['output']:

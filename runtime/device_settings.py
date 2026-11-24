@@ -37,22 +37,3 @@ def capture_device(profile,base=ASOUND_ROOT):
             matches.append(dict(device='hw:CARD='+(card/'id').read_text().strip()+',DEV=0',rate=int(rates[1]),channels=min(2,int(channels[1]))))
         except OSError:continue
     return matches[0] if len(matches)==1 else None
-
-
-def audio_inputs(graph,config):
-    """External JACK output pairs; never offer the kit's own returns as inputs."""
-    from multi_loop import instance
-    from app_resources import APPS,application_id
-    excluded={instance(config,i)['config']['jack_client'] for i in range(1,config.get('instances',1)+1)}
-    excluded.update((APPS[application_id()]['drums_client'],'FXKit_Device_in'))
-    available={p for p,data in graph.items() if data.get('output') and p.partition(':')[0] not in excluded
-               and not re.search(r'(?i)ardour.*:FX-Kit/',p)}
-    used=set();result=[]
-    for port in sorted(available):
-        if port in used:continue
-        companion=None
-        for left,right in (('_1','_2'),('_FL','_FR'),(' 1',' 2'),('_L','_R')):
-            if port.endswith(left):companion=port[:-len(left)]+right;break
-        ports=[port,companion] if companion in available else [port,port]
-        used.update(ports);result.append(dict(id='jack:'+port,label=port,ports=ports))
-    return result

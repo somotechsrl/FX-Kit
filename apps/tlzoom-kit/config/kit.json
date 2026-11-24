@@ -61,9 +61,15 @@
         "page_size": 12,
         "panel_height": 180,
         "label": "Zoom",
-        "audio_names": [
-          "ZOOM G Series"
-        ]
+        "audio_mode": "manual",
+        "native_editor": {
+          "title": "ToneLib Zoom",
+          "process": "ToneLib-Zoom",
+          "command": [
+            "ToneLib-Zoom"
+          ]
+        },
+        "external_device": true
       },
       "pocket": {
         "backend": "pocket-master",
@@ -80,11 +86,89 @@
         "label": "Pocket Master",
         "audio_names": [
           "Pocket Master"
-        ]
+        ],
+        "audio_mode": "usb",
+        "native_editor": {
+          "title": "SonicMaster",
+          "process": "sonicmaster",
+          "command": [
+            "sonicmaster"
+          ],
+          "env": {
+            "FLUTTER_LINUX_RENDERER": "software"
+          }
+        },
+        "external_device": true
       },
       "none": {
         "label": "Nessuno",
-        "backend": "none"
+        "backend": "none",
+        "audio_mode": "manual"
+      },
+      "guitarix": {
+        "label": "Guitarix",
+        "backend": "guitarix",
+        "audio_mode": "processor",
+        "timeout_seconds": 1,
+        "rpc_port": 19873,
+        "client_name": "FXKit_Guitarix",
+        "core_units": [
+          "amp"
+        ],
+        "audio_editor": {
+          "inputs": [
+            "FXKit_Guitarix:in_0"
+          ],
+          "input_channels": [
+            "FXKit_Guitarix:in_0",
+            "FXKit_Guitarix:in_0"
+          ],
+          "outputs": [
+            "FXKit_Guitarix:out_0",
+            "FXKit_Guitarix:out_1"
+          ]
+        },
+        "native_editor": {
+          "title": "Guitarix",
+          "process": "guitarix",
+          "command": [
+            "guitarix",
+            "-G",
+            "-H",
+            "127.0.0.1",
+            "-p",
+            "19873"
+          ],
+          "window_title": "127.0.0.1:"
+        }
+      },
+      "gfx": {
+        "label": "ToneLib GFX",
+        "backend": "tonelib-gfx",
+        "audio_mode": "processor",
+        "native_engine": true,
+        "native_editor": {
+          "title": "ToneLib GFX",
+          "process": "ToneLib-GFX",
+          "command": [
+            "ToneLib-GFX"
+          ]
+        },
+        "audio_editor": {
+          "inputs": [
+            "JUCEJack:in_1",
+            "JUCEJack:in_2"
+          ],
+          "input_channels": [
+            "JUCEJack:in_1",
+            "JUCEJack:in_2"
+          ],
+          "outputs": [
+            "JUCEJack:out_1",
+            "JUCEJack:out_2"
+          ]
+        },
+        "parameter_mode": "native"
       }
     },
     "default_device": "zoom"

@@ -2,21 +2,28 @@
 
 Un'unica applicazione GTK per una performance con quattro loop indipendenti,
 master, batteria, mixer MIDImix e controller effetti. La tendina Dispositivo
-sceglie **Zoom**, **Pocket Master** oppure **Nessuno** (pannello **NO FX**).
-La scelta viene conservata per l'avvio successivo.
+sceglie **Zoom**, **Pocket Master**, **Guitarix**, **ToneLib GFX** oppure
+**Nessuno** (pannello **NO FX**). La scelta viene conservata per l'avvio successivo.
 
-Gli effetti sono letti e controllati direttamente via USB MIDI: elenco patch,
-catena nell'ordine reale, selezione dell'effetto e On/Off con conferma del
-dispositivo. Il pannello non modifica i parametri e non salva preset nella
-memoria della pedaliera. SonicMaster si può usare come editor esterno nativo
-per Pocket Master. Non è incluso nel bundle. ToneLib GFX, il vecchio editor
-ToneLib Zoom, Guitar Lab, Wine e i componenti i386 non sono inclusi.
+Patch, selezione effetti e On/Off si gestiscono dal pannello comune o da
+Chocolate. Il nome della patch è evidenziato in alto a destra. Cliccando una
+scheda si aprono i parametri della patch corrente: popup condiviso per i modelli
+supportati di Zoom, Pocket Master e Guitarix; editor originale per ToneLib GFX.
+Le modifiche vengono validate e rilette dal dispositivo. Il controller non invia
+comandi di salvataggio dei preset alle pedaliere.
+
+Il pulsante **Apri editor** incorpora in una finestra dedicata **ToneLib Zoom**,
+**SonicMaster**, **Guitarix** o **ToneLib GFX**. Gli editor Linux sono inclusi nel
+bundle; Wine e Guitar Lab sono esclusi. L'interfaccia nativa di Guitarix si
+collega allo stesso motore audio del controller. Preset e impostazioni dei
+motori software del kit sono isolati da quelli delle applicazioni esterne.
 
 L'audio rimane locale: JACK, SooperLooper e GStreamer; nessun Web Audio.
-Il selettore dispositivo riguarda il controllo effetti MIDI. La sorgente audio
-si sceglie nel mixer: SOLO seleziona l'ingresso da registrare. La batteria viene
-miscelata dopo i loop, senza essere registrata. Il ritorno FX-Kit e le uscite
-dei loop sono esclusi dagli ingressi per evitare feedback.
+Pocket Master usa il proprio ingresso USB a 44,1 kHz, adattato ai 48 kHz del
+kit. Per Zoom e NO FX la sorgente è quella selezionata con SOLO nel mixer.
+Guitarix e ToneLib GFX elaborano la stessa sorgente prima dei loop. Non è
+presente una seconda tendina audio. La batteria viene miscelata dopo i loop,
+senza essere registrata. I ritorni del kit sono esclusi dagli ingressi.
 
 ## Chocolate
 
@@ -40,6 +47,9 @@ due righe da quattro: descrizione evidenziata, SOLO, volume e VU orizzontali.
 Il controller effetti ha una catena centrata, linea di segnale e selettori
 compatti, con master affiancato. Seguono quattro loop con i comandi in una
 sola riga. A larghezze ridotte i componenti condivisi si dispongono su più righe.
+La batteria raggruppa suono, ritmo e Sync, trasporto/Fade/volume, avanzamento.
+Sync e SOLO condividono dimensioni e stile. L'icona è nell'intestazione.
+La finestra segue l'altezza del contenuto e scorre su schermi più piccoli.
 Le informazioni complete si aprono con i pulsanti «i». Gli esiti operativi
 usano la barra di stato comune, con dimensioni stabili.
 
@@ -60,7 +70,9 @@ presenti in `~/.local/share/fx-kit/tlzoom-kit/kit`. La scelta dispositivo è in
 Un solo motore comune in `runtime/`; le differenze fra dispositivi sono profili
 espliciti e adapter MIDI. La sorgente del bundle è `apps/tlzoom-kit`; le altre
 sorgenti storiche non vengono incluse nel pacchetto. La build parte da Ubuntu
-24.04 pulito e non richiede editor proprietari o Wine.
+24.04 pulito. Gli editor Linux locali si preparano da `.cache-build/vendor`
+(ToneLib-GFX, SonicMaster e librerie del vecchio ToneLib Zoom); non servono Wine
+o Guitar Lab. I binari dei produttori non entrano nel repository.
 
 ```bash
 python3 packaging/prepare.py

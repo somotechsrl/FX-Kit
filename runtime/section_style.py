@@ -24,9 +24,9 @@ CSS = b"""
         .looper-caption {border:0; border-radius:2px; padding:1px 3px; font-size:10px; opacity:.7;}
 
         .compact-looper label, .compact-looper progressbar {color:#f0e1fc; text-shadow:none; min-width:0;}
-        .compact-looper button {min-width:0; min-height:26px; padding:0 5px; font-size:11px; color:#f0e1fc; background:#3b3444; border-color:#776686;}
+        .compact-looper button {min-width:0; min-height:26px; padding:0 6px; font-size:11px; color:#f0e1fc; background:#3b3444; border-color:#776686;}
         .looper-grid flowboxchild, .compact-looper flowboxchild {padding:0;}
-        .compact-looper scale {min-height:18px; padding:0 5px;}
+        .compact-looper scale {min-height:18px; padding:0 6px;}
         .compact-looper scale slider {min-width:12px; min-height:12px; margin:-4px;}
         .compact-looper scale trough {min-height:4px;}
         .compact-looper button:checked {background:#7a5b26; border-color:#c79b39;}
@@ -50,16 +50,16 @@ CSS = b"""
         .module-frame.master-loop {background:linear-gradient(to bottom,#343044,#282b38); border-color:#a995ce;}
         .sonic-drums {background:#203336; color:#e9f1f1; border:1px solid #4c8588; font-size:11px;}
         .module-frame .sonic-drums {background:transparent; border:0;}
-        .sonic-drums button, .sonic-drums combobox button.combo {min-height:24px; padding:0 5px; font-size:11px;}
+        .sonic-drums button, .sonic-drums combobox button.combo {min-height:26px; padding:0 6px; font-size:11px;}
         .sonic-drums spinbutton {min-height:0; padding:0; font-size:11px;}
-        .sonic-drums spinbutton entry {min-height:24px; padding:0 5px; margin:0; border:0; font-size:11px;}
-        .sonic-drums scale {min-height:24px; padding:0 6px;}
+        .sonic-drums spinbutton entry {min-height:26px; padding:0 6px; margin:0; border:0; font-size:11px;}
+        .sonic-drums scale {min-height:26px; padding:0 6px;}
         .sonic-drums scale slider {min-width:14px; min-height:14px; margin:-5px;}
         .sonic-drums scale trough {min-height:4px;}
-        .sonic-drums button {min-width:0;padding:0 5px; background:#2b4144; color:#edf5f5; border-color:#496568;}
+        .sonic-drums button {min-width:0;padding:0 6px; background:#2b4144; color:#edf5f5; border-color:#496568;}
         .sonic-drums button:hover {background:#365558;}
         .sonic-drums button:checked {background:#286457; border-color:#79bfae;}
-        .sonic-drums entry {min-width:0;min-height:0;padding:0 5px; background:#182b2e; color:#edf5f5; border-color:#496568;}
+        .sonic-drums entry {min-width:0;min-height:0;padding:0 6px; background:#182b2e; color:#edf5f5; border-color:#496568;}
         .sonic-drums spinbutton {background:#182b2e; color:#edf5f5; border-color:#496568;}
         .sonic-drums menu {background:#2b4144; color:#edf5f5;}
         .sonic-drums scale trough {background:#14272a; border-color:#496568;}
@@ -77,20 +77,20 @@ CSS = b"""
         .module-frame button.context-switch:hover {background:#516674;}
         .module-frame button.transport-play:disabled, .module-frame button.transport-pause:disabled,
         .module-frame button.transport-stop:disabled, .module-frame button.context-switch:disabled {opacity:.5;}
-        .module-frame .effect-controls button {min-height:24px;min-width:0;padding:0 4px;font-size:11px;}
+        .module-frame .effect-controls button {min-height:26px;min-width:0;padding:0 6px;font-size:11px;}
         .module-frame .effect-controls label {font-size:11px;}
         .effect-controller .effect-chain-card > border {border:2px solid #796746;border-radius:5px;}
         .effect-controller .effect-chain-card.selected > border {border-color:#f0ce76;}
         .effect-controller .effect-chain-card.selected {background:#48402a;}
-        .effect-controller list row {min-height:24px;padding:0 4px;}
+        .effect-controller list row {min-height:26px;padding:0 6px;}
         .effect-controller list row:selected {background:#4c432b;}
         .module-editor spinbutton {min-height:0;padding:0;font-size:11px;}
-        .module-editor spinbutton entry {min-height:24px;padding:0 5px;border:0;}
-        .module-editor combobox button {min-height:24px;padding:0 5px;font-size:11px;}
-        .module-frame button.context-select {min-height:26px;padding:0 5px;font-size:11px;color:#f0e1fc;background:#35434e;border:1px solid #84959c;}
+        .module-editor spinbutton entry {min-height:26px;padding:0 6px;border:0;}
+        .module-editor combobox button {min-height:26px;padding:0 6px;font-size:11px;}
+        .module-frame button.context-select {min-height:26px;padding:0 6px;font-size:11px;color:#f0e1fc;background:#35434e;border:1px solid #84959c;}
         .module-frame button.context-select:hover {background:#516674;}
         .module-editor .editor-guide {background:#353121;border-color:#796746;}
-        .module-frame .effect-controller button {min-height:24px;padding:0 4px;}
+        .module-frame .effect-controller button {min-height:26px;padding:0 6px;}
         .module-frame .sonic-field-label {font-size:10px;}
 
         .sonic-mixer {background:#26313f; color:#e5ebf3; border:1px solid #536d87;}
@@ -99,6 +99,10 @@ CSS = b"""
         .sonic-mixer frame > border {border-color:#4e6075;}
         .sonic-mixer button {color:#e5ebf3;}
         .sonic-mixer button:hover {background:#40536a;}
+        .module-frame .section-detail {font-size:12px;font-weight:bold;color:#f0ce76;}
+        .module-frame button.standard-toggle, .sonic-drums button.standard-toggle,
+        .sonic-mixer button.standard-toggle {min-width:52px;min-height:26px;padding:0 6px;font-size:11px;}
+
 """
 
 
@@ -125,8 +129,17 @@ class ModuleFrame(Gtk.Box):
         self.get_style_context().add_class('module-frame')
         self.get_style_context().add_class('module-'+kind)
         self.title=context_title(title)
-        self.pack_start(self.title,False,False,0)
+        self.heading=Gtk.Box(spacing=8)
+        self.heading.pack_start(self.title,False,False,0)
+        self.pack_start(self.heading,False,False,0)
         self.content=None;self.set_content(content)
+    def set_heading_detail(self,widget):
+        parent=widget.get_parent()
+        if parent is not None:parent.remove(widget)
+        widget.set_halign(Gtk.Align.END)
+        widget.get_style_context().add_class('section-detail')
+        self.heading.pack_end(widget,False,False,0)
+        widget.show()
     def bind_context(self,context,select):
         self.title.connect('clicked',lambda _:select(context));self.context_button=self.title
         self.title.set_tooltip_text('Chocolate D · seleziona questo contesto')
