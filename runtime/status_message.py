@@ -17,7 +17,7 @@ class StatusMessage(Gtk.ScrolledWindow):
         self.beats=BeatDisplay()
         from drums_activity import DrumsActivity
         self.activity=DrumsActivity();self.bar=None
-    def do_get_preferred_width(self):return 160,160
+    def do_get_preferred_width(self):return 120,120
     def set_text(self,text):
         if time.monotonic()>=self.notice_until:self.label.set_text(text)
     def notify(self,text,seconds=4):
@@ -54,11 +54,11 @@ def with_status_bar(content,status,indicators=None):
     instruments.pack_start(status.tuner,False,False,0)
     instruments.pack_start(status.activity,False,False,0)
     instruments.pack_start(status.beats,False,False,0)
-    line=PanelAside(status,instruments,aside_width=284,min_main_width=160,spacing=8,aside_first=True)
+    line=PanelAside(status,instruments,aside_width=352,min_main_width=120,spacing=8,aside_first=True)
     bar=Gtk.Box(orientation=Gtk.Orientation.VERTICAL);bar.get_style_context().add_class('global-status')
     status.bar=bar
     if indicators is not None:
-        bar.pack_start(PanelAside(line,indicators,aside_width=360,min_main_width=452,spacing=8),False,False,0)
+        bar.pack_start(PanelAside(line,indicators,aside_width=320,min_main_width=480,spacing=8),False,False,0)
     else:bar.pack_start(line,False,False,0)
     shell=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=4)
     shell.pack_start(content,True,True,0);shell.pack_start(bar,False,False,0)

@@ -37,7 +37,7 @@ try:
   for widget in targets:
    x,y=widget.translate_coordinates(window,0,0)
    assert x>=0 and x+widget.get_allocated_width()<=width,(width,x,widget.get_allocated_width())
-  status.notice_until=0;status.set_text('In riproduzione · 120 BPM')
+  status.notice_until=0;status.set_text('')
   for button,text in zip(buttons,('ToneLib GFX · pronto','Chocolate · collegata')):button.set_label(text)
   pump();capture(f'status-bar-{width}')
  original=subprocess.Popen

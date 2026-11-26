@@ -85,7 +85,7 @@ class DrumsBar(Gtk.Box):
         combo('pattern',[(key,self.groove_title(item)) for key,item in self.player.patterns.items()
                          if item['genre']==self.genre.get_active_id()],'Groove',28,3,span=3)
         from status_message import StatusMessage
-        self.status=StatusMessage(f'Pronta · {len(self.player.patterns)} groove · {len(self.player.kits)} kit')
+        self.status=StatusMessage()
         field('Stato',self.status,6,span=2)
         gap=Gtk.Box();gap.set_size_request(-1,2);self.layout_gap=gap
         self.grid.attach(gap,0,2,8,1)
@@ -235,7 +235,7 @@ class DrumsBar(Gtk.Box):
     def send_engine(self,command,token=None):
         payload=json.dumps(dict(action=command,token=token)) if token else command
         try:self.commands.sendto(payload.encode(),str(self.runtime/LOOPER_SOCKET.name))
-        except OSError as exc:GLib.idle_add(self.status.set_text,f'Looper non disponibile: {exc}')
+        except OSError as exc:GLib.idle_add(self.status.notify,f'Looper non disponibile: {exc}')
 
     def receive_command(self,*_):
         try:data=json.loads(self.commands.recv(2048))
@@ -252,7 +252,7 @@ class DrumsBar(Gtk.Box):
             self.player.fade_stop(token.get('seconds'),token.get('started'))
         elif action=='restart-at-bar':
             if self.record_token:
-                self.send_engine('restart-failed',token);self.status.set_text('Attendi la fine dell’intro REC.');return True
+                self.send_engine('restart-failed',token);self.status.notify('Attendi la fine dell’intro REC.');return True
             self.refresh_sync()
             def ready():self.send_engine('restart-ready',token)
             if not self.sync.at_next_bar(ready):ready()
@@ -301,7 +301,7 @@ class DrumsBar(Gtk.Box):
             self.player.clock_resuming=True
             self.player.player.set_state(Gst.State.PLAYING)
             self.sync.key=None;self.refresh_sync()
-        self.status.set_text('Batteria in pausa' if self.drums_paused else 'In riproduzione')
+        self.status.set_text('')
 
     def master_transport(self,action,fade=None):
         from gi.repository import Gst
@@ -323,13 +323,13 @@ class DrumsBar(Gtk.Box):
                 if self.player.player is not None:self.player.player.set_state(Gst.State.PLAYING)
                 self.send_engine('master-resume');self.sync.key=None;self.refresh_sync()
                 if self.sync.held:self.sync.at_next_bar(self.sync.commit_start)
-                self.status.set_text('Master · in riproduzione')
+                self.status.set_text('')
             else:
                 self.master_paused=True;self.sync.master_paused=True
                 if self.sync.clock is not None:self.sync.clock.stop();self.sync.clock=None
                 if self.player.player is not None:self.player.player.set_state(Gst.State.PAUSED)
                 self.send_engine('master-pause')
-                self.status.set_text('Master · in pausa')
+                self.status.set_text('')
             return
         was_paused=self.master_paused or self.drums_paused
         self.start_generation+=1;self.master_commanded=True
@@ -349,7 +349,7 @@ class DrumsBar(Gtk.Box):
             if was_paused:self.player.stop()
             else:self.player.fade_stop(seconds,started)
             self.play_button.set_sensitive(True);self.refresh_sync()
-            self.status.set_text('Master · sfumatura…' if seconds else 'Master · fermo')
+            self.status.set_text('Sfumatura…' if seconds else '')
 
     def change_genre(self, *_):
         if self.restoring:return
@@ -378,7 +378,7 @@ class DrumsBar(Gtk.Box):
         self.player.selection = self.player.validate(draft)
         self.player.save();self.settings_changed()
         self.refresh_sync()
-        self.status.set_text('Impostazioni batteria salvate · premi A Start')
+        self.status.notify('Impostazioni batteria salvate · premi A Start')
 
     def play(self, *_, record=False, restart_token=None, master=False, local=False):
         self.drums_paused=False
@@ -388,13 +388,14 @@ class DrumsBar(Gtk.Box):
             self.sync.hold_playback(include_paused=True) if master else self.sync.hold_playback()
             self.player.stop()
         self.play_button.set_sensitive(False)
-        self.status.set_text('Preparazione batteria…')
+        self.status.set_text('')
         def complete(error):
             if self.closed or generation!=self.start_generation:return
             self.sync.preparing=False
             if error:self.sync.cancel_hold()
             self.play_button.set_sensitive(not record or bool(error))
-            self.status.set_text(error or 'In riproduzione')
+            if error:self.status.notify(error)
+            else:self.status.set_text('')
             self.status.set_tooltip_text(error or self.player.patterns[self.player.playing_selection['pattern']]['title'])
             if record and self.record_token:
                 token=self.record_token
@@ -427,7 +428,6 @@ class DrumsBar(Gtk.Box):
         self.drums_paused=False
         self.player.fade_stop()
         self.play_button.set_sensitive(True)
-        self.status.set_text('Batteria ferma')
         self.update_progress()
 
     def update_progress(self,loops=None):
@@ -459,18 +459,9 @@ class DrumsBar(Gtk.Box):
         elif self.player.error:
             self.status.set_text(self.player.error)
             self.status.set_tooltip_text(self.player.error)
-        elif self.drums_paused:
-            self.status.set_text('Batteria in pausa')
-        elif self.master_paused:
-            self.status.set_text('Master · in pausa')
-        elif intro:
-            self.status.set_text(f'Intro · {intro[0]} / {intro[1]}' if intro[0] else ('Preparazione REC…' if self.player.record_intro else 'Preparazione batteria…'))
         elif self.player._stop_fade is not None:
             self.status.set_text('Sfumatura…')
-        elif not duration and not self.player.loading:
-            self.status.set_text('Batteria ferma')
-        elif duration:
-            playing = selection
-            pattern = self.player.patterns[playing['pattern']]
-            beat = int(position*playing['tempo']/60)
-            self.status.set_text(f'{pattern["meter"]}/4 · Battuta {beat//pattern["meter"]+1}/{playing["bars"]} · Beat {beat%pattern["meter"]+1}')
+        else:
+            # Routine transport state lives in the drum badge and beat meter.
+            # Keep the shared message viewport available for notices/errors.
+            self.status.set_text('')
