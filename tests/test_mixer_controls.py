@@ -3,7 +3,7 @@ import sys,tempfile,unittest
 from pathlib import Path
 from unittest.mock import Mock,patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'runtime'))
-from midimix import InputSoloMute,set_track_mute
+from midimix import InputSoloMute,set_track_mute,restore_scene_tracks
 from tonelib_inputs import load_controls,save_controls,update_controls,tonelib_inputs
 
 class MixerControls(unittest.TestCase):
@@ -42,6 +42,11 @@ class MixerControls(unittest.TestCase):
         self.assertTrue(names.mutes[1])
         self.assertFalse(names.mutes[2])
         self.assertEqual([call.args for call in names.send.call_args_list],[('/strip/mute',2,1),('/strip/mute',2,0)])
+
+    def test_scene_with_missing_tracks_restores_only_matching_tracks(self):
+        names=Mock(rows={1:'Guitar'},mutes={1:False});owner=InputSoloMute(names)
+        restore_scene_tracks(names,owner,[dict(name='Missing',mute=True,gain=-9.),dict(name='Guitar',mute=True,gain=-6.)])
+        self.assertEqual([call.args for call in names.send.call_args_list],[('/strip/mute',1,1),('/strip/gain',1,-6.)])
 
     def test_native_mute_and_bank_identity_validation(self):
         names=Mock(rows={9:'Guitar'},mutes={9:False});owner=InputSoloMute(names)

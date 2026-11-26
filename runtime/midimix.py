@@ -304,8 +304,9 @@ def restore_scene_tracks(names,input_mute,tracks):
     by_name={name:index for index,name in names.rows.items()}
     if len(by_name)!=len(names.rows):raise ValueError('Nomi traccia ambigui')
     for track in tracks:
-        if track['name'] not in by_name or type(track['mute']) is not bool or type(track['gain']) not in (int,float) or not math.isfinite(track['gain']):raise ValueError('Mixer della scena incompatibile')
+        if type(track['mute']) is not bool or type(track['gain']) not in (int,float) or not math.isfinite(track['gain']):raise ValueError('Mixer della scena incompatibile')
     for track in tracks:
+        if track['name'] not in by_name:continue
         index=by_name[track['name']]
         set_track_mute(names,input_mute,dict(strip=index,name=track['name'],mute=track['mute']))
         names.send('/strip/gain',index,float(track['gain']))

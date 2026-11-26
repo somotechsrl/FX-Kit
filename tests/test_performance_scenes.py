@@ -116,4 +116,20 @@ class Scenes(unittest.TestCase):
             self.assertEqual(session_audio(file)[1],[])
 
 
+class PortableEffects(unittest.TestCase):
+    def test_only_matching_effect_models_are_restored(self):
+        from performance_scenes import restore_effects
+        calls=[]
+        class Backend:
+            def execute(self,command):
+                calls.append(command)
+                return dict(effects=[dict(slot=0,id=10),dict(slot=1,id=99)],enabled=False)
+        restore_effects(Backend(),Path('/unused'),dict(kind='parameters',patch=1,effects=[
+            dict(slot=0,id=10,parameters={'1':.5},enabled=True),
+            dict(slot=1,id=20,parameters={'1':.7},enabled=True),
+            dict(slot=2,id=30,parameters=None,enabled=True)]))
+        self.assertEqual([row['op'] for row in calls],['patch-select','select-effect','set-parameters','toggle'])
+        self.assertTrue(all(row.get('slot',0)==0 for row in calls))
+
+
 if __name__=='__main__':unittest.main()

@@ -80,7 +80,8 @@ sola riga. A larghezze ridotte i componenti condivisi si dispongono su più righ
 La batteria raggruppa suono, ritmo e Sync, trasporto/Fade/volume, avanzamento.
 Sync e PLAY condividono dimensioni e stile. L'icona è nell'intestazione.
 La barra inferiore ospita Tuner con diapason, icona di attività della batteria, contatore battuta/beat a tutta altezza,
-LED del metronomo visuale e collegamenti allineati. Il popup Tuner legge il segnale
+un puntino luminoso per ogni battuta della frase (che pulsa sui beat) e collegamenti allineati.
+Routings apre una mappa JACK aggiornata in tempo reale con porte e frecce direzionali: ingressi a sinistra, applicazioni al centro, uscite a destra. Audio e MIDI hanno colori e simboli distinti; il grafico si scorre anche su schermi piccoli. I filtri separano audio e MIDI, le porte libere sono opzionali e il selettore di blocco isola i collegamenti diretti di un modulo. Il popup Tuner legge il segnale
 pulito dell’unico ingresso PLAY, prima degli effetti e del MUTE di Ardour, con
 riferimento A4 a 440 Hz, frequenza e scarto in cent. L’acquisizione termina alla
 chiusura del popup; senza PLAY non entra alcun segnale.

@@ -40,7 +40,14 @@ with tempfile.TemporaryDirectory(prefix='fx-setlist-gui-') as directory:
     legacy=json.loads(legacy_path.read_text())
     legacy['mixer']=[dict(name='Unavailable Ardour track',gain=-12.,mute=True)]
     legacy['inputs']['muted_tracks']=['Old mute']
+    legacy['effect_device']='another-device'
+    legacy['effects']={'kind':'parameters','patch':999,'effects':[]}
+    legacy['device']={'device':'another-device'}
     write_json(legacy_path,legacy)
+    panel.effects=SimpleNamespace(device_id='current-device',pending_device=None,set_sensitive=lambda value:None)
+    panel.backend_job=lambda fn,*args:None
+    import device_settings
+    device_settings.save(device='current-device')
     update_controls({'muted_tracks':['Current mute']})
     panel.mixer.state={'active':True,'tracks':[dict(name='Unrelated track',gain=None,mute=False)]}
     assert 'mixer' not in panel.settings()
@@ -83,6 +90,7 @@ with tempfile.TemporaryDirectory(prefix='fx-setlist-gui-') as directory:
         panel.scene_selector.set_active_id(b);panel.recall_scene();wait(lambda:not panel.busy)
         assert panel.rows==original_rows,'Catalogue recall must preserve set list order'
         assert drums.player.selection['tempo']==120
+        assert device_settings.load()['device']=='current-device'
         assert load_controls()['muted_tracks']==['Current mute']
         original_b=json.loads((panel.store.folder(b)/'scene.json').read_text())
         panel.edit_scene();pump();assert panel.scene_dialog is not None
@@ -115,7 +123,8 @@ with tempfile.TemporaryDirectory(prefix='fx-setlist-gui-') as directory:
         program.dispatch(program.scenes[0]['intro_ticks']);assert activations==[(1,104)],activations
         frames[0]=program.starts[1]-1;pump(.1);assert panel.current==0
         frames[0]=program.starts[1];program.dispatch(program.tick_starts[1]);wait(lambda:panel.current==1)
-        assert drums.player.selection['tempo']==120 and drums.player.selection['intro']==0
+        assert drums.player.selection['tempo']==120
+        assert device_settings.load()['device']=='current-device' and drums.player.selection['intro']==0
         assert drums.player.player is pipeline and len(played)==1,'Scene change must keep the same audio pipeline'
         assert activations[-1]==(2,120),activations
         pump(.1);assert panel.current==1  # frozen audio time consumes no repetitions

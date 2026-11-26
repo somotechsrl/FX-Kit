@@ -345,14 +345,15 @@ class SetlistPanel(Gtk.Box):
         return self.validate_entry(self.rows[index])
     def validate_entry(self,entry):
         folder,data=self.store.validate(entry['scene'],self.config['instances'])
-        if self.effects and data.get('effect_device',self.effects.device_id)!=self.effects.device_id:raise ValueError('Seleziona prima il dispositivo effetti usato dalla scena')
         return folder,data
     def apply_configuration(self,folder,data):
-        self.backend_job(restore_effects,folder,data.get('effects'))
+        # A scene is portable across rigs; foreign effect data never reaches this backend.
+        if self.effects and data.get('effect_device',self.effects.device_id)==self.effects.device_id:
+            self.backend_job(restore_effects,folder,data.get('effects'))
         # Older scenes also contain mixer mutes in their input controls.
         update_controls({'solo':data['inputs']['solo']})
         prefs=data.get('device',{})
-        device_settings.save(**{key:prefs[key] for key in ('device','audio_source','direct_input') if key in prefs})
+        device_settings.save(**{key:prefs[key] for key in ('audio_source','direct_input') if key in prefs})
 
     def apply_files(self,folder,data):
         # Runtime host/network parameters stay owned by the installed kit.

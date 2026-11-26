@@ -248,11 +248,12 @@ def restore_effects(backend,folder,data):
     if data['kind']=='carla':backend.execute(dict(op='scene-load',path=str(folder/'effects.carxp')));return
     state=backend.execute(dict(op='patch-select',number=data['patch']))
     current={e['slot']:e for e in state.get('effects',[])}
-    if len(current)!=len(data['effects']) or any(current.get(e['slot'],{}).get('id')!=e['id'] for e in data['effects']):raise ValueError('La catena effetti del preset è cambiata: ripristina i modelli originali')
     for effect in data['effects']:
+        # Restore only matching models; another rig may have a different chain.
+        if current.get(effect['slot'],{}).get('id')!=effect['id']:continue
         args=dict(slot=effect['slot'],effect_id=effect['id'])
         state=backend.execute(dict(op='select-effect',**args))
         if effect.get('parameters'):backend.execute(dict(op='set-parameters',values=effect['parameters'],**args))
         if state['enabled']!=effect['enabled']:
-            if not effect.get('toggle_available',True):raise ValueError('Effetto da ripristinare nell’editor nativo')
+            if not effect.get('toggle_available',True):continue
             backend.execute(dict(op='toggle',**args))

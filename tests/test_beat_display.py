@@ -7,6 +7,11 @@ class BeatClockTests(unittest.TestCase):
         self.assertEqual((state['bar'],state['beat'],state['meter']),(2,2,4))
         self.assertEqual(state['phase'],.5);self.assertEqual(state['fraction'],2.75/8)
         self.assertTrue(state['running'])
+    def test_five_bar_phrase_is_independent_from_four_beat_meter(self):
+        state=beat_clock(4.49,7.5,160,4,True)
+        self.assertEqual((state['bar'],state['bars'],state['beat'],state['meter']),(3,5,4,4))
+        self.assertEqual(beat_clock(0,7.50001,160,4)['bars'],5)
+        self.assertEqual(beat_clock(0,7.6,160,4,bars=5)['bars'],5)
     def test_meter_pause_and_end_of_count_in(self):
         state=beat_clock(2,6,90,3,False)
         self.assertEqual((state['bar'],state['beat']),(2,1));self.assertFalse(state['running'])

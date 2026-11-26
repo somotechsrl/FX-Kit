@@ -18,7 +18,7 @@ class BeatDisplay(Gtk.DrawingArea):
         if clock==self.clock:return
         self.clock=clock
         description=('Trasporto fermo' if clock['bar'] is None else
-                     f'Battuta {clock["bar"]}, beat {clock["beat"]} di {clock["meter"]} · '+
+                     f'Battuta {clock["bar"]} di {clock["bars"]}, beat {clock["beat"]} di {clock["meter"]} · '+
                      ('In riproduzione' if clock['running'] else 'Fermo o in pausa'))
         self.get_accessible().set_description(description);self.set_tooltip_text(description)
         self.queue_draw()
@@ -37,13 +37,13 @@ class BeatDisplay(Gtk.DrawingArea):
             if measured>available:cr.set_font_size(23*available/measured)
             cr.set_source_rgb(.94,.98,1.) if clock['running'] else cr.set_source_rgb(.65,.75,.8)
             cr.move_to(x,height-21);cr.show_text(text)
-        number('--' if clock['bar'] is None else f'{clock["bar"]:02d}',8,width*.48-12)
+        number('--' if clock['bar'] is None else f'{clock["bar"]:02d}/{clock["bars"]:02d}',8,width*.48-12)
         number('--' if clock['beat'] is None else f'{clock["beat"]}/{clock["meter"]}',width*.55,width*.45-8)
-        count=clock['meter'];spacing=(width-20)/count;radius=min(3.5,spacing*.28)
-        for beat in range(count):
-            x=10+spacing*(beat+.5);y=height-11
-            lit=clock['running'] and clock['beat']==beat+1
-            color=(.96,.77,.29) if beat==0 else (.2,.91,.74)
+        count=clock['bars'] or 1;spacing=(width-20)/count;radius=min(3.5,spacing*.28)
+        for bar in range(count):
+            x=10+spacing*(bar+.5);y=height-11
+            lit=clock['running'] and clock['bar']==bar+1
+            color=(.96,.77,.29) if bar==0 else (.2,.91,.74)
             if lit:
                 intensity=.35+.65*max(0.,1-clock['phase']*2)
                 for scale,alpha in ((2.1,.07),(1.5,.15),(1.,intensity)):

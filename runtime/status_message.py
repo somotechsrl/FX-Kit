@@ -48,13 +48,17 @@ def with_status_bar(content,status,indicators=None):
     status.set_hexpand(True)
     status.set_valign(Gtk.Align.CENTER)
     from tuner_popup import TunerButton
-    from compact_fields import PanelAside
-    instruments=Gtk.Box(spacing=8)
+    from compact_fields import PanelAside,CompactFields
+    from routing_popup import RoutingsButton
+    instruments=CompactFields(spacing=8,row_spacing=8)
     status.tuner=TunerButton(status)
-    instruments.pack_start(status.tuner,False,False,0)
-    instruments.pack_start(status.activity,False,False,0)
-    instruments.pack_start(status.beats,False,False,0)
-    line=PanelAside(status,instruments,aside_width=352,min_main_width=120,spacing=8,aside_first=True)
+    instruments.add(status.tuner)
+    instruments.add(status.activity)
+    instruments.add(status.beats)
+    status.routings=RoutingsButton(status);instruments.add(status.routings)
+    status.control_heights=Gtk.SizeGroup(mode=Gtk.SizeGroupMode.VERTICAL)
+    for control in (status.tuner,status.activity,status.beats,status.routings):status.control_heights.add_widget(control)
+    line=PanelAside(status,instruments,aside_width=476,min_main_width=120,spacing=8,aside_first=True)
     bar=Gtk.Box(orientation=Gtk.Orientation.VERTICAL);bar.get_style_context().add_class('global-status')
     status.bar=bar
     if indicators is not None:

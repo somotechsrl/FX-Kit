@@ -22,11 +22,11 @@ def capture(name):
  native=window.get_window();Gdk.pixbuf_get_from_window(native,0,0,native.get_width(),native.get_height()).savev(str(ROOT/f'.cache-build/{name}.png'),'png',[],[])
 try:
  for width in (1500,848,390):
-  window.resize(width,1);pump();status.update_transport(beat_clock(2.75,8,120,4,True));pump()
-  targets=[status,status.activity,status.beats,status.tuner,*buttons]
+  window.resize(width,1);pump();status.update_transport(beat_clock(4.49,7.5,160,4,True));pump()
+  targets=[status,status.activity,status.beats,status.tuner,status.routings,*buttons]
   geometry=lambda:[(widget.translate_coordinates(window,0,0),widget.get_allocated_width(),widget.get_allocated_height()) for widget in targets]
   baseline=geometry()
-  assert len({widget.get_allocated_height() for widget in [status.beats,status.activity,status.tuner,*buttons]})==1,baseline
+  assert len({widget.get_allocated_height() for widget in [status.beats,status.activity,status.tuner,status.routings,*buttons]})==1,baseline
   assert status.beats.get_allocated_height()>=56
   assert status.tuner.translate_coordinates(window,0,0)[0]<status.activity.translate_coordinates(window,0,0)[0]<status.beats.translate_coordinates(window,0,0)[0]
   for message in ('','Pronto','Errore: '+('dettagli leggibili e completi '*100)):
@@ -54,5 +54,17 @@ try:
   capture('status-tuner-popup')
   status.tuner.popup.popdown();pump(.3)
   assert status.tuner.process is None and not status.tuner.get_active()
+ window.resize(390,600);pump()
+ routing_data={'ports':{'Guitar:out':{'audio':True,'output':True,'connections':['FX:in']},'FX:in':{'audio':True,'output':False,'connections':['Guitar:out']},'FX:out':{'audio':True,'output':True,'connections':['Speakers:in']},'Speakers:in':{'audio':True,'output':False,'connections':['FX:out']}}}
+ routing_script='import time\nfor _ in range(30):\n print('+repr(json.dumps(routing_data))+',flush=True);time.sleep(.1)\n'
+ def fake_routing(args,**kwargs):return original([sys.executable,'-c',routing_script],**kwargs)
+ with patch('routing_popup.subprocess.Popen',fake_routing):
+  for width in (1500,390):
+   window.resize(width,600);pump();status.routings.set_active(True);pump(.4)
+   assert len(status.routings.map.layout['edges'])==2
+   assert status.routings.popup.get_allocated_width()<=width,(width,window.get_size(),status.routings.popup.get_allocated_width(),status.routings.popup.get_preferred_width(),status.routings.scroll.get_preferred_width())
+   capture(f'routings-{width}')
+   status.routings.popup.popdown();pump(.2)
+   assert status.routings.process is None and not status.routings.get_active()
  print('Status bar: equal full-height controls, real-clock LEDs, stable long messages, desktop/mobile, tuner popup and cleanup OK')
 finally:window.destroy();pump(.05)

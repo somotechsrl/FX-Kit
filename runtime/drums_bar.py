@@ -436,13 +436,13 @@ class DrumsBar(Gtk.Box):
         position,duration = self.player.progress()
         intro = self.player.intro_progress()
         from transport_clock import beat_clock
-        selection=self.player.playing_selection if self.player.player is not None else self.player.selection
+        selection=self.player.current_selection()
         tempo=selection['tempo'];meter=self.player.patterns[selection['pattern']]['meter']
         running=not (self.drums_paused or self.master_paused)
         if intro:
             clock=beat_clock(max(0,intro[0]-1)*60/tempo,intro[1]*60/tempo,tempo,meter,running and intro[0]>0)
         elif duration:
-            clock=beat_clock(position,duration,tempo,meter,running)
+            clock=beat_clock(position,duration,tempo,meter,running,bars=selection['bars'])
         else:
             from multi_loop import master_state
             state=master_state([loop for loop in getattr(self,'progress_loops',[]) if loop.get('ready')])
