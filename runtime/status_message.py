@@ -58,7 +58,7 @@ def with_status_bar(content,status,indicators=None):
     status.routings=RoutingsButton(status);instruments.add(status.routings)
     status.control_heights=Gtk.SizeGroup(mode=Gtk.SizeGroupMode.VERTICAL)
     for control in (status.tuner,status.activity,status.beats,status.routings):status.control_heights.add_widget(control)
-    line=PanelAside(status,instruments,aside_width=476,min_main_width=120,spacing=8,aside_first=True)
+    line=PanelAside(status,instruments,aside_width=500,min_main_width=120,spacing=8,aside_first=True)
     bar=Gtk.Box(orientation=Gtk.Orientation.VERTICAL);bar.get_style_context().add_class('global-status')
     status.bar=bar
     if indicators is not None:

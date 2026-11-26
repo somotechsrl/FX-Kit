@@ -80,8 +80,8 @@ sola riga. A larghezze ridotte i componenti condivisi si dispongono su più righ
 La batteria raggruppa suono, ritmo e Sync, trasporto/Fade/volume, avanzamento.
 Sync e PLAY condividono dimensioni e stile. L'icona è nell'intestazione.
 La barra inferiore ospita Tuner con diapason, icona di attività della batteria, contatore battuta/beat a tutta altezza,
-un puntino luminoso per ogni battuta della frase (che pulsa sui beat) e collegamenti allineati.
-Routings apre una mappa JACK aggiornata in tempo reale con porte e frecce direzionali: ingressi a sinistra, applicazioni al centro, uscite a destra. Audio e MIDI hanno colori e simboli distinti; il grafico si scorre anche su schermi piccoli. I filtri separano audio e MIDI, le porte libere sono opzionali e il selettore di blocco isola i collegamenti diretti di un modulo. Il popup Tuner legge il segnale
+beat numerati con mezze suddivisioni luminose (1 e 2 e 3 e 4 e) e collegamenti allineati.
+Routings apre una finestra indipendente, larga, ridimensionabile e massimizzabile: Sorgenti → Interno app → Esterno. I canali stereo sono uniti in un flusso logico con diramazioni e linee ortogonali dagli angoli smussati. Sono visibili soltanto i collegamenti che coinvolgono il kit. I filtri separano audio e MIDI; il selettore di blocco isola i flussi di un modulo. Il popup Tuner legge il segnale
 pulito dell’unico ingresso PLAY, prima degli effetti e del MUTE di Ardour, con
 riferimento A4 a 440 Hz, frequenza e scarto in cent. L’acquisizione termina alla
 chiusura del popup; senza PLAY non entra alcun segnale.

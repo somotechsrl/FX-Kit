@@ -30,3 +30,16 @@ def app_icon(app=None):
 
 def editor_interface(config):
     return config.get("effect_control",{}).get("interface","native")
+
+
+def routing_clients():
+    """Names owned by this kit, from the same configuration as its audio engines."""
+    from multi_loop import instance
+    profile=APPS[application_id()]
+    clients={name:'Effetti' for name in profile.get('editor_clients',[])}
+    clients[profile['drums_client']]='Batteria'
+    clients['FXKit_Tuner']='Tuner'
+    try:config=json.loads((application_root()/'config/kit.json').read_text())
+    except (OSError,ValueError):return clients
+    for number in range(1,config.get('instances',1)+1):clients[instance(config,number)['config']['jack_client']]=f'Loop {number}'
+    return clients

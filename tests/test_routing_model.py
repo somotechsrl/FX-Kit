@@ -1,21 +1,27 @@
 import unittest
-from routing_model import routing_layout,visible_ports,focused_ports
+from routing_model import routing_layout,visible_ports,focused_ports,boundary_ports
 
 class RoutingLayoutTests(unittest.TestCase):
-    def test_real_edges_direction_types_and_disconnected_ports(self):
-        ports={
-            'source:out':dict(audio=True,output=True,connections=['fx:in']),
-            'fx:in':dict(audio=True,output=False,connections=['source:out']),
-            'fx:out':dict(audio=True,output=True,connections=['sink:in','vanished:in']),
-            'sink:in':dict(audio=True,output=False,connections=['fx:out']),
-            'midi:out':dict(audio=False,output=True,connections=[])}
-        model=routing_layout(ports)
-        self.assertEqual(model['edges'],[('fx:out','sink:in'),('source:out','fx:in')])
-        self.assertEqual(set(model['anchors']),set(ports))
-        nodes={row['name']:row for row in model['nodes']}
-        self.assertLess(nodes['source']['x'],nodes['fx']['x']);self.assertLess(nodes['fx']['x'],nodes['sink']['x'])
-        self.assertFalse(nodes['midi']['ports'][0]['audio'])
-        self.assertEqual(routing_layout(dict(reversed(list(ports.items())))),model)
+    def test_stereo_flows_are_merged_at_the_application_boundary(self):
+        ports={}
+        for channel in (1,2):
+            for source,target in ((f'source:out{channel}',f'fx:in{channel}'),(f'fx:out{channel}',f'sink:in{channel}'),(f'source:other{channel}',f'unrelated:in{channel}')):
+                ports[source]=dict(audio=True,output=True,connections=[target])
+                ports[target]=dict(audio=True,output=False,connections=[source])
+        model=routing_layout(ports,{'fx':'Effetti'})
+        self.assertEqual(len(model['edges']),2)
+        self.assertEqual({n['name'] for n in model['nodes']},{'source','fx','sink'})
+        self.assertEqual({n['name']:n['column'] for n in model['nodes']},{'source':0,'fx':1,'sink':2})
+        self.assertEqual(routing_layout(dict(reversed(list(ports.items()))),{'fx':'Effetti'}),model)
+    def test_external_duplex_is_shown_at_both_boundaries_and_branches_once(self):
+        ports={'daw:out':dict(audio=True,output=True,connections=['fx:in']),
+               'fx:in':dict(audio=True,output=False,connections=['daw:out']),
+               'fx:out':dict(audio=True,output=True,connections=['daw:in','speakers:in']),
+               'daw:in':dict(audio=True,output=False,connections=['fx:out']),
+               'speakers:in':dict(audio=True,output=False,connections=['fx:out'])}
+        model=routing_layout(ports,{'fx':'Effetti'})
+        self.assertEqual(sorted(n['column'] for n in model['nodes'] if n['name']=='daw'),[0,2])
+        self.assertEqual(len(model['edges']),3)
     def test_empty_graph_is_finite_and_has_no_fabricated_edges(self):
         model=routing_layout({});self.assertEqual(model['edges'],[]);self.assertEqual(model['nodes'],[])
         self.assertGreater(model['width'],0)
@@ -27,7 +33,7 @@ class RoutingLayoutTests(unittest.TestCase):
         self.assertEqual(len(visible_ports(ports)),2)
         self.assertEqual(visible_ports(ports,'midi'),{})
         self.assertEqual(len(visible_ports(ports,'midi',True)),1)
-        self.assertEqual({node['name'] for node in routing_layout(ports)['nodes']},{'daw / Guitar','daw / Return','midi'})
+        self.assertEqual({node['name'] for node in routing_layout(ports,{'daw':'DAW'})['nodes']},{'daw / Guitar','daw / Return'})
 
     def test_focus_keeps_neighbours_without_unrelated_links(self):
         ports={'a:out':dict(audio=True,output=True,connections=['b:in']),
