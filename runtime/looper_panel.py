@@ -1,26 +1,43 @@
 """Shared compact view of a looper, independent of the native editor's size."""
-import math,json
+import math,json,time
 from gi.repository import Gtk
-from midimix_panel import db_text, meter_fraction
+from audio_format import db_text, meter_fraction
 from controls import LOOP_MIN_DB,loop_db
 from multi_loop import context_name,master_state
 from context_controls import ContextButton,ContextToggleButton,set_action_context
 from section_style import context_title
+from loop_progress import LoopProgress
 
 
 class LooperCycle(Gtk.DrawingArea):
-    """Circular playback position driven by engine telemetry, never a UI clock."""
-    def __init__(self):
+    """Frame-smooth display anchored to engine telemetry, independent of transport."""
+    def __init__(self,size=40):
         super().__init__()
-        self.set_size_request(40,40)
+        self.set_size_request(size,size)
         self.fraction=0.;self.state=-1;self.ready=False
+        self.progress=LoopProgress();self.animation=None
         self.connect('draw',self.draw_cycle)
         self.get_accessible().set_name('Posizione nel ciclo del loop')
 
-    def update(self,fraction,state,ready):
+    def update(self,fraction,state,ready,duration=0.):
         self.fraction=fraction;self.state=state;self.ready=ready
+        now=time.monotonic()
+        self.progress.update(fraction,duration,ready and state in (4,5),now)
+        if self.progress.moving(now) and self.animation is None:
+            self.animation=self.add_tick_callback(self.animate)
+        elif not self.progress.moving(now) and self.animation is not None:
+            self.remove_tick_callback(self.animation);self.animation=None
         self.get_accessible().set_description(f'Ciclo {fraction*100:.0f}%')
         self.queue_draw()
+
+    def animate(self,widget,frame_clock):
+        now=time.monotonic()
+        self.progress.advance(now)
+        self.queue_draw()
+        if not self.progress.moving(now):
+            self.animation=None
+            return False
+        return True
 
     def draw_cycle(self,widget,cr):
         width=self.get_allocated_width();height=self.get_allocated_height()
@@ -32,7 +49,7 @@ class LooperCycle(Gtk.DrawingArea):
         dubbing=self.ready and self.state==5
         color=(.95,.34,.38) if recording else (.95,.72,.25) if dubbing else (.25,.8,.68) if self.ready and self.state==4 else (.65,.7,.75)
         cr.set_source_rgb(*color)
-        angle=-math.pi/2+self.fraction*2*math.pi
+        angle=-math.pi/2+self.progress.value*2*math.pi
         if self.ready:
             cr.arc(x,y,radius,-math.pi/2,angle);cr.stroke()
             cr.arc(x+radius*math.cos(angle),y+radius*math.sin(angle),3,0,2*math.pi);cr.fill()
@@ -54,7 +71,7 @@ class LooperCycle(Gtk.DrawingArea):
 
 class LooperPanel(Gtk.Box):
     def __init__(self, number, command):
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=3)
         self.get_style_context().add_class('compact-looper')
         self.updating=False;self.dragging=False;self.command=command;self.is_master=number==0
         header=Gtk.Box(spacing=6);self.header=header
@@ -70,18 +87,20 @@ class LooperPanel(Gtk.Box):
         self.undo.get_accessible().set_name('Annulla ultimo DUB')
         self.undo.connect('clicked',lambda _:command('undo'))
         header.pack_start(self.title,False,False,0)
-        header.pack_start(self.info,True,True,0)
-        if not self.is_master:header.pack_start(self.undo,False,False,0)
-        self.pack_start(header,False,False,0)
-        self.position=Gtk.ProgressBar(show_text=True)
-        self.position.set_text('0.00 / 0.00 s')
+        self.position=Gtk.Label(label='0.00 / 0.00 s',xalign=.5)
+        self.position.set_width_chars(14)
+        self.position.get_accessible().set_name('Tempo del loop · posizione e durata')
+        header.pack_start(self.position,True,True,0)
+        self.header_section=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8)
+        self.header_section.pack_start(header,False,False,0)
+        self.pack_start(self.header_section,False,False,0)
         timeline=Gtk.Box(spacing=8);self.timeline=timeline
-        self.cycle=LooperCycle();timeline.pack_start(self.cycle,False,False,0)
-        readings=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=4)
-        readings.pack_start(self.position,False,False,0)
+        self.cycle=LooperCycle(28 if self.is_master else 40)
+        if not self.is_master:timeline.pack_start(self.cycle,False,False,0)
+        readings=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=3)
         timeline.pack_start(readings,True,True,0)
-        self.pack_start(timeline,False,False,0)
-        row=Gtk.Box(spacing=4,homogeneous=True);self.control_row=row
+        if not self.is_master:self.pack_start(timeline,False,False,0)
+        row=Gtk.Box(spacing=3,homogeneous=True);self.control_row=row
         self.buttons={}
         actions=(('A · PLAY','record_play'),('B · Pause','overdub'),('C · Stop','pause'),('D · Switch','next')) if self.is_master else (('A · REC/PLAY','record_play'),('B · DUB/↶','overdub'),('C · STOP/↻','pause'),('D · Switch','next'))
         for label,action in actions:
@@ -108,8 +127,18 @@ class LooperPanel(Gtk.Box):
             clear.get_accessible().set_name('Cancella loop · C lungo')
             clear.connect('clicked',lambda _:command('clear'))
             self.buttons['clear']=clear
+            mouse_actions=Gtk.Box(spacing=4)
+            mouse_actions.pack_start(self.undo,False,False,0)
+            mouse_actions.pack_start(clear,False,False,0)
+            header.pack_end(mouse_actions,False,False,0)
         from compact_fields import dock_controls
-        dock_controls(self,row)
+        if self.is_master:
+            transport=Gtk.Box(spacing=6)
+            transport.pack_start(self.cycle,False,False,0)
+            transport.pack_start(row,True,True,0)
+            self.control_row=transport
+            dock_controls(self,transport)
+        else:dock_controls(self,row)
         if self.is_master:
             self.update({});return
         meters=Gtk.Box(spacing=6,homogeneous=True)
@@ -122,7 +151,6 @@ class LooperPanel(Gtk.Box):
             meters.pack_start(meter,True,True,0);self.meters[key]=(meter,label)
         readings.pack_start(meters,False,False,0)
         volume_row=Gtk.Box(spacing=6)
-        volume_row.pack_start(clear,False,False,0)
         self.volume=Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL,LOOP_MIN_DB,0,.1)
         self.volume.set_draw_value(False);self.volume.set_hexpand(True)
         self.volume.get_accessible().set_name('Volume del loop in dB')
@@ -134,6 +162,10 @@ class LooperPanel(Gtk.Box):
         volume_row.pack_start(self.volume_value,False,False,0)
         readings.pack_start(volume_row,False,False,0)
         self.update({})
+
+    def set_header_content(self,content):
+        self.pack_start(content,True,False,8)
+        self.reorder_child(content,1)
 
     def set_context_active(self,active):
         set_action_context([self.undo,*self.buttons.values()],active)
@@ -152,12 +184,12 @@ class LooperPanel(Gtk.Box):
         ready=bool(state.get('ready'))
         names={0:'Vuoto',1:'Attesa REC',2:'REC',3:'REC',4:'Play',5:'DUB',14:'Stop'}
         self.info.set_text(names.get(state.get('state'),'Altro') if ready else 'Non pronto')
+        self.title.set_tooltip_text('Chocolate D · seleziona questo contesto\n'+self.info.get_text())
         self.undo.set_sensitive(ready and bool(state.get('can_undo_dub')))
         length=max(0.,state.get('loop_seconds',0.)) if ready else 0.
         position=max(0.,state.get('loop_pos',0.)) if ready else 0.
-        self.position.set_fraction(min(1.,position/length) if length else 0.)
         self.position.set_text(f'{position:.2f} / {length:.2f} s')
-        self.cycle.update(self.position.get_fraction(),state.get('state',-1),ready)
+        self.cycle.update(min(1.,position/length) if length else 0.,state.get('state',-1),ready,length)
         for action,button in self.buttons.items():
             enabled=(action=='next' or ready) if self.is_master else (action=='next' or ready and (action!='overdub' or length>0 or state.get('state') in (2,3,5)))
             button.set_sensitive(enabled)
@@ -204,9 +236,8 @@ class LooperBank(Gtk.Box):
         group=Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         group.get_style_context().add_class('looper-bank')
         self.pack_start(group,False,False,0)
-        self.flow=Gtk.FlowBox();self.flow.set_selection_mode(Gtk.SelectionMode.NONE)
-        self.flow.set_homogeneous(True);self.flow.set_min_children_per_line(1);self.flow.set_max_children_per_line(columns)
-        self.flow.set_column_spacing(6);self.flow.set_row_spacing(6)
+        from compact_fields import BalancedGrid
+        self.flow=BalancedGrid(columns=columns,spacing=6)
         self.flow.get_style_context().add_class('looper-grid')
         group.pack_start(self.flow,False,False,0)
         if include_master:self.flow.add(self.master)

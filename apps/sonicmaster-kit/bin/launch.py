@@ -71,8 +71,6 @@ def main():
     if CONFIG.get('audio_source','pocket')=='pocket' and not all(f'PocketMaster_in:capture_{i}' in ports for i in (1,2)):
         unit('pocket-capture',[str(ROOT/'config/Jack/Drivers.d/PocketMaster')],
              {'FX_KIT_CAPTURE_ONLY':'1','JACK_DRIVERS_CONFIG':str(ROOT/'config/portable-drivers.conf')})
-    from midimix_setup import prepare
-    prepare(Path(os.environ.get('XDG_CONFIG_HOME') or Path.home()/'.config')/'ardour8')
     unit('engine',['--property=KillMode=mixed',PYTHON,str(ROOT/'bin/service.py')])
     def ready():
         try:return json.loads((RUNTIME/'kit.status.json').read_text()).get('ready',False)

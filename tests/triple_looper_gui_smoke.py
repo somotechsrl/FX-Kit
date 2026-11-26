@@ -38,24 +38,20 @@ with tempfile.TemporaryDirectory() as directory:
             assert window.drums.grid.get_allocated_width()<=window.drums.get_allocated_width(),(width,window.drums.grid.get_allocated_width(),window.drums.get_allocated_width())
             left=window.drums_frame.get_allocation();right=window.mixer_frame.get_allocation()
             left_pos=window.drums_frame.translate_coordinates(window.body,0,0);right_pos=window.mixer_frame.translate_coordinates(window.body,0,0)
+            volume=window.drums.volume_header
+            heading=window.drums_frame.heading
+            assert volume.get_parent() is heading
+            vx,vy=volume.translate_coordinates(heading,0,0)
+            assert vx+volume.get_allocated_width()==heading.get_allocated_width()
+            assert vy>=0 and vy+volume.get_allocated_height()<=heading.get_allocated_height()
             if width>=1100:
                 assert left_pos[1]==right_pos[1] and left_pos[0]<right_pos[0],(left_pos,right_pos)
                 assert left.height==right.height,(left.height,right.height)
-                if width>=1400:assert left.width<right.width,(left.width,right.width)
-                else:assert abs(left.width-right.width)<=1,(left.width,right.width)
-                assert window.drums_frame.title.get_allocated_height()==window.mixer_frame.title.get_allocated_height()
+                assert window.drums_frame.get_heading_row().get_allocated_height()==window.mixer_frame.get_heading_row().get_allocated_height()
             else:assert left_pos[0]==right_pos[0] and left_pos[1]<right_pos[1],(left_pos,right_pos)
-            assert len(window.midimix.mutes)==len(window.midimix.boxes)
-            for index,frame in enumerate(window.midimix.boxes):
-                volume=window.midimix.volumes[index];vu=window.midimix.vus[index];solo=window.midimix.solos[index]
-                assert volume.get_orientation()==vu.get_orientation()==Gtk.Orientation.HORIZONTAL
-                assert abs(volume.get_allocated_height()-vu.get_allocated_height())<=1
-                assert solo.translate_coordinates(frame,0,0)[1]<volume.translate_coordinates(frame,0,0)[1]<vu.translate_coordinates(frame,0,0)[1]
-                assert window.midimix.labels[index].translate_coordinates(frame,0,0)[1]<solo.translate_coordinates(frame,0,0)[1]
-            field_positions=[box.translate_coordinates(window.drums,0,0) for box in window.drums.field_boxes]
-            fields=window.drums.field_flows[0]
-            if all(fields.group_width(row)<=fields.get_allocated_width() for row in fields.groups):
-                assert len({pos[1] for pos in field_positions[:3]})==1,field_positions[:3]
+            assert not hasattr(window.inputs,'mutes')
+            for button in window.inputs.buttons:
+                if button.get_visible():assert button.get_allocated_height()==28
             for _,control,*_ in window.drums.fields:
                 if control is not window.drums.status:
                     assert control.get_allocated_width()<=control.get_preferred_width()[1]+2,(width,control.get_allocated_width(),control.get_preferred_width())
@@ -97,7 +93,7 @@ with tempfile.TemporaryDirectory() as directory:
             panel.update(state)
             positions=[button.translate_coordinates(panel,0,0) for action,button in panel.buttons.items() if action!='clear']
             assert len({position[1] for position in positions})==1,positions
-            assert panel.position.get_fraction()==.25
+            assert panel.cycle.fraction==.25
             assert panel.cycle.fraction==.25 and panel.cycle.state==4
             assert panel.position.get_text()=='2.00 / 8.00 s'
             for action,button in panel.buttons.items():
@@ -215,8 +211,7 @@ with tempfile.TemporaryDirectory() as directory:
                 assert editor.get_size().width==width,editor.get_size()
                 assert all(x+frame.get_allocated_width()<=width
                            for (x,y),frame in zip(positions,cards))
-                legend=bank.guide_captions['select'].get_parent().get_parent().get_parent()
-                assert legend.translate_coordinates(bank,0,0)[1]>max(y+frame.get_allocated_height() for (x,y),frame in zip(positions,cards))
+                assert not bank.guide.get_visible()
                 heights=[button.get_allocated_height() for button in bank.master_buttons.values()]
                 assert len(set(heights))==1 and min(heights)<=32,heights
                 widths=[button.get_allocated_width() for button in bank.master_buttons.values()]

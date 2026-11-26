@@ -47,7 +47,7 @@ def child(app, directory):
             for item in widget.get_children():
                 yield from descendants(item)
 
-    with patch('subprocess.Popen', popen), patch('subprocess.run', run), patch.object(Gtk, 'main_quit'), patch('audio_inputs_panel.graph',return_value={'ardour:Guitar/audio_in 1':{'output':False,'connections':[]}}):
+    with patch('subprocess.Popen', popen), patch('subprocess.run', run), patch.object(Gtk, 'main_quit'), patch('audio_inputs_panel.graph',return_value={f'USB:capture_{n}':{'output':True,'physical':True,'connections':[]} for n in range(1,11)}):
         window = kit_gui.Container()
         try:
             # Container.start opens the editor in a real Xephyr/Openbox viewport.
@@ -55,40 +55,89 @@ def child(app, directory):
             while not window.ready and GLib.get_monotonic_time() < deadline:
                 Gtk.main_iteration_do(False)
             assert window.ready, 'Nested displays did not start'
+            assert len(window.inputs_panel.buttons)==10
             if window.custom_editor:
                 assert window.editor_pane is None and window.effect_panel.__class__.__name__=='EffectEditor'
             else:assert window.editor_pane.alive()
+            assert window.looper_bank.guide.get_visible()
             assert len(window.looper_bank.widgets)==4
             assert window.looper_bank.widgets[0].__class__ is window.looper_bank.widgets[1].__class__
             assert window.window.get_title() == kit_gui.INFO['name']
             assert not window.window.get_title().endswith('-kit')
             assert all(item.get_label() != 'Check' for item in descendants(window.window)
                        if isinstance(item, Gtk.Button))
-            for width, height in ((1506, 920), (1100, 800), (900, 700)):
+            for width, height in ((1506, 920), (1180,1008), (1100, 800), (900, 700), (390,700)):
                 window.window.resize(width, height)
                 deadline=time.monotonic()+1.
                 while time.monotonic()<deadline:
                     while Gtk.events_pending() and time.monotonic()<deadline:Gtk.main_iteration_do(False)
                     time.sleep(.01)
+                assert window.window.get_size().width<=width,(width,window.window.get_size())
+                volume=window.drums_bar.volume_header;heading=window.drums_frame.heading
+                assert volume.get_parent() is heading
+                vx,vy=volume.translate_coordinates(heading,0,0)
+                tx,ty=window.drums_frame.title.translate_coordinates(heading,0,0)
+                assert vx>=tx+window.drums_frame.title.get_allocated_width()
+                assert vx+volume.get_allocated_width()==heading.get_allocated_width()
+                assert vy>=0 and vy+volume.get_allocated_height()<=heading.get_allocated_height()
+                if width==1180:
+                    compact_height=window.window.get_size().height
+                    extra=Gtk.Box();extra.set_size_request(-1,80)
+                    window.body.pack_start(extra,False,False,0);extra.show()
+                    deadline=time.monotonic()+.6
+                    while time.monotonic()<deadline:
+                        while Gtk.events_pending():Gtk.main_iteration_do(False)
+                        time.sleep(.005)
+                    assert window.window.get_size().height>=compact_height+80
+                    window.body.remove(extra)
+                    deadline=time.monotonic()+.6
+                    while time.monotonic()<deadline:
+                        while Gtk.events_pending():Gtk.main_iteration_do(False)
+                        time.sleep(.005)
+                    assert window.window.get_size().height<=compact_height+2
                 positions=[frame.translate_coordinates(window.window,0,0)
                            for frame,_,_ in window.looper_bank.panels]
                 if width>=1100:
+                    guide=window.looper_bank.guide
+                    gx,gy=guide.translate_coordinates(window.viewport,0,0)
+                    assert window.viewport.get_allocated_height()-(gy+guide.get_allocated_height())<=10
+                    frames=window.performance_panels.visible_panels()
+                    rectangles=[(*frame.translate_coordinates(window.window,0,0),frame.get_allocated_width(),frame.get_allocated_height()) for frame in frames]
+                    assert len({y for x,y,w,h in rectangles})==1,rectangles
+                    assert len({h for x,y,w,h in rectangles})==1,rectangles
+                    assert all(a[0]+a[2]<=b[0] for a,b in zip(rectangles,rectangles[1:])),rectangles
                     preferred=window.body.get_preferred_height_for_width(window.body.get_allocated_width())[1]
                     assert window.body.get_allocated_height()-preferred<=4,(window.body.get_allocated_height(),preferred)
-                    sync=window.drums_bar.quantize;solo=window.midimix_panel.solos[0]
+                    sync=window.drums_bar.quantize;solo=window.inputs_panel.buttons[0]
                     assert sync.get_allocated_height()==solo.get_allocated_height(),(sync.get_allocated_height(),solo.get_allocated_height())
-                    assert sync.get_allocated_width()==solo.get_allocated_width(),(sync.get_allocated_width(),solo.get_allocated_width())
-                    assert window.midimix_panel.track_columns in (2,4),window.midimix_panel.track_columns
-                    mute=window.midimix_panel.mutes[0]
-                    assert mute.get_allocated_height()==solo.get_allocated_height()
-                    assert mute.get_allocated_width()==solo.get_allocated_width()
-                    positions_mixer=[box.translate_coordinates(window.midimix_panel,0,0) for box in window.midimix_panel.boxes]
-                    assert len({y for x,y in positions_mixer})==8//window.midimix_panel.track_columns,positions_mixer
+                    assert not hasattr(window.inputs_panel,'mutes')
                 if width>=1500:
-                    master=window.looper_bank.master;setlists=window.setlist.frame
-                    master_pos=master.translate_coordinates(window.window,0,0);setlists_pos=setlists.translate_coordinates(window.window,0,0)
-                    assert abs(master_pos[0]-setlists_pos[0])<=1 and setlists_pos[1]<master_pos[1],(master_pos,setlists_pos)
-                    assert setlists.title.get_label()=='Scalette'
+                    master=window.looper_bank.master
+                    master_pos=master.translate_coordinates(window.window,0,0)
+                    assert 'setlists' not in window.looper_bank.context_frames
+                    frames=window.performance_panels.visible_panels()
+                    assert len({frame.get_allocated_height() for frame in frames})==1
+                    drums=window.drums_bar
+                    dx,dy=drums.cycle.translate_coordinates(drums,0,0)
+                    assert dx==0 and dy+drums.cycle.get_allocated_height()==drums.get_allocated_height()
+                    positions_drums=[field.translate_coordinates(drums,0,0) for field in drums.field_boxes]
+                    assert len({y for x,y in positions_drums[:3]})==1
+                    assert len({y for x,y in positions_drums[3:]})==1
+                    inputs=window.inputs_panel;flow=inputs.flow
+                    fx,fy=flow.translate_coordinates(inputs,0,0)
+                    assert abs(fy-(inputs.get_allocated_height()-flow.get_allocated_height())/2)<=1
+                    selector=window.scenes.selector
+                    sx,sy=selector.translate_coordinates(window.scenes,0,0)
+                    assert abs(sx-(window.scenes.get_allocated_width()-selector.get_allocated_width())/2)<=1
+                    assert window.effect_panel.control_row.is_ancestor(window.editor_frame)
+                    assert not window.effect_panel.control_row.is_ancestor(window.drums_bar.status.bar)
+                    controls=window.effect_panel.control_row
+                    cx,cy=controls.translate_coordinates(window.effect_panel,0,0)
+                    assert abs(cx+controls.get_allocated_width()-window.effect_panel.get_allocated_width())<=1
+                    assert abs(cy+controls.get_allocated_height()-window.effect_panel.get_allocated_height())<=1
+                    assert not any(item.get_style_context().has_class('info-circle') for item in descendants(window.effect_panel.control_row))
+                    effect_pos=window.editor_row.translate_coordinates(window.window,0,0)
+                    assert effect_pos[1]>=master_pos[1]+master.get_allocated_height()
                     footer=window.drums_bar.status.get_parent().get_parent().get_parent()
                     assert footer.get_style_context().has_class('global-status')
                     for indicator in (window.bank_display,window.chocolate_status):
@@ -100,7 +149,7 @@ def child(app, directory):
                         a=bar.get_allocation()
                         return (a.x,a.y,a.width,a.height,status.get_allocated_height())
                     expected=status_geometry()
-                    for message in ('', 'Scaletta salvata', 'Errore scaletta: '+('dettagli completi e consultabili ' * 40)):
+                    for message in ('', 'Loop salvato', 'Errore loop: '+('dettagli completi e consultabili ' * 40)):
                         status.notice_until=0;status.set_text(message)
                         deadline=time.monotonic()+.15
                         while time.monotonic()<deadline:
@@ -113,9 +162,8 @@ def child(app, directory):
                         native=window.window.get_window()
                         pixbuf=Gdk.pixbuf_get_from_window(native,0,0,native.get_width(),native.get_height())
                         pixbuf.savev(os.environ['FX_KIT_CAPTURE'],'png',[],[])
-                    assert window.midimix_panel.track_columns==4
                     flow=window.looper_bank.flow
-                    required=sum(child.get_preferred_width()[0] for child in flow.get_children())+flow.get_column_spacing()*(len(flow.get_children())-1)
+                    required=max(child.get_preferred_width()[1] for child in flow.get_children())*len(flow.get_children())+flow.get_column_spacing()*(len(flow.get_children())-1)
                     if flow.get_allocated_width()>=required:
                         assert len({y for x,y in positions})==1,positions
                         assert [x for x,y in positions]==sorted({x for x,y in positions}),positions

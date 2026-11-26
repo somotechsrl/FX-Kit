@@ -40,15 +40,6 @@ class MultiLoop(unittest.TestCase):
         s.dispatch('next');self.assertEqual(s.selected,1)
         self.assertEqual(s.dispatch('pause'),[(1,'pause')])
 
-    def test_setlist_transport_uses_its_own_endpoint(self):
-        import json
-        from app_resources import BASE
-        config=json.loads((BASE/'apps/tlzoom-kit/config/kit.json').read_text())
-        selection=Selection(config['instances'],config['chocolate_contexts'],config['chocolate_bindings'])
-        selection.dispatch('select:setlists')
-        for action,expected in (('record_play','start'),('overdub','pause'),('pause','stop')):
-            self.assertEqual(selection.dispatch(action),[('setlists','setlists:'+expected)])
-        selection.dispatch('next');self.assertEqual(selection.selected,0)
 
     def test_context_cycle_and_unassigned_actions_are_isolated(self):
         s=Selection(4,('drums','mixer','editor'))
@@ -204,8 +195,8 @@ class MultiLoop(unittest.TestCase):
         from triple_looper import route_plan
         config={'instances':3,'jack_client':'TripleLooper','osc_port':20010,'ardour_track':'FX-Kit'}
         graph={
-          'capture:left':{'output':True,'connections':[]},
-          'capture:right':{'output':True,'connections':[]},
+          'capture:left':{'output':True,'physical':True,'connections':[]},
+          'capture:right':{'output':True,'physical':True,'connections':[]},
           'ardour:Input/audio_in 1':{'output':False,'connections':['capture:left']},
           'ardour:Input/audio_in 2':{'output':False,'connections':['capture:right']},
           'ardour:FX-Kit/audio_in 1':{'output':False,'connections':[]},
@@ -215,8 +206,8 @@ class MultiLoop(unittest.TestCase):
             for c in (1,2):
                 graph[f'TripleLooper_{i}:common_in_{c}']={'output':False,'connections':[]}
                 graph[f'TripleLooper_{i}:common_out_{c}']={'output':True,'connections':[]}
-        with patch.dict(os.environ,{'FX_KIT_AUDIO_SOURCE':'ardour'}):
-            connect,disconnect=route_plan(graph,config,{'solo':'ardour:Input'})
+        with patch('device_settings.load',return_value={'direct_input':['capture:left','capture:right']}):
+            connect,disconnect=route_plan(graph,config,drums_client='TripleLooper_Drums')
         self.assertEqual(len(connect),13)
         self.assertFalse(disconnect)
         self.assertNotIn(('TripleLooper_1:common_out_1','TripleLooper_2:common_in_1'),connect)

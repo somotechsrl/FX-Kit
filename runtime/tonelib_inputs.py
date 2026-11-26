@@ -1,176 +1,69 @@
-"""Shared Ardour input discovery and app-local exclusive solo routing policy."""
-import json
-import fcntl
-import os
-from pathlib import Path
+"""Shared JACK capture discovery, exclusive source selection and kit return policy."""
 import re
-import socket
-import tempfile
+import device_settings
+from app_resources import routing_clients,PC_CAPTURE_CLIENT,PC_PLAYBACK_CLIENT
 
-ARDOUR_TRACK = 'FX-Kit'
-ARDOUR_NAME = r'ardour(-?[0-9][a-zA-Z0-9.~+-]*)?'
-
-
-def settings_path():
-    return Path(os.environ.get('XDG_CONFIG_HOME') or Path.home()/'.config')/((os.environ.get('FX_KIT_APP') or 'tlzoom-kit')+'/audio-inputs.json')
+ARDOUR_TRACK='FX-Kit'
+ARDOUR_NAME=r'ardour(-?[0-9][a-zA-Z0-9.~+-]*)?'
 
 
 def graph():
-    from app_resources import APPS, application_id
-    if APPS[application_id()].get('graph_backend')=='native' or os.environ.get('FX_KIT_APP') in ('sonicmaster-kit','triple-looper-kit'):
-        from jack_graph import JackGraph
-        if hasattr(graph,'client') and not graph.client.alive:
-            graph.client.close();del graph.client
-        if not hasattr(graph,'client'):graph.client=JackGraph('FXKit_InputDiscovery')
-        return graph.client.read()
-    state = Path(os.environ.get('XDG_RUNTIME_DIR', '/tmp'))/f'jack-hooks-{os.getuid()}'
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as stream:
-        stream.settimeout(.2)
-        stream.connect(str(state/('tlzoom-monitor-graph.sock' if os.environ.get('FX_KIT_APP')=='tlzoom-kit' else 'monitor-graph.sock')))
-        stream.sendall(b'graph\n')
-        data = b''
-        while not data.endswith(b'\n'):
-            part = stream.recv(65536)
-            if not part:
-                raise OSError('Graph service closed')
-            data += part
-        return json.loads(data)['ports']
+    from jack_graph import JackGraph
+    if hasattr(graph,'client') and not graph.client.alive:
+        graph.client.close();del graph.client
+    if not hasattr(graph,'client'):graph.client=JackGraph('FXKit_InputDiscovery')
+    return graph.client.read()
 
 
-def ardour_active(g):
-    return any(re.fullmatch(ARDOUR_NAME, port.partition(':')[0], re.I) for port in g)
+def ardour_active(ports):return any(re.fullmatch(ARDOUR_NAME,name.partition(':')[0],re.I) for name in ports)
 
 
-def input_routes(g, track=ARDOUR_TRACK):
-    routes = {}
-    for port, data in g.items():
-        client, _, name = port.partition(':')
-        match = re.fullmatch(r'(.+)/audio_in ([1-9][0-9]*)', name)
-        if not re.fullmatch(ARDOUR_NAME, client, re.I) or not match or match[1] == track:
-            continue
-        if not data.get('output', False):
-            routes.setdefault(client+':'+match[1], {})[int(match[2])] = data['connections']
-    return routes
-
-
-def load_controls(path=None):
-    try:
-        data = (path or settings_path()).read_text()
-    except FileNotFoundError:
-        return {'solo': None}
-    value = json.loads(data)
-    if not isinstance(value, dict) or 'solo' not in value or (value['solo'] is not None and not isinstance(value['solo'], str)):
-        raise ValueError('Controlli ingressi ToneLib non validi')
-    muted=value.get('muted_tracks',[])
-    if not isinstance(muted,list) or any(not isinstance(name,str) for name in muted):
-        raise ValueError('Stato Mute non valido')
-    return {'solo': value['solo'], 'muted_tracks': muted}
-
-
-def save_controls(controls, path=None):
-    path = path or settings_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = None
-    try:
-        with tempfile.NamedTemporaryFile(mode='w', dir=path.parent, delete=False) as stream:
-            temporary = Path(stream.name)
-            json.dump(controls, stream)
-            stream.write('\n')
-        temporary.replace(path)
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
-
-
-def update_controls(changes, path=None):
-    """Merge concurrent mixer/source updates without losing either control."""
-    path=path or settings_path()
-    path.parent.mkdir(parents=True,exist_ok=True)
-    with path.with_suffix('.lock').open('a') as lock:
-        fcntl.flock(lock,fcntl.LOCK_EX)
-        controls=load_controls(path)
-        controls.update(changes)
-        save_controls(controls,path)
-    return controls
-
-
-def tonelib_inputs(g, track=ARDOUR_TRACK, controls=None):
-    """Mirror enabled input sources, excluding the kit's own audio outputs."""
-    from app_resources import APPS, application_id, application_root
-    if not ardour_active(g):return direct_inputs(g)
-    info=APPS[application_id()]
-    excluded=set(info.get('editor_clients',[])) | {info['drums_client']}
-    try:
-        config=json.loads((application_root()/'config/kit.json').read_text())
-        from multi_loop import instance
-        excluded.update(instance(config,i)['config']['jack_client'] for i in range(1,config.get('instances',1)+1))
-    except (OSError,ValueError,KeyError):pass
-    channels = [set(), set()]
-    routes = input_routes(g, track)
-    if controls is None:
-        try:
-            controls = load_controls()
-        except (OSError, ValueError):
-            return channels
-    for route, inputs in routes.items():
-        # SOLO explicitly auditions the hardware input before Ardour's mute.
-        # Preserve the track's mute for its dry path and for later restoration;
-        # it must not suppress the source selected for the kit.
-        if route != controls['solo']:
-            continue
-        for number, sources in inputs.items():
-            targets = (0, 1) if len(inputs) == 1 else ((number-1) % 2,)
-            for source in sources:
-                if source not in g or not g[source].get('output', False):
-                    continue
-                client, _, name = source.partition(':')
-                if client in excluded or client in ('JUCEJack', 'TLZoom_Looper', 'TLZoom_Drums'):
-                    continue
-                if re.fullmatch(ARDOUR_NAME, client, re.I) and name.startswith(track+'/'):
-                    continue
-                for target in targets:
-                    channels[target].add(source)
-    return channels
-
-
-def available_inputs(g):
-    """Audio sources grouped by client and adjacent channels, excluding kit returns."""
-    from app_resources import APPS,application_id,application_root
-    info=APPS[application_id()];excluded=set(info.get('editor_clients',[]))|{info['drums_client'],'FXKit_PC_out'}
-    try:
-        config=json.loads((application_root()/'config/kit.json').read_text())
-        from multi_loop import instance
-        excluded.update(instance(config,i)['config']['jack_client'] for i in range(1,config.get('instances',1)+1))
-        for profile in config.get('effect_control',{}).get('devices',{}).values():
-            excluded.update(port.partition(':')[0] for port in profile.get('audio_editor',{}).get('outputs',[]))
-    except (OSError,ValueError,KeyError):pass
-    groups={}
-    for port,data in sorted(g.items()):
-        client,_,name=port.partition(':')
+def capture_sources(ports):
+    excluded=set(routing_clients())|{PC_PLAYBACK_CLIENT}
+    result=[]
+    for name,data in sorted(ports.items()):
+        client,_,label=name.partition(':')
         if not data.get('output') or not data.get('audio',True) or client in excluded or re.fullmatch(ARDOUR_NAME,client,re.I):continue
-        if any(word in name.lower() for word in ('midi','monitor','common_out')):continue
-        match=re.search(r'^(.*?)(\d+)$',name)
-        stem=match[1] if match else name
-        pair=(int(match[2])-1)//2 if match else 0
-        groups.setdefault((client,stem,pair),[]).append(port)
-    for ports in groups.values():ports.sort(key=lambda port:int(re.search(r'(\d+)$',port)[1]) if re.search(r'(\d+)$',port) else 0)
-    return [(('Ingresso PC' if client=='FXKit_PC_in' else client+' · '+(' / '.join(p.partition(':')[2] for p in ports))),ports[:2]) for (client,stem,pair),ports in sorted(groups.items())]
+        if any(word in label.lower() for word in ('playback','monitor','midi','common_out')):continue
+        if data.get('physical',False) or client==PC_CAPTURE_CLIENT:result.append(name)
+    return result
 
 
-def selected_direct_input(g):
-    import device_settings
-    return device_settings.load().get('direct_input') or []
+def available_inputs(ports,selected=()):
+    sources=capture_sources(ports);paired=tuple(selected) if len(selected)==2 and all(port in sources for port in selected) else ()
+    label=lambda port:('PC · '+port.rsplit('_',1)[-1] if port.partition(':')[0]==PC_CAPTURE_CLIENT else re.sub(r' · capture_([0-9]+)$',r' · \1',port.replace(':',' · ',1)))
+    result=[(label(port),[port]) for port in sources if port not in paired]
+    if paired:result.insert(0,(' + '.join(label(port) for port in paired),list(paired)))
+    return result
 
 
-def direct_inputs(g):
-    selected=selected_direct_input(g)
-    choices=available_inputs(g)
-    if not any(selected==ports for label,ports in choices):return [set(),set()]
+def selected_direct_input(ports=None):return device_settings.load().get('direct_input') or []
+
+
+def tonelib_inputs(ports):
+    selected=selected_direct_input();available=set(capture_sources(ports))
+    if not 1<=len(selected)<=2 or any(port not in available for port in selected):return [set(),set()]
     return [{port} for port in (selected+selected)[:2]]
 
 
-def default_outputs(g):
-    """PC bridge follows the desktop default; a native JACK server uses system."""
-    ports=sorted(port for port,data in g.items() if port.startswith('FXKit_PC_out:') and not data.get('output') and data.get('audio',True))
-    if len(ports)>=2:return ports[:2]
-    return [port for port in ('system:playback_1','system:playback_2') if port in g]
+def default_outputs(ports):
+    outputs=sorted(name for name,data in ports.items() if name.startswith(PC_PLAYBACK_CLIENT+':') and not data.get('output') and data.get('audio',True))
+    return outputs[:2] if len(outputs)>=2 else [name for name in ('system:playback_1','system:playback_2') if name in ports]
+
+
+def exclusive_ardour_inputs(ports,config,drums_client):
+    """Restrict the kit return track only; other Ardour tracks are user-owned."""
+    if not config.get('ardour_return_only',False):return set()
+    from multi_loop import instance
+    returns={f'{instance(config,n)["config"]["jack_client"]}:common_out_{channel}' for n in range(1,config.get('instances',1)+1) for channel in (1,2)}
+    returns.update(name for name,data in ports.items() if name.startswith(drums_client+':') and data.get('output'))
+    removed=set()
+    for target,data in ports.items():
+        client,_,label=target.partition(':');match=re.fullmatch(r'(.+)/audio_in [1-9][0-9]*',label)
+        if data.get('output') or not data.get('audio',True) or not match or not re.fullmatch(ARDOUR_NAME,client,re.I):continue
+        if match[1]!=config.get('ardour_track',ARDOUR_TRACK):continue
+        for source in data.get('connections',[]):
+            if source not in ports or not ports[source].get('audio',True):continue
+            if source.partition(':')[0]==client:continue
+            if source not in returns:removed.add((source,target))
+    return removed

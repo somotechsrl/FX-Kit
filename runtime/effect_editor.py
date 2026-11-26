@@ -3,7 +3,7 @@ import json
 import gi
 gi.require_version("PangoCairo","1.0")
 from gi.repository import Gtk,Pango,PangoCairo
-from compact_fields import CompactFields,CenteredFields,dock_controls
+from compact_fields import CompactFields,CenteredFields,PanelAside,dock_controls
 from context_controls import ContextButton,set_action_context
 from effect_panel import EffectPanel
 import time
@@ -53,19 +53,21 @@ class EffectEditor(EffectPanel):
         controls=[]
         if self.profiles:
             self.device_selector=Gtk.ComboBoxText()
-            for ident,profile in self.profiles.items():self.device_selector.append(ident,profile['label'])
+            for ident,profile in sorted(self.profiles.items(),key=lambda item:item[1]['label'].casefold()):self.device_selector.append(ident,profile['label'])
             self.device_selector.set_active_id(self.device_id)
             self.device_selector.connect('changed',lambda widget:self.choose_device(widget.get_active_id()))
             controls.append(('Dispositivo',self.device_selector))
             self.next_audio_refresh=0;self.audio_message=None
-        controls.extend((('Patch',self.patch_selector),('Chocolate',self.control_row)))
+        controls.append(('Patch',self.patch_selector))
         self.native_button=Gtk.Button(label='Apri editor');self.native_button.connect('clicked',self.open_native)
         controls.append(('Editor nativo',self.native_button))
         for label,control in controls:
             field=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=3)
             caption=Gtk.Label(label=label,xalign=0);caption.get_style_context().add_class('sonic-field-label')
             field.pack_start(caption,False,False,0);field.pack_start(control,False,False,0);footer.add(field)
-        self.footer=dock_controls(self,footer);self.render({})
+        self.control_row.set_valign(Gtk.Align.END)
+        bottom=PanelAside(footer,self.control_row,aside_width=300,min_main_width=280,spacing=8)
+        self.footer=dock_controls(self,bottom);self.render({})
     def configure_native(self,host,root,runtime,log):
         from native_editors import NativeEditors
         self.native_host=NativeEditors(host,root,runtime,log,self.status.notify)

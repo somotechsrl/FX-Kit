@@ -2,12 +2,12 @@
 import json,re
 
 
-def load_geometry(path):
+def load_geometry(path,minimum=(848,600)):
     try:
         data = json.loads(path.read_text())
         if not isinstance(data, dict):return None
         if any(type(data.get(key)) is not int for key in ('x', 'y', 'width', 'height')):return None
-        if data['width'] < 848 or data['height'] < 600:return None
+        if data['width'] < minimum[0] or data['height'] < minimum[1]:return None
         return {key: data[key] for key in ('x', 'y', 'width', 'height')}
     except (OSError, ValueError):
         return None
@@ -20,7 +20,7 @@ def save_geometry(path, geometry):
     temporary.replace(path)
 
 
-def fit_geometry(geometry, areas, fallback):
+def fit_geometry(geometry, areas, fallback,minimum=(848,600)):
     """Keep the saved window on its monitor, or use the current one if removed."""
     x, y, width, height = (geometry[key] for key in ('x', 'y', 'width', 'height'))
     def overlap(area):
@@ -29,7 +29,7 @@ def fit_geometry(geometry, areas, fallback):
     area = max(areas, key=overlap, default=fallback)
     if not overlap(area):area = fallback
     ax, ay, aw, ah = area
-    width = max(848, min(width, aw));height = max(600, min(height, ah))
+    width = max(minimum[0], min(width, aw));height = max(minimum[1], min(height, ah))
     x = max(ax, min(x, ax + aw - width));y = max(ay, min(y, ay + ah - height))
     return dict(geometry, x=x, y=y, width=width, height=height)
 

@@ -2,7 +2,7 @@
 import json,signal,time
 from jack_capture import JackCapture
 from pitch_tracker import PitchTracker
-from tonelib_inputs import tonelib_inputs,load_controls
+from tonelib_inputs import tonelib_inputs
 
 
 def main():
@@ -14,7 +14,7 @@ def main():
             try:
                 if capture is None:capture=JackCapture('FXKit_Tuner')
                 if not capture.graph.alive:capture.close();capture=None;tracker.reset();continue
-                graph=capture.graph.read();controls=load_controls();sources=tonelib_inputs(graph,controls=controls)
+                graph=capture.graph.read();sources=tonelib_inputs(graph)
                 if capture.route(sources,graph):tracker.reset()
                 samples=capture.samples() if any(sources) else None
                 pitch=tracker.update(samples,capture.rate,time.monotonic()) if samples is not None else None

@@ -40,11 +40,8 @@ class Kit:
   SOCKET.unlink(missing_ok=True);self.control.bind(str(SOCKET));os.chmod(SOCKET,0o600);self.control.setblocking(False)
   self.selector=selectors.DefaultSelector();self.selector.register(self.udp,selectors.EVENT_READ,'osc');self.selector.register(self.control,selectors.EVENT_READ,'pedal')
   self.log=(ROOT/'log/engine.log').open('a')
-  from looper_scenes import SceneSlots
-  self.scenes=SceneSlots(self,ROOT,CONFIG)
  def raw_send(self,path,*args):self.udp.sendto(encode(path,*args),('127.0.0.1',CONFIG['osc_port']))
  def send(self,path,*args):
-  if path.startswith('/sl/0/'):path=f'/sl/{self.scenes.active}/'+path[len('/sl/0/'):]
   self.raw_send(path,*args)
  def hit(self,name):self.send('/sl/0/hit',name)
  def start_engine(self):
@@ -61,7 +58,6 @@ class Kit:
    if changed:tree.write(SESSION,encoding='utf-8',xml_declaration=True)
   args=['sooperlooper','-j',CONFIG['jack_client'],'-p',str(CONFIG['osc_port']),'-l','1','-c',str(CONFIG['channels']),'-t',str(CONFIG['loop_seconds']),'-D','no']
   if SESSION.is_file():args+=['-L',str(SESSION)]
-  self.scenes.reset()
   self.engine=subprocess.Popen(args,stdout=self.log,stderr=subprocess.STDOUT)
   self.telemetry={}
   self.dub_active=False;self.dub_undo=False;self.undo_pending=False;self.undo_pause=None;self.after_undo_action=None
@@ -92,7 +88,7 @@ class Kit:
    for name in controls:self.raw_send(f'/sl/{slot}/unregister_auto_update',name,self.url,path)
   # Returning to a native slot must not accept callbacks from its previous activation.
   self.update_path='/update/'+secrets.token_hex(12)
-  self.subscription=(self.scenes.active,self.update_path)
+  self.subscription=(0,self.update_path)
   for name in controls:
    self.send('/sl/0/register_auto_update',name,20,self.url,self.update_path)
    self.send('/sl/0/get',name,self.url,self.update_path)
@@ -282,17 +278,6 @@ class Kit:
   try:data=json.loads(text)
   except ValueError:return
   if not isinstance(data,dict):return
-  if data.get('action') in ('scene-prepare','scene-activate','scene-silence'):
-   try:
-    port=data.get('reply_port');url=f'osc.udp://127.0.0.1:{port}/' if type(port) is int and 1024<=port<=65535 else None
-    if data['action']=='scene-prepare':
-     if url:self.scenes.prepare(data,url)
-    elif data['action']=='scene-activate':self.scenes.activate(data)
-    else:self.scenes.silence()
-   except (OSError,ValueError,KeyError,ET.ParseError) as exc:
-    if url:self.scenes.reply(url,'/scene-error',str(exc))
-    else:print('Scene:',exc,flush=True)
-   return
   if data.get('action') in ('scene-save','scene-load'):
    self.scene_command(data);return
   if data.get('action')=='master-stop':
@@ -324,15 +309,12 @@ class Kit:
    if not self.ready or self.state in (1,2,3,5) or self.pending_intro or self.pending_restart or self.stop_fade is not None or self.fade_completion is not None or self.undo_pause is not None or self.scene_pending is not None:raise ValueError('Attendi la fine di REC, DUB o sfumatura')
    if data['action']=='scene-save':
     if path.exists():raise ValueError('La scena esiste già')
-    if self.scenes.slots:
-     self.scenes.export(path,url);return
     self.send('/save_session',str(path),url,'/scene-error',1)
    else:
     if self.state not in (0,14):raise ValueError('Ferma il Master prima di caricare una scena')
     tree=ET.parse(path)
     flag=tree.find('.//Control[@name="mute_quantized"]')
     quantized=float(flag.get('value','0')) if flag is not None else 0.
-    self.scenes.reset()
     self.raw_send('/load_session',str(path),url,'/scene-error')
     self.raw_send('/set','selected_loop_num',0.)
     self.send('/sl/0/set','mute_quantized',0.)
@@ -360,19 +342,12 @@ class Kit:
 
  def save(self,final=False):
   if not self.ready:return
-  if not final and (self.scenes.pending or self.scenes.exporting):self.save_at=time.monotonic()+.7;return
   if (not final and (self.stop_fade is not None or self.fade_completion is not None)) or self.state in (1,2,3,5):self.save_at=time.monotonic()+1;return
-  if self.scenes.slots:
-   self.scenes.export(SESSION)
-   if final:
-    deadline=time.monotonic()+3
-    while self.scenes.exporting and time.monotonic()<deadline:self.scenes.poll_export();time.sleep(.02)
-  else:self.send('/save_session',str(SESSION),self.url,'/error',1)
+  self.send('/save_session',str(SESSION),self.url,'/error',1)
   self.save_at=None;print('Salvataggio loop richiesto',flush=True)
  def receive(self):
   try:path,args=decode(self.udp.recv(65536))
   except (ValueError,IndexError,BlockingIOError):return
-  if self.scenes.receive(path,args):return
   if path=='/pong' and not self.ready:self.setup()
   elif path=='/scene-state' and self.scene_pending and len(args)>=3:
    if int(args[2]) in (0,14) and time.monotonic()>=self.scene_pending['settle']:
@@ -387,7 +362,7 @@ class Kit:
     value=float(args[2])
     if not self.restoring_wet:self.output_wet=value
     elif abs(value-self.output_wet)<1e-6:self.restoring_wet=False
-  elif path==getattr(self,'update_path','/update') and len(args)>=3 and int(args[0])==self.scenes.active:
+  elif path==getattr(self,'update_path','/update') and len(args)>=3 and int(args[0])==0:
    if args[1]=='state':
     previous=self.state;self.state=int(args[2]);self.track_dub()
     if self.state==0:self.canceling_intro=False
@@ -420,11 +395,11 @@ class Kit:
       except (ValueError,BlockingIOError):pass
     if self.save_at is not None and now>=self.save_at:self.save()
     self.poll_intro()
-    self.poll_stop_fade();self.poll_scene();self.scenes.poll()
+    self.poll_stop_fade();self.poll_scene()
     if self.pending_restart and now>=self.restart_deadline:self.pending_restart=None
     if self.pending_intro and now>=self.intro_deadline:self.cancel_intro()
     if now-last_status>=.1:
-     tmp=STATUS.with_suffix('.tmp');tmp.write_text(json.dumps({**self.telemetry,'ready':self.ready,'state':self.state,'can_undo_dub':bool((self.dub_undo or self.state==5) and not self.pending_intro and self.stop_fade is None and self.fade_completion is None and self.undo_pause is None),'intro_pending':bool(self.pending_intro),'transport_busy':self.scene_pending is not None or self.undo_pause is not None or self.stop_fade is not None or self.fade_completion is not None or self.pending_intro is not None,'loop_seconds':self.length,'engine_pid':self.engine.pid if self.engine else None,'active_loop':self.scenes.active,'prepared_slots':list(self.scenes.slots),'kit':str(ROOT),'updated':time.time()}));tmp.replace(STATUS);last_status=now
+     tmp=STATUS.with_suffix('.tmp');tmp.write_text(json.dumps({**self.telemetry,'ready':self.ready,'state':self.state,'can_undo_dub':bool((self.dub_undo or self.state==5) and not self.pending_intro and self.stop_fade is None and self.fade_completion is None and self.undo_pause is None),'intro_pending':bool(self.pending_intro),'transport_busy':self.scene_pending is not None or self.undo_pause is not None or self.stop_fade is not None or self.fade_completion is not None or self.pending_intro is not None,'loop_seconds':self.length,'engine_pid':self.engine.pid if self.engine else None,'kit':str(ROOT),'updated':time.time()}));tmp.replace(STATUS);last_status=now
   finally:
    self.finish_stop_fade()
    deadline=time.monotonic()+.5

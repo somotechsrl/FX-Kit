@@ -54,7 +54,7 @@ class EffectPanel(Gtk.Box):
         for label in (self.patch,self.effect):
             label.set_ellipsize(Pango.EllipsizeMode.END);label.set_width_chars(28)
             label.set_selectable(True);self.pack_start(label,False,False,0)
-        row=Gtk.Box(spacing=4);row.set_halign(Gtk.Align.START);self.control_row=row
+        row=Gtk.Box(spacing=4);row.set_halign(Gtk.Align.END);row.get_style_context().add_class('effect-controls');self.control_row=row
         for label,action,role in (('A · Patch ↓','record_play','transport-play'),
                                   ('A lungo · ↑','patch_previous','context-switch'),
                                   ('B · Effetto','overdub','transport-pause'),('C · On/Off','pause','transport-stop')):
@@ -63,10 +63,6 @@ class EffectPanel(Gtk.Box):
             row.pack_start(button,False,False,0);self.buttons[action]=button
         from compact_fields import dock_controls
         dock_controls(self,row)
-        self.info=Gtk.Button(label='i');self.info.set_tooltip_text('Comandi Chocolate e dati completi della selezione')
-        self.info.get_accessible().set_name('Informazioni sul controllo effetti')
-        self.info.connect('clicked',self.details)
-        row.pack_start(self.info,False,False,0)
         self.render({})
     def make_backend(self,profile):
         return NoEffects() if profile['backend']=='none' else BACKENDS[profile['backend']](profile)
@@ -83,12 +79,6 @@ class EffectPanel(Gtk.Box):
         device_settings.save(device=device,audio_source='auto' if profile.get('audio_mode')=='usb' else 'mixer')
         self.next_refresh=0;self.render({})
         self.status.notify(self.label+' · selezionato')
-    def details(self,button):
-        popup=Gtk.Popover.new(button)
-        text=Gtk.Label(label=self.describe()+'\nA breve: patch giù · A lungo (0,8 s): patch su\nB: effetto successivo, in rotazione · C: On/Off\nD breve: avanti · D lungo: indietro',xalign=0)
-        text.set_line_wrap(True);text.set_max_width_chars(38);text.set_selectable(True)
-        text.set_margin_top(10);text.set_margin_bottom(10);text.set_margin_start(10);text.set_margin_end(10)
-        popup.add(text);popup.show_all();popup.popup()
     def describe(self):
         state=self.state
         if not state:return 'Nessuna selezione disponibile'

@@ -130,7 +130,16 @@ class DrumsBar(Gtk.Box):
         self.volume.set_tooltip_text('Volume batteria (dB)')
         self.volume.connect('value-changed',self.change_volume)
         field('Volume (dB)',self.volume,7,3)
-        self.cycle=LooperCycle()
+        caption,volume,*_=self.fields[11]
+        self.grid.remove(caption);self.grid.remove(volume)
+        self.volume_header=Gtk.Box(spacing=6)
+        caption.set_valign(Gtk.Align.CENTER)
+        self.volume_header.pack_start(caption,False,False,0)
+        self.volume_header.pack_start(volume,False,False,0)
+        self.volume_header.set_halign(Gtk.Align.END)
+        self.pack_start(self.volume_header,False,False,0)
+        self.reorder_child(self.volume_header,0)
+        self.cycle=LooperCycle(32)
         self.cycle.set_valign(Gtk.Align.CENTER)
         self.cycle.get_accessible().set_name('Posizione nel ciclo della batteria')
         self.cycle.set_tooltip_text('Posizione nella frase della batteria')
@@ -141,36 +150,32 @@ class DrumsBar(Gtk.Box):
         self.refresh_sync()
 
     def build_responsive_fields(self,scroll):
-        """Wrap complete shared fields according to their theme's real widths."""
+        """Two aligned control rows, with progress and transport at the bottom."""
+        from compact_fields import GroupedFields,PanelAside,dock_controls
         self.remove(scroll)
-        layout=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=6)
-        layout.set_border_width(2)
-        self.field_boxes=[];self.field_flows=[]
+        layout=GroupedFields(((0,1,2),(3,4,5,6,7)),((0,1),(2,),(3,4,5),(6,7)),spacing=8,row_spacing=6)
+        layout.set_halign(Gtk.Align.FILL)
+        self.field_boxes=[];self.field_flows=[layout]
         captions=Gtk.SizeGroup(mode=Gtk.SizeGroupMode.VERTICAL)
-        # Sound, rhythm/sync, playback/fade/level, then status.
-        groups=(self.fields[:3],
-                [self.fields[i] for i in (5,6,8,7,9)],
-                [self.fields[i] for i in (4,10,11)],
-                [self.fields[3]])
-        from compact_fields import GroupedFields,CompactFields,dock_controls
-        status_groups=() if self.external_status else ((9,),)
-        flow=GroupedFields(((0,1,2),(3,4,5,6,7,8))+status_groups,
-                           ((0,1,7),(2,3,4),(5,6,8))+status_groups)
-        footer=CompactFields(spacing=8,row_spacing=6)
-        layout.pack_start(flow,False,False,0);self.field_flows.append(flow)
-        for index,(caption,control,_,_,_) in enumerate(entry for group in groups for entry in group):
+        for index in (0,1,2,5,6,8,7,9):
+            caption,control,*_=self.fields[index]
             self.grid.remove(caption);self.grid.remove(control)
-            if control is self.status and self.external_status:continue
-            field=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=2);field.set_halign(Gtk.Align.START)
-            caption.set_halign(Gtk.Align.START);captions.add_widget(caption)
-            if not isinstance(control,Gtk.ScrolledWindow):self.control_heights.add_widget(control)
-            if control is not self.status:field.pack_start(caption,False,False,0)
-            else:control.get_accessible().set_name('Stato operativo')
-            field.pack_start(control,False,False,0)
-            (footer if index in (8,10) else flow).add(field);self.field_boxes.append(field)
-        self.footer=dock_controls(layout,footer)
-        self.grid=layout
-        self.pack_start(layout,True,True,0)
+            field=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=2)
+            field.set_halign(Gtk.Align.START);caption.set_halign(Gtk.Align.START)
+            captions.add_widget(caption);field.pack_start(caption,False,False,0)
+            field.pack_start(control,False,False,0);layout.add(field);self.field_boxes.append(field)
+        caption,transport,*_=self.fields[4];self.grid.remove(caption);self.grid.remove(transport)
+        caption,fade,*_=self.fields[10];self.grid.remove(caption);self.grid.remove(fade)
+        fade_field=Gtk.Box(spacing=4);caption.set_valign(Gtk.Align.CENTER)
+        fade_field.pack_start(caption,False,False,0);fade_field.pack_start(fade,False,False,0)
+        commands=Gtk.Box(spacing=8);commands.set_halign(Gtk.Align.END);commands.set_valign(Gtk.Align.CENTER)
+        commands.pack_start(fade_field,False,False,0);commands.pack_start(transport,False,False,0)
+        self.cycle.set_halign(Gtk.Align.START)
+        self.footer=PanelAside(self.cycle,commands,aside_width=300,min_main_width=32,spacing=8)
+        caption,status,*_=self.fields[3];self.grid.remove(caption);self.grid.remove(status)
+        self.grid=layout;self.pack_start(layout,False,False,0)
+        if not self.external_status:self.pack_start(status,False,False,0)
+        dock_controls(self,self.footer)
 
     def scene_settings(self):
         return dict(self.player.selection,db=self.player.db,quantized=self.player.quantized,stop_fade_seconds=self.player.stop_fade_seconds)
@@ -191,7 +196,6 @@ class DrumsBar(Gtk.Box):
             self.quantize.set_active(settings['quantized'])
             self.player.quantized=settings['quantized']
             self.player.db=float(settings['db']);self.player.stop_fade_seconds=float(settings['stop_fade_seconds'])
-            if self.player.program:self.player.playing_selection=dict(selection)
             self.fade_duration.set_value(settings['stop_fade_seconds'])
             self.volume.set_value(settings['db'])
         finally:self.restoring=False
@@ -452,7 +456,7 @@ class DrumsBar(Gtk.Box):
         self.status.update_transport(clock,activity)
         self.cycle.update(min(1.,max(0.,position/duration)) if duration>0 else 0.,
                           14 if self.drums_paused or self.master_paused else 4,
-                          duration>0)
+                          duration>0,duration)
         if self.sync.error:
             self.status.set_text(self.sync.error)
             self.status.set_tooltip_text(self.sync.error)

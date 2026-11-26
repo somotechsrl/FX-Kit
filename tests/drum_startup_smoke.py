@@ -18,7 +18,6 @@ with tempfile.TemporaryDirectory(prefix='fx-drum-start-') as directory:
         from gi.repository import GLib
         import synthetic_drums
         from synthetic_drums import SyntheticDrums,RATE,STARTUP_LEAD_FRAMES,AUDIO_CLIENT
-        from scene_program import SceneProgram
         from jack_graph import JackGraph
         intro=np.zeros((RATE*2,2),dtype='<f4')
         for beat in range(8):intro[round(beat*RATE/4):round(beat*RATE/4)+round(.04*RATE)]=.5
@@ -58,9 +57,8 @@ with tempfile.TemporaryDirectory(prefix='fx-drum-start-') as directory:
                 assert time.monotonic()<until,(player.error,player.loading)
                 pump(.01)
         selection=player.validate(dict(tempo=240,bars=1,intro=2))
-        for programmed in (False,True):
+        for attempt in range(1):
             chunks.clear();routing.update(seen=None,connected=False)
-            if programmed:player.pending_program=SceneProgram([dict(audio=(pcm,intro),selection=selection,meter=4,repeats=1,db=0)],lead=STARTUP_LEAD_FRAMES)
             completed=[];player.play(selection,lambda error:completed.append(error))
             wait(lambda:bool(completed));assert completed==[''] and routing['connected'],completed
             pump(2.4)
@@ -68,10 +66,10 @@ with tempfile.TemporaryDirectory(prefix='fx-drum-start-') as directory:
             starts=np.flatnonzero(np.diff(active.astype(int),prepend=0)==1)
             ends=np.flatnonzero(np.diff(active.astype(int),append=0)==-1)+1
             energies=[float(np.sum(audio[a:b]**2)) for a,b in zip(starts,ends) if b-a>100]
-            assert len(energies)==8,(programmed,len(energies))
+            assert len(energies)==8,(attempt,len(energies))
             ratio=energies[0]/float(np.median(energies[1:]))
-            assert .95<ratio<1.05,('First click was attenuated',programmed,ratio)
-            print('First click at full level after delayed routing:', 'setlist' if programmed else 'drums',round(ratio,4),flush=True)
+            assert .95<ratio<1.05,('First click was attenuated',attempt,ratio)
+            print('First click at full level after delayed routing:', 'drums',round(ratio,4),flush=True)
             player.stop();pump(.15)
         routing.update(enabled=False,seen=None,connected=False)
         completed=[];player.play(selection,lambda error:completed.append(error))

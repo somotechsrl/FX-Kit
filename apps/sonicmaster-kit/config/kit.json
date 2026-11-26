@@ -15,8 +15,7 @@
   "chocolate_contexts": [
     "drums",
     "mixer",
-    "editor",
-    "setlists"
+    "editor"
   ],
   "chocolate_bindings": {
     "drums": {
@@ -29,11 +28,6 @@
       "patch_previous": "editor:patch-previous",
       "overdub": "editor:effect-next",
       "pause": "editor:toggle"
-    },
-    "setlists": {
-      "record_play": "setlists:start",
-      "overdub": "setlists:pause",
-      "pause": "setlists:stop"
     }
   },
   "effect_control": {

@@ -12,8 +12,7 @@ class ContextLegendTests(unittest.TestCase):
                0:[('A','Play',None),('B','Pausa/Riprendi',None),('C','Stop',None)],
                'drums':[('A','Start',None),('B','Stop',None),('C','Pausa/Riprendi',None)],
                'mixer':[('A','Ingresso successivo','Ingresso precedente'),('B','PLAY On/Off',None),('C','—',None)],
-               'editor':[('A','Patch successiva','Patch precedente'),('B','Effetto successivo',None),('C','On/Off',None)],
-               'setlists':[('A','Play',None),('B','Pausa/Riprendi',None),('C','Stop',None)]}
+               'editor':[('A','Patch successiva','Patch precedente'),('B','Effetto successivo',None),('C','On/Off',None)]}
         for context,expected in cases.items():
             self.selection.selected=context
             self.assertEqual(gesture_labels(self.selection),expected+[('D','Avanti','Indietro')])

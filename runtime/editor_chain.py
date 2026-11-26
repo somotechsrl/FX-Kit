@@ -4,11 +4,11 @@ from pathlib import Path
 from app_resources import APPS, application_id, application_root
 from jack_graph import JackGraph
 from multi_loop import instance
-from tonelib_inputs import tonelib_inputs, load_controls, ardour_active, default_outputs
+from tonelib_inputs import tonelib_inputs, ardour_active, default_outputs,exclusive_ardour_inputs
 
 
-def plan(graph, config, editor, drums_client, controls,enabled=True):
-    inputs=tonelib_inputs(graph,config['ardour_track'],controls)
+def plan(graph, config, editor, drums_client,enabled=True):
+    inputs=tonelib_inputs(graph)
     wanted=set(); owned_inputs=set(editor['inputs']) if enabled else set(); owned_outputs=set(editor['outputs']) if enabled else set()
     # Mono editors receive both channels at their sole input; stereo mappings
     # remain channel-preserving. The mapping is part of the application profile.
@@ -33,7 +33,7 @@ def plan(graph, config, editor, drums_client, controls,enabled=True):
     wanted={(a,b) for a,b in wanted if a in graph and b in graph}
     existing={(a,b) for b in owned_inputs if b in graph for a in graph[b]['connections']}
     existing|={(a,b) for a in owned_outputs if a in graph for b in graph[a]['connections']}
-    return wanted-existing,existing-wanted
+    return wanted-existing,(existing-wanted)|exclusive_ardour_inputs(graph,config,drums_client)
 
 
 def main():
@@ -45,7 +45,7 @@ def main():
             try:
                 if graph is None:graph=JackGraph(info['name']+'_Routes')
                 if not graph.alive:graph.close();graph=None;continue
-                added,removed=plan(graph.read(),config,info['audio_editor'],info['drums_client'],load_controls())
+                added,removed=plan(graph.read(),config,info['audio_editor'],info['drums_client'])
                 for fn,edges in ((graph.lib.jack_disconnect,removed),(graph.lib.jack_connect,added)):
                     for a,b in edges:fn(graph.client,a.encode(),b.encode())
             except (OSError,ValueError) as exc:print('Routing:',exc,flush=True)

@@ -31,23 +31,57 @@ def boundary_ports(ports,internal):
                 if (name,target) in edges or (target,name) in edges)) for name in sorted(names)}
 
 
-def routing_layout(ports,internal=None):
-    internal=internal or {};ports=boundary_ports(ports,internal)
+def routing_layout(ports,internal=None,sources=(),inputs=()):
+    internal=internal or {};captures={name:ports[name] for name in inputs if name in ports}
+    ports=boundary_ports(visible_ports(ports),internal);ports.update(captures)
     nodes={};flows=set()
     def node(name,output):
         client=name.partition(':')[0];group,_=port_group(name)
-        column=1 if client in internal else 0 if output else 2
-        ident=(column,group)
-        label=internal.get(client,group)
-        nodes.setdefault(ident,dict(id=ident,name=group,label=label,column=column))
+        # External duplex clients have separate entry and exit blocks.
+        role='input' if name in captures else 'internal' if client in internal else 'input' if output else 'output'
+        ident=(role,name if name in captures else group)
+        label=name.replace(':',' · ',1) if name in captures else internal.get(client,group)
+        nodes.setdefault(ident,dict(id=ident,name=group,label=label,role=role))
         return ident
     for name,data in sorted(ports.items()):
-        source=node(name,data.get('output',False))
         if data.get('output'):
             for target in data.get('connections',[]):
                 if target in ports and not ports[target].get('output'):
-                    flows.add((source,node(target,False),bool(data.get('audio'))))
-    columns=[[ident for ident in sorted(nodes) if ident[0]==column] for column in range(3)]
+                    flows.add((node(name,True),node(target,False),True))
+    for client in sources:node(client+':',True)
+    for name in captures:node(name,True)
+    connected={ident for source,target,_ in flows for ident in (source,target)}
+    for ident,item in nodes.items():item['connected']=ident in connected
+    # Collapse feedback components before ranking the directed signal graph.
+    # This keeps cycles finite and places every forward stage in its own column.
+    adjacency={ident:set() for ident in nodes}
+    for source,target,_ in flows:adjacency[source].add(target)
+    indices={};low={};stack=[];active=set();components=[]
+    def visit(ident):
+        indices[ident]=low[ident]=len(indices);stack.append(ident);active.add(ident)
+        for target in sorted(adjacency[ident]):
+            if target not in indices:visit(target);low[ident]=min(low[ident],low[target])
+            elif target in active:low[ident]=min(low[ident],indices[target])
+        if low[ident]==indices[ident]:
+            component=[]
+            while True:
+                member=stack.pop();active.remove(member);component.append(member)
+                if member==ident:break
+            components.append(component)
+    for ident in sorted(nodes):
+        if ident not in indices:visit(ident)
+    owners={ident:index for index,component in enumerate(components) for ident in component}
+    parents={index:set() for index in range(len(components))}
+    for source,target,_ in flows:
+        if owners[source]!=owners[target]:parents[owners[target]].add(owners[source])
+    ranks={}
+    def rank(index):
+        if index not in ranks:ranks[index]=max((rank(parent)+1 for parent in parents[index]),default=0)
+        return ranks[index]
+    last=max(1,max((rank(index) for index in parents),default=0))
+    for ident,item in nodes.items():
+        item['column']=last if item['role']=='output' else rank(owners[ident])
+    columns=[[ident for ident in sorted(nodes) if nodes[ident]['column']==column] for column in range(last+1)]
     # Arrange neighbours together to reduce crossings without changing real edges.
     for _ in range(4):
         positions={ident:index for col in columns for index,ident in enumerate(col)}
@@ -56,8 +90,15 @@ def routing_layout(ports,internal=None):
                 peers=[positions[b if a==ident else a] for a,b,_ in flows if a==ident or b==ident]
                 return (sum(peers)/len(peers) if peers else positions[ident],ident)
             col.sort(key=order)
-    width=max(200,int(max((len(n['label'])*6.5+28 for n in nodes.values()),default=200)))
-    height=max(180,54+max(map(len,columns),default=0)*70)
+    width=max(160,min(240,int(max((len(n['label'])*6.5+28 for n in nodes.values()),default=160))))
+    rows=max(map(len,columns),default=0)
+    skipped=[(source,target) for source,target,_ in sorted(flows)
+             if nodes[target]['column']>nodes[source]['column']+1]
+    height=max(180,56+rows*72+len(skipped)*24)
     for column,col in enumerate(columns):
-        for index,ident in enumerate(col):nodes[ident].update(x=18+column*(width+110),y=48+index*70,width=width,height=44)
-    return dict(nodes=list(nodes.values()),edges=sorted(flows),width=3*width+256,height=height,column_width=width)
+        # Centre each stack within the same available vertical space.
+        top=38+(height-56-len(col)*72)/2
+        for index,ident in enumerate(col):nodes[ident].update(x=18+column*(width+74),y=top+index*72,width=width,height=48)
+    return dict(nodes=list(nodes.values()),edges=sorted(flows),width=len(columns)*(width+74)-38,
+                height=height,column_width=width,columns=len(columns),
+                bypasses={edge:height-12-index*12 for index,edge in enumerate(skipped)})

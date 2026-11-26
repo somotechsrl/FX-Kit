@@ -1,23 +1,30 @@
-"""Live port-level routing map, shared by every kit."""
+"""Live audio signal flow, shared by every kit."""
 import json,os,subprocess,sys
 from pathlib import Path
-from gi.repository import Gtk,GLib
-from routing_model import routing_layout,visible_ports,focused_ports,port_group,boundary_ports
+import gi
+gi.require_version('PangoCairo','1.0')
+from gi.repository import Gtk,GLib,Pango,PangoCairo
+from routing_model import routing_layout
 
 
 class RoutingMap(Gtk.DrawingArea):
     def __init__(self):
-        super().__init__();self.internal={};self.layout=routing_layout({});self.connect('draw',self.paint)
-        self.get_accessible().set_name('Mappa dei collegamenti audio e MIDI')
+        super().__init__();self.internal={};self.sources=();self.layout=routing_layout({});self.connect('draw',self.paint)
+        self.get_accessible().set_name('Flussi audio da sinistra a destra')
     def update(self,ports):
-        self.layout=routing_layout(ports,self.internal);self.set_size_request(self.layout['width'],self.layout['height'])
+        from tonelib_inputs import capture_sources
+        self.layout=routing_layout(ports,self.internal,self.sources,inputs=capture_sources(ports));self.set_size_request(self.layout['width'],self.layout['height'])
         description='\n'.join(source[1]+' → '+target[1] for source,target,_ in self.layout['edges']) or 'Nessun collegamento JACK'
+        description+=''.join('\n'+node['label']+': senza collegamenti audio' for node in self.layout['nodes'] if not node['connected'])
         self.get_accessible().set_description(description);self.queue_draw()
     def paint(self,widget,cr):
         model=self.layout;cr.set_source_rgb(.07,.12,.14);cr.paint()
         cr.select_font_face('Sans',0,1);cr.set_font_size(11)
-        for column,text in enumerate(('SORGENTI','INTERNO APP','ESTERNO')):
-            cr.set_source_rgb(.68,.79,.81);cr.move_to(18+column*(model['column_width']+110),24);cr.show_text(text)
+        offset_y=max(0,(self.get_allocated_height()-model['height'])/2)
+        offset_x=max(0,(self.get_allocated_width()-model['width'])/2)
+        cr.translate(offset_x,offset_y)
+        for column,text in ((0,'ENTRATE'),(model['columns']-1,'USCITE')):
+            cr.set_source_rgb(.68,.79,.81);cr.move_to(18+column*(model['column_width']+74),24);cr.show_text(text)
         nodes={node['id']:node for node in model['nodes']}
         def path(points):
             # Orthogonal routes with small rounded elbows.
@@ -33,39 +40,54 @@ class RoutingMap(Gtk.DrawingArea):
                 cr.line_to(*start);cr.curve_to(start[0]+(point[0]-start[0])*.552,start[1]+(point[1]-start[1])*.552,
                                            end[0]+(point[0]-end[0])*.552,end[1]+(point[1]-end[1])*.552,*end)
             cr.line_to(*points[-1]);cr.stroke()
-        buses={}
-        for source,target,audio in model['edges']:buses.setdefault((source,audio),[]).append(target)
-        lanes={column:sorted({source for source,_ in buses if source[0]==column}) for column in range(3)}
-        for (source,audio),targets in buses.items():
-            src=nodes[source];x=src['x']+src['width'];y=src['y']+(30 if source[0]==1 else 22)
-            color=(.2,.83,.72) if audio else (.94,.74,.3)
-            cr.set_source_rgba(*color,.75);cr.set_line_width(1.6);cr.set_dash([] if audio else [5,3])
-            lane=x+18+lanes[source[0]].index(source)*min(9,60/max(1,len(lanes[source[0]])-1))
-            if len(targets)>1:
-                cr.move_to(x,y);cr.line_to(lane,y);cr.stroke()
-            for target in targets:
-                dst=nodes[target];same=source[0]>=target[0]
-                tx=dst['x']+dst['width'] if same else dst['x'];ty=dst['y']+(14 if same else 22)
-                path([(x,y),(lane,y),(lane,ty),(tx,ty)])
-                cr.set_dash([]);sign=1 if same else -1
-                cr.move_to(tx,ty);cr.line_to(tx+sign*7,ty-4);cr.line_to(tx+sign*7,ty+4);cr.close_path();cr.fill()
-                if len(targets)>1:
-                    cr.rectangle(lane-2,ty-2,4,4);cr.fill()
-                cr.set_dash([] if audio else [5,3])
-        cr.set_dash([])
+        incoming={};outgoing={}
+        for source,target,_ in model['edges']:
+            incoming.setdefault(target,[]).append(source)
+            outgoing.setdefault(source,[]).append(target)
+        lanes={column:sorted(source for source in outgoing if nodes[source]['column']==column)
+               for column in range(model['columns'])}
+        cr.set_source_rgba(.2,.83,.72,.8);cr.set_line_width(1.6)
+        for target,sources in incoming.items():
+            dst=nodes[target];tx=dst['x'];ty=dst['y']+dst['height']/2
+            trunk=tx-22;joins=[]
+            for source in sources:
+                src=nodes[source];column=src['column']
+                x=src['x']+src['width'];y=src['y']+src['height']/2
+                lane=x+18+lanes[column].index(source)*min(8,28/max(1,len(lanes[column])-1))
+                if column>=dst['column']:
+                    # Real feedback returns to a separate top inlet.
+                    end=dst['x']+dst['width'];ey=dst['y']+10
+                    path([(x,y),(lane,y),(lane,ey),(end,ey)])
+                    cr.move_to(end,ey);cr.line_to(end+7,ey-4);cr.line_to(end+7,ey+4);cr.close_path();cr.fill()
+                    continue
+                bypass=model['bypasses'].get((source,target))
+                join=bypass if bypass is not None else y if len(sources)>1 or len(outgoing[source])==1 else ty
+                path([(x,y),(lane,y),(lane,join),(trunk,join)])
+                joins.append(join)
+            if joins:
+                # One collector and one arrow for every destination, including stereo.
+                cr.move_to(trunk,min(joins+[ty]));cr.line_to(trunk,max(joins+[ty]));cr.stroke()
+                path([(trunk,ty),(tx,ty)])
+                cr.move_to(tx,ty);cr.line_to(tx-7,ty-4);cr.line_to(tx-7,ty+4);cr.close_path();cr.fill()
         for node in model['nodes']:
             x,y,w,h=(node[key] for key in ('x','y','width','height'))
             cr.set_source_rgb(.12,.2,.23);cr.rectangle(x,y,w,h);cr.fill_preserve()
-            cr.set_source_rgb(.26,.72,.65) if node['column']==1 else cr.set_source_rgb(.36,.55,.59)
-            cr.set_line_width(1.3);cr.stroke()
+            cr.set_source_rgb(.26,.72,.65) if node['role']=='internal' else cr.set_source_rgb(.36,.55,.59)
+            cr.set_dash([] if node['connected'] else [4,3])
+            cr.set_line_width(1.3);cr.stroke();cr.set_dash([])
             cr.select_font_face('Sans',0,1);cr.set_font_size(11);cr.set_source_rgb(.94,.98,1)
-            extent=cr.text_extents(node['label']);cr.move_to(x+(w-extent[4])/2,y+26);cr.show_text(node['label'])
+            label=PangoCairo.create_layout(cr);label.set_text(node['label'],-1)
+            label.set_font_description(Pango.FontDescription('Sans Bold 10'))
+            label.set_width(int((w-16)*Pango.SCALE));label.set_wrap(Pango.WrapMode.WORD_CHAR)
+            label.set_alignment(Pango.Alignment.CENTER)
+            _,text_height=label.get_pixel_size()
+            cr.move_to(x+8,y+(h-text_height)/2);PangoCairo.show_layout(cr,label)
         return False
 
 
 class RoutingsButton(Gtk.ToggleButton):
     def __init__(self,status):
-        super().__init__();self.status=status;self.process=None;self.timer=None;self.buffer=b'';self.closing=False;self.ports={};self.groups=None;self.updating=False
+        super().__init__();self.status=status;self.process=None;self.timer=None;self.buffer=b'';self.closing=False;self.ports={}
         self.set_size_request(108,56);self.set_valign(Gtk.Align.FILL);self.get_style_context().add_class('tuner-button')
         self.get_accessible().set_name('Routings · collegamenti interni ed esterni')
         face=Gtk.Box(spacing=6);face.set_halign(Gtk.Align.CENTER)
@@ -75,22 +97,13 @@ class RoutingsButton(Gtk.ToggleButton):
         self.popup.set_default_size(1100,650)
         self.popup.connect('delete-event',lambda *_:(self.close() or True))
         box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8);box.set_border_width(10);self.popup.add(box)
-        title=Gtk.Label(label='FLUSSI DEL KIT',xalign=0);box.pack_start(title,False,False,0)
-        filters=Gtk.Box(spacing=8);self.kind=Gtk.ComboBoxText()
-        for ident,text in (('audio','Audio'),('midi','MIDI'),('all','Audio + MIDI')):self.kind.append(ident,text)
-        self.kind.set_active_id('audio');self.kind.get_accessible().set_name('Tipo di collegamenti')
-        self.free=Gtk.CheckButton(label='Blocchi inattivi');filters.pack_start(self.kind,False,False,0);filters.pack_start(self.free,False,False,0)
-        box.pack_start(filters,False,False,0)
-        self.kind.connect('changed',lambda *_:self.render());self.free.connect('toggled',lambda *_:self.render())
-        from compact_fields import compact_selector
-        self.focus=compact_selector('Blocco da esplorare',chars=22);self.focus.append('','Tutti i blocchi');self.focus.set_active_id('')
-        self.focus.connect('changed',lambda *_:self.render());box.pack_start(self.focus,False,False,0)
         self.scroll=Gtk.ScrolledWindow();self.scroll.set_policy(Gtk.PolicyType.AUTOMATIC,Gtk.PolicyType.AUTOMATIC)
         self.map=RoutingMap()
         from app_resources import routing_clients
-        self.map.internal=routing_clients();self.scroll.add(self.map);box.pack_start(self.scroll,True,True,0)
-        legend=Gtk.Label(label='● Audio —   ■ MIDI - -   → Direzione del segnale',xalign=0);legend.set_line_wrap(True);legend.set_max_width_chars(36)
-        box.pack_start(legend,False,False,0)
+        self.map.internal=routing_clients()
+        from drums_config import AUDIO_CLIENT
+        self.map.sources=(AUDIO_CLIENT,)
+        self.scroll.add(self.map);box.pack_start(self.scroll,True,True,0)
         self.connect('toggled',self.toggle);self.connect('destroy',lambda *_:self.close());self.popup.connect('hide',lambda *_:self.close())
     def toggle(self,*_):
         if self.closing:return
@@ -104,15 +117,7 @@ class RoutingsButton(Gtk.ToggleButton):
             self.popup.show_all();self.popup.present()
         except OSError as exc:self.status.notify('Routings · '+str(exc));self.close()
     def render(self):
-        if self.updating:return
-        ports=boundary_ports(visible_ports(self.ports,self.kind.get_active_id(),self.free.get_active()),self.map.internal)
-        groups=sorted({port_group(name)[0] for name in ports})
-        if groups!=self.groups:
-            selected=self.focus.get_active_id();self.updating=True;self.focus.remove_all();self.focus.append('','Tutti i blocchi')
-            for name in groups:self.focus.append(name,name)
-            self.focus.set_active_id(selected if selected in groups else '');self.groups=groups;self.updating=False
-        selected=self.focus.get_active_id();self.focus.set_tooltip_text(selected or 'Tutti i blocchi · scegli un blocco per vedere i suoi collegamenti diretti')
-        self.map.update(focused_ports(ports,selected))
+        self.map.update(self.ports)
     def poll(self):
         try:
             while True:

@@ -44,9 +44,6 @@ def main():
  ports=run('jack_lsp',check=False).stdout
  if any(name in ports for name in ('SonicMaster_Looper:common_out_1','TSMA_Looper:common_out_1')):
   raise RuntimeError('Chiudi l’altro kit prima di avviare TlZoom: condividono i controller fisici.')
- # Prepare optional Ardour integration only while the DAW is closed.
- from midimix_setup import prepare
- prepare(Path(os.environ.get('XDG_CONFIG_HOME') or HOME/'.config')/'ardour8')
  # Initial configurations are a recovery copy, never overwrite live presets.
  install_profile(ROOT,HOME)
  fresh_qjackctl(HOME)

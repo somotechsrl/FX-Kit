@@ -155,7 +155,6 @@ class SyntheticDrums:
         self._generation = 0
         self.record_intro=False
         self.realign_on_start=False
-        self.program=None;self.pending_program=None;self.program_eos=False
         self._intro_lead=0
         self._startup_source=None;self._startup_graph=None;self._startup_complete=None;self._startup_pending=False
 
@@ -184,16 +183,12 @@ class SyntheticDrums:
         self.save()
 
     def level_gain(self):
-        scene=(self.program.frozen if self.program.frozen is not None else self.program.locate(self._elapsed_frames())[0]) if self.program else None
-        base=self.program.scenes[scene]['db'] if scene is not None else 0.
-        return 10**((self.db-base)/20)
+        return 10**(self.db/20)
 
     def play(self, selection, completed, record=False, realign=False):
         """Prepare off the GTK thread; invoke completed(error) on its main loop."""
         from gi.repository import GLib
-        prepared_program=self.pending_program;self.pending_program=None
         self.stop()
-        self.program=prepared_program;self.program_eos=False
         self.clock_resuming=False
         self.record_intro=record
         self.realign_on_start=realign
@@ -223,7 +218,7 @@ class SyntheticDrums:
             try:
                 with _RENDER_LOCK:
                     if generation != self._generation:return
-                    result, error = ((self.program.scenes[0]['pcm'],self.program.scenes[0]['intro']) if self.program else render(selected)), ''
+                    result, error = render(selected), ''
             except Exception as exc:result, error = None, str(exc)
             GLib.idle_add(ready, result, error)
         threading.Thread(target=worker, daemon=True).start()
@@ -249,7 +244,7 @@ class SyntheticDrums:
         self.source.set_property('block', True)
         self.source.set_property('max-bytes', 32768)
         self.source.connect('need-data', self._feed)
-        self.volume.set_property('volume', 1. if self.program else 10**(self.db/20))
+        self.volume.set_property('volume', 10**(self.db/20))
         sink.set_property('client-name', AUDIO_CLIENT)
         sink.set_property('connect', 0)
         for element in (self.source, convert, resample, self.volume, sink):self.player.add(element)
@@ -298,14 +293,7 @@ class SyntheticDrums:
 
     def _feed(self, source, length):
         count = 1024
-        program=self.program
-        if program:
-            chunk=program.chunk(self._sent,count)
-            if chunk is None:
-                if not self.program_eos:source.emit('end-of-stream');self.program_eos=True
-                return
-            count=len(chunk)
-        elif self._sent < self._intro_frames:
+        if self._sent < self._intro_frames:
             count = min(count, self._intro_frames-self._sent)
             chunk = self.intro[self._sent:self._sent+count]
         else:
@@ -319,9 +307,6 @@ class SyntheticDrums:
         source.emit('push-buffer', buf)
 
     def _message(self, bus, message):
-        if message.type==Gst.MessageType.EOS and self.program:
-            complete=self.program.on_finished;self.stop()
-            if complete:complete()
         if message.type == Gst.MessageType.ERROR:
             error=str(message.parse_error()[0])
             if self._startup_pending:self._startup_done(error)
@@ -334,17 +319,9 @@ class SyntheticDrums:
 
     def current_selection(self):
         """Use the audible scene's tempo/meter, including batch transitions."""
-        if self.program and self.player is not None:
-            index=self.program.frozen if self.program.frozen is not None else self.program.locate(self._elapsed_frames())[0]
-            return self.program.scenes[index]['selection']
         return self.playing_selection if self.player is not None else self.selection
 
     def intro_progress(self):
-        if self.program and self.player is not None:
-            index,at=self.program.locate(self._elapsed_frames());scene=self.program.scenes[index]
-            if at>=scene['intro_frames']:return None
-            beat=0 if at<scene['lead'] else 1+int((at-scene['lead'])/RATE*scene['selection']['tempo']/60)
-            return beat,scene['selection']['intro']*scene['meter']
         if self.player is None:return None
         frame = self._elapsed_frames()
         if frame >= self._intro_frames:return None
@@ -352,14 +329,12 @@ class SyntheticDrums:
                 self.playing_selection['intro']*self.patterns[self.playing_selection['pattern']]['meter'])
 
     def progress(self):
-        if self.program and self.player is not None:
-            return self.program.position(self._elapsed_frames())[2:]
         if self.player is None or self.pcm is None:return 0., 0.
         frame = max(0,self._elapsed_frames()-self._intro_frames)
         return ((frame+self._start_offset)%len(self.pcm))/RATE, len(self.pcm)/RATE
 
     def seek(self, seconds):
-        if self.program or self.loading or self.player is None or self._stop_fade is not None or not math.isfinite(seconds):return False
+        if self.loading or self.player is None or self._stop_fade is not None or not math.isfinite(seconds):return False
         self._start(min(len(self.pcm)-1,max(0,round(seconds*RATE))), False)
         return True
 
@@ -382,8 +357,6 @@ class SyntheticDrums:
 
     def stop(self):
         self._clear_startup()
-        if self.program:self.program.stopped=True
-        self.program=None
         if self._fade_source is not None:
             from gi.repository import GLib
             GLib.source_remove(self._fade_source)

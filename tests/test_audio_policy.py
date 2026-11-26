@@ -1,99 +1,45 @@
-"""Select Pocket USB or Ardour inputs while keeping the kit return separate."""
-import importlib.util,json,sys,unittest
-import os
-from unittest.mock import patch
+"""JACK metadata and the exclusive FX-Kit return into Ardour."""
+import json,sys,unittest
 from pathlib import Path
-ROOT=Path(__file__).resolve().parents[1]
-sys.path.insert(0,str(ROOT/'runtime'))
-spec=importlib.util.spec_from_file_location('sonic_routing',ROOT/'apps/sonicmaster-kit/bin/routing.py')
-routing=importlib.util.module_from_spec(spec);spec.loader.exec_module(routing)
-from tonelib_inputs import ARDOUR_TRACK, input_routes
+from unittest.mock import patch
+ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT/'runtime'))
+from tonelib_inputs import capture_sources,exclusive_ardour_inputs,tonelib_inputs
+from multi_loop import instance
 
 class AudioPolicy(unittest.TestCase):
-    def test_all_five_apps_return_to_fx_kit(self):
-        for app,client in [('tsmega-kit','TSMA_Looper'),('tonelib-kit','TSMA_Looper'),
-                           ('tlzoom-kit','TLZoom_Looper'),
-                           ('sonicmaster-kit','SonicMaster_Looper')]:
-            with self.subTest(app=app):
-                graph={}
-                for i in (1,2):
-                    graph[f'{client}:common_out_{i}']={'output':True,'connections':[]}
-                    graph[f'ardour:FX-Kit/audio_in {i}']={'output':False,'connections':[]}
-                if app=='sonicmaster-kit':
-                    module=routing
-                    args={}
-                else:
-                    path=ROOT/'apps'/app/('bin/zoom_device.py' if app=='tlzoom-kit' else 'config/Jack/Drivers.d/tsmega-routing.py')
-                    if path.is_symlink():path=ROOT/'runtime'/Path(os.readlink(path)).name
-                    sys.path.insert(0,str(ROOT/'apps'/app/'bin'))
-                    spec=importlib.util.spec_from_file_location(app.replace('-','_'),path)
-                    module=importlib.util.module_from_spec(spec)
-                    with patch.dict(os.environ,{'FX_KIT_APP':app}):spec.loader.exec_module(module)
-                    args={'kit':True}
-                    if app=='tlzoom-kit':args.update(input_source='ardour',controls={'solo':None})
-                added,_=module.plan(graph,**args)
-                self.assertEqual(set(added),{(f'{client}:common_out_{i}',f'ardour:FX-Kit/audio_in {i}') for i in (1,2)})
-                self.assertEqual(input_routes(graph),{})  # Return cannot feed itself.
-                self.assertEqual(json.loads((ROOT/'apps'/app/'config/kit.json').read_text())['ardour_track'],ARDOUR_TRACK)
+    def test_only_capture_sources_are_selectable(self):
+        ports={name:dict(output=out,physical=physical,audio=audio,connections=[]) for name,out,physical,audio in (
+            ('USB:capture_1',True,True,True),('USB:capture_2',True,True,True),
+            ('USB:playback_1',False,True,True),('PipeWire:playback_FL',True,False,True),
+            ('ardour:Track/audio_out 1',True,False,True),('FXKit_Carla:audio-out1',True,False,True),
+            ('MIDI:capture_1',True,True,False),('FXKit_PC_in:out_1',True,False,True))}
+        self.assertEqual(capture_sources(ports),['FXKit_PC_in:out_1','USB:capture_1','USB:capture_2'])
+        with patch('device_settings.load',return_value={'direct_input':['ardour:Track/audio_out 1']}):
+            self.assertEqual(tonelib_inputs(ports),[set(),set()])
 
-    def test_tsmega_usb_feeds_gfx_and_drums_bypass_the_recording_input(self):
-        spec=importlib.util.spec_from_file_location('tsmega_usb',ROOT/'runtime/gfx_routing.py')
-        module=importlib.util.module_from_spec(spec)
-        with patch.dict(os.environ,{'FX_KIT_APP':'tsmega-kit'}):spec.loader.exec_module(module)
-        module.APP='tsmega-kit';module.APPS={'tsmega-kit':{'drums_client':'TSMega_Drums'}}
-        graph={'TSMEGA_in:capture_1':{'output':True,'connections':[]}}
-        for i in (1,2):
-            for name,output in [(f'JUCEJack:in_{i}',False),(f'JUCEJack:out_{i}',True),
-                                (f'TSMA_Looper:common_in_{i}',False),(f'TSMA_Looper:common_out_{i}',True),
-                                (f'TSMega_Drums:out_{i}',True),(f'ardour:FX-Kit/audio_in {i}',False)]:
-                graph[name]={'output':output,'connections':[]}
-        added,_=module.plan(graph,kit=True)
-        for i in (1,2):
-            self.assertIn(('TSMEGA_in:capture_1',f'JUCEJack:in_{i}'),added)
-            self.assertIn((f'JUCEJack:out_{i}',f'TSMA_Looper:common_in_{i}'),added)
-            self.assertIn((f'TSMega_Drums:out_{i}',f'ardour:FX-Kit/audio_in {i}'),added)
-            self.assertNotIn((f'TSMega_Drums:out_{i}',f'TSMA_Looper:common_in_{i}'),added)
+    def test_ardour_accepts_only_loops_and_drums_on_fx_kit_track(self):
+        config=json.loads((ROOT/'apps/tlzoom-kit/config/kit.json').read_text());ports={}
+        loop=instance(config,1)['config']['jack_client']+':common_out_1';drums='TLZoom_Drums:out_1'
+        for source in ('USB:capture_1',loop,drums,'ardour:Bus/audio_out 1'):
+            ports[source]=dict(output=True,audio=True,connections=[])
+        ports['ardour:FX-Kit/audio_in 1']=dict(output=False,connections=['USB:capture_1',loop,drums,'ardour:Bus/audio_out 1'])
+        ports['ardour:Guitar/audio_in 1']=dict(output=False,connections=['USB:capture_1',loop])
+        ports['Other:audio_in 1']=dict(output=False,connections=['USB:capture_1'])
+        expected={('USB:capture_1','ardour:FX-Kit/audio_in 1')}
+        self.assertEqual(exclusive_ardour_inputs(ports,config,'TLZoom_Drums'),expected)
+        config['ardour_return_only']=False
+        self.assertEqual(exclusive_ardour_inputs(ports,config,'TLZoom_Drums'),set())
 
-    def test_ardour_sources_replace_both_usb_directions(self):
-        graph={}
-        def port(name,output=False,connections=()):graph[name]={'output':output,'connections':list(connections)}
-        for number in (1,2):
-            port(f'A100_in:capture_{number}',True)
-            port(f'ardour:Guitar/audio_in {number}',connections=[f'A100_in:capture_{number}'])
-            port(f'PocketMaster_in:capture_{number}',True)
-            port(f'PocketMaster_out:playback_{number}')
-            port(f'SonicMaster_Looper:common_in_{number}',connections=[f'PocketMaster_in:capture_{number}'])
-            port(f'SonicMaster_Looper:common_out_{number}',True,[f'PocketMaster_out:playback_{number}'])
-            port(f'ardour:FX-Kit/audio_in {number}')
-        previous=routing.load_controls
-        try:
-            routing.load_controls=lambda:{'solo':'ardour:Guitar'}
-            added,removed=routing.plan(graph,ardour=True,input_source='ardour')
-        finally:routing.load_controls=previous
-        for number in (1,2):
-            self.assertIn((f'A100_in:capture_{number}',f'SonicMaster_Looper:common_in_{number}'),added)
-            self.assertIn((f'SonicMaster_Looper:common_out_{number}',f'ardour:FX-Kit/audio_in {number}'),added)
-            self.assertIn((f'PocketMaster_in:capture_{number}',f'SonicMaster_Looper:common_in_{number}'),removed)
-            self.assertIn((f'SonicMaster_Looper:common_out_{number}',f'PocketMaster_out:playback_{number}'),removed)
-        self.assertFalse(any('PocketMaster_' in a+b for a,b in added))
-
-    def test_pocket_usb_capture_replaces_ardour_input_and_keeps_ardour_return(self):
-        graph={}
-        for i in (1,2):
-            graph[f'PocketMaster_in:capture_{i}']={'output':True,'connections':[]}
-            graph[f'SonicMaster_Looper:common_in_{i}']={'output':False,'connections':[f'Other:capture_{i}']}
-            graph[f'SonicMaster_Looper:common_out_{i}']={'output':True,'connections':[]}
-            graph[f'ardour:FX-Kit/audio_in {i}']={'output':False,'connections':[]}
-            graph[f'PocketMaster_out:playback_{i}']={'output':False,'connections':[]}
-        for present in (False,True):
-            with self.subTest(usb_connected=present):
-                ports={p:d for p,d in graph.items() if present or not p.startswith('PocketMaster_in:')}
-                added,removed=routing.plan(ports)
-                for i in (1,2):
-                    capture=(f'PocketMaster_in:capture_{i}',f'SonicMaster_Looper:common_in_{i}')
-                    self.assertEqual(capture in added,present)
-                    self.assertIn((f'Other:capture_{i}',f'SonicMaster_Looper:common_in_{i}'),removed)
-                    self.assertIn((f'SonicMaster_Looper:common_out_{i}',f'ardour:FX-Kit/audio_in {i}'),added)
-                self.assertFalse(any('PocketMaster_out:' in target for _,target in added))
+    def test_other_ardour_tracks_keep_usb_connections_with_custom_return_track(self):
+        config=json.loads((ROOT/'apps/tlzoom-kit/config/kit.json').read_text())
+        config['ardour_track']='Kit return'
+        for client in ('ardour','ardour-01','Ardour2'):
+            ports={'USB:capture_1':dict(output=True,audio=True,connections=[])}
+            for track in ('Guitar','Vocals','FX-Kit','Kit return'):
+                for channel in (1,2):
+                    ports[f'{client}:{track}/audio_in {channel}']=dict(output=False,audio=True,connections=['USB:capture_1'])
+            with self.subTest(client=client):
+                self.assertEqual(exclusive_ardour_inputs(ports,config,'TLZoom_Drums'),
+                                 {('USB:capture_1',f'{client}:Kit return/audio_in {channel}') for channel in (1,2)})
 
 if __name__=='__main__':unittest.main()

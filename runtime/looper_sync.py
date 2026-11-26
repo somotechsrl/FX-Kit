@@ -96,27 +96,12 @@ class TickGrid:
         return math.ceil(self.next_tick(frame)/self.bar)*self.bar
 
 
-class ProgramTickGrid:
-    def __init__(self,program):
-        self.program=program;first=program.scenes[0]
-        self.rate=program.rate;self.bar=first['meter']*24
-        self.intro_ticks=first['intro_ticks'];self.intro=first['intro_frames'];self.lead=first['lead']
-    def frame(self,tick):return self.program.frame_at_tick(tick+self.intro_ticks)
-    def next_tick(self,frame):return math.ceil(self.program.tick_at_frame(frame)-self.intro_ticks)
-    def next_bar(self,frame):
-        tick=self.next_tick(frame)
-        while not self.program.bar_at_tick(tick+self.intro_ticks):tick+=1
-        return tick
-    def is_bar(self,tick):return self.program.bar_at_tick(tick+self.intro_ticks)
-    def dispatch(self,tick):self.program.dispatch(tick+self.intro_ticks)
-
-
 class DrumClock:
     def __init__(self, player, meter, target_name, realign=None):
         self.player=player
         self.realign=realign
         self.pipeline=player.player
-        self.grid=ProgramTickGrid(player.program) if getattr(player,'program',None) else TickGrid(player,meter)
+        self.grid=TickGrid(player,meter)
         names=target_name if isinstance(target_name,(list,tuple)) else [target_name]
         clients=(ASOUND_ROOT/'seq/clients').read_text()
         self.targets=[midi_target(clients,name) for name in names]
@@ -140,15 +125,7 @@ class DrumClock:
             _,state,_=self.pipeline.get_state(5*Gst.SECOND)
             if state!=Gst.State.PLAYING:raise RuntimeError('Clock batteria: audio non pronto')
             clock=self.pipeline.get_clock()
-            # Position is the presented audio timeline, including sink latency.
-            before=clock.get_time()
-            ok,position=self.pipeline.query_position(Gst.Format.TIME)
-            after=clock.get_time()
-            if not ok:raise RuntimeError('Clock batteria: posizione audio non disponibile')
-            anchor=(before+after)//2-position
-            # ALSA clock events are consumed by the next JACK process cycle.
-            # Deliver the boundary before the first audio transient reaches it.
-            anchor-=self.lead_ns
+            anchor,position=self.timeline_anchor(clock)
             record_intro=getattr(self.player,'record_intro',False)
             tick=(-self.grid.intro_ticks if record_intro or self.realign
                   else self.grid.next_bar(position*self.grid.rate/Gst.SECOND))
@@ -157,6 +134,8 @@ class DrumClock:
             first=True
             if self.realign and tick==0:self.realign(True)
             while not self.cancel.is_set():
+                if not first and tick%self.grid.bar==0:
+                    anchor,_=self.timeline_anchor(clock)
                 at=anchor+round(self.grid.frame(tick)*Gst.SECOND/self.grid.rate)
                 ident=clock.new_single_shot_id(max(0,at))
                 with self.lock:
@@ -171,14 +150,13 @@ class DrumClock:
                 # MIDI Start at the first groove downbeat resets the clock and
                 # retriggers only the peers armed for playback realignment.
                 if self.realign and tick==-1:self.realign(True)
-                if isinstance(self.grid,ProgramTickGrid):self.grid.dispatch(tick)
                 start=first or self.realign is not None and tick==0
                 for target in self.targets:self.seq.send_clock(target,0xFA if start else 0xF8)
                 if self.realign and tick==1:self.realign(False)
                 first=False
                 # Negative ticks are intro bars; queued playback starts at
                 # tick zero or a later groove boundary, never during count-in.
-                if tick >= 0 and (self.grid.is_bar(tick) if isinstance(self.grid,ProgramTickGrid) else tick % self.grid.bar == 0):
+                if tick >= 0 and tick % self.grid.bar == 0:
                     with self.lock:
                         actions,self.bar_actions=self.bar_actions,[]
                     for action in actions:action()
@@ -190,6 +168,15 @@ class DrumClock:
         finally:
             if self.realign:self.realign(False)
             self.seq.close()
+
+    def timeline_anchor(self,clock):
+        """Follow the presented audio after sink calibration or latency corrections."""
+        from gi.repository import Gst
+        before=clock.get_time()
+        ok,position=self.pipeline.query_position(Gst.Format.TIME)
+        after=clock.get_time()
+        if not ok:raise RuntimeError('Clock batteria: posizione audio non disponibile')
+        return (before+after)//2-position-self.lead_ns,position
 
     def stop(self):
         from gi.repository import Gst
@@ -227,7 +214,7 @@ class LooperSync:
     def update(self, enabled, tempo, meter, player):
         if self.closed or self.preparing or self.master_paused:return
         # Preparing or fading pipelines must not create another MIDI Start.
-        if getattr(player,'loading',False) or getattr(player,'_stop_fade',None) is not None or (getattr(player,'program',None) and player.program.stopped):
+        if getattr(player,'loading',False) or getattr(player,'_stop_fade',None) is not None:
             if self.clock is not None:self.clock.stop();self.clock=None
             self.key=None
             return
@@ -245,8 +232,7 @@ class LooperSync:
             pid=status.get('engine_pid')
         except (OSError,ValueError):pid=None
         pipeline=player.player
-        program=getattr(player,'program',None)
-        key=(enabled,id(program),id(pipeline) if pipeline else None,pid) if program else (enabled,tempo,meter,id(pipeline) if pipeline else None,pid)
+        key=(enabled,tempo,meter,id(pipeline) if pipeline else None,pid)
         if self.clock is not None and self.clock.error:
             self.error=self.clock.error;self.key=None
         if key==self.key or time.monotonic()<self.retry_at:return

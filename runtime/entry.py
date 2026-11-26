@@ -32,19 +32,22 @@ def prepare(app):
         dest.parent.mkdir(parents=True,exist_ok=True)
         if dest.is_symlink():dest.unlink()
         if not dest.exists() or dest.read_bytes()!=src.read_bytes():shutil.copy2(src,dest)
+    for link in (root/'bin').glob('*.py'):
+        if link.is_symlink() and Path(link.readlink()).name in ('setlist_panel.py', 'scene_program.py', 'looper_scenes.py', 'midimix.py', 'midimix_panel.py', 'midimix_setup.py'):link.unlink()
     for name in ('state','log'):(root/name).mkdir(exist_ok=True)
     vendor=root/'vendor'
     if vendor.is_symlink():vendor.unlink()
     if not vendor.exists():vendor.symlink_to(source/'vendor',target_is_directory=True)
     file=root/'config/kit.json';config=json.loads(file.read_text())
     config['ardour_track']=ARDOUR_TRACK
+    config.pop('show_setlists',None)
     # Keep the existing kit ID and recordings when upgrading Triple to Quad.
     defaults=json.loads((source/'config/kit.json').read_text())
-    for key in ('instances','looper_columns','primary_client','instance_prefix','stop_drums','chocolate_contexts','chocolate_bindings','chocolate_hold_bindings','effect_control','placeholder_editor'):
+    for key in ('instances','looper_columns','primary_client','instance_prefix','stop_drums','ardour_return_only','chocolate_contexts','chocolate_bindings','chocolate_hold_bindings','effect_control','placeholder_editor'):
         if key in defaults:config[key]=defaults[key]
     if app=='tsmega-kit':config['audio_source']='tsmega'
     if app in ('tlzoom-kit','sonicmaster-kit'):
-        config['audio_source']='pocket' if app=='sonicmaster-kit' else 'ardour'
+        config['audio_source']='pocket' if app=='sonicmaster-kit' else 'jack'
         portable=root/'config/portable-drivers.conf'
         if portable.exists():portable.write_text(portable.read_text().replace('POCKET_MASTER_ENABLED=1','POCKET_MASTER_ENABLED=0'))
     file.write_text(json.dumps(config,indent=2)+'\n')

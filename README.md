@@ -1,8 +1,8 @@
 # FX-Kit
 
 Un'unica applicazione GTK per una performance con quattro loop indipendenti,
-master, batteria, mixer MIDImix e controller effetti. La tendina Dispositivo
-sceglie **Zoom**, **Pocket Master**, **Guitarix**, **ToneLib GFX** oppure
+master, batteria, ingressi JACK e controller effetti. La tendina Dispositivo
+sceglie **ToneLib Zoom**, **Pocket Master**, **Guitarix**, **ToneLib GFX** oppure
 **Carla**. La scelta viene conservata per l'avvio successivo.
 
 Patch, selezione effetti e On/Off si gestiscono dal pannello comune o da
@@ -59,30 +59,24 @@ Il titolo in alto a sinistra si illumina per indicare il pannello attivo.
 | Batteria | Start | Stop | Pause |
 | Effetti | Patch successiva; lungo precedente | Effetto successivo in rotazione | On/Off |
 | Ingressi | Sorgente successiva; lungo precedente | PLAY On/Off | — |
-| Scalette | Play scaletta | Pause / ripresa | Stop |
 
 Le pressioni lunghe durano 0,8 secondi. Il circolo del master segue il loop
 registrato più lungo; senza loop usa l'avanzamento della batteria.
 In Ingressi, A evidenzia la sorgente candidata senza cambiare l’audio;
-B attiva o disattiva il suo PLAY. La navigazione include gli altri banchi
-e salta la traccia FX-Kit. D conserva il cambio di contesto.
+B attiva o disattiva il suo PLAY. La navigazione include tutti gli ingressi fisici disponibili. D conserva il cambio di contesto.
 
 ## Interfaccia
 
-Batteria e Ingressi condividono la riga superiore. Con Ardour il pannello mostra otto canali in
-due righe da quattro: descrizione evidenziata, MUTE e PLAY, volume e VU orizzontali.
-MUTE silenzia la traccia in Ardour; PLAY ascolta il suo ingresso prima del mute e sceglie
-la sorgente del kit. Il mute automatico del segnale diretto resta separato
-dal comando MUTE e viene ripristinato quando si cambia sorgente o si chiude il kit.
-Il controller effetti ha una catena centrata, linea di segnale e selettori
-compatti: Scalette è sopra il Master nella colonna destra; FX occupa la larghezza rimanente sotto Batteria e Ingressi. Seguono quattro loop con i comandi in una
-sola riga. A larghezze ridotte i componenti condivisi si dispongono su più righe.
-La batteria raggruppa suono, ritmo e Sync, trasporto/Fade/volume, avanzamento.
-Sync e PLAY condividono dimensioni e stile. L'icona è nell'intestazione.
+La riga superiore contiene **Batteria**, **Ingressi** e **Master Loop Control**, con altezze uniformi. Allargando o restringendo la finestra i pannelli si ridispongono mantenendo questo ordine. Batteria mostra Kit, Genere e Groove sulla prima riga; BPM, Battute, Intro, Fill, Sync e Volume sulla seconda. Il circolo di avanzamento è in basso a sinistra, Fade e comandi di trasporto in basso a destra.
+
+Ingressi mostra soltanto pulsanti con i nomi delle sorgenti: verde indica quella attiva. La selezione è esclusiva e si può disattivare. Le sorgenti arrivano direttamente da JACK: solo porte di cattura, senza uscite di Ardour o degli effetti. La traccia «FX-Kit» riceve soltanto il ritorno del kit; le connessioni JACK delle altre tracce di Ardour, inclusi gli ingressi USB, restano gestite dall’utente. Non serve una connessione OSC ad Ardour.
+
+Effetti occupa una riga propria; seguono i quattro loop, affiancati quando entrano oppure disposti automaticamente in due righe da due o in una colonna secondo lo spazio disponibile. Il tempo è nell'intestazione, tra titolo e pulsanti Undo e Cancella, senza barra di avanzamento né scritte di stato ripetute. Il Master affianca il circolo ai comandi di trasporto. La legenda Chocolate resta sotto i quattro loop e segue il contesto selezionato. I comandi Chocolate degli effetti sono in basso a destra nella box Effetti. Pulsanti, campi e selettori condividono le stesse dimensioni compatte.
+
 La barra inferiore ospita Tuner con diapason, icona di attività della batteria, contatore battuta/beat a tutta altezza,
 beat numerati con mezze suddivisioni luminose (1 e 2 e 3 e 4 e) e collegamenti allineati.
-Routings apre una finestra indipendente, larga, ridimensionabile e massimizzabile: Sorgenti → Interno app → Esterno. I canali stereo sono uniti in un flusso logico con diramazioni e linee ortogonali dagli angoli smussati. Sono visibili soltanto i collegamenti che coinvolgono il kit. I filtri separano audio e MIDI; il selettore di blocco isola i flussi di un modulo. Il popup Tuner legge il segnale
-pulito dell’unico ingresso PLAY, prima degli effetti e del MUTE di Ardour, con
+Routings apre una finestra indipendente, ridimensionabile e massimizzabile, con i soli flussi audio da sinistra a destra: entrate, elaborazioni e uscite, batteria compresa. I blocchi di ogni colonna sono centrati verticalmente. I canali stereo sono uniti in un flusso logico con diramazioni e linee ortogonali dagli angoli smussati. Sono visibili tutti gli ingressi fisici, anche inutilizzati, e i collegamenti effettivi del kit. I flussi convergono su una linea comune prima di ogni uscita. La batteria resta visibile anche da ferma, con bordo tratteggiato quando non ha collegamenti audio. Il popup Tuner legge il segnale
+pulito dell’unico ingresso PLAY, prima degli effetti, con
 riferimento A4 a 440 Hz, frequenza e scarto in cent. L’acquisizione termina alla
 chiusura del popup; senza PLAY non entra alcun segnale.
 La finestra segue l'altezza del contenuto e scorre su schermi più piccoli.
@@ -90,56 +84,13 @@ Le informazioni complete si aprono con i pulsanti «i». Gli esiti operativi
 usano la barra di stato generale in fondo alla finestra, sempre visibile e con dimensioni stabili.
 Nella stessa barra trovi gli indicatori FX e Chocolate: premili per i dettagli della connessione.
 
-## Scene e scalette
+## Loop salvati
 
-Nel **Master Loop Control**, la tendina delle scene ha i comandi **Modifica…**,
-**Richiama**, **Salva** ed **Elimina**. **Salva** aggiorna direttamente la scena caricata;
-se manca il nome apre il popup. **Modifica…** apre il popup con tendina, nome,
-**Nuova**, **Duplica** e **Salva scena**. Richiama la scena, modifica la Batteria
-e salva con lo stesso nome per aggiornare soltanto quella scena, mantenendo i
-riferimenti delle scalette. Un nome diverso crea una nuova scena. Il salvataggio permette di
-conservare tutte le sessioni SooperLooper con i WAV, la configurazione batteria
-(BPM, kit, groove, battute, intro, fill, Sync, Fade e volume), la selezione audio,
-e gli effetti controllabili. Il mixer Ardour resta indipendente dalle scene:
-volumi e MUTE non vengono salvati o ripristinati, anche caricando scene precedenti.
-REC, DUB e sfumature
-devono essere conclusi. Per caricare una scena ferma prima il Master.
+Nel **Master Loop Control** scrivi o scegli il nome, poi usa **Carica**, **Salva** o **Elimina**. Salva con lo stesso nome per sovrascrivere quella voce; un nome nuovo crea un nuovo salvataggio. Sono conservati i quattro WAV e le sessioni SooperLooper, batteria, ingresso selezionato ed effetti supportati. Concludi REC, DUB e sfumature prima di salvare; ferma il Master prima di caricare. Il caricamento verifica i WAV e conserva una copia di recupero dello stato precedente. I dati sono in `state/performances`.
 
-Nel pannello **Scalette**, **Modifica…** apre la sequenza: trascina le righe per riordinarle oppure usa
-le frecce, scegli **Intro** e **Ripetizioni** per ogni voce, assegna un nome e
-premi **Salva scaletta**. **Richiama** riapre una scaletta salvata. Nel Master
-puoi richiamare le scene dalla libreria anche senza inserirle in una scaletta.
-**Elimina** richiede conferma: per le scene rimuove anche le voci dalle scalette
-che le usano; eliminare una scaletta conserva scene e tracce. La stessa
-scena può comparire più volte con opzioni diverse. **Duplica scena** crea una
-copia indipendente della configurazione e dei WAV, con un nuovo nome.
+Il clock MIDI segue la posizione audio a ogni battuta. Sync tronca la coda oltre il confine musicale senza modificare i WAV originali. La batteria attende il collegamento audio prima dell’intro.
 
-**Avvia scaletta** carica la voce selezionata e prosegue automaticamente.
-Una ripetizione corrisponde al ciclo completo della scena: comprende il loop
-registrato più lungo e chiude su una frase intera della batteria; l'intro non entra nel conteggio e la pausa non consuma ripetizioni.
-Ogni scena può avere BPM diversi. Prima di Play, imposta **Loop On/Off**:
-On ripete la sequenza dalla prima scena dopo l’ultima senza riavviare l’audio;
-Off termina la riproduzione. Le intro abilitate suonano soltanto al primo giro;
-dal secondo tutte le scene partono direttamente dal groove. L’opzione viene conservata nella scaletta salvata.
-Le registrazioni mantengono la propria velocità originale. Prima della partenza
-si preparano tutte le tracce nei motori e i suoni della batteria. L’intro parte
-soltanto dopo il collegamento di entrambi i canali audio, così il primo click
-arriva intero e al livello previsto. I cambi
-avvengono sul clock audio, senza riavviare la batteria o leggere WAV al cambio.
-Gli effetti vengono richiamati in parallelo al passaggio; eventuali
-tempi propri della pedaliera o del plugin riguardano il segnale suonato dal vivo.
-Il pannello mostra nome della scaletta, scena e ripetizione correnti.
-**C · Stop** sfuma e ferma batteria e tutte le tracce con il Fade della scena corrente,
-senza avanzare o riavviare la sequenza.
-
-Carla conserva l'intero progetto. Zoom, Pocket Master e Guitarix conservano
-preset, On/Off e parametri supportati: i modelli della catena originale devono
-rimanere disponibili nel preset. Per ToneLib GFX si conservano selezione preset
-e On/Off; salva prima le modifiche dei parametri nell'editor nativo. Le scene
-non sovrascrivono i preset delle pedaliere né le impostazioni JACK del kit.
-Tutti i dati sono nella cartella `state/performances` del kit. Il caricamento
-verifica i WAV prima di sostituire i loop e conserva una copia di recupero
-dello stato precedente.
+Carla conserva il progetto completo; le pedaliere richiedono i modelli originali del preset. Per ToneLib GFX salva prima i parametri nell’editor nativo. Scalette e integrazione MIDImix sono state rimosse; i dati precedenti restano sul disco.
 
 ## Installazione e aggiornamenti
 

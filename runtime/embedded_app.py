@@ -24,8 +24,6 @@ def main():
     config=json.loads((root/'config/kit.json').read_text())
     for program in (info['editor_command'][0],'sooperlooper','Xephyr','openbox'):
         if not shutil.which(program):raise RuntimeError('Programma mancante: '+program)
-    from midimix_setup import prepare
-    prepare(Path(os.environ.get('XDG_CONFIG_HOME') or Path.home()/'.config')/'ardour8')
     if subprocess.run(['jack_control','status'],capture_output=True).returncode:
         subprocess.run(['jack_control','ds','dummy','dps','rate',str(config['sample_rate']),'dps','period',str(config['buffer_size']),'start'],check=True)
     rate=subprocess.check_output(['jack_samplerate'],text=True).strip().splitlines()[-1]

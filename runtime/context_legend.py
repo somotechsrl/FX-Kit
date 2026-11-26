@@ -8,7 +8,6 @@ COMMAND_LABELS={
     'master:start':'Play','master:pause':'Pausa/Riprendi','master:stop':'Stop',
     'master:toggle':'Play/Stop',
     'drums:start':'Start','drums:stop':'Stop','drums:pause':'Pausa/Riprendi','drums:toggle':'Play/Stop',
-    'setlists:start':'Play','setlists:pause':'Pausa/Riprendi','setlists:stop':'Stop',
     'mixer:input-next':'Ingresso successivo','mixer:input-previous':'Ingresso precedente',
     'mixer:solo-toggle':'PLAY On/Off',
     'editor:patch-next':'Patch successiva','editor:patch-previous':'Patch precedente',
@@ -30,7 +29,7 @@ def gesture_labels(selection):
 # Import GTK only for the widget; gesture_labels is also useful to headless tools.
 def create_legend(count,config,change_context):
     from gi.repository import Gtk
-    selection=Selection(count,config.get('chocolate_contexts',()),config.get('chocolate_bindings'),config.get('chocolate_hold_bindings'))
+    selection=Selection(count,config.get("chocolate_contexts",()),config.get('chocolate_bindings'),config.get('chocolate_hold_bindings'))
     guide=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=2)
     guide.get_style_context().add_class('looper-guide')
     captions=Gtk.FlowBox();captions.set_selection_mode(Gtk.SelectionMode.NONE)

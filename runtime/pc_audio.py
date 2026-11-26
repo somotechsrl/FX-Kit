@@ -1,6 +1,7 @@
 """Bridge the PC default devices to internal JACK without changing desktop routing."""
 import os,signal,time
 from pathlib import Path
+from app_resources import PC_CAPTURE_CLIENT,PC_PLAYBACK_CLIENT
 import gi
 gi.require_version('Gst','1.0')
 from gi.repository import Gst
@@ -16,8 +17,8 @@ def pipeline_description(direction,driver,rate):
     caps=f'audio/x-raw,rate={rate},channels=2'
     source={'pulse':'pulsesrc','pipewire':'pipewiresrc','alsa':'alsasrc device=default'}[driver]
     sink={'pulse':'pulsesink','pipewire':'pipewiresink','alsa':'alsasink device=default'}[driver]
-    if direction=='input':return f'{source} ! audioconvert ! audioresample ! {caps} ! jackaudiosink connect=none client-name=FXKit_PC_in'
-    return f'jackaudiosrc connect=none client-name=FXKit_PC_out ! {caps} ! queue ! audioconvert ! audioresample ! {sink}'
+    if direction=='input':return f'{source} ! audioconvert ! audioresample ! {caps} ! jackaudiosink connect=none client-name={PC_CAPTURE_CLIENT}'
+    return f'jackaudiosrc connect=none client-name={PC_PLAYBACK_CLIENT} ! {caps} ! queue ! audioconvert ! audioresample ! {sink}'
 
 
 def main():

@@ -7,9 +7,9 @@ from pathlib import Path
 os.environ['GDK_BACKEND']='x11'
 import gi
 gi.require_version('Gtk','3.0');gi.require_version('GdkX11','3.0')
-from gi.repository import Gtk,Gdk,GdkX11,GLib,Pango,GdkPixbuf
+from gi.repository import Gtk,Gdk,GdkX11,GLib,Pango
 from window_layout import load_geometry,save_geometry,fit_geometry,content_window_height
-from midimix_panel import MidimixPanel
+from audio_inputs_panel import InputsPanel
 from native_pane import NativePane,normal_tonelib_window,host_visual
 from looper_panel import LooperBank
 from section_style import ModuleFrame
@@ -72,12 +72,13 @@ class Container(GfxHeader):
   self.log=(ROOT/'log/gui.log').open('a')
   x,y,w,h=monitor_area();width=min(1506,w-80);height=min(920,h-130)
   self.geometry={'x':x+(w-width)//2,'y':y+12,'width':width,'height':height}
-  saved=load_geometry(WINDOW_SETTINGS)
+  self.window_minimum=(390,400) if editor_interface(CONFIG)=='panel' else (848,600)
+  saved=load_geometry(WINDOW_SETTINGS,self.window_minimum)
   if saved is not None:
    display=Gdk.Display.get_default();areas=[]
    for i in range(display.get_n_monitors()):
     rect=display.get_monitor(i).get_workarea();areas.append((rect.x,rect.y,rect.width,rect.height))
-   self.geometry=fit_geometry(saved,areas,(x,y,w,h))
+   self.geometry=fit_geometry(saved,areas,(x,y,w,h),self.window_minimum)
   width=self.geometry['width'];height=self.geometry['height']
   self.window=Gtk.Window(title=INFO['name'])
   self.window.get_style_context().add_class('tsma-shell')
@@ -85,15 +86,9 @@ class Container(GfxHeader):
   self.window.set_wmclass(APP,INFO['name'])
   self.window.set_icon_from_file(str(app_icon()))
   self.fit_width=None;self.fit_pending=False;self.height_limit=h-48
-  self.window.set_default_size(width,600 if editor_interface(CONFIG)=='panel' else height);self.window.set_size_request(848,600)
-  header=Gtk.HeaderBar(title=INFO['name'],show_close_button=True)
-  brand=Gtk.Box(spacing=6)
-  logo=Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(str(app_icon()),30,30,True))
-  logo.get_accessible().set_name('Icona FX-Kit')
-  brand.pack_start(logo,False,False,0)
-  name=Gtk.Label(label=INFO['name']);name.get_style_context().add_class('title')
-  brand.pack_start(name,False,False,0);header.set_custom_title(brand)
-  self.window.set_titlebar(header)
+  self.window.set_default_size(width,self.window_minimum[1] if editor_interface(CONFIG)=='panel' else height);self.window.set_size_request(*self.window_minimum)
+  from window_header import window_header
+  self.window.set_titlebar(window_header(INFO['name'],app_icon()))
   self.tone_window=None;self.editor_window=None
   self.bank_monitor=self.effect_names=None
   if APP in ('tsmega-kit','tonelib-kit'):
@@ -111,7 +106,7 @@ class Container(GfxHeader):
    indicators.add(button)
   self.bank_status=None;self.update_bank()
   style=Gtk.CssProvider()
-  style.load_from_data(b'headerbar {background:#202225;color:#f7f7f7;} headerbar .title, headerbar button {color:#f7f7f7;} window.tsma-shell decoration {border:3px solid #52606d; border-radius:8px;}')
+  style.load_from_data(b'window.tsma-shell decoration {border:3px solid #52606d; border-radius:8px;}')
   Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(),style,Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
   self.window.move(self.geometry['x'],self.geometry['y'])
   self.custom_editor=editor_interface(CONFIG)=='panel'
@@ -143,11 +138,11 @@ class Container(GfxHeader):
   self.scroller=Gtk.ScrolledWindow()
   self.scroller.set_policy(Gtk.PolicyType.AUTOMATIC,Gtk.PolicyType.AUTOMATIC)
   self.scroller.add(self.editor_frame)
-  body=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=6)
+  body=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=4)
   for side in ('top','bottom','start','end'):getattr(body,'set_margin_'+side)(6)
   from drums_bar import DrumsBar
   self.drums_bar=DrumsBar(responsive=True,external_status=True);self.drums_frame=ModuleFrame('Batteria','drums',self.drums_bar)
-  self.drums_frame.set_heading_detail(self.drums_bar.cycle)
+  self.drums_frame.set_heading_detail(self.drums_bar.volume_header)
   if CONFIG.get('effect_control'):
    if self.custom_editor:
     from effect_editor import EffectEditor
@@ -161,19 +156,18 @@ class Container(GfxHeader):
     self.editor_frame.remove(editor_content)
     editor_layout.pack_start(self.effect_panel,False,False,0);editor_layout.pack_start(editor_content,True,True,0)
     self.editor_frame.add(editor_layout);self.editor_frame.content=editor_layout
-  self.midimix_panel=MidimixPanel(responsive=True,status_message=self.drums_bar.status,config=CONFIG,runtime=RUNTIME);self.mixer_frame=ModuleFrame('Ingressi','mixer',self.midimix_panel)
-  from setlist_panel import SetlistPanel
-  self.setlist=SetlistPanel(ROOT,CONFIG,RUNTIME,self.drums_bar,self.midimix_panel,self.effect_panel,switch_context=self.looper_bank.change_context)
-  self.looper_bank.master_panel.pack_start(self.setlist.scene_controls,False,False,0)
+  self.inputs_panel=InputsPanel(responsive=True,status_message=self.drums_bar.status,config=CONFIG,runtime=RUNTIME);self.mixer_frame=ModuleFrame('Ingressi','mixer',self.inputs_panel)
+  from scene_panel import ScenePanel
+  self.scenes=ScenePanel(ROOT,CONFIG,RUNTIME,self.drums_bar,self.effect_panel)
+  self.looper_bank.master_panel.set_header_content(self.scenes)
   from compact_fields import PerformanceHeader
-  self.performance_panels=PerformanceHeader(self.drums_frame,self.mixer_frame,self.setlist.frame,self.looper_bank.master)
+  self.performance_panels=PerformanceHeader(self.drums_frame,self.mixer_frame,self.looper_bank.master)
   body.pack_start(self.performance_panels,False,False,0)
-  from compact_fields import performance_row
   if self.custom_editor:
-   self.scroller.set_propagate_natural_height(True);self.scroller.set_min_content_height(CONFIG['effect_control'].get('panel_height',180));self.scroller.set_max_content_height(220)
-  self.editor_row=performance_row(self.scroller,self.looper_bank.master)
+   self.scroller.set_propagate_natural_height(True);self.scroller.set_min_content_height(0);self.scroller.set_max_content_height(220)
+  self.editor_row=self.scroller
   body.pack_start(self.editor_row,not self.custom_editor,not self.custom_editor,0)
-  self.looper_bank.attach_contexts({'drums':self.drums_frame,'mixer':self.mixer_frame,'editor':self.editor_frame,'setlists':self.setlist.frame})
+  self.looper_bank.attach_contexts({'drums':self.drums_frame,'mixer':self.mixer_frame,'editor':self.editor_frame})
   body.pack_start(self.looper_frame,False,False,0);self.body=body
   self.viewport=None
   if self.custom_editor:
@@ -194,13 +188,12 @@ class Container(GfxHeader):
  def looper_command(self,number,action):
   self.drums_bar.send_engine(f'select:{number}');self.drums_bar.send_engine(action)
   self.looper_bank.render_selection(number)
- def reload_midimix(self):
-  import importlib,midimix_panel,section_style
+ def reload_inputs(self):
+  import importlib,audio_inputs_panel,section_style
   importlib.reload(section_style).apply_section_style()
-  self.midimix_panel.close()
-  self.midimix_panel=importlib.reload(midimix_panel).MidimixPanel(responsive=True,status_message=self.drums_bar.status,config=CONFIG,runtime=RUNTIME)
-  self.setlist.mixer=self.midimix_panel
-  self.mixer_frame.set_content(self.midimix_panel);self.mixer_frame.show_all()
+  self.inputs_panel.close()
+  self.inputs_panel=importlib.reload(audio_inputs_panel).InputsPanel(responsive=True,status_message=self.drums_bar.status,config=CONFIG,runtime=RUNTIME)
+  self.mixer_frame.set_content(self.inputs_panel);self.mixer_frame.show_all()
   return False
  def update_bank(self):
   from hardware import ASOUND_ROOT
@@ -250,7 +243,7 @@ class Container(GfxHeader):
   native=self.window.get_window()
   if native is None or native.get_state() & (Gdk.WindowState.MAXIMIZED|Gdk.WindowState.FULLSCREEN):return False
   width,height=self.window.get_size();self.fit_width=width
-  target=content_window_height(self.window,self.body,viewport=self.viewport,maximum=self.height_limit)
+  target=content_window_height(self.window,self.body,viewport=self.viewport,maximum=self.height_limit,minimum=self.window_minimum[1])
   if abs(height-target)>2:self.window.resize(width,target)
   return False
  def remember_geometry(self,*_):
@@ -281,6 +274,7 @@ class Container(GfxHeader):
   self.drums_bar.update_progress(status.get('loops',[]))
   if self.effect_panel:self.effect_panel.poll(status.get('selected',1))
   self.looper_bank.update(status.get('loops',[]),status.get('selected',1),self.drums_bar.transport_state(status.get('loops',[])))
+  self.schedule_height_fit()
   if self.ready and self.editor_pane is not None:
    if not self.editor_pane.alive():
     self.close();self.window.destroy();return False
@@ -290,9 +284,9 @@ class Container(GfxHeader):
  def close(self,*_):
   if self.closed:return False
   self.remember_geometry()
-  self.setlist.close()
+  self.scenes.close()
   if self.effect_panel:self.effect_panel.close()
-  self.midimix_panel.close()
+  self.inputs_panel.close()
   self.drums_bar.close()
   if self.bank_monitor is not None:self.bank_monitor.close();self.effect_names.close()
   try:save_geometry(WINDOW_SETTINGS,self.geometry)
@@ -318,6 +312,6 @@ if __name__=='__main__':
   container=Container()
   def stop(*_):GLib.idle_add(lambda:(container.close(),container.window.destroy(),False)[-1])
   signal.signal(signal.SIGTERM,stop);signal.signal(signal.SIGINT,stop)
-  signal.signal(signal.SIGUSR1,lambda *_:GLib.idle_add(container.reload_midimix))
+  signal.signal(signal.SIGUSR1,lambda *_:GLib.idle_add(container.reload_inputs))
   try:Gtk.main()
   finally:container.close()

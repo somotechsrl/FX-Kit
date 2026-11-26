@@ -3,7 +3,20 @@ from gi.repository import Gtk, Gdk, Pango
 
 _PROVIDER = None
 CSS = b"""
-        .module-frame {border:1px solid; border-left-width:3px; border-radius:6px; padding:8px;}
+        button {min-height:26px;min-width:0;padding:0 6px;font-size:11px;background:#35434e;color:#edf5f5;border-color:#84959c;}
+        entry {min-height:26px;padding:0 6px;font-size:11px;background:#1b292f;color:#edf5f5;border-color:#52666f;}
+        combobox button {min-height:26px;padding:0 6px;background:#26383f;color:#edf5f5;border-color:#52666f;}
+        spinbutton {min-height:0;padding:0;}
+        spinbutton entry {min-height:26px;padding:0 6px;}
+        .effect-controls button {min-height:26px;padding:0 6px;font-size:11px;}
+        .tsma-meter {font-size:10px;color:#edf5f5;}
+        .tsma-meter trough {min-width:0;min-height:8px;background:#20272b;border:0;border-radius:2px;}
+        .tsma-meter progress {min-height:8px;border:0;border-radius:2px;}
+        .tsma-vu progress {background:linear-gradient(to right,#207943,#43b964);}
+        .tsma-vu.warn progress {background:#c29528;}
+        .tsma-vu.clip progress {background:#d64a43;}
+
+        .module-frame {border:1px solid; border-left-width:3px; border-radius:6px; padding:6px;}
         .module-frame .module-title {font-size:10px; font-weight:bold; padding:0 2px 2px;}
         .module-drums, .global-status .drums-activity {background:#203336; border-color:#6aabaa; color:#e9f1f1;}
         .module-mixer {background:#26313f; border-color:#819bb7; color:#e5ebf3;}
@@ -66,30 +79,30 @@ CSS = b"""
         .sonic-drums button, .sonic-drums combobox button.combo {min-height:26px; padding:0 6px; font-size:11px;}
         .sonic-drums spinbutton {min-height:0; padding:0; font-size:11px;}
         .sonic-drums spinbutton entry {min-height:26px; padding:0 6px; margin:0; border:0; font-size:11px;}
-        .sonic-drums scale {min-height:26px; padding:0 6px;}
-        .sonic-drums scale slider {min-width:14px; min-height:14px; margin:-5px;}
-        .sonic-drums scale trough {min-height:4px;}
+        .sonic-drums scale, .module-drums scale {min-height:26px; padding:0 6px;}
+        .sonic-drums scale slider, .module-drums scale slider {min-width:14px; min-height:14px; margin:-5px;}
+        .sonic-drums scale trough, .module-drums scale trough {min-height:4px;}
         .sonic-drums button {min-width:0;padding:0 6px; background:#2b4144; color:#edf5f5; border-color:#496568;}
         .sonic-drums button:hover {background:#365558;}
         .sonic-drums button:checked {background:#286457; border-color:#79bfae;}
         .sonic-drums entry {min-width:0;min-height:0;padding:0 6px; background:#182b2e; color:#edf5f5; border-color:#496568;}
         .sonic-drums spinbutton {background:#182b2e; color:#edf5f5; border-color:#496568;}
         .sonic-drums menu {background:#2b4144; color:#edf5f5;}
-        .sonic-drums scale trough {background:#14272a; border-color:#496568;}
-        .sonic-drums scale highlight {background:#72b7b3;}
+        .sonic-drums scale trough, .module-drums scale trough {background:#14272a; border-color:#496568;}
+        .sonic-drums scale highlight, .module-drums scale highlight {background:#72b7b3;}
         .sonic-drums flowboxchild {padding:1px;}
         .sonic-drums .sonic-field-label {font-size:10px; color:#c4d9d9;}
         
-        .module-frame button.transport-play {background:#23524b; border-color:#168e81; color:#edf5f5;}
-        .module-frame button.transport-pause {background:#5a4725; border-color:#c79b39; color:#edf5f5;}
-        .module-frame button.transport-stop {background:#60323b; border-color:#cb6468; color:#edf5f5;}
-        .module-frame button.context-switch {background:#35434e; border-color:#84959c; color:#edf5f5;}
-        .module-frame button.transport-play:hover {background:#2a7468;}
-        .module-frame button.transport-pause:hover {background:#88672b;}
-        .module-frame button.transport-stop:hover {background:#98434f;}
-        .module-frame button.context-switch:hover {background:#516674;}
-        .module-frame button.transport-play:disabled, .module-frame button.transport-pause:disabled,
-        .module-frame button.transport-stop:disabled, .module-frame button.context-switch:disabled {opacity:.5;}
+        button.transport-play {background:#23524b; border-color:#168e81; color:#edf5f5;}
+        button.transport-pause {background:#5a4725; border-color:#c79b39; color:#edf5f5;}
+        button.transport-stop {background:#60323b; border-color:#cb6468; color:#edf5f5;}
+        button.context-switch {background:#35434e; border-color:#84959c; color:#edf5f5;}
+        button.transport-play:hover {background:#2a7468;}
+        button.transport-pause:hover {background:#88672b;}
+        button.transport-stop:hover {background:#98434f;}
+        button.context-switch:hover {background:#516674;}
+        button.transport-play:disabled, button.transport-pause:disabled,
+        button.transport-stop:disabled, button.context-switch:disabled {opacity:.5;}
         button.action-save, button.action-load, button.action-add, button.action-edit,
         button.action-copy, button.action-delete, button.action-neutral {min-height:26px;min-width:0;padding:0 6px;font-size:11px;}
         button.action-save, button.action-load, button.action-add {background:#23524b;border-color:#168e81;color:#edf5f5;}
@@ -163,7 +176,7 @@ def context_title(text):
 class ModuleFrame(Gtk.Box):
     """Common border, title, padding and alignment for all four modules."""
     def __init__(self,title,kind,content):
-        super().__init__(orientation=Gtk.Orientation.VERTICAL,spacing=6)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL,spacing=4)
         apply_section_style()
         self.get_style_context().add_class('module-frame')
         self.get_style_context().add_class('module-'+kind)
@@ -172,6 +185,9 @@ class ModuleFrame(Gtk.Box):
         self.heading.pack_start(self.title,False,False,0)
         self.pack_start(self.heading,False,False,0)
         self.content=None;self.set_content(content)
+    def get_heading_row(self):
+        return self.content.header if self.heading.get_no_show_all() and hasattr(self.content,'header') else self.heading
+
     def hide_heading(self):
         self.title.set_no_show_all(True);self.title.hide()
         self.heading.set_no_show_all(True);self.heading.hide()

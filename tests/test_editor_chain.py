@@ -10,9 +10,10 @@ from tonelib_inputs import tonelib_inputs
 
 class EditorChain(unittest.TestCase):
     def setUp(self):
+        prefs=patch('device_settings.load',return_value={'direct_input':['USB:left','USB:right']});self.prefs=prefs.start();self.addCleanup(prefs.stop)
         self.config=json.loads((BASE/'apps/guitarix-kit/config/kit.json').read_text())
         self.info={'editor_clients':['FXKit_Guitarix'],'drums_client':'Guitarix_Drums','audio_editor':{'inputs':['FXKit_Guitarix:in_0'],'input_channels':['FXKit_Guitarix:in_0']*2,'outputs':['FXKit_Guitarix:out_0','FXKit_Guitarix:out_1']}};self.g={}
-        def port(name,output=False,connections=()):self.g[name]={'output':output,'connections':list(connections)}
+        def port(name,output=False,connections=()):self.g[name]={'output':output,'physical':name.startswith('USB:'),'connections':list(connections)}
         port('USB:left',True);port('USB:right',True)
         port('ardour:Guitar/audio_in 1',connections=['USB:left'])
         port('ardour:Guitar/audio_in 2',connections=['USB:right'])
@@ -29,10 +30,10 @@ class EditorChain(unittest.TestCase):
     def test_inactive_processor_never_touches_an_external_editor(self):
         self.g['FXKit_Guitarix:in_0']['connections']=['USB:left']
         self.g['FXKit_Guitarix:out_0']['connections']=['External:input']
-        added,removed=plan(self.g,self.config,self.info['audio_editor'],self.info['drums_client'],{'solo':'ardour:Guitar'},enabled=False)
+        added,removed=plan(self.g,self.config,self.info['audio_editor'],self.info['drums_client'],enabled=False)
         self.assertFalse(any(a.startswith('FXKit_Guitarix:') or b.startswith('FXKit_Guitarix:') for a,b in added|removed))
     def test_selected_source_is_processed_once_drums_bypass_both_recorders(self):
-        added,removed=plan(self.g,self.config,self.info['audio_editor'],self.info['drums_client'],{'solo':'ardour:Guitar'})
+        added,removed=plan(self.g,self.config,self.info['audio_editor'],self.info['drums_client'])
         self.assertIn(('USB:left','FXKit_Guitarix:in_0'),added)
         self.assertIn(('USB:right','FXKit_Guitarix:in_0'),added)
         for i in (1,2):
@@ -45,9 +46,10 @@ class EditorChain(unittest.TestCase):
     def test_deselection_disconnects_input_and_feedback_sources_are_excluded(self):
         self.g['FXKit_Guitarix:in_0']['connections']=['USB:left']
         self.g['ardour:Guitar/audio_in 1']['connections']+=['FXKit_Guitarix:out_0','Guitarix_Looper_2:common_out_1','Guitarix_Drums:out_1']
-        channels=tonelib_inputs(self.g,controls={'solo':'ardour:Guitar'})
+        channels=tonelib_inputs(self.g)
         self.assertEqual(channels,[{'USB:left'},{'USB:right'}])
-        added,removed=plan(self.g,self.config,self.info['audio_editor'],self.info['drums_client'],{'solo':None})
+        self.prefs.return_value={'direct_input':[]}
+        added,removed=plan(self.g,self.config,self.info['audio_editor'],self.info['drums_client'])
         self.assertIn(('USB:left','FXKit_Guitarix:in_0'),removed)
         self.assertFalse(any(target=='FXKit_Guitarix:in_0' for _,target in added))
 

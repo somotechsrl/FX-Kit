@@ -45,7 +45,8 @@ class JackGraph:
         for name in self.strings(self.lib.jack_get_ports(self.client, None, None, 0)):
             port = self.lib.jack_port_by_name(self.client, name.encode())
             if port:
-                result[name] = {'audio':self.lib.jack_port_type(port)==b'32 bit float mono audio','output':bool(self.lib.jack_port_flags(port)&2), 'connections':self.strings(self.lib.jack_port_get_all_connections(self.client, port))}
+                flags=self.lib.jack_port_flags(port)
+                result[name] = {'audio':self.lib.jack_port_type(port)==b'32 bit float mono audio','output':bool(flags&2),'physical':bool(flags&4), 'connections':self.strings(self.lib.jack_port_get_all_connections(self.client, port))}
         return result
 
     def close(self):

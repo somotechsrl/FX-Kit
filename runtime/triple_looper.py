@@ -2,27 +2,27 @@
 import json, os, signal, socket, subprocess, sys, time
 from pathlib import Path
 from app_resources import application_root, app_icon, APPS, application_id
-from drums_config import RUNTIME, STATUS, LOOPER_SOCKET
+from drums_config import RUNTIME, STATUS, LOOPER_SOCKET, AUDIO_CLIENT
 from multi_loop import Selection, instance, LooperPedals, send_command
-from tonelib_inputs import tonelib_inputs, input_routes, load_controls, save_controls
+from tonelib_inputs import tonelib_inputs
 from jack_graph import JackGraph
 
 ROOT=application_root()
 CONFIG=json.loads((ROOT/'config/kit.json').read_text())
 
 
-def route_plan(graph,config,controls):
-    inputs=tonelib_inputs(graph,config['ardour_track'],controls)
+def route_plan(graph,config,drums_client=AUDIO_CLIENT):
+    inputs=tonelib_inputs(graph)
     wanted=set();owned_in=set();owned_out=set()
     clients=[instance(config,i)['config']['jack_client'] for i in range(1,config.get('instances',4)+1)]
     for client in clients:
         for channel in (1,2):
             target=f'{client}:common_in_{channel}';owned_in.add(target)
             for source in inputs[channel-1]:
-                if source.partition(':')[0] not in clients and source.partition(':')[0]!= 'TripleLooper_Drums':wanted.add((source,target))
+                if source.partition(':')[0] not in clients and source.partition(':')[0]!=drums_client:wanted.add((source,target))
             source=f'{client}:common_out_{channel}';owned_out.add(source)
     for name,data in graph.items():
-        if name.startswith('TripleLooper_Drums:') and data['output']:owned_out.add(name)
+        if name.startswith(drums_client+':') and data['output']:owned_out.add(name)
     for source in owned_out:
         channel=2 if source.endswith(('_2','_FR')) else 1
         # Discover Ardour's actual JACK client name (including version suffix).
@@ -73,28 +73,25 @@ class Window:
         self.window.add(with_status_bar(outer,self.drums.status))
         self.drums.player.save()
         self.drums_frame=ModuleFrame('Batteria','drums',self.drums)
-        self.drums_frame.set_heading_detail(self.drums.cycle)
-        from midimix_panel import MidimixPanel
-        self.midimix=MidimixPanel(responsive=True,status_message=self.drums.status,config=CONFIG,runtime=RUNTIME)
-        self.mixer_frame=ModuleFrame('Mixer · MIDImix','mixer',self.midimix)
+        self.drums_frame.set_heading_detail(self.drums.volume_header)
+        from audio_inputs_panel import InputsPanel
+        self.inputs=InputsPanel(responsive=True,status_message=self.drums.status,config=CONFIG,runtime=RUNTIME)
+        self.mixer_frame=ModuleFrame('Ingressi','mixer',self.inputs)
         self.looper_bank=LooperBank(self.count,self.command_for,columns=CONFIG['looper_columns'],include_master=False,config=CONFIG)
         contexts={'drums':self.drums_frame,'mixer':self.mixer_frame}
-        from setlist_panel import SetlistPanel
-        self.setlist=SetlistPanel(ROOT,CONFIG,RUNTIME,self.drums,self.midimix,switch_context=self.looper_bank.change_context)
-        self.looper_bank.master_panel.pack_start(self.setlist.scene_controls,False,False,0)
+        from scene_panel import ScenePanel
+        self.scenes=ScenePanel(ROOT,CONFIG,RUNTIME,self.drums)
+        self.looper_bank.master_panel.set_header_content(self.scenes)
         from compact_fields import PerformanceHeader
-        self.performance_panels=PerformanceHeader(self.drums_frame,self.mixer_frame,self.setlist.frame,self.looper_bank.master)
+        self.performance_panels=PerformanceHeader(self.drums_frame,self.mixer_frame,self.looper_bank.master)
         box.pack_start(self.performance_panels,False,False,0)
         self.placeholder=None
         if CONFIG.get('placeholder_editor'):
             from placeholder_editor import PlaceholderEditor
             self.placeholder=PlaceholderEditor(CONFIG['placeholder_editor'],self.window,ROOT,RUNTIME,self.log,self.drums.status.notify,enabled=workers)
             self.editor_frame=ModuleFrame(CONFIG['placeholder_editor']['title'],'editor',self.placeholder)
-            from compact_fields import performance_row
-            self.editor_row=performance_row(self.editor_frame,self.looper_bank.master)
+            self.editor_row=self.editor_frame
             box.pack_start(self.editor_row,False,False,0);contexts['editor']=self.editor_frame
-        else:box.pack_start(self.looper_bank.master,False,False,0)
-        contexts['setlists']=self.setlist.frame
         self.looper_bank.attach_contexts(contexts)
         box.pack_start(self.looper_bank,False,False,0)
         self.selected=self.looper_bank.selected;self.looper_grid=self.looper_bank.flow
@@ -155,7 +152,7 @@ class Window:
             if self.graph is None:self.graph=JackGraph('TripleLooper_Routing')
             if not self.graph.alive:self.graph.close();self.graph=None;return True
             graph=self.graph.read()
-            connect,disconnect=route_plan(graph,CONFIG,load_controls())
+            connect,disconnect=route_plan(graph,CONFIG)
             for fn,edges in ((self.graph.lib.jack_disconnect,disconnect),(self.graph.lib.jack_connect,connect)):
                 for source,target in edges:fn(self.graph.client,source.encode(),target.encode())
             self.midi()
@@ -167,7 +164,7 @@ class Window:
     def close(self):
         if self.closed:return
         self.closed=True;self.GLib.source_remove(self.timer);self.GLib.source_remove(self.watch)
-        self.setlist.close()
+        self.scenes.close()
         # Save while engines and drum clock still exist, then let Kit shut down.
         for child in self.children:
             if child.poll() is None:child.terminate()
@@ -176,7 +173,7 @@ class Window:
             try:child.wait(timeout=max(.1,deadline-time.monotonic()))
             except subprocess.TimeoutExpired:child.kill();child.wait()
         if self.placeholder:self.placeholder.close()
-        self.drums.close();self.midimix.close()
+        self.drums.close();self.inputs.close()
         self.pedals.close()
         if self.graph:self.graph.close()
         self.control.close();LOOPER_SOCKET.unlink(missing_ok=True);STATUS.unlink(missing_ok=True)

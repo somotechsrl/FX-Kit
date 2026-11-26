@@ -3,7 +3,7 @@ from gi.repository import Gtk, Gdk, Pango
 
 
 def compact_selector(name,chars=18):
-    """A stable, content-sized selector shared by scene and set-list controls."""
+    """A stable, content-sized selector shared by saved loop controls."""
     selector=Gtk.ComboBoxText()
     selector.set_popup_fixed_width(False);selector.set_hexpand(False);selector.set_halign(Gtk.Align.START)
     selector.get_accessible().set_name(name)
@@ -42,6 +42,32 @@ class MeasuredContainer(Gtk.Container):
         for child,x,y,width,height in self.placements(allocation.width)[0]:
             rect=Gdk.Rectangle();rect.x=allocation.x+x;rect.y=allocation.y+y;rect.width=width;rect.height=height
             child.size_allocate(rect)
+
+
+class BalancedGrid(MeasuredContainer):
+    """Equal cards in complete rows, measured before requesting their height."""
+    def __init__(self,columns=4,spacing=6):
+        self.columns=max(1,columns);self.spacing=spacing
+        super().__init__()
+    def get_column_spacing(self):return self.spacing
+    def do_get_preferred_width(self):
+        children=[child for child in self.fields if child.get_visible()]
+        minimum=max((child.get_preferred_width()[0] for child in children),default=0)
+        natural=max((child.get_preferred_width()[1] for child in children),default=0)
+        columns=min(self.columns,len(children))
+        return minimum,max(minimum,columns*natural+self.spacing*max(0,columns-1))
+    def placements(self,width):
+        children=[child for child in self.fields if child.get_visible()]
+        if not children:return [],0
+        card_width=max(child.get_preferred_width()[1] for child in children)
+        columns=next((n for n in range(min(self.columns,len(children)),0,-1)
+                      if len(children)%n==0 and n*card_width+(n-1)*self.spacing<=width),1)
+        cell_width=max(1,(width-(columns-1)*self.spacing)//columns)
+        height=max(child.get_preferred_height_for_width(cell_width)[1] for child in children)
+        items=[(child,(index%columns)*(cell_width+self.spacing),(index//columns)*(height+self.spacing),cell_width,height)
+               for index,child in enumerate(children)]
+        rows=len(children)//columns
+        return items,rows*height+(rows-1)*self.spacing
 
 
 class CompactFields(MeasuredContainer):
@@ -142,10 +168,17 @@ class PanelAside(MeasuredContainer):
 
 class InfoButton(Gtk.Button):
     """Keyboard/touch accessible contextual information, outside the panel layout."""
-    def __init__(self,text,name='Informazioni'):
+    def __init__(self,text=None,name='Informazioni'):
         super().__init__(label='i')
         self.get_accessible().set_name(name)
-        self.connect('clicked',self.show_information,text)
+        self.set_size_request(22,22);self.set_halign(Gtk.Align.CENTER);self.set_valign(Gtk.Align.CENTER)
+        style=Gtk.CssProvider();style.load_from_data(b'button.info-circle {min-width:20px;min-height:20px;padding:0;margin:0;border-radius:50%;font-size:11px;}')
+        self.get_style_context().add_class('info-circle')
+        self.get_style_context().add_provider(style,Gtk.STYLE_PROVIDER_PRIORITY_USER)
+        if text is not None:self.connect('clicked',self.show_information,text)
+    def do_get_preferred_width(self):return 22,22
+    def do_get_preferred_height(self):return 22,22
+    def do_get_preferred_height_for_width(self,width):return 22,22
     def show_information(self,button,text):
         popup=Gtk.Popover.new(button)
         label=Gtk.Label(label=text,xalign=0);label.set_line_wrap(True)
@@ -155,38 +188,37 @@ class InfoButton(Gtk.Button):
 
 
 class PerformanceHeader(MeasuredContainer):
-    """Drums, inputs and set lists; the last column aligns with Master below."""
-    def __init__(self,drums,mixer,setlists,master,drums_min=380,mixer_width=700,side_width=320,spacing=8):
+    """Drums, inputs and Master share each row height and wrap when narrow."""
+    def __init__(self,drums,mixer,master,drums_min=480,mixer_width=200,side_width=320,spacing=8):
         self.drums_min=drums_min;self.mixer_width=mixer_width;self.side_width=side_width;self.spacing=spacing
         super().__init__()
-        for child in (drums,mixer,setlists):self.add(child)
-        self.side_sizes=Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
-        for child in (setlists,master):self.side_sizes.add_widget(child)
+        for child in (drums,mixer,master):self.add(child)
         self.titles=Gtk.SizeGroup(mode=Gtk.SizeGroupMode.VERTICAL)
-        for child in self.fields:self.titles.add_widget(child.title)
+        for child in self.fields:self.titles.add_widget(child.get_heading_row())
+    def visible_panels(self):return [child for child in self.fields if not child.get_no_show_all()]
+    def minimum_widths(self):
+        configured=(self.drums_min,self.mixer_width,self.side_width)
+        return [max(minimum,child.get_preferred_width()[0]) for minimum,child in zip(configured,self.fields) if child in self.visible_panels()]
     def do_get_preferred_width(self):
-        minimum=max(child.get_preferred_width()[0] for child in self.fields)
-        return minimum,max(minimum,self.drums_min+self.mixer_width+self.side_width+2*self.spacing)
+        widths=self.minimum_widths()
+        return max((child.get_preferred_width()[0] for child in self.visible_panels()),default=0),sum(widths)+self.spacing*max(0,len(widths)-1)
     def placements(self,width):
-        width=max(1,width);drums,mixer,setlists=self.fields
-        side=max(self.side_width,setlists.get_preferred_width()[0])
-        middle=max(self.mixer_width,mixer.get_preferred_width()[0])
-        if width>=self.drums_min+middle+side+2*self.spacing:
-            left=width-middle-side-2*self.spacing
-            sizes=(left,middle,side);height=max(child.get_preferred_height_for_width(w)[1] for child,w in zip(self.fields,sizes))
-            items=[];x=0
-            for child,w in zip(self.fields,sizes):items.append((child,x,0,w,height));x+=w+self.spacing
-            return items,height
-        if width>=2*self.drums_min+self.spacing:
-            left=(width-self.spacing)//2;right=width-self.spacing-left
-            height=max(drums.get_preferred_height_for_width(left)[1],mixer.get_preferred_height_for_width(right)[1])
-            last=setlists.get_preferred_height_for_width(width)[1]
-            return [(drums,0,0,left,height),(mixer,left+self.spacing,0,right,height),(setlists,0,height+self.spacing,width,last)],height+self.spacing+last
+        width=max(1,width);minimums=self.minimum_widths();fields=self.visible_panels()
+        if not fields:return [],0
+        for columns in dict.fromkeys((len(fields),2,1)):
+            if columns>len(fields):continue
+            widths=[max(minimums[column::columns]) for column in range(columns)]
+            required=sum(widths)+self.spacing*(columns-1)
+            if required<=width or columns==1:break
+        if columns==1:widths=[width]
+        else:
+            spare=width-required
+            widths=[size+(spare if column==0 else 0) for column,size in enumerate(widths)]
         items=[];y=0
-        for child in self.fields:
-            height=child.get_preferred_height_for_width(width)[1];items.append((child,0,y,width,height));y+=height+self.spacing
+        for start in range(0,len(fields),columns):
+            row=fields[start:start+columns]
+            height=max(child.get_preferred_height_for_width(w)[1] for child,w in zip(row,widths))
+            x=0
+            for child,w in zip(row,widths):items.append((child,x,y,w,height));x+=w+self.spacing
+            y+=height+self.spacing
         return items,y-self.spacing
-
-
-def performance_row(editor,master):
-    return PanelAside(editor,master,aside_width=320,min_main_width=380,spacing=8)

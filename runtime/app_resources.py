@@ -4,6 +4,8 @@ import os
 import sys
 from pathlib import Path
 
+PC_CAPTURE_CLIENT='FXKit_PC_in'
+PC_PLAYBACK_CLIENT='FXKit_PC_out'
 BASE=Path(__file__).resolve().parents[1]
 APPS=json.loads((BASE/'apps.json').read_text())
 

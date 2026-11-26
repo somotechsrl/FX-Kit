@@ -3,7 +3,7 @@ import json, os, re, signal, subprocess, sys, time
 from pathlib import Path
 from hardware import ASOUND_ROOT
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'config/Jack/Drivers.d'))
-from tonelib_inputs import ARDOUR_TRACK, graph, ardour_active, ARDOUR_NAME, tonelib_inputs, load_controls, default_outputs
+from tonelib_inputs import ARDOUR_TRACK, graph, ardour_active, ARDOUR_NAME, tonelib_inputs, default_outputs,exclusive_ardour_inputs
 from alsa_midi import devices
 ROOT=Path(__file__).resolve().parents[1]
 CONFIG=json.loads((ROOT/'config/kit.json').read_text())
@@ -43,7 +43,7 @@ def daw_client(g,track):
 
 
 def audio_ready(g,capture=None,playback=None,track=ARDOUR_TRACK,input_source='zoom',controls=None):
-    if input_source=='ardour':return all(tonelib_inputs(g,track,controls))
+    if input_source in ('jack','ardour'):return all(tonelib_inputs(g))
     capture,playback=audio_ports(capture,playback)
     return all(p in g for p in capture) and (all(p in g for p in playback) or daw_client(g,track) is not None)
 
@@ -53,7 +53,7 @@ def plan(g,kit=True,track=ARDOUR_TRACK,ardour=False,capture=None,playback=None,i
     wanted=[];owned=set()
     external_playback=bool(playback)
     capture,playback=audio_ports(capture,playback)
-    inputs=tonelib_inputs(g,track,controls) if input_source=='ardour' else [{p} for p in capture]
+    inputs=tonelib_inputs(g) if input_source in ('jack','ardour') else [{p} for p in capture]
     def edge(source,dest,exclusive=False):
         if dest not in g:return
         if exclusive:owned.add(dest)
@@ -130,7 +130,7 @@ def main():
             if card and not children and time.monotonic()>=retry:
                 children.append(subprocess.Popen(['zita-a2j','-d',card['device'],'-r',str(card['rate']),'-p','256','-n','3','-c',str(card['channels']),'-j','FXKit_Device_in'],stdout=log,stderr=subprocess.STDOUT))
                 retry=time.monotonic()+3
-            audio=False;input_source='ardour';capture=None;selected_name='Mixer · PLAY'
+            audio=False;input_source='jack';capture=None;selected_name='Ingresso JACK'
             try:
                 ports=graph()
                 if not ardour_active(ports) and not capture:selected_name='Ingresso diretto'
@@ -143,20 +143,20 @@ def main():
                             session=json.loads((ROOT/'state/native'/(device+'.json')).read_text())
                             owned=time.time()-session.get('updated',0)<3 and Path('/proc/'+str(session['pid'])).exists()
                         except (OSError,ValueError,KeyError):owned=False
-                    add,remove=processor_plan(ports,CONFIG,profile['audio_editor'],'TLZoom_Drums',load_controls(),enabled=owned)
-                    audio=owned and bool(any(tonelib_inputs(ports,CONFIG['ardour_track']))) and all(p in ports for p in profile['audio_editor']['inputs']+profile['audio_editor']['outputs'])
-                    selected_name=profile['label']+(' · Mixer PLAY' if ardour_active(ports) else ' · Ingresso diretto')
+                    add,remove=processor_plan(ports,CONFIG,profile['audio_editor'],'TLZoom_Drums',enabled=owned)
+                    audio=owned and bool(any(tonelib_inputs(ports))) and all(p in ports for p in profile['audio_editor']['inputs']+profile['audio_editor']['outputs'])
+                    selected_name=profile['label']+(' · Ingresso JACK')
                 else:
                     add,remove=plan(ports,playback=default_outputs(ports) or None,kit=(RUNTIME/'tlzoom-kit.active').exists(),track=CONFIG['ardour_track'],capture=capture,input_source=input_source)
+                remove=set(remove)|exclusive_ardour_inputs(ports,CONFIG,'TLZoom_Drums')
                 for command,edges in (('jack_disconnect',remove),('jack_connect',add)):
                     for source,dest in edges:subprocess.run([command,source,dest],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=2)
                 if audio:message='Ingresso audio: '+selected_name
-                else:message='Seleziona una sorgente con PLAY in Ingressi.' if ardour_active(ports) else 'Seleziona un ingresso audio.'
+                else:message='Seleziona un ingresso audio.'
             except (OSError,ValueError,subprocess.TimeoutExpired) as exc:message=str(exc)
             midi=devices(names=tuple(profile.get('midi_names',[]))) if profile.get('midi_names') else []
-            try:selected=load_controls()['solo']
-            except (OSError,ValueError):selected=None
-            data={'audio_source':'usb' if capture and choice=='auto' else 'jack' if capture else 'ardour',
+            selected=device_settings.load().get('direct_input',[])
+            data={'audio_source':'usb' if capture and choice=='auto' else 'jack',
                   'audio_choice':choice,'audio_label':selected_name,
                   'usb_audio_enabled':bool(capture and choice=='auto'),'selected_input':selected,
                   'present':bool(midi),'midi_ports':midi,'chocolate_ports':devices(names=('SINCO',)),

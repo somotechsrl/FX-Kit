@@ -38,9 +38,6 @@ def main():
  if missing:raise RuntimeError('Esegui prima install-tsmega. Programmi mancanti: '+', '.join(missing))
  if 'SonicMaster_Looper:common_out_1' in run('jack_lsp',check=False).stdout:
   raise RuntimeError('Chiudi SonicMaster prima di avviare TSMega: condividono Chocolate e la traccia FX-Kit.')
- # Prepare optional Ardour integration only while the DAW is closed.
- from midimix_setup import prepare
- prepare(Path(os.environ.get('XDG_CONFIG_HOME') or HOME/'.config')/'ardour8')
  # Initial configurations are a recovery copy, never overwrite live presets.
  install_profile(ROOT,HOME)
  fresh_qjackctl(HOME)

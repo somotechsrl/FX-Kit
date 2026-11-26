@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory(prefix='quad-sync-') as directory:
     os.environ.update(FX_KIT_APP=APP,FX_KIT_ROOT=str(root),XDG_RUNTIME_DIR=str(root/'run'),XDG_CONFIG_HOME=str(root/'settings'),JACK_DEFAULT_SERVER=f'quad-sync-{os.getpid()}',PATH=str(root/'bin')+':'+os.environ['PATH'],PYTHONPATH=str(ROOT/'runtime'))
     log=(root/'jack.log').open('w')
     jack=subprocess.Popen(['jackd','--no-realtime','-n',os.environ['JACK_DEFAULT_SERVER'],'-d','dummy','-r','48000','-p','256'],stdout=log,stderr=log)
-    window=None;route_probe=None
+    window=None;route_probe=None;output_probe=None
     udp=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);udp.bind(('127.0.0.1',0));udp.settimeout(.3)
     from osc import encode,decode
     url=f'osc.udp://127.0.0.1:{udp.getsockname()[1]}/'
@@ -88,6 +88,19 @@ with tempfile.TemporaryDirectory(prefix='quad-sync-') as directory:
                     if result:return result
                 except socket.timeout:pass
             raise AssertionError(('timeout',window.drums.status.get_text(),[p.info.get_text() for p in window.compact_panels]))
+        import ctypes as C
+        from jack_graph import JackGraph
+        output_probe=JackGraph('ardour')
+        output_lib=output_probe.lib
+        output_lib.jack_port_register.argtypes=[C.c_void_p,C.c_char_p,C.c_char_p,C.c_ulong,C.c_ulong];output_lib.jack_port_register.restype=C.c_void_p
+        output_callback=C.CFUNCTYPE(C.c_int,C.c_uint,C.c_void_p)
+        output_probe.callback=output_callback(lambda frames,arg:0)
+        output_lib.jack_set_process_callback.argtypes=[C.c_void_p,output_callback,C.c_void_p]
+        output_lib.jack_activate.argtypes=[C.c_void_p]
+        for channel in (1,2):
+            assert output_lib.jack_port_register(output_probe.client,f'{config["ardour_track"]}/audio_in {channel}'.encode(),b'32 bit float mono audio',1,0)
+        assert output_lib.jack_set_process_callback(output_probe.client,output_probe.callback,None)==0
+        assert output_lib.jack_activate(output_probe.client)==0
         wait(lambda:window.ready)
         if DUAL:
             import ctypes as C
@@ -165,7 +178,7 @@ with tempfile.TemporaryDirectory(prefix='quad-sync-') as directory:
             record(2)
             assert 1.9<value(1,'loop_len')<2.1
             assert .9<value(2,'loop_len')<1.1
-            errors={1:[],2:[]};end=time.monotonic()+12
+            errors={1:[],2:[]};end=time.monotonic()+float(os.environ.get('FX_KIT_SYNC_SOAK_SECONDS','12'))
             while time.monotonic()<end:
                 pump(.035)
                 for peer in errors:
@@ -214,6 +227,7 @@ with tempfile.TemporaryDirectory(prefix='quad-sync-') as directory:
             wait(lambda:all(value(i,'state')==4 for i in peers))
             assert value(2,'state')==0
             assert value(1,'loop_pos')<.15 and value(paused_peer,'loop_pos')<.15
+            assert all(value(i,'quantize')==1 and value(i,'playback_sync')==1 for i in peers),'Master start left playback free-running'
             pump(.3)
             window.command_for(0,'overdub')
             wait(lambda:drums.master_paused and all(value(i,'state')==14 for i in peers))
@@ -293,4 +307,5 @@ with tempfile.TemporaryDirectory(prefix='quad-sync-') as directory:
     finally:
         if window:window.window.destroy()
         if route_probe:route_probe.close()
+        if output_probe:output_probe.close()
         jack.terminate();jack.wait(timeout=5);udp.close();log.close()

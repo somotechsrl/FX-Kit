@@ -18,7 +18,7 @@ def pump():
 try:
  for width in (1500,848,390):
   window.resize(width,1);pump();baseline=None
-  for context in (1,0,'drums','mixer','editor','setlists'):
+  for context in (1,0,'drums','mixer','editor'):
    guide.render_context(context);pump()
    geometry=(guide.get_allocated_width(),guide.get_allocated_height())
    if baseline is None:baseline=geometry

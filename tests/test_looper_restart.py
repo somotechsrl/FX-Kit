@@ -61,17 +61,16 @@ class RestartRequests(unittest.TestCase):
  def test_subscriptions_use_fresh_callback_and_ignore_previous_scene_updates(self):
   from types import SimpleNamespace
   sent=[];self.kit.raw_send=lambda *args:sent.append(args)
-  self.kit.scenes=SimpleNamespace(active=1,receive=lambda *_:False)
   self.kit.subscribe_loop();previous=self.kit.update_path
-  self.kit.scenes.active=2;self.kit.subscribe_loop()
+  self.kit.subscribe_loop()
   self.assertNotEqual(self.kit.update_path,previous)
-  self.assertIn(('/sl/1/unregister_auto_update','state',self.kit.url,previous),sent)
+  self.assertIn(('/sl/0/unregister_auto_update','state',self.kit.url,previous),sent)
   self.kit.udp=SimpleNamespace(recv=lambda _:b'ignored');self.kit.track_dub=lambda:None
   self.kit.state=4
-  with patch.dict(self.kit.receive.__func__.__globals__,decode=lambda _: (previous,[2,'state',14])):
+  with patch.dict(self.kit.receive.__func__.__globals__,decode=lambda _: (previous,[0,'state',14])):
    self.kit.receive()
   self.assertEqual(self.kit.state,4)
-  with patch.dict(self.kit.receive.__func__.__globals__,decode=lambda _: (self.kit.update_path,[2,'state',14])):
+  with patch.dict(self.kit.receive.__func__.__globals__,decode=lambda _: (self.kit.update_path,[0,'state',14])):
    self.kit.receive()
   self.assertEqual(self.kit.state,14)
 

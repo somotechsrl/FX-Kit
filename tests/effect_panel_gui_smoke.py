@@ -52,7 +52,7 @@ with tempfile.TemporaryDirectory() as directory,patch('effect_panel.BACKENDS',{'
    for action in panel.buttons:
     panel.buttons[action].clicked();pump()
    assert panel.backend.actions[-4:]==['patch-next','patch-previous','effect-next','toggle'],panel.backend.actions
-   panel.info.clicked();pump()
+   assert not hasattr(panel,'info')
    print('Effect controls:',width,'OK',flush=True)
  finally:
   panel.close();sender.close();window.destroy()

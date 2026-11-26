@@ -6,7 +6,7 @@
   "loop_seconds": 300,
   "channels": 2,
   "ardour_track": "FX-Kit",
-  "audio_source": "ardour",
+  "audio_source": "jack",
   "instances": 4,
   "primary_client": true,
   "instance_prefix": "tlzoom-kit",
@@ -15,8 +15,7 @@
   "chocolate_contexts": [
     "drums",
     "mixer",
-    "editor",
-    "setlists"
+    "editor"
   ],
   "chocolate_bindings": {
     "mixer": {
@@ -34,11 +33,6 @@
       "patch_previous": "editor:patch-previous",
       "overdub": "editor:effect-next",
       "pause": "editor:toggle"
-    },
-    "setlists": {
-      "record_play": "setlists:start",
-      "overdub": "setlists:pause",
-      "pause": "setlists:stop"
     }
   },
   "chocolate_hold_bindings": {
@@ -71,10 +65,10 @@
         "max_effect_slots": 9,
         "timeout_seconds": 0.8,
         "interface": "panel",
-        "title": "Zoom · Effetti",
+        "title": "Zoom \u00b7 Effetti",
         "page_size": 12,
         "panel_height": 180,
-        "label": "Zoom",
+        "label": "ToneLib Zoom",
         "audio_mode": "manual",
         "native_editor": {
           "title": "ToneLib Zoom",
@@ -94,7 +88,7 @@
         "max_effect_slots": 9,
         "timeout_seconds": 0.8,
         "interface": "panel",
-        "title": "Zoom · Effetti",
+        "title": "Zoom \u00b7 Effetti",
         "page_size": 12,
         "panel_height": 180,
         "label": "Pocket Master",
@@ -187,7 +181,7 @@
         "audio_mode": "processor",
         "native_engine": true,
         "parameter_mode": "native",
-        "empty_text": "Carla · Apri editor per aggiungere plugin",
+        "empty_text": "Carla \u00b7 Apri editor per aggiungere plugin",
         "native_editor": {
           "title": "Carla",
           "process": "fx-kit-carla",
@@ -218,5 +212,6 @@
       }
     },
     "default_device": "zoom"
-  }
+  },
+  "ardour_return_only": true
 }

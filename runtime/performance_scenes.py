@@ -1,4 +1,4 @@
-"""Portable, immutable performance scenes and an ordered set list (ordinary files)."""
+"""Named loop snapshots with atomic replacement and validated audio dependencies."""
 import json
 from pathlib import Path
 import shutil
@@ -40,79 +40,42 @@ class SceneStore:
     def entries(self):
         if not self.index.exists():return []
         data=json.loads(self.index.read_text())
-        if data.get('version')!=1 or not isinstance(data.get('entries'),list):raise ValueError('Scaletta non valida')
+        if data.get('version')!=1 or not isinstance(data.get('entries'),list):raise ValueError('Archivio loop non valido')
         for row in data['entries']:
             self.folder(row['scene'])
-            if not isinstance(row.get('name'),str) or type(row.get('intro')) is not bool or type(row.get('repeats')) is not int or not 1<=row['repeats']<=999:raise ValueError('Voce della scaletta non valida')
+            if not isinstance(row.get('name'),str):raise ValueError('Voce dell’archivio loop non valida')
         return data['entries']
     def folder(self,ident):
         if not isinstance(ident,str) or len(ident)!=32 or any(c not in '0123456789abcdef' for c in ident):raise ValueError('Identificativo scena non valido')
         return self.root/ident
     def save_entries(self,entries):write_json(self.index,dict(version=1,entries=entries))
-    def lists(self):
-        directory=self.root/'setlists'
-        if not directory.exists():return []
-        return sorted([(p.stem,json.loads(p.read_text())['name']) for p in directory.glob('*.json')],key=lambda row:row[1].casefold())
-    def load_list(self,ident):
-        self.folder(ident)  # same opaque identifier validation
-        data=json.loads((self.root/'setlists'/f'{ident}.json').read_text())
-        if data.get('version')!=1:raise ValueError('Scaletta incompatibile')
-        if type(data.get('loop',False)) is not bool:raise ValueError('Loop scaletta non valido')
-        data.setdefault('loop',False)
-        for row in data['entries']:
-            self.folder(row['scene'])
-            if type(row.get('repeats')) is not int or not 1<=row['repeats']<=999 or type(row.get('intro')) is not bool:raise ValueError('Voce non valida')
-        return data
-    def save_list(self,name,entries,loop=False):
-        name=name.strip()
-        if not name:raise ValueError('Inserisci il nome della scaletta')
-        if not entries:raise ValueError('Aggiungi almeno una scena')
-        ident=next((key for key,title in self.lists() if title==name),uuid.uuid4().hex)
-        write_json(self.root/'setlists'/f'{ident}.json',dict(version=1,name=name,entries=entries,loop=bool(loop)))
-        return ident
-    def set_list_loop(self,ident,enabled):
-        data=self.load_list(ident);data['loop']=bool(enabled)
-        write_json(self.root/'setlists'/f'{ident}.json',data)
 
-    def scene_references(self,ident):
-        self.folder(ident)
-        return [(key,title) for key,title in self.lists() if any(row['scene']==ident for row in self.load_list(key)['entries'])]
-    def delete_list(self,ident):
-        self.load_list(ident)
-        (self.root/'setlists'/f'{ident}.json').unlink()
-        last=self.root/'last-setlist.json'
-        if last.exists() and json.loads(last.read_text()).get('id')==ident:last.unlink()
-    def delete_scene(self,ident,remove_references=False):
+    def delete_scene(self,ident):
         folder=self.folder(ident);entries=self.entries()
-        if not any(row['scene']==ident for row in entries):raise ValueError('Scena non trovata')
-        references=self.scene_references(ident)
-        if references and not remove_references:raise ValueError('Scena utilizzata da altre scalette')
-        originals={self.index:json.loads(self.index.read_text())}
-        for key,_ in references:
-            path=self.root/'setlists'/f'{key}.json';originals[path]=json.loads(path.read_text())
-        trash=self.root/'.trash'/uuid.uuid4().hex;trash.parent.mkdir(exist_ok=True)
-        folder.rename(trash)
-        try:
-            self.save_entries([row for row in entries if row['scene']!=ident])
-            for path,data in originals.items():
-                if path==self.index:continue
-                write_json(path,dict(data,entries=[row for row in data['entries'] if row['scene']!=ident]))
-        except Exception:
-            trash.rename(folder)
-            for path,data in originals.items():write_json(path,data)
-            raise
-        cleanup_error=''
+        if not any(row['scene']==ident for row in entries):raise ValueError('Loop non trovato')
+        trash=self.root/'.trash'/uuid.uuid4().hex;trash.parent.mkdir(exist_ok=True);folder.rename(trash)
+        try:self.save_entries([row for row in entries if row['scene']!=ident])
+        except Exception:trash.rename(folder);raise
+        error=''
         try:shutil.rmtree(trash)
-        except OSError as exc:cleanup_error=str(exc)
-        return dict(references=len(references),cleanup_error=cleanup_error)
+        except OSError as exc:error=str(exc)
+        return dict(cleanup_error=error)
+
+    def find_name(self,name):
+        name=name.strip()
+        matches=[row for row in self.entries() if row['name'].strip()==name]
+        if len(matches)>1:raise ValueError('Più scene hanno questo nome: ripulisci le voci duplicate')
+        return matches[0] if matches else None
 
     def create(self,name,capture):
         name=name.strip()
         if not name:raise ValueError('Inserisci il nome della scena')
+        existing=self.find_name(name)
+        if existing:return self.update(existing['scene'],capture)
         ident=uuid.uuid4().hex;folder=self.folder(ident);folder.mkdir()
         try:
             capture(folder)
-            entries=self.entries();entries.append(dict(scene=ident,name=name,intro=True,repeats=1))
+            entries=self.entries();entries.append(dict(scene=ident,name=name))
             self.save_entries(entries)
         except Exception:
             shutil.rmtree(folder);raise
@@ -149,13 +112,6 @@ class SceneStore:
         shutil.rmtree(backup,ignore_errors=True)
         return ident
 
-    def duplicate(self,ident,name):
-        source=self.folder(ident)
-        def capture(target):
-            shutil.copytree(source,target,dirs_exist_ok=True)
-            self.relocate_audio(target,source,target)
-            for session in target.glob('loop-*.slsess'):session_audio(session)
-        return self.create(name,capture)
 
     def validate(self,ident,count):
         folder=self.folder(ident);data=json.loads((folder/'scene.json').read_text())
@@ -187,9 +143,6 @@ class EngineScenes:
                     if address=='/scene-ready':ready=True
                 except socket.timeout:pass
                 if not ready:continue
-                if action=='scene-prepare':
-                    if not args or not isinstance(args[0],(int,float)):raise RuntimeError('Durata della scena non confermata dal motore')
-                    return float(args[0])
                 if action=='scene-load':return
                 try:
                     _,audio=session_audio(path)
@@ -198,16 +151,6 @@ class EngineScenes:
                 if current!=signature:signature=current;stable=time.monotonic()
                 elif stable is not None and time.monotonic()-stable>=.3:return
             raise TimeoutError('SooperLooper: operazione scena non confermata')
-    def prepare(self,folder,slot):
-        self.states(stopped=True)
-        return [self.operation(n,'scene-prepare',folder/f'loop-{n}.slsess',slot=slot) for n in range(1,self.config['instances']+1)]
-    def activate(self,slot,tempo,meter):
-        self.broadcast(dict(action='scene-activate',slot=slot,tempo=tempo,meter=meter))
-    def silence(self):self.broadcast(dict(action='scene-silence'))
-    def broadcast(self,data):
-        with socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM) as command:
-            payload=json.dumps(data).encode()
-            for n in range(1,self.config['instances']+1):command.sendto(payload,str(self.runtime/instance(self.config,n)['socket']))
     def save(self,folder):
         self.states()
         for n in range(1,self.config['instances']+1):self.operation(n,'scene-save',folder/f'loop-{n}.slsess')

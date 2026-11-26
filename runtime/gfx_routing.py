@@ -23,7 +23,7 @@ def plan(g, kit=None, tonelib=True, track=ARDOUR_TRACK, ardour=False):
    owned.append(dest)
    if source in g:wanted.append((source,dest))
  if tonelib:
-  inputs=[{'TSMEGA_in:capture_1'}]*2 if APP=='tsmega-kit' else tonelib_inputs(g,track)
+  inputs=[{'TSMEGA_in:capture_1'}]*2 if APP=='tsmega-kit' else tonelib_inputs(g)
   for i,sources in enumerate(inputs,1):
    dest=f'JUCEJack:in_{i}'
    if dest in g:owned.append(dest)
