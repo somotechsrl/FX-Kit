@@ -52,7 +52,7 @@ def configuration(enabled, tempo, meter, running):
     loops={'quantize':float(enabled),'round':float(enabled),'sync':float(enabled),
            'playback_sync':float(enabled),'relative_sync':0.,
            'mute_quantized':float(enabled),'overdub_quantized':0.}
-    return [('/sl/0/set',(key,value)) for key,value in loops.items()]+[
+    return [('/sl/-3/set',(key,value)) for key,value in loops.items()]+[
             ('/set',(key,value)) for key,value in globals_.items()]
 
 
@@ -96,12 +96,27 @@ class TickGrid:
         return math.ceil(self.next_tick(frame)/self.bar)*self.bar
 
 
+class ProgramTickGrid:
+    def __init__(self,program):
+        self.program=program;first=program.scenes[0]
+        self.rate=program.rate;self.bar=first['meter']*24
+        self.intro_ticks=first['intro_ticks'];self.intro=first['intro_frames'];self.lead=first['lead']
+    def frame(self,tick):return self.program.frame_at_tick(tick+self.intro_ticks)
+    def next_tick(self,frame):return math.ceil(self.program.tick_at_frame(frame)-self.intro_ticks)
+    def next_bar(self,frame):
+        tick=self.next_tick(frame)
+        while not self.program.bar_at_tick(tick+self.intro_ticks):tick+=1
+        return tick
+    def is_bar(self,tick):return self.program.bar_at_tick(tick+self.intro_ticks)
+    def dispatch(self,tick):self.program.dispatch(tick+self.intro_ticks)
+
+
 class DrumClock:
     def __init__(self, player, meter, target_name, realign=None):
         self.player=player
         self.realign=realign
         self.pipeline=player.player
-        self.grid=TickGrid(player,meter)
+        self.grid=ProgramTickGrid(player.program) if getattr(player,'program',None) else TickGrid(player,meter)
         names=target_name if isinstance(target_name,(list,tuple)) else [target_name]
         clients=(ASOUND_ROOT/'seq/clients').read_text()
         self.targets=[midi_target(clients,name) for name in names]
@@ -156,13 +171,14 @@ class DrumClock:
                 # MIDI Start at the first groove downbeat resets the clock and
                 # retriggers only the peers armed for playback realignment.
                 if self.realign and tick==-1:self.realign(True)
+                if isinstance(self.grid,ProgramTickGrid):self.grid.dispatch(tick)
                 start=first or self.realign is not None and tick==0
                 for target in self.targets:self.seq.send_clock(target,0xFA if start else 0xF8)
                 if self.realign and tick==1:self.realign(False)
                 first=False
                 # Negative ticks are intro bars; queued playback starts at
                 # tick zero or a later groove boundary, never during count-in.
-                if tick >= 0 and tick % self.grid.bar == 0:
+                if tick >= 0 and (self.grid.is_bar(tick) if isinstance(self.grid,ProgramTickGrid) else tick % self.grid.bar == 0):
                     with self.lock:
                         actions,self.bar_actions=self.bar_actions,[]
                     for action in actions:action()
@@ -210,6 +226,11 @@ class LooperSync:
 
     def update(self, enabled, tempo, meter, player):
         if self.closed or self.preparing or self.master_paused:return
+        # Preparing or fading pipelines must not create another MIDI Start.
+        if getattr(player,'loading',False) or getattr(player,'_stop_fade',None) is not None or (getattr(player,'program',None) and player.program.stopped):
+            if self.clock is not None:self.clock.stop();self.clock=None
+            self.key=None
+            return
         if self.restoring:
             for port,(path,pid) in list(self.restoring.items()):
                 state=self.read_loop(path)
@@ -224,7 +245,8 @@ class LooperSync:
             pid=status.get('engine_pid')
         except (OSError,ValueError):pid=None
         pipeline=player.player
-        key=(enabled,tempo,meter,id(pipeline) if pipeline else None,pid)
+        program=getattr(player,'program',None)
+        key=(enabled,id(program),id(pipeline) if pipeline else None,pid) if program else (enabled,tempo,meter,id(pipeline) if pipeline else None,pid)
         if self.clock is not None and self.clock.error:
             self.error=self.clock.error;self.key=None
         if key==self.key or time.monotonic()<self.retry_at:return
@@ -262,7 +284,7 @@ class LooperSync:
                 if port in self.ports:self.hold_states[port]=int(args[2])
         if time.monotonic()>=self.hold_query_at:
             for port in self.ports:
-                self.socket.sendto(encode('/sl/0/get','state',self.url,prefix+str(port)),('127.0.0.1',port))
+                self.socket.sendto(encode('/sl/-3/get','state',self.url,prefix+str(port)),('127.0.0.1',port))
             self.hold_query_at=time.monotonic()+.03
 
     def hold_playback(self,include_paused=False):
@@ -288,8 +310,8 @@ class LooperSync:
                 elif actual==4 and (not state.get('transport_busy') or state.get('intro_pending')):
                     held[port]=(path,state.get('engine_pid'))
                     for name in ('quantize','mute_quantized'):
-                        self.socket.sendto(encode('/sl/0/set',name,0.),('127.0.0.1',port))
-                    self.socket.sendto(encode('/sl/0/hit','pause_on'),('127.0.0.1',port))
+                        self.socket.sendto(encode('/sl/-3/set',name,0.),('127.0.0.1',port))
+                    self.socket.sendto(encode('/sl/-3/hit','pause_on'),('127.0.0.1',port))
             self.held=held;self.hold_stage='pause';self.hold_states={};self.hold_query_at=0
             self.query_hold()
         return all(self.hold_states.get(port)==14 for port in self.held)
@@ -304,8 +326,8 @@ class LooperSync:
         for port,(path,pid) in self.held.items():
             state=self.read_loop(path)
             if state.get('engine_pid')==pid and (state.get('state')==14 or self.hold_states.get(port)==14) and (not state.get('transport_busy') or state.get('intro_pending')):
-                self.socket.sendto(encode('/sl/0/set','quantize',0.),('127.0.0.1',port))
-                self.socket.sendto(encode('/sl/0/hit','trigger'),('127.0.0.1',port))
+                self.socket.sendto(encode('/sl/-3/set','quantize',0.),('127.0.0.1',port))
+                self.socket.sendto(encode('/sl/-3/hit','trigger'),('127.0.0.1',port))
                 self.restoring[port]=(path,pid)
         self.held={};self.hold_stage=None;self.restore_until=time.monotonic()+2;self.key=None
 

@@ -3,7 +3,7 @@ import json
 import gi
 gi.require_version("PangoCairo","1.0")
 from gi.repository import Gtk,Pango,PangoCairo
-from compact_fields import CompactFields,CenteredFields
+from compact_fields import CompactFields,CenteredFields,dock_controls
 from context_controls import ContextButton,set_action_context
 from effect_panel import EffectPanel
 import time
@@ -37,12 +37,12 @@ class PedalFace(Gtk.DrawingArea):
 
 class EffectEditor(EffectPanel):
     def __init__(self,*args,**kwargs):
-        self.parameter_popup=None;self.native_host=None;self.rendering=False;self.chain_key=None;self.patch_key=None;self.cards={}
+        self.parameter_popup=None;self.native_host=None;self.rendering=False;self.chain_key=None;self.patch_key=None;self.cards={};self.empty_cards={}
         super().__init__(*args,**kwargs);self.get_style_context().add_class('effect-controller')
         for widget in (self.patch,self.effect,self.control_row):self.remove(widget)
         self.effect.set_size_request(-1,26)
         self.chain=EffectChain(spacing=6,row_spacing=6);self.pack_start(self.chain,False,False,0)
-        self.no_fx=Gtk.Label(label='NO FX');self.no_fx.set_size_request(-1,70)
+        self.no_fx=Gtk.Label(label='');self.no_fx.set_size_request(-1,70)
         self.no_fx.get_style_context().add_class('effect-empty')
         self.pack_start(self.no_fx,False,False,0)
         footer=CompactFields(spacing=12,row_spacing=6);footer.get_style_context().add_class('looper-guide')
@@ -65,7 +65,7 @@ class EffectEditor(EffectPanel):
             field=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=3)
             caption=Gtk.Label(label=label,xalign=0);caption.get_style_context().add_class('sonic-field-label')
             field.pack_start(caption,False,False,0);field.pack_start(control,False,False,0);footer.add(field)
-        self.pack_start(footer,False,False,0);self.render({})
+        self.footer=dock_controls(self,footer);self.render({})
     def configure_native(self,host,root,runtime,log):
         from native_editors import NativeEditors
         self.native_host=NativeEditors(host,root,runtime,log,self.status.notify)
@@ -92,10 +92,26 @@ class EffectEditor(EffectPanel):
         message=status.get('message')
         if message and message!=self.audio_message:self.status.notify(message)
         self.audio_message=message
+    def make_effect_card(self,name,select,toggle_action=None,empty=False):
+        frame=Gtk.Frame();frame.get_style_context().add_class('effect-chain-card')
+        content=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=3);content.set_border_width(3)
+        title=Gtk.Button()
+        if empty:
+            visual=Gtk.Label(label=name);visual.set_size_request(70,40)
+        else:visual=PedalFace(name)
+        title.add(visual);title.set_tooltip_text(name);title.get_accessible().set_name(name if empty else 'Seleziona '+name)
+        if select:title.connect('clicked',lambda _:select())
+        else:title.set_sensitive(False)
+        toggle=ContextButton(label='—' if empty else '')
+        if toggle_action:toggle.connect('clicked',lambda _:toggle_action())
+        else:toggle.set_sensitive(False)
+        content.pack_start(title,False,False,0);content.pack_start(toggle,False,False,0);frame.add(content);self.chain.add(frame)
+        return frame,toggle
+
     def render(self,state):
         super().render(state)
         if not hasattr(self,'patch_selector'):return
-        self.patch.set_text(state['patch_name'] if state else ('NO FX' if self.device_id=='none' else '—'))
+        self.patch.set_text(state['patch_name'] if state else self.label)
         self.patch.set_xalign(1)
         if self.native_host:self.native_host.select(self.device_id,self.profiles.get(self.device_id,{}))
         self.native_button.set_sensitive(bool(self.profiles.get(self.device_id,{}).get('native_editor')))
@@ -103,7 +119,8 @@ class EffectEditor(EffectPanel):
             self.parameter_popup.destroy();self.parameter_popup=None
         self.rendering=True
         try:
-            no_fx=self.device_id=='none' and self.pending_device is None
+            no_fx=bool(self.profiles.get(self.device_id,{}).get('empty_text')) and not state.get('effects') and self.pending_device is None
+            self.no_fx.set_text(self.profiles.get(self.device_id,{}).get('empty_text',''))
             self.no_fx.set_no_show_all(not no_fx);self.no_fx.set_visible(no_fx)
             self.chain.set_no_show_all(no_fx);self.chain.set_visible(not no_fx)
             patches=state.get('patches',[]);key=tuple((p['number'],p['name']) for p in patches)
@@ -115,21 +132,21 @@ class EffectEditor(EffectPanel):
                 else:
                     for index,patch in enumerate(patches):model[index][0]=f'{patch["number"]:03d} · {patch["name"]}'
             if state:self.patch_selector.set_active_id(str(state['patch_number']))
-            self.patch_selector.set_sensitive(bool(state))
-            effects=state.get('effects',[]);key=tuple((effect['slot'],effect['id'],effect['name']) for effect in effects)
+            self.patch_selector.set_sensitive(bool(state) and state['patch_count']>1)
+            effects=state.get('effects',[]);declared=state.get('controller_slots',0)
+            key=(tuple((effect['slot'],effect['id'],effect['name']) for effect in effects),declared)
             if key!=self.chain_key:
-                self.chain_key=key;self.cards={}
+                self.chain_key=key;self.cards={};self.empty_cards={}
                 for child in self.chain.get_children():self.chain.remove(child)
                 for effect in effects:
-                    frame=Gtk.Frame();frame.get_style_context().add_class('effect-chain-card')
-                    content=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=3);content.set_border_width(3)
-                    title=Gtk.Button();title.add(PedalFace(effect['name']));title.set_tooltip_text(effect['name'])
-                    title.get_accessible().set_name('Seleziona '+effect['name'])
-                    title.connect('clicked',lambda _,slot=effect['slot']:self.open_effect(slot))
-                    toggle=ContextButton()
-                    toggle.connect('clicked',lambda _,slot=effect['slot'],ident=effect['id']:self.operation('toggle',patch=self.state['patch_number'],slot=slot,effect_id=ident))
-                    content.pack_start(title,False,False,0);content.pack_start(toggle,False,False,0);frame.add(content);self.chain.add(frame)
-                    self.cards[effect['slot']]=(frame,toggle)
+                    slot=effect['slot'];ident=effect['id']
+                    self.cards[slot]=self.make_effect_card(effect['name'],lambda slot=slot:self.open_effect(slot),
+                        lambda slot=slot,ident=ident:self.operation('toggle',patch=self.state['patch_number'],slot=slot,effect_id=ident))
+                occupied={effect['slot'] for effect in effects}
+                for slot in range(declared if isinstance(declared,int) else 0):
+                    if slot in occupied:continue
+                    self.empty_cards[slot]=self.make_effect_card(f'{slot+1} · Libero',self.open_native if self.profiles.get(self.device_id,{}).get('native_editor') else None,empty=True)
+                    self.empty_cards[slot][0].set_tooltip_text(f'Controller {slot+1} libero · associa un effetto dall’editor nativo')
                 self.chain.show_all()
             for effect in effects:
                 frame,toggle=self.cards[effect['slot']];style=frame.get_style_context()

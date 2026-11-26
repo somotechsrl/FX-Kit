@@ -19,7 +19,7 @@ Accendi la **pedaliera Zoom** e collegala via USB. ToneLib Zoom riconosce automa
 
 **Zoom viene usato soltanto per il controllo MIDI. Il kit non apre flussi audio USB sulla pedaliera**, né in ingresso né in uscita. Il valore predefinito `audio_source` in `config/kit.json` è `ardour`.
 
-Il mixer integrato mostra le tracce di Ardour. Premi **SOLO** sulla traccia che deve alimentare il looper: viene riutilizzata la selezione esclusiva degli ingressi del kit originale, con gestione stereo/mono e protezione dal feedback. Senza un SOLO selezionato il looper non riceve audio. La traccia **FX-Kit** non può essere selezionata come sorgente.
+Il mixer integrato mostra le tracce di Ardour. Premi **PLAY** sulla traccia che deve alimentare il looper: viene riutilizzata la selezione esclusiva degli ingressi del kit originale, con gestione stereo/mono e protezione dal feedback. Senza un PLAY selezionato il looper non riceve audio. La traccia **FX-Kit** non può essere selezionata come sorgente.
 
 ```text
 Ingresso scelto nel mixer Ardour → SooperLooper → FX-Kit in Ardour
@@ -27,7 +27,7 @@ Ingresso scelto nel mixer Ardour → SooperLooper → FX-Kit in Ardour
 Zoom USB → solo controllo MIDI degli effetti
 ```
 
-Il segnale analogico della pedaliera deve arrivare alla scheda audio scelta in Ardour. Il kit segue le sorgenti già collegate agli ingressi della traccia selezionata; non usa l’uscita del master. Per evitare doppio monitoraggio, la selezione SOLO applica il mute alla traccia originale e ne ripristina lo stato precedente cambiando sorgente o chiudendo il kit.
+Il segnale analogico della pedaliera deve arrivare alla scheda audio scelta in Ardour. Il kit segue le sorgenti già collegate agli ingressi della traccia selezionata; non usa l’uscita del master. Per evitare doppio monitoraggio, la selezione PLAY applica il mute alla traccia originale e ne ripristina lo stato precedente cambiando sorgente o chiudendo il kit.
 
 Looper e batteria tornano alla traccia stereo **FX-Kit**. L’uscita d’ascolto è gestita da Ardour. La batteria viene sommata dopo il looper e non entra nelle registrazioni. JACK resta a **48.000 Hz**; nessun ricampionamento da/verso la USB Zoom è necessario.
 

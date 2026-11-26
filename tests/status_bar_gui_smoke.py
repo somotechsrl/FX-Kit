@@ -1,0 +1,58 @@
+"""Stable full-height transport/connection controls and a keyboard/touch tuner popup."""
+import json,sys,time,subprocess
+from pathlib import Path
+from unittest.mock import patch
+ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT/'runtime'))
+import gi
+gi.require_version('Gtk','3.0')
+from gi.repository import Gtk,Gdk
+from status_message import StatusMessage,ConnectionIndicators,with_status_bar
+from section_style import ConnectionIndicator
+from transport_clock import beat_clock
+status=StatusMessage();indicators=ConnectionIndicators()
+buttons=[ConnectionIndicator(text) for text in ('ToneLib GFX · pronto','Chocolate · collegata')]
+for button in buttons:indicators.add(button)
+window=Gtk.Window();window.add(with_status_bar(Gtk.Box(),status,indicators));window.show_all()
+def pump(seconds=.15):
+ end=time.monotonic()+seconds
+ while time.monotonic()<end:
+  while Gtk.events_pending() and time.monotonic()<end:Gtk.main_iteration_do(False)
+  time.sleep(.005)
+def capture(name):
+ native=window.get_window();Gdk.pixbuf_get_from_window(native,0,0,native.get_width(),native.get_height()).savev(str(ROOT/f'.cache-build/{name}.png'),'png',[],[])
+try:
+ for width in (1500,848,390):
+  window.resize(width,1);pump();status.update_transport(beat_clock(2.75,8,120,4,True));pump()
+  targets=[status,status.activity,status.beats,status.tuner,*buttons]
+  geometry=lambda:[(widget.translate_coordinates(window,0,0),widget.get_allocated_width(),widget.get_allocated_height()) for widget in targets]
+  baseline=geometry()
+  assert len({widget.get_allocated_height() for widget in [status.beats,status.activity,status.tuner,*buttons]})==1,baseline
+  assert status.beats.get_allocated_height()>=56
+  assert status.tuner.translate_coordinates(window,0,0)[0]<status.activity.translate_coordinates(window,0,0)[0]<status.beats.translate_coordinates(window,0,0)[0]
+  for message in ('','Pronto','Errore: '+('dettagli leggibili e completi '*100)):
+   status.notice_until=0;status.set_text(message)
+   for button in buttons:button.set_label('Connessione non disponibile · '+message)
+   pump();assert geometry()==baseline,(width,geometry(),baseline)
+  assert window.get_size().width<=width,(width,window.get_size())
+  for widget in targets:
+   x,y=widget.translate_coordinates(window,0,0)
+   assert x>=0 and x+widget.get_allocated_width()<=width,(width,x,widget.get_allocated_width())
+  status.notice_until=0;status.set_text('In riproduzione · 120 BPM')
+  for button,text in zip(buttons,('ToneLib GFX · pronto','Chocolate · collegata')):button.set_label(text)
+  pump();capture(f'status-bar-{width}')
+ original=subprocess.Popen
+ data=dict(pitch=dict(note='A',octave=2,frequency=110.02,cents=.31,held=False),selected=True,input='ardour:Guitar')
+ script='import time\nfor _ in range(50):\n print('+repr(json.dumps(data))+',flush=True);time.sleep(.1)\n'
+ def fake_worker(args,**kwargs):return original([sys.executable,'-c',script],**kwargs)
+ window.resize(390,600);pump()
+ with patch('tuner_popup.subprocess.Popen',fake_worker):
+  status.tuner.set_active(True);pump(.4)
+  assert status.tuner.popup.get_visible() and status.tuner.process.poll() is None
+  assert '110.02 Hz' in status.tuner.values.get_text()
+  x,y=status.tuner.popup.translate_coordinates(window,0,0)
+  assert x>=0 and x+status.tuner.popup.get_allocated_width()<=390,(x,status.tuner.popup.get_allocation())
+  capture('status-tuner-popup')
+  status.tuner.popup.popdown();pump(.3)
+  assert status.tuner.process is None and not status.tuner.get_active()
+ print('Status bar: equal full-height controls, real-clock LEDs, stable long messages, desktop/mobile, tuner popup and cleanup OK')
+finally:window.destroy();pump(.05)

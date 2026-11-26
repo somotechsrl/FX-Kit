@@ -45,7 +45,7 @@ class NativeEditors:
                     raise RuntimeError('Le porte audio dell’editor sono già in uso')
             self.pane.start(self.dialog)
             settings=self.root/'state/native'/self.device;settings.mkdir(parents=True,exist_ok=True)
-            env=dict(self.pane.env);env.update(self.profile['native_editor'].get('env',{}))
+            env=dict(self.pane.env);env.update(self.profile['native_editor'].get('env',{}));env['FX_KIT_USER_HOME']=str(Path.home())
             if self.profile.get('native_engine'):env.update(HOME=str(settings),XDG_CONFIG_HOME=str(settings/'.config'))
             self.process=subprocess.Popen(self.profile['native_editor']['command'],env=env,stdout=self.log,stderr=subprocess.STDOUT)
             if self.auto_hide:self.dialog.hide()

@@ -11,6 +11,7 @@ class JackGraph:
             'jack_get_ports': ([ptr, C.c_char_p, C.c_char_p, C.c_ulong], array),
             'jack_port_by_name': ([ptr, C.c_char_p], ptr),
             'jack_port_flags': ([ptr], C.c_int),
+            'jack_port_type': ([ptr], C.c_char_p),
             'jack_port_get_all_connections': ([ptr, ptr], array),
             'jack_connect': ([ptr, C.c_char_p, C.c_char_p], C.c_int),
             'jack_disconnect': ([ptr, C.c_char_p, C.c_char_p], C.c_int),
@@ -44,7 +45,7 @@ class JackGraph:
         for name in self.strings(self.lib.jack_get_ports(self.client, None, None, 0)):
             port = self.lib.jack_port_by_name(self.client, name.encode())
             if port:
-                result[name] = {'output':bool(self.lib.jack_port_flags(port)&2), 'connections':self.strings(self.lib.jack_port_get_all_connections(self.client, port))}
+                result[name] = {'audio':self.lib.jack_port_type(port)==b'32 bit float mono audio','output':bool(self.lib.jack_port_flags(port)&2), 'connections':self.strings(self.lib.jack_port_get_all_connections(self.client, port))}
         return result
 
     def close(self):

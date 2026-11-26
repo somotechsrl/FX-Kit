@@ -108,7 +108,8 @@ class LooperPanel(Gtk.Box):
             clear.get_accessible().set_name('Cancella loop · C lungo')
             clear.connect('clicked',lambda _:command('clear'))
             self.buttons['clear']=clear
-        self.pack_start(row,False,False,0)
+        from compact_fields import dock_controls
+        dock_controls(self,row)
         if self.is_master:
             self.update({});return
         meters=Gtk.Box(spacing=6,homogeneous=True)
@@ -184,31 +185,18 @@ class LooperPanel(Gtk.Box):
 
 class LooperBank(Gtk.Box):
     """Shared responsive looper bank with an explicit column limit."""
-    def __init__(self,count,command_for,columns=2,include_master=True):
+    def __init__(self,count,command_for,columns=2,include_master=True,config=None):
         super().__init__(orientation=Gtk.Orientation.VERTICAL,spacing=3)
         from section_style import ModuleFrame
         self.count=count;self.panels=[];self.widgets=[]
         self.command_for=command_for;self.context_frames={};self.context_selected=1
         self.selected=Gtk.Label(xalign=0);self.selected.set_no_show_all(True)
-        guide=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=2)
-        guide.get_style_context().add_class('looper-guide')
-        captions=Gtk.FlowBox();captions.set_selection_mode(Gtk.SelectionMode.NONE)
-        captions.set_min_children_per_line(1);captions.set_max_children_per_line(6)
-        captions.set_column_spacing(4);captions.set_row_spacing(3)
-        self.guide_captions={}
-        for text,kind in (('A · REC/PLAY','rec'),('B · DUB','dub'),('B lungo · Undo','undo'),
-                          ('C · Stop/Restart','transport'),('C lungo · Clear','clear'),
-                          ('D · Avanti / Indietro','select')):
-            label=Gtk.Button(label=text) if kind=='select' else Gtk.Label(label=text,xalign=0)
-            if kind=='select':label.connect('clicked',lambda _:self.change_context())
-            label.get_style_context().add_class('looper-caption');label.get_style_context().add_class('looper-'+kind)
-            captions.add(label);self.guide_captions[kind]=label
-        guide.pack_start(captions,False,False,0)
-        label=Gtk.Label(label='Loop: B breve DUB, lungo Undo · C breve Stop/Restart, lungo Clear (0,8 s). Master: A Play, B Pause, C Stop · Batteria: A Start, B Stop, C Pause · D breve avanti, lungo indietro. Gli altri contesti seguono le assegnazioni del kit.',xalign=0)
-        label.set_line_wrap(True);label.set_selectable(True);guide.pack_start(label,False,False,0)
+        from context_legend import create_legend
+        self.guide=create_legend(count,config or {},self.change_context)
+        guide=self.guide;self.guide_captions=guide.captions
         self.master_panel=LooperPanel(0,lambda action:self.change_context() if action=='next' else command_for(0,action))
         self.master=ModuleFrame('', 'looper', self.master_panel)
-        self.master.title.set_no_show_all(True);self.master.title.hide()
+        self.master.hide_heading()
         self.master.get_style_context().add_class('master-loop')
         self.master_title=self.master_panel.title
         self.master_buttons=self.master_panel.buttons
@@ -226,12 +214,13 @@ class LooperBank(Gtk.Box):
             panel=LooperPanel(number,lambda action,n=number:self.change_context() if action=='next' else command_for(n,action))
             frame=ModuleFrame('','looper',panel)
             frame.get_style_context().add_class(f'looper-instance-{number}')
-            frame.title.set_no_show_all(True);frame.title.hide()
+            frame.hide_heading()
             self.flow.add(frame);self.widgets.append(panel);self.panels.append((frame,panel.title,panel.info))
         self.part_heights=[]
         for part in ('header','timeline','control_row'):
             group=Gtk.SizeGroup(mode=Gtk.SizeGroupMode.VERTICAL)
-            for panel in [self.master_panel,*self.widgets]:group.add_widget(getattr(panel,part))
+            panels=self.widgets if part=='timeline' else [self.master_panel,*self.widgets]
+            for panel in panels:group.add_widget(getattr(panel,part))
             self.part_heights.append(group)
         self.pack_start(guide,False,False,0)
         self.render_selection(1)
@@ -251,6 +240,7 @@ class LooperBank(Gtk.Box):
     def render_selection(self,selected):
         from section_style import highlight_context
         self.context_selected=selected
+        self.guide.render_context(selected)
         self.selected.set_text('Chocolate → '+context_name(selected))
         highlight_context(self.master,selected==0)
         self.master_title.set_label(('▶ ' if selected==0 else '')+'Master Loop Control')

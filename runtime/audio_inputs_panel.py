@@ -1,15 +1,12 @@
-"""Bind exclusive input SOLO to the existing Ardour fader cells."""
-from pathlib import Path
-import os
-import sys
+"""Bind exclusive input PLAY to the existing Ardour fader cells."""
 from gi.repository import GLib
 
-sys.path.insert(0, '/opt/fx-kit/runtime')
-from tonelib_inputs import ARDOUR_TRACK, graph, input_routes, load_controls, update_controls
+from tonelib_inputs import ARDOUR_TRACK, graph, input_routes, load_controls, update_controls,ardour_active,available_inputs
 
 
 class InputSoloControls:
-    def __init__(self, buttons):
+    def __init__(self, buttons, on_graph=None):
+        self.on_graph=on_graph
         self.buttons = buttons
         self.names = ['—'] * len(buttons)
         self.routes = {}; self.controls = {'solo': None}
@@ -30,11 +27,16 @@ class InputSoloControls:
         if not self.available or route is None:
             self.render(); return
         try:
-            update_controls({'solo': route if button.get_active() else None})
+            self.select_route(route,button.get_active())
         except (OSError, ValueError) as exc:
             self.render()
-            button.set_tooltip_text('Impossibile salvare SOLO: '+str(exc))
+            button.set_tooltip_text('Impossibile salvare PLAY: '+str(exc))
             return
+
+    def select_route(self,route,active):
+        if not self.available or route not in self.routes:
+            raise ValueError('Ingresso non disponibile')
+        update_controls({'solo':route if active else None})
         self.refresh()
 
     def set_names(self, names):
@@ -53,21 +55,25 @@ class InputSoloControls:
                 button.set_sensitive(enabled)
                 button.set_active(enabled and route == self.controls['solo'])
                 hint = ('Invia questo ingresso al looper · '+name+
-                        '\nAttiva il Mute della traccia in Ardour; cambiando ingresso, disattivando SOLO o chiudendo il kit ripristina il mute precedente.'
-                        '\nSenza SOLO attivo il looper non riceve audio dagli ingressi.') if enabled else f'Ingresso del looper non selezionabile per questa traccia ({ARDOUR_TRACK} esclusa).'
+                        '\nPLAY ascolta l’ingresso anche se la traccia è in Mute su Ardour.'
+                        '\nAttiva il Mute della traccia in Ardour; cambiando ingresso, disattivando PLAY o chiudendo il kit ripristina il mute precedente.'
+                        '\nSenza PLAY attivo il looper non riceve audio dagli ingressi.') if enabled else f'Ingresso del looper non selezionabile per questa traccia ({ARDOUR_TRACK} esclusa).'
                 if self.controls['solo'] and self.controls['solo'] != route:
-                    hint += '\nSOLO selezionato: '+self.controls['solo'].partition(':')[2]
+                    hint += '\nPLAY selezionato: '+self.controls['solo'].partition(':')[2]
                 button.set_tooltip_text(hint)
         finally:
             self.syncing = False
 
     def refresh(self):
         try:
-            self.routes = input_routes(graph())
+            ports=graph()
+            self.routes = input_routes(ports)
+            if self.on_graph:self.on_graph(ports)
             self.controls = load_controls()
             self.available = True
         except (OSError, ValueError, KeyError):
             self.available = False
+            if self.on_graph:self.on_graph({})
         self.render()
         return True
 

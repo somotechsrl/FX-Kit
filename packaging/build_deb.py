@@ -19,6 +19,7 @@ with tarfile.open(archive) as tar:
             with tar.extractfile(member) as source,dest.open('wb') as output:shutil.copyfileobj(source,output)
             dest.chmod(0o755)
 install('bin/fx-kit','/usr/bin/fx-kit',0o755)
+install('packaging/host_plugins.py','/usr/lib/fx-kit/host_plugins.py',0o755)
 install('packaging/load-image','/usr/lib/fx-kit/load-image',0o755)
 install('packaging/engine-start','/usr/lib/fx-kit/engine-start',0o755)
 install('packaging/fx-kit.apparmor','/usr/lib/fx-kit/fx-kit.apparmor')
@@ -59,7 +60,7 @@ install('README.md','/usr/share/doc/fx-kit/README.md')
 install('docs/manuale-fx-kit.pdf','/usr/share/doc/fx-kit/manuale-fx-kit.pdf')
 control=STAGE/'DEBIAN';control.mkdir()
 size=sum(p.stat().st_size for p in STAGE.rglob('*') if p.is_file())//1024
-(control/'control').write_text(f'Package: fx-kit\nVersion: {VERSION}\nArchitecture: amd64\nMaintainer: Somotech <noreply@github.com>\nSection: sound\nPriority: optional\nInstalled-Size: {size}\nDepends: bash, libc6 (>= 2.35), systemd, adduser, util-linux\nConflicts: tsmega-kit, tonelib-kit, tlzoom-kit, sonicmaster-kit, glzoom-kit\nReplaces: tsmega-kit, tonelib-kit, tlzoom-kit, sonicmaster-kit, glzoom-kit\nDescription: Audio kits with a shared offline container runtime\n Zoom, Pocket Master or NO FX with four loopers, drums and mixer.\n Includes the container engine, native editors and audio runtime.\n Existing Ardour sessions, configuration and presets remain user-owned.\n')
+(control/'control').write_text(f'Package: fx-kit\nVersion: {VERSION}\nArchitecture: amd64\nMaintainer: Somotech <noreply@github.com>\nSection: sound\nPriority: optional\nInstalled-Size: {size}\nDepends: bash, python3, libc6 (>= 2.35), systemd, adduser, util-linux\nConflicts: tsmega-kit, tonelib-kit, tlzoom-kit, sonicmaster-kit, glzoom-kit\nReplaces: tsmega-kit, tonelib-kit, tlzoom-kit, sonicmaster-kit, glzoom-kit\nDescription: Audio kits with a shared offline container runtime\n Zoom, Pocket Master, Guitarix, ToneLib GFX or Carla with four loopers.\n Includes the container engine, native editors and audio runtime.\n Existing Ardour sessions, configuration and presets remain user-owned.\n')
 for name in ('postinst','prerm'):install('packaging/'+name,'/DEBIAN/'+name,0o755)
 target=DIST/f'fx-kit_{VERSION}_amd64.deb'
 subprocess.run(['dpkg-deb','--root-owner-group','--threads-max=4','-Zzstd','-z9','--build',str(STAGE),str(target)],check=True)

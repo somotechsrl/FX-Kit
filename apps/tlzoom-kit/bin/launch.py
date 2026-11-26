@@ -24,7 +24,11 @@ def wait_for(predicate,seconds,message):
   if predicate():return
   time.sleep(.2)
  raise RuntimeError(message)
-def jack_ready():return run('jack_control','status',check=False).returncode==0
+def jack_ready():
+ from jack_graph import JackGraph
+ try:
+  client=JackGraph('FXKit_StartupCheck');client.close();return True
+ except OSError:return False
 
 def on_display(name,display):
  for pid in run('pgrep','-x',name,check=False).stdout.split():
@@ -52,6 +56,7 @@ def main():
   wait_for(jack_ready,20,'JACK non è partito.')
  rate=run('jack_samplerate').stdout.strip().splitlines()[-1]
  if int(rate)!=CONFIG['sample_rate']:raise RuntimeError(f'Il kit richiede {CONFIG["sample_rate"]} Hz; JACK è a {rate} Hz.')
+ unit('fx-kit-pc-audio',[PYTHON,str(__import__('app_resources').BASE/'runtime/pc_audio.py')])
  unit('tlzoom-graph',[PYTHON,str(ROOT/'config/Jack/Drivers.d/Monitor'),'--graph-server'])
  unit('tlzoom-device',[PYTHON,str(ROOT/'bin/zoom_device.py')])
  unit('tlzoom-pedals',[str(ROOT/'config/Jack/Drivers.d/tsmega-midi')])

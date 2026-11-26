@@ -15,9 +15,15 @@
   "chocolate_contexts": [
     "drums",
     "mixer",
-    "editor"
+    "editor",
+    "setlists"
   ],
   "chocolate_bindings": {
+    "mixer": {
+      "record_play": "mixer:input-next",
+      "undo": "mixer:input-previous",
+      "overdub": "mixer:solo-toggle"
+    },
     "drums": {
       "record_play": "drums:start",
       "overdub": "drums:stop",
@@ -28,9 +34,17 @@
       "patch_previous": "editor:patch-previous",
       "overdub": "editor:effect-next",
       "pause": "editor:toggle"
+    },
+    "setlists": {
+      "record_play": "setlists:start",
+      "overdub": "setlists:pause",
+      "pause": "setlists:stop"
     }
   },
   "chocolate_hold_bindings": {
+    "mixer": {
+      "record_play": "undo"
+    },
     "editor": {
       "record_play": "patch_previous"
     }
@@ -57,7 +71,7 @@
         "max_effect_slots": 9,
         "timeout_seconds": 0.8,
         "interface": "panel",
-        "title": "Zoom \u00b7 Effetti",
+        "title": "Zoom · Effetti",
         "page_size": 12,
         "panel_height": 180,
         "label": "Zoom",
@@ -80,7 +94,7 @@
         "max_effect_slots": 9,
         "timeout_seconds": 0.8,
         "interface": "panel",
-        "title": "Zoom \u00b7 Effetti",
+        "title": "Zoom · Effetti",
         "page_size": 12,
         "panel_height": 180,
         "label": "Pocket Master",
@@ -99,11 +113,6 @@
           }
         },
         "external_device": true
-      },
-      "none": {
-        "label": "Nessuno",
-        "backend": "none",
-        "audio_mode": "manual"
       },
       "guitarix": {
         "label": "Guitarix",
@@ -140,7 +149,8 @@
             "19873"
           ],
           "window_title": "127.0.0.1:"
-        }
+        },
+        "external_device": false
       },
       "gfx": {
         "label": "ToneLib GFX",
@@ -168,7 +178,43 @@
             "JUCEJack:out_2"
           ]
         },
-        "parameter_mode": "native"
+        "parameter_mode": "native",
+        "external_device": false
+      },
+      "carla": {
+        "label": "Carla",
+        "backend": "carla",
+        "audio_mode": "processor",
+        "native_engine": true,
+        "parameter_mode": "native",
+        "empty_text": "Carla · Apri editor per aggiungere plugin",
+        "native_editor": {
+          "title": "Carla",
+          "process": "fx-kit-carla",
+          "command": [
+            "/usr/bin/python3",
+            "/opt/fx-kit/runtime/carla_editor.py"
+          ],
+          "env": {
+            "CARLA_CLIENT_NAME": "FXKit_Carla"
+          },
+          "window_title": "FXKit_Carla"
+        },
+        "audio_editor": {
+          "inputs": [
+            "FXKit_Carla:audio-in1",
+            "FXKit_Carla:audio-in2"
+          ],
+          "input_channels": [
+            "FXKit_Carla:audio-in1",
+            "FXKit_Carla:audio-in2"
+          ],
+          "outputs": [
+            "FXKit_Carla:audio-out1",
+            "FXKit_Carla:audio-out2"
+          ]
+        },
+        "external_device": false
       }
     },
     "default_device": "zoom"

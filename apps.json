@@ -13,6 +13,7 @@
     "window_title": "FX-Kit",
     "editor_clients": [
       "FXKit_Guitarix",
+      "FXKit_Carla",
       "JUCEJack"
     ],
     "graph_backend": "native"

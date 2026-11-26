@@ -4,7 +4,7 @@ from pathlib import Path
 from app_resources import APPS, application_id, application_root
 from jack_graph import JackGraph
 from multi_loop import instance
-from tonelib_inputs import tonelib_inputs, load_controls, ardour_active
+from tonelib_inputs import tonelib_inputs, load_controls, ardour_active, default_outputs
 
 
 def plan(graph, config, editor, drums_client, controls,enabled=True):
@@ -26,7 +26,9 @@ def plan(graph, config, editor, drums_client, controls,enabled=True):
             owned_outputs.add(port);returns.append((port,2 if port.endswith(('_2','_FR')) else 1))
     for source,channel in returns:
         targets=[name for name in graph if name.endswith(f':{config["ardour_track"]}/audio_in {channel}')]
-        if not ardour_active(graph):targets+=editor.get('fallback_outputs',[[],[]])[channel-1]
+        if not ardour_active(graph):
+            outputs=default_outputs(graph)
+            targets+=outputs[channel-1:channel]
         wanted.update((source,target) for target in targets)
     wanted={(a,b) for a,b in wanted if a in graph and b in graph}
     existing={(a,b) for b in owned_inputs if b in graph for a in graph[b]['connections']}

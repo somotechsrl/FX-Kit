@@ -1,5 +1,25 @@
 """Content-sized shared fields with height-for-width wrapping."""
-from gi.repository import Gtk, Gdk
+from gi.repository import Gtk, Gdk, Pango
+
+
+def compact_selector(name,chars=18):
+    """A stable, content-sized selector shared by scene and set-list controls."""
+    selector=Gtk.ComboBoxText()
+    selector.set_popup_fixed_width(False);selector.set_hexpand(False);selector.set_halign(Gtk.Align.START)
+    selector.get_accessible().set_name(name)
+    selector.set_size_request(selector.create_pango_layout('0'*chars).get_pixel_size()[0]+36,-1)
+    renderer=selector.get_cells()[0]
+    renderer.set_property('ellipsize',Pango.EllipsizeMode.END)
+    renderer.set_property('width-chars',chars);renderer.set_property('max-width-chars',chars)
+    return selector
+
+
+def dock_controls(box, controls):
+    """Keep a panel's action group at its bottom, without growing the controls."""
+    parent=controls.get_parent()
+    if parent is not None:parent.remove(controls)
+    box.pack_end(controls,False,False,0)
+    return controls
 
 
 class MeasuredContainer(Gtk.Container):
@@ -33,9 +53,10 @@ class CompactFields(MeasuredContainer):
         minimum=max((size[0] for size in sizes),default=0)
         natural=sum(size[1] for size in sizes)+self.spacing*max(0,len(sizes)-1)
         return minimum,max(minimum,natural)
-    def placements(self,width):
+    def placements(self,width):return self.place_fields(self.fields,width)
+    def place_fields(self,fields,width):
         width=max(1,width);x=y=row_height=0;items=[]
-        for child in self.fields:
+        for child in fields:
             if not child.get_visible():continue
             child_width=min(width,child.get_preferred_width()[1])
             child_height=child.get_preferred_height_for_width(child_width)[1]
@@ -43,6 +64,25 @@ class CompactFields(MeasuredContainer):
             items.append((child,x,y,child_width,child_height))
             x+=child_width+self.spacing;row_height=max(row_height,child_height)
         return items,y+row_height
+
+
+class GroupedFields(CompactFields):
+    """Reflow the same controls into explicit wide/narrow row groups."""
+    def __init__(self,groups,narrow_groups,spacing=8,row_spacing=6):
+        super().__init__(spacing,row_spacing);self.groups=groups;self.narrow_groups=narrow_groups
+    def group_width(self,indices):
+        children=[self.fields[i] for i in indices if self.fields[i].get_visible()]
+        return sum(child.get_preferred_width()[1] for child in children)+self.spacing*max(0,len(children)-1)
+    def do_get_preferred_width(self):
+        minimum=max((child.get_preferred_width()[0] for child in self.fields),default=0)
+        return minimum,max(minimum,max((self.group_width(row) for row in self.groups),default=0))
+    def placements(self,width):
+        groups=self.narrow_groups if any(self.group_width(row)>width for row in self.groups) else self.groups
+        result=[];y=0
+        for row in groups:
+            items,height=self.place_fields([self.fields[i] for i in row],width)
+            result.extend((child,x,dy+y,w,h) for child,x,dy,w,h in items);y+=height+self.row_spacing
+        return result,max(0,y-self.row_spacing)
 
 
 class PanelPair(MeasuredContainer):
@@ -82,8 +122,8 @@ class CenteredFields(CompactFields):
 
 
 class PanelAside(MeasuredContainer):
-    def __init__(self,main,aside,aside_width=340,min_main_width=400,spacing=8):
-        self.aside_width=aside_width;self.min_main_width=min_main_width;self.spacing=spacing
+    def __init__(self,main,aside,aside_width=340,min_main_width=400,spacing=8,aside_first=False):
+        self.aside_width=aside_width;self.min_main_width=min_main_width;self.spacing=spacing;self.aside_first=aside_first
         super().__init__();self.add(main);self.add(aside)
     def do_get_preferred_width(self):
         minimum=max((field.get_preferred_width()[0] for field in self.fields),default=0)
@@ -93,6 +133,60 @@ class PanelAside(MeasuredContainer):
         if width>=max(self.min_main_width,main.get_preferred_width()[0])+aside_width+self.spacing:
             main_width=width-aside_width-self.spacing
             height=max(main.get_preferred_height_for_width(main_width)[1],aside.get_preferred_height_for_width(aside_width)[1])
-            return [(main,0,0,main_width,height),(aside,main_width+self.spacing,0,aside_width,height)],height
+            return [(main,aside_width+self.spacing if self.aside_first else 0,0,main_width,height),
+                    (aside,0 if self.aside_first else main_width+self.spacing,0,aside_width,height)],height
         a=main.get_preferred_height_for_width(width)[1];b=aside.get_preferred_height_for_width(width)[1]
-        return [(main,0,0,width,a),(aside,0,a+self.spacing,width,b)],a+b+self.spacing
+        return [(main,0,b+self.spacing if self.aside_first else 0,width,a),
+                (aside,0,0 if self.aside_first else a+self.spacing,width,b)],a+b+self.spacing
+
+
+class InfoButton(Gtk.Button):
+    """Keyboard/touch accessible contextual information, outside the panel layout."""
+    def __init__(self,text,name='Informazioni'):
+        super().__init__(label='i')
+        self.get_accessible().set_name(name)
+        self.connect('clicked',self.show_information,text)
+    def show_information(self,button,text):
+        popup=Gtk.Popover.new(button)
+        label=Gtk.Label(label=text,xalign=0);label.set_line_wrap(True)
+        label.set_max_width_chars(44);label.set_selectable(True)
+        for side in ('top','bottom','start','end'):getattr(label,'set_margin_'+side)(10)
+        popup.add(label);popup.show_all();popup.popup()
+
+
+class PerformanceHeader(MeasuredContainer):
+    """Drums, inputs and set lists; the last column aligns with Master below."""
+    def __init__(self,drums,mixer,setlists,master,drums_min=380,mixer_width=700,side_width=320,spacing=8):
+        self.drums_min=drums_min;self.mixer_width=mixer_width;self.side_width=side_width;self.spacing=spacing
+        super().__init__()
+        for child in (drums,mixer,setlists):self.add(child)
+        self.side_sizes=Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
+        for child in (setlists,master):self.side_sizes.add_widget(child)
+        self.titles=Gtk.SizeGroup(mode=Gtk.SizeGroupMode.VERTICAL)
+        for child in self.fields:self.titles.add_widget(child.title)
+    def do_get_preferred_width(self):
+        minimum=max(child.get_preferred_width()[0] for child in self.fields)
+        return minimum,max(minimum,self.drums_min+self.mixer_width+self.side_width+2*self.spacing)
+    def placements(self,width):
+        width=max(1,width);drums,mixer,setlists=self.fields
+        side=max(self.side_width,setlists.get_preferred_width()[0])
+        middle=max(self.mixer_width,mixer.get_preferred_width()[0])
+        if width>=self.drums_min+middle+side+2*self.spacing:
+            left=width-middle-side-2*self.spacing
+            sizes=(left,middle,side);height=max(child.get_preferred_height_for_width(w)[1] for child,w in zip(self.fields,sizes))
+            items=[];x=0
+            for child,w in zip(self.fields,sizes):items.append((child,x,0,w,height));x+=w+self.spacing
+            return items,height
+        if width>=2*self.drums_min+self.spacing:
+            left=(width-self.spacing)//2;right=width-self.spacing-left
+            height=max(drums.get_preferred_height_for_width(left)[1],mixer.get_preferred_height_for_width(right)[1])
+            last=setlists.get_preferred_height_for_width(width)[1]
+            return [(drums,0,0,left,height),(mixer,left+self.spacing,0,right,height),(setlists,0,height+self.spacing,width,last)],height+self.spacing+last
+        items=[];y=0
+        for child in self.fields:
+            height=child.get_preferred_height_for_width(width)[1];items.append((child,0,y,width,height));y+=height+self.spacing
+        return items,y-self.spacing
+
+
+def performance_row(editor,master):
+    return PanelAside(editor,master,aside_width=320,min_main_width=380,spacing=8)

@@ -300,6 +300,17 @@ class InputSoloMute:
         return False
 
 
+def restore_scene_tracks(names,input_mute,tracks):
+    by_name={name:index for index,name in names.rows.items()}
+    if len(by_name)!=len(names.rows):raise ValueError('Nomi traccia ambigui')
+    for track in tracks:
+        if track['name'] not in by_name or type(track['mute']) is not bool or type(track['gain']) not in (int,float) or not math.isfinite(track['gain']):raise ValueError('Mixer della scena incompatibile')
+    for track in tracks:
+        index=by_name[track['name']]
+        set_track_mute(names,input_mute,dict(strip=index,name=track['name'],mute=track['mute']))
+        names.send('/strip/gain',index,float(track['gain']))
+
+
 def set_track_mute(names, input_mute, command):
     """Validate identity as well as index: stale bank clicks cannot hit another strip."""
     index=command.get('strip');name=command.get('name');muted=command.get('mute')
@@ -321,7 +332,7 @@ def worker():
     lease = selectors.DefaultSelector(); lease.register(sys.stdin, selectors.EVENT_READ)
     patch = Patch(); midi = None; source = None; bank = Bank(); detent = UnityDetent()
     max_gain = maximum_gain(config)
-    next_scan = 0; last_state = None; next_bank = 0; buffer=b''; muted_tracks=None
+    next_scan = 0; last_state = None; next_bank = 0; buffer=b''; muted_tracks=None;scene_result=None
     status = 'Ardour Midimix · configurazione automatica in corso…'
     try:
         while True:
@@ -352,7 +363,12 @@ def worker():
                     selected = None
                 input_mute.update(selected, input_live)
                 for command in commands:
-                    set_track_mute(names,input_mute,command)
+                    if 'scene_tracks' in command:
+                        try:
+                            restore_scene_tracks(names,input_mute,command['scene_tracks'])
+                            scene_result=dict(token=command['token'],error='')
+                        except (ValueError,KeyError,TypeError) as exc:scene_result=dict(token=command['token'],error=str(exc))
+                    else:set_track_mute(names,input_mute,command)
                 if now >= next_scan:
                     next_scan = now + 1
                     prepare(config)
@@ -403,6 +419,8 @@ def worker():
                     if not patch.original:
                         status += ' · lettura OSC, mappa MIDI esistente'
                 state = {'active': active, 'status': status, 'bank': bank.index+1,
+                         'scene_result':scene_result,
+                         'tracks':[dict(name=name,gain=names.gains.get(index),mute=input_mute.logical_mute(name,names.mutes.get(index,False))) for index,name in names.rows.items()],
                          'names': [names.rows.get(bank.index*8+i+1, '—') if active else '—' for i in range(8)],
                          'mutes': [input_mute.logical_mute(names.rows[bank.index*8+i+1], names.mutes.get(bank.index*8+i+1)) if active and bank.index*8+i+1 in names.rows else None for i in range(8)],
                          'gains': [names.gains.get(bank.index*8+i+1) if active and bank.index*8+i+1 in names.rows else None for i in range(8)],

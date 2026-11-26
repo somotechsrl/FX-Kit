@@ -1,4 +1,5 @@
 """One shared native application viewport for each framed performance module."""
+import ctypes as C
 import os,re,secrets,subprocess,time
 from pathlib import Path
 from gi.repository import Gtk,Gdk,GdkX11
@@ -12,6 +13,31 @@ def call(args,env=None,check=False):
 
 def normal_tonelib_window(window,env):
  return '_NET_WM_WINDOW_TYPE_NORMAL' in call(['xprop','-id',window,'_NET_WM_WINDOW_TYPE'],env=env).stdout
+
+
+def remove_decorations(window,env):
+ """Set Motif hints with their required atom type, on the private display."""
+ # XOpenDisplay takes a display name but reads authentication from the
+ # environment. GDK already has the host connection; never change its auth.
+ # Run the operation in a child so concurrent host/editor work is unaffected.
+ script=Path(__file__).resolve()
+ call([os.environ.get('TSMA_PYTHON','/usr/bin/python3'),str(script),
+       '--undecorate',window],env=env,check=True)
+
+
+def undecorate_display_window(window):
+ x=C.CDLL('libX11.so.6');ptr=C.c_void_p;word=C.c_ulong
+ x.XOpenDisplay.argtypes=[C.c_char_p];x.XOpenDisplay.restype=ptr
+ x.XInternAtom.argtypes=[ptr,C.c_char_p,C.c_int];x.XInternAtom.restype=word
+ x.XChangeProperty.argtypes=[ptr,word,word,word,C.c_int,C.c_int,ptr,C.c_int]
+ x.XCloseDisplay.argtypes=[ptr]
+ display=x.XOpenDisplay(None)
+ if not display:raise RuntimeError('Display grafico non disponibile')
+ try:
+  atom=x.XInternAtom(display,b'_MOTIF_WM_HINTS',0)
+  hints=(word*5)(2,0,0,0,0)
+  x.XChangeProperty(display,int(window,16),atom,atom,32,0,hints,5)
+ finally:x.XCloseDisplay(display)
 
 
 def host_visual(window):
@@ -29,7 +55,7 @@ class NativePane(Gtk.DrawingArea):
   self.kind=kind;self.process=process;self.title=title;self.minimum=minimum
   self.root=root;self.runtime=runtime;self.log=log
   self.server=self.wm=self.keyboard_focus=None;self.peer=None;self.env=None
-  self.window_id=None;self.ready=False;self.last=None
+  self.window_id=None;self.ready=False;self.last=None;self.frameless_window=None
   # Native keyboard focus is handled by EmbeddedFocus. A GTK focusable
   # viewport would scroll the other module back into view after a resize.
   self.set_can_focus(False);self.set_hexpand(True)
@@ -84,6 +110,13 @@ class NativePane(Gtk.DrawingArea):
    matches=(title=='N/A' or title.startswith(self.title)) if self.kind=='editor' else title.startswith(self.title)
    if not matches or not normal_tonelib_window(fields[0],self.env):continue
    self.window_id=fields[0]
+   if self.frameless_window!=self.window_id:
+    # Each editor uses the same viewport, irrespective of the kit's Openbox
+    # application rules. Remove only the embedded client's decorations;
+    # auxiliary windows keep their own controls. A decorated client never
+    # reaches (0, 0), causing endless move/resize requests on every tick.
+    remove_decorations(self.window_id,self.env)
+    self.frameless_window=self.window_id
    hints=call(['xprop','-id',fields[0],'WM_NORMAL_HINTS'],env=self.env).stdout
    self.update_minimum(minimum_size(hints,self.minimum))
    break
@@ -109,3 +142,8 @@ class NativePane(Gtk.DrawingArea):
     try:child.wait(timeout=3)
     except subprocess.TimeoutExpired:child.kill();child.wait()
   self.ready=False
+
+
+if __name__=='__main__':
+ import sys
+ if len(sys.argv)==3 and sys.argv[1]=='--undecorate':undecorate_display_window(sys.argv[2])

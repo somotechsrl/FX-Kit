@@ -35,8 +35,8 @@ with tempfile.TemporaryDirectory() as directory,patch.dict(os.environ,{'XDG_CONF
         for muted in (True,False):
             panel.mutes[index].set_active(muted)
             wait(lambda: panel.state['mutes'][index]==muted and (name in load_controls().get('muted_tracks',[]))==muted)
-            if muted:assert tonelib_inputs(graph(),controls=load_controls())==[set(),set()]
-        print('GTK MUTE gates selected looper input and preserves SOLO',flush=True)
+            assert any(tonelib_inputs(graph(),controls=load_controls()))
+        print('GTK SOLO overrides Ardour MUTE while preserving its dry-track state',flush=True)
         panel.mutes[index].set_active(original)
         wait(lambda:panel.state['mutes'][index]==original)
         panel.solos[index].set_active(False)

@@ -6,6 +6,22 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'runtime'))
 from multi_loop import Selection,instance,pedal_action,PedalGestures,LooperPedals,mirrored_routes
 
 class MultiLoop(unittest.TestCase):
+    def test_input_gestures_use_shared_bindings_and_preserve_d_navigation(self):
+        import json
+        config=json.loads((Path(__file__).resolve().parents[1]/'apps/tlzoom-kit/config/kit.json').read_text())
+        selection=Selection(config['instances'],config['chocolate_contexts'],config['chocolate_bindings'],config['chocolate_hold_bindings'])
+        selection.dispatch('select:mixer')
+        for cc,long_press,expected in ((80,False,'mixer:input-next'),(80,True,'mixer:input-previous'),(81,False,'mixer:solo-toggle'),(81,True,'mixer:solo-toggle')):
+            pedal=PedalGestures()
+            self.assertIsNone(pedal.feed(bytes((0xb0,cc,127)),1,hold_actions=selection.long_actions()))
+            action=pedal.feed(bytes((0xb0,cc,0)),2 if long_press else 1.1)
+            self.assertEqual(selection.dispatch(action),[('mixer',expected)])
+        self.assertEqual(selection.dispatch('pause'),[])
+        self.assertEqual(selection.dispatch('next'),[])
+        self.assertEqual(selection.selected,'editor')
+        selection.dispatch('previous');self.assertEqual(selection.selected,'mixer')
+        selection.dispatch('previous');self.assertEqual(selection.selected,'drums')
+
     def test_selection_cycles_without_transport(self):
         s=Selection(3)
         for expected in (2,3,0,1,2):
@@ -23,6 +39,16 @@ class MultiLoop(unittest.TestCase):
             self.assertEqual(s.dispatch(action),[(i,action) for i in range(1,5)])
         s.dispatch('next');self.assertEqual(s.selected,1)
         self.assertEqual(s.dispatch('pause'),[(1,'pause')])
+
+    def test_setlist_transport_uses_its_own_endpoint(self):
+        import json
+        from app_resources import BASE
+        config=json.loads((BASE/'apps/tlzoom-kit/config/kit.json').read_text())
+        selection=Selection(config['instances'],config['chocolate_contexts'],config['chocolate_bindings'])
+        selection.dispatch('select:setlists')
+        for action,expected in (('record_play','start'),('overdub','pause'),('pause','stop')):
+            self.assertEqual(selection.dispatch(action),[('setlists','setlists:'+expected)])
+        selection.dispatch('next');self.assertEqual(selection.selected,0)
 
     def test_context_cycle_and_unassigned_actions_are_isolated(self):
         s=Selection(4,('drums','mixer','editor'))

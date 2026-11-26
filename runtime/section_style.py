@@ -1,11 +1,11 @@
 """Shared functional section colors, also applicable to an already running GUI."""
-from gi.repository import Gtk, Gdk
+from gi.repository import Gtk, Gdk, Pango
 
 _PROVIDER = None
 CSS = b"""
-        .module-frame {border:1px solid; border-left-width:3px; border-radius:6px; padding:3px;}
+        .module-frame {border:1px solid; border-left-width:3px; border-radius:6px; padding:8px;}
         .module-frame .module-title {font-size:10px; font-weight:bold; padding:0 2px 2px;}
-        .module-drums {background:#203336; border-color:#6aabaa; color:#e9f1f1;}
+        .module-drums, .global-status .drums-activity {background:#203336; border-color:#6aabaa; color:#e9f1f1;}
         .module-mixer {background:#26313f; border-color:#819bb7; color:#e5ebf3;}
         .module-editor {background:#302e24; border-color:#c2a65b; color:#f5e8bd;}
         .module-looper {background:#30273b; border-color:#ad87c8; color:#f0e1fc;}
@@ -20,11 +20,24 @@ CSS = b"""
         .looper-bank {border:1px solid #70858f; border-radius:7px; padding:5px; background:#20282d;}
         .looper-guide {border:1px solid #516674; border-radius:5px; padding:4px 6px; background:#26313b; font-size:11px;}
         .looper-guide label {color:#edf2f5;}
+        .global-status {margin:0 6px 6px;padding:4px 6px;border:1px solid #516674;border-radius:5px;background:#26313b;color:#edf2f5;font-size:11px;}
+        .global-status .beat-display {background:#142229;border:1px solid #516674;border-radius:4px;}
+        .global-status .drums-activity {border-width:1px;border-style:solid;border-radius:5px;}
+        .global-status scrolledwindow {border:0;background:transparent;}
+        .global-status button.tuner-button {min-width:0;min-height:0;padding:0 8px;border:1px solid #168e81;border-radius:5px;background:#203d3b;color:#edf5f5;font-weight:bold;}
+        .global-status button.tuner-button:checked {background:#235b50;border-color:#48d8b7;box-shadow:inset 0 0 0 1px #48d8b7;}
+        .tuner-caption {font-size:10px;font-weight:bold;}
+        .global-status button.connection-indicator {min-width:0;min-height:26px;padding:0 6px;font-size:11px;background:#35434e;border-color:#84959c;color:#edf5f5;}
+        .global-status button.connection-indicator.effect-on {background:#23524b;border-color:#168e81;}
+        .global-status button.connection-indicator.effect-off {background:#35434e;border-color:#84959c;color:#c4d0d5;}
         .looper-guide flowboxchild {padding:0;}
         .looper-caption {border:0; border-radius:2px; padding:1px 3px; font-size:10px; opacity:.7;}
+        .looper-guide .looper-caption {min-width:0;min-height:20px;padding:2px 6px;border:1px solid;border-radius:3px;font-size:11px;font-weight:bold;opacity:1;color:#ffffff;text-shadow:none;box-shadow:none;}
 
         .compact-looper label, .compact-looper progressbar {color:#f0e1fc; text-shadow:none; min-width:0;}
         .compact-looper button {min-width:0; min-height:26px; padding:0 6px; font-size:11px; color:#f0e1fc; background:#3b3444; border-color:#776686;}
+        .compact-looper entry {min-height:26px;padding:0 6px;font-size:11px;}
+        .compact-looper .field-caption {font-size:10px;}
         .looper-grid flowboxchild, .compact-looper flowboxchild {padding:0;}
         .compact-looper scale {min-height:18px; padding:0 6px;}
         .compact-looper scale slider {min-width:12px; min-height:12px; margin:-4px;}
@@ -77,6 +90,21 @@ CSS = b"""
         .module-frame button.context-switch:hover {background:#516674;}
         .module-frame button.transport-play:disabled, .module-frame button.transport-pause:disabled,
         .module-frame button.transport-stop:disabled, .module-frame button.context-switch:disabled {opacity:.5;}
+        button.action-save, button.action-load, button.action-add, button.action-edit,
+        button.action-copy, button.action-delete, button.action-neutral {min-height:26px;min-width:0;padding:0 6px;font-size:11px;}
+        button.action-save, button.action-load, button.action-add {background:#23524b;border-color:#168e81;color:#edf5f5;}
+        button.action-save:hover, button.action-load:hover, button.action-add:hover {background:#2a7468;}
+        button.action-edit {background:#5a4725;border-color:#c79b39;color:#edf5f5;}
+        button.action-edit:hover {background:#88672b;}
+        button.action-copy {background:#304858;border-color:#819bb7;color:#edf5f5;}
+        button.action-copy:hover {background:#41637b;}
+        button.action-delete {background:#60323b;border-color:#cb6468;color:#edf5f5;}
+        button.action-delete:hover {background:#98434f;}
+        button.action-neutral {background:#35434e;border-color:#84959c;color:#edf5f5;}
+        button.action-neutral:hover {background:#516674;}
+        button.action-save:disabled, button.action-load:disabled, button.action-add:disabled,
+        button.action-edit:disabled, button.action-copy:disabled, button.action-delete:disabled,
+        button.action-neutral:disabled {opacity:.5;}
         .module-frame .effect-controls button {min-height:26px;min-width:0;padding:0 6px;font-size:11px;}
         .module-frame .effect-controls label {font-size:11px;}
         .effect-controller .effect-chain-card > border {border:2px solid #796746;border-radius:5px;}
@@ -87,8 +115,16 @@ CSS = b"""
         .module-editor spinbutton {min-height:0;padding:0;font-size:11px;}
         .module-editor spinbutton entry {min-height:26px;padding:0 6px;border:0;}
         .module-editor combobox button {min-height:26px;padding:0 6px;font-size:11px;}
-        .module-frame button.context-select {min-height:26px;padding:0 6px;font-size:11px;color:#f0e1fc;background:#35434e;border:1px solid #84959c;}
+        .module-frame button.context-select {min-height:26px;padding:0 6px;font-size:11px;font-weight:bold;color:#f0e1fc;background:#35434e;border:1px solid #84959c;}
         .module-frame button.context-select:hover {background:#516674;}
+        .module-frame.looper-selected button.context-select,
+        .module-frame.looper-selected button.context-select:backdrop {background:#f2c94c;color:#201b0c;border-color:#ffe89a;box-shadow:none;opacity:1;text-shadow:none;}
+        .module-frame.looper-selected button.context-select label,
+        .module-frame.looper-selected button.context-select:backdrop label {color:#201b0c;opacity:1;text-shadow:none;}
+        .module-frame.looper-selected button.context-select:hover {background:#ffdc70;}
+        .module-frame.looper-selected button.context-select:active {background:#e5b936;}
+        .sonic-mixer frame.input-candidate {border-color:#f0e1fc;box-shadow:inset 0 0 0 2px #f0e1fc;}
+        .sonic-mixer button.input-candidate {border-color:#f0e1fc;box-shadow:inset 0 0 0 1px #f0e1fc;}
         .module-editor .editor-guide {background:#353121;border-color:#796746;}
         .module-frame .effect-controller button {min-height:26px;padding:0 6px;}
         .module-frame .sonic-field-label {font-size:10px;}
@@ -97,8 +133,11 @@ CSS = b"""
         .module-frame .sonic-mixer {background:transparent; border:0;}
         .sonic-mixer frame {background:#2d3a4b; border-color:#4e6075; border-radius:3px;}
         .sonic-mixer frame > border {border-color:#4e6075;}
-        .sonic-mixer button {color:#e5ebf3;}
+        .sonic-mixer button {color:#e5ebf3;background:#35434e;border-color:#84959c;}
+        .sonic-mixer button:disabled {color:#a8b4bd;background:#2b353f;}
         .sonic-mixer button:hover {background:#40536a;}
+        .sonic-mixer button.tonelib-solo:checked {background:#23524b;border-color:#168e81;color:#edf5f5;box-shadow:inset 0 0 0 1px #168e81;}
+        .sonic-mixer button.tsma-mute:checked {background:#60323b;border-color:#cb6468;color:#edf5f5;}
         .module-frame .section-detail {font-size:12px;font-weight:bold;color:#f0ce76;}
         .module-frame button.standard-toggle, .sonic-drums button.standard-toggle,
         .sonic-mixer button.standard-toggle {min-width:52px;min-height:26px;padding:0 6px;font-size:11px;}
@@ -124,7 +163,7 @@ def context_title(text):
 class ModuleFrame(Gtk.Box):
     """Common border, title, padding and alignment for all four modules."""
     def __init__(self,title,kind,content):
-        super().__init__(orientation=Gtk.Orientation.VERTICAL)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL,spacing=6)
         apply_section_style()
         self.get_style_context().add_class('module-frame')
         self.get_style_context().add_class('module-'+kind)
@@ -133,9 +172,14 @@ class ModuleFrame(Gtk.Box):
         self.heading.pack_start(self.title,False,False,0)
         self.pack_start(self.heading,False,False,0)
         self.content=None;self.set_content(content)
+    def hide_heading(self):
+        self.title.set_no_show_all(True);self.title.hide()
+        self.heading.set_no_show_all(True);self.heading.hide()
+
     def set_heading_detail(self,widget):
         parent=widget.get_parent()
         if parent is not None:parent.remove(widget)
+        self.title.set_valign(Gtk.Align.CENTER)
         widget.set_halign(Gtk.Align.END)
         widget.get_style_context().add_class('section-detail')
         self.heading.pack_end(widget,False,False,0)
@@ -153,3 +197,30 @@ def highlight_context(frame,selected):
     if frame.content is not None and hasattr(frame.content,'set_context_active'):frame.content.set_context_active(selected)
     style=frame.get_style_context()
     style.add_class('looper-selected') if selected else style.remove_class('looper-selected')
+
+
+def style_action(button,role):
+    """Use the same semantic colors and dimensions for panel and dialog actions."""
+    apply_section_style()
+    button.get_style_context().add_class('action-'+role)
+    return button
+
+
+def action_button(label,role):
+    return style_action(Gtk.Button(label=label),role)
+
+
+class ConnectionIndicator(Gtk.Button):
+    """Connection labels keep their bounds when GTK replaces the label child."""
+    def __init__(self,text,chars=22):
+        self.width_chars=chars
+        super().__init__()
+        self.set_focus_on_click(False);self.set_valign(Gtk.Align.CENTER)
+        self.get_style_context().add_class('connection-indicator')
+        self.set_label(text)
+
+    def set_label(self,text):
+        super().set_label(text)
+        label=self.get_child()
+        label.set_width_chars(self.width_chars);label.set_max_width_chars(self.width_chars)
+        label.set_ellipsize(Pango.EllipsizeMode.END)

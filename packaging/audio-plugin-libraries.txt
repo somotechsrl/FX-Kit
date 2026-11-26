@@ -1,0 +1,18 @@
+# Runtime libraries for native plugins exposed read-only from the workstation.
+libcsound64-6.0
+libfltk-images1.3t64
+libftgl2
+libglew2.2
+libglu1-mesa
+libgtk2.0-0t64
+libltc11
+libmxml1
+libportaudio2
+libportmidi0
+libprojectm2v5
+libqt6widgets6t64
+libqt6xml6t64
+libsmf0t64
+qt6-qpa-plugins
+python3-rdflib
+lsp-plugins-r3d-glx

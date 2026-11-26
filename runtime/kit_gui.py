@@ -25,11 +25,8 @@ def call(args,env=None,check=False):
  return subprocess.run(args,env=env,check=check,capture_output=True,text=True,timeout=5)
 
 def connection_indicator(text):
- button=Gtk.Button(label=text)
- button.set_focus_on_click(False);button.set_valign(Gtk.Align.CENTER)
- button.get_style_context().add_class('tsma-bank')
- label=button.get_child();label.set_max_width_chars(48);label.set_ellipsize(Pango.EllipsizeMode.END)
- return button
+ from section_style import ConnectionIndicator
+ return ConnectionIndicator(text)
 
 
 def connection_details(kind,status):
@@ -40,7 +37,7 @@ def connection_details(kind,status):
   rows.append(('Dispositivo',port.get('name','Zoom' if kind=='zoom' else 'Chocolate')))
   if port.get('port_name'):rows.append(('Porta MIDI',port['port_name']))
  if kind=='zoom' and status.get('audio_source')=='ardour':
-  rows.append(('Ingresso audio',status.get('audio_label','Mixer · SOLO')))
+  rows.append(('Ingresso audio',status.get('audio_label','Mixer · PLAY')))
   selected=status.get('selected_input')
   if selected:rows.append(('Ingresso del looper',selected.partition(':')[2]))
   rows.append(('Ingresso','Pronto' if status.get('audio_ready') else 'In attesa di un ingresso'))
@@ -103,19 +100,18 @@ class Container(GfxHeader):
    from effect_bank import EffectBankMonitor
    from effect_names import EffectNameReader
    self.bank_monitor=EffectBankMonitor(ROOT/'config/pedals.conf');self.effect_names=EffectNameReader(self.log)
-  indicators=Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL,spacing=12)
-  indicators.set_margin_start(6)
+  from status_message import ConnectionIndicators
+  indicators=ConnectionIndicators()
   self.bank_display=connection_indicator('Zoom · collegamento USB…')
   self.chocolate_status=connection_indicator('Chocolate · in attesa USB')
   self.status_heights=Gtk.SizeGroup(mode=Gtk.SizeGroupMode.BOTH)
   for button,kind in ((self.bank_display,'zoom'),(self.chocolate_status,'chocolate')):
    self.status_heights.add_widget(button)
    button.connect('clicked',self.connection_popup,kind)
-   indicators.pack_start(button,False,False,0)
-  header.pack_start(indicators)
+   indicators.add(button)
   self.bank_status=None;self.update_bank()
   style=Gtk.CssProvider()
-  style.load_from_data(b'headerbar {background:#202225;color:#f7f7f7;} headerbar .title, headerbar button {color:#f7f7f7;} headerbar button.tsma-bank {background:#30383b;font-weight:bold;} headerbar .tsma-bank {padding:6px 10px; border-radius:4px; margin:0; font-weight:bold;} headerbar .tsma-bank.effect-on {background:#21633e;} headerbar button.tsma-bank.effect-off {background:#44484b;color:#d0d0d0;} window.tsma-shell decoration {border:3px solid #52606d; border-radius:8px;}')
+  style.load_from_data(b'headerbar {background:#202225;color:#f7f7f7;} headerbar .title, headerbar button {color:#f7f7f7;} window.tsma-shell decoration {border:3px solid #52606d; border-radius:8px;}')
   Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(),style,Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
   self.window.move(self.geometry['x'],self.geometry['y'])
   self.custom_editor=editor_interface(CONFIG)=='panel'
@@ -142,7 +138,7 @@ class Container(GfxHeader):
     overlay.add_overlay(self.menu_guard);editor_content=overlay
   self.effect_panel=None
   self.editor_frame=ModuleFrame(CONFIG['effect_control'].get('title','Effetti') if self.custom_editor else INFO['editor_title'],'editor',editor_content)
-  self.looper_bank=LooperBank(CONFIG['instances'],self.looper_command,columns=CONFIG['looper_columns'],include_master=False)
+  self.looper_bank=LooperBank(CONFIG['instances'],self.looper_command,columns=CONFIG['looper_columns'],include_master=False,config=CONFIG)
   self.looper_frame=self.looper_bank
   self.scroller=Gtk.ScrolledWindow()
   self.scroller.set_policy(Gtk.PolicyType.AUTOMATIC,Gtk.PolicyType.AUTOMATIC)
@@ -150,7 +146,8 @@ class Container(GfxHeader):
   body=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=6)
   for side in ('top','bottom','start','end'):getattr(body,'set_margin_'+side)(6)
   from drums_bar import DrumsBar
-  self.drums_bar=DrumsBar(responsive=True);self.drums_frame=ModuleFrame('Batteria','drums',self.drums_bar)
+  self.drums_bar=DrumsBar(responsive=True,external_status=True);self.drums_frame=ModuleFrame('Batteria','drums',self.drums_bar)
+  self.drums_frame.set_heading_detail(self.drums_bar.cycle)
   if CONFIG.get('effect_control'):
    if self.custom_editor:
     from effect_editor import EffectEditor
@@ -164,23 +161,27 @@ class Container(GfxHeader):
     self.editor_frame.remove(editor_content)
     editor_layout.pack_start(self.effect_panel,False,False,0);editor_layout.pack_start(editor_content,True,True,0)
     self.editor_frame.add(editor_layout);self.editor_frame.content=editor_layout
-  self.midimix_panel=MidimixPanel(responsive=True,status_message=self.drums_bar.status);self.mixer_frame=ModuleFrame('Mixer · MIDImix','mixer',self.midimix_panel)
-  from compact_fields import PanelPair
-  self.performance_panels=PanelPair(self.drums_frame,self.mixer_frame)
+  self.midimix_panel=MidimixPanel(responsive=True,status_message=self.drums_bar.status,config=CONFIG,runtime=RUNTIME);self.mixer_frame=ModuleFrame('Ingressi','mixer',self.midimix_panel)
+  from setlist_panel import SetlistPanel
+  self.setlist=SetlistPanel(ROOT,CONFIG,RUNTIME,self.drums_bar,self.midimix_panel,self.effect_panel,switch_context=self.looper_bank.change_context)
+  self.looper_bank.master_panel.pack_start(self.setlist.scene_controls,False,False,0)
+  from compact_fields import PerformanceHeader
+  self.performance_panels=PerformanceHeader(self.drums_frame,self.mixer_frame,self.setlist.frame,self.looper_bank.master)
   body.pack_start(self.performance_panels,False,False,0)
-  from compact_fields import PanelAside
+  from compact_fields import performance_row
   if self.custom_editor:
    self.scroller.set_propagate_natural_height(True);self.scroller.set_min_content_height(CONFIG['effect_control'].get('panel_height',180));self.scroller.set_max_content_height(220)
-  self.editor_row=PanelAside(self.scroller,self.looper_bank.master)
+  self.editor_row=performance_row(self.scroller,self.looper_bank.master)
   body.pack_start(self.editor_row,not self.custom_editor,not self.custom_editor,0)
-  self.looper_bank.attach_contexts({'drums':self.drums_frame,'mixer':self.mixer_frame,'editor':self.editor_frame})
+  self.looper_bank.attach_contexts({'drums':self.drums_frame,'mixer':self.mixer_frame,'editor':self.editor_frame,'setlists':self.setlist.frame})
   body.pack_start(self.looper_frame,False,False,0);self.body=body
   self.viewport=None
   if self.custom_editor:
    self.viewport=Gtk.ScrolledWindow();self.viewport.set_shadow_type(Gtk.ShadowType.NONE)
    self.viewport.set_policy(Gtk.PolicyType.NEVER,Gtk.PolicyType.AUTOMATIC)
-   self.viewport.add(body);self.window.add(self.viewport)
-  else:self.window.add(body)
+   self.viewport.add(body)
+  from status_message import with_status_bar
+  self.window.add(with_status_bar(self.viewport if self.viewport is not None else body,self.drums_bar.status,indicators))
   self.window.connect('delete-event',self.close)
   self.window.connect('configure-event',self.remember_geometry)
   self.window.connect('size-allocate',lambda *_:self.schedule_height_fit())
@@ -197,7 +198,8 @@ class Container(GfxHeader):
   import importlib,midimix_panel,section_style
   importlib.reload(section_style).apply_section_style()
   self.midimix_panel.close()
-  self.midimix_panel=importlib.reload(midimix_panel).MidimixPanel(responsive=True,status_message=self.drums_bar.status)
+  self.midimix_panel=importlib.reload(midimix_panel).MidimixPanel(responsive=True,status_message=self.drums_bar.status,config=CONFIG,runtime=RUNTIME)
+  self.setlist.mixer=self.midimix_panel
   self.mixer_frame.set_content(self.midimix_panel);self.mixer_frame.show_all()
   return False
  def update_bank(self):
@@ -220,10 +222,11 @@ class Container(GfxHeader):
    connected=status.get('editor_connected',False);caption='Zoom'
    if editor_interface(CONFIG)=='panel':
     panel=getattr(self,'effect_panel',None);connected=bool(panel and panel.state.get('connected'));self.device_status['editor_connected']=connected
-    if panel:caption='NO FX' if panel.device_id=='none' else panel.label
+    if panel:caption=panel.label
   else:
    connected='"Pocket Master"' in text;caption='Pocket Master'
-  self.bank_display.set_label(caption if caption=='NO FX' else caption+' · '+('MIDI collegato' if connected else 'in attesa USB'))
+  software=bool(getattr(self,'effect_panel',None) and not self.effect_panel.profiles.get(self.effect_panel.device_id,{}).get('external_device',True))
+  self.bank_display.set_label(caption+' · '+(('pronto' if connected else 'avvio motore…') if software else ('MIDI collegato' if connected else 'in attesa USB')))
   style=self.bank_display.get_style_context()
   if connected:style.add_class('effect-on')
   else:style.remove_class('effect-on')
@@ -270,11 +273,12 @@ class Container(GfxHeader):
    print('Contenitore:',exc,flush=True);self.window.destroy();return False
  def tick(self):
   if self.closed:return False
-  self.update_bank();self.drums_bar.update_progress()
+  self.update_bank()
   try:
    status=json.loads(STATUS.read_text())
    if time.time()-status.get('updated',0)>3:status['ready']=False
   except (OSError,ValueError):status={}
+  self.drums_bar.update_progress(status.get('loops',[]))
   if self.effect_panel:self.effect_panel.poll(status.get('selected',1))
   self.looper_bank.update(status.get('loops',[]),status.get('selected',1),self.drums_bar.transport_state(status.get('loops',[])))
   if self.ready and self.editor_pane is not None:
@@ -286,6 +290,7 @@ class Container(GfxHeader):
  def close(self,*_):
   if self.closed:return False
   self.remember_geometry()
+  self.setlist.close()
   if self.effect_panel:self.effect_panel.close()
   self.midimix_panel.close()
   self.drums_bar.close()

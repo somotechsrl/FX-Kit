@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "updates": [
+    {
+      "path": "Gadwin/Shared/presets_4.0/patch_012.tlgfx",
+      "before_sha256": "4f6b0e3307b03b181be65ff2b2c42d79f82027297423ca8db0c5a3f4c2d5b79f",
+      "after_sha256": "fa3a96b4d783492bf4a2c0f3bc23fb03790f944b37ca08c4d01127cdd6da2490",
+      "description": "Completa l’assegnazione On/Off mancante al controller disponibile; conserva i parametri e gli stati degli effetti."
+    }
+  ]
+}

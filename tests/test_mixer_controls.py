@@ -30,6 +30,19 @@ class MixerControls(unittest.TestCase):
         self.assertFalse(names.mutes[1])
         self.assertEqual(names.send.call_args.args,('/strip/mute',1,0))
 
+    def test_preexisting_ardour_mute_survives_solo_switch_and_close(self):
+        names=Mock(rows={1:'Guitar',2:'Mic'},mutes={1:True,2:False})
+        owner=InputSoloMute(names)
+        owner.update('ardour:Guitar',True)
+        names.send.assert_not_called()
+        owner.update('ardour:Mic',True)
+        self.assertTrue(names.mutes[1])
+        self.assertTrue(names.mutes[2])
+        owner.restore()
+        self.assertTrue(names.mutes[1])
+        self.assertFalse(names.mutes[2])
+        self.assertEqual([call.args for call in names.send.call_args_list],[('/strip/mute',2,1),('/strip/mute',2,0)])
+
     def test_native_mute_and_bank_identity_validation(self):
         names=Mock(rows={9:'Guitar'},mutes={9:False});owner=InputSoloMute(names)
         self.assertFalse(set_track_mute(names,owner,{'strip':9,'name':'Old bank','mute':True}))
@@ -38,11 +51,17 @@ class MixerControls(unittest.TestCase):
         self.assertTrue(set_track_mute(names,owner,{'strip':9,'name':'Guitar','mute':True}))
         names.send.assert_called_once_with('/strip/mute',9,1)
 
-    def test_mute_blocks_mirrored_input_without_affecting_other_sources(self):
+    def test_solo_auditions_before_ardour_mute_and_excludes_other_sources(self):
         graph={'ardour:Guitar/audio_in 1':{'output':False,'connections':['Hardware:capture_1']},
-               'Hardware:capture_1':{'output':True,'connections':[]}}
+               'Hardware:capture_1':{'output':True,'connections':[]},
+               'ardour:Mic/audio_in 1':{'output':False,'connections':['Hardware:capture_2']},
+               'Hardware:capture_2':{'output':True,'connections':[]}}
         with patch.dict('os.environ',{'FX_KIT_APP':'tlzoom-kit'}):
-            self.assertEqual(tonelib_inputs(graph,controls={'solo':'ardour:Guitar','muted_tracks':['Guitar']}),[set(),set()])
+            controls={'solo':'ardour:Guitar','muted_tracks':['Guitar','Mic']}
+            self.assertEqual(tonelib_inputs(graph,controls=controls),[{'Hardware:capture_1'},{'Hardware:capture_1'}])
+            self.assertEqual(controls,{'solo':'ardour:Guitar','muted_tracks':['Guitar','Mic']})
+            self.assertEqual(tonelib_inputs(graph,controls={'solo':None,'muted_tracks':[]}),[set(),set()])
+            self.assertEqual(tonelib_inputs(graph,controls={'solo':'ardour:Mic','muted_tracks':['Guitar','Mic']}),[{'Hardware:capture_2'},{'Hardware:capture_2'}])
             self.assertEqual(tonelib_inputs(graph,controls={'solo':'ardour:Guitar','muted_tracks':['Mic']}),[{'Hardware:capture_1'},{'Hardware:capture_1'}])
 
 if __name__=='__main__':unittest.main()

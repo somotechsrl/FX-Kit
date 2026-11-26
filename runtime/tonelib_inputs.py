@@ -97,6 +97,7 @@ def update_controls(changes, path=None):
 def tonelib_inputs(g, track=ARDOUR_TRACK, controls=None):
     """Mirror enabled input sources, excluding the kit's own audio outputs."""
     from app_resources import APPS, application_id, application_root
+    if not ardour_active(g):return direct_inputs(g)
     info=APPS[application_id()]
     excluded=set(info.get('editor_clients',[])) | {info['drums_client']}
     try:
@@ -112,7 +113,10 @@ def tonelib_inputs(g, track=ARDOUR_TRACK, controls=None):
         except (OSError, ValueError):
             return channels
     for route, inputs in routes.items():
-        if route != controls['solo'] or route.partition(':')[2] in controls.get('muted_tracks',[]):
+        # SOLO explicitly auditions the hardware input before Ardour's mute.
+        # Preserve the track's mute for its dry path and for later restoration;
+        # it must not suppress the source selected for the kit.
+        if route != controls['solo']:
             continue
         for number, sources in inputs.items():
             targets = (0, 1) if len(inputs) == 1 else ((number-1) % 2,)
@@ -127,3 +131,46 @@ def tonelib_inputs(g, track=ARDOUR_TRACK, controls=None):
                 for target in targets:
                     channels[target].add(source)
     return channels
+
+
+def available_inputs(g):
+    """Audio sources grouped by client and adjacent channels, excluding kit returns."""
+    from app_resources import APPS,application_id,application_root
+    info=APPS[application_id()];excluded=set(info.get('editor_clients',[]))|{info['drums_client'],'FXKit_PC_out'}
+    try:
+        config=json.loads((application_root()/'config/kit.json').read_text())
+        from multi_loop import instance
+        excluded.update(instance(config,i)['config']['jack_client'] for i in range(1,config.get('instances',1)+1))
+        for profile in config.get('effect_control',{}).get('devices',{}).values():
+            excluded.update(port.partition(':')[0] for port in profile.get('audio_editor',{}).get('outputs',[]))
+    except (OSError,ValueError,KeyError):pass
+    groups={}
+    for port,data in sorted(g.items()):
+        client,_,name=port.partition(':')
+        if not data.get('output') or not data.get('audio',True) or client in excluded or re.fullmatch(ARDOUR_NAME,client,re.I):continue
+        if any(word in name.lower() for word in ('midi','monitor','common_out')):continue
+        match=re.search(r'^(.*?)(\d+)$',name)
+        stem=match[1] if match else name
+        pair=(int(match[2])-1)//2 if match else 0
+        groups.setdefault((client,stem,pair),[]).append(port)
+    for ports in groups.values():ports.sort(key=lambda port:int(re.search(r'(\d+)$',port)[1]) if re.search(r'(\d+)$',port) else 0)
+    return [(('Ingresso PC' if client=='FXKit_PC_in' else client+' · '+(' / '.join(p.partition(':')[2] for p in ports))),ports[:2]) for (client,stem,pair),ports in sorted(groups.items())]
+
+
+def selected_direct_input(g):
+    import device_settings
+    return device_settings.load().get('direct_input') or []
+
+
+def direct_inputs(g):
+    selected=selected_direct_input(g)
+    choices=available_inputs(g)
+    if not any(selected==ports for label,ports in choices):return [set(),set()]
+    return [{port} for port in (selected+selected)[:2]]
+
+
+def default_outputs(g):
+    """PC bridge follows the desktop default; a native JACK server uses system."""
+    ports=sorted(port for port,data in g.items() if port.startswith('FXKit_PC_out:') and not data.get('output') and data.get('audio',True))
+    if len(ports)>=2:return ports[:2]
+    return [port for port in ('system:playback_1','system:playback_2') if port in g]

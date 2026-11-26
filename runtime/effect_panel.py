@@ -13,10 +13,11 @@ from zoom_control import ZoomControl
 from pocket_control import PocketControl
 from guitarix_control import GuitarixControl
 from gfx_control import GfxControl
+from carla_control import CarlaControl
 from app_resources import editor_interface
 from context_controls import ContextButton,set_action_context
 
-BACKENDS={'zoom-g-series':ZoomControl,'pocket-master':PocketControl,'guitarix':GuitarixControl,'tonelib-gfx':GfxControl}
+BACKENDS={'zoom-g-series':ZoomControl,'pocket-master':PocketControl,'guitarix':GuitarixControl,'tonelib-gfx':GfxControl,'carla':CarlaControl}
 
 
 class NoEffects:
@@ -35,6 +36,7 @@ class EffectPanel(Gtk.Box):
         self.profiles=control.get('devices',{})
         self.device_file=device_settings.settings_path()
         self.device_id=device_settings.load().get('device',control.get('default_device','zoom'))
+        if self.device_id=='none' and 'carla' in self.profiles:self.device_id='carla';device_settings.save(device='carla',audio_source='mixer')
         if self.profiles and self.device_id not in self.profiles:self.device_id=control.get('default_device',next(iter(self.profiles)))
         self.pending_device=None
         active=self.profiles.get(self.device_id,control)
@@ -59,7 +61,8 @@ class EffectPanel(Gtk.Box):
             button=ContextButton(label=label);button.get_style_context().add_class(role)
             button.connect('clicked',lambda _,a=action:command_for('editor',a))
             row.pack_start(button,False,False,0);self.buttons[action]=button
-        self.pack_start(row,False,False,0)
+        from compact_fields import dock_controls
+        dock_controls(self,row)
         self.info=Gtk.Button(label='i');self.info.set_tooltip_text('Comandi Chocolate e dati completi della selezione')
         self.info.get_accessible().set_name('Informazioni sul controllo effetti')
         self.info.connect('clicked',self.details)
@@ -79,7 +82,7 @@ class EffectPanel(Gtk.Box):
         self.pending.clear()
         device_settings.save(device=device,audio_source='auto' if profile.get('audio_mode')=='usb' else 'mixer')
         self.next_refresh=0;self.render({})
-        self.status.notify('NO FX' if device=='none' else self.label+' · selezionato')
+        self.status.notify(self.label+' · selezionato')
     def details(self,button):
         popup=Gtk.Popover.new(button)
         text=Gtk.Label(label=self.describe()+'\nA breve: patch giù · A lungo (0,8 s): patch su\nB: effetto successivo, in rotazione · C: On/Off\nD breve: avanti · D lungo: indietro',xalign=0)
@@ -97,6 +100,8 @@ class EffectPanel(Gtk.Box):
         for label,text in zip((self.patch,self.effect),lines):label.set_text(text);label.set_tooltip_text(text)
         for button in self.buttons.values():button.set_sensitive(bool(state))
         if state:
+            for action in ('record_play','patch_previous'):self.buttons[action].set_sensitive(state['patch_count']>1)
+            for action in ('overdub','pause'):self.buttons[action].set_sensitive(state['effect_count']>0)
             selected=next((e for e in state.get('effects',[]) if e['slot']==state.get('effect_slot')),None)
             if selected and not selected.get('toggle_available',True):self.buttons['pause'].set_sensitive(False)
     def poll(self,selected):
@@ -128,7 +133,7 @@ class EffectPanel(Gtk.Box):
         if self.pending_device is not None and self.future is None:
             self.apply_device()
         if self.device_id=='none' and self.profiles:return
-        if not self.future and (self.pending or not getattr(self,'suspended',False) and (self.custom or selected=='editor') and time.monotonic()>=self.next_refresh):
+        if not self.future and not getattr(self,'suspended',False) and (self.pending or not getattr(self,'suspended',False) and (self.custom or selected=='editor') and time.monotonic()>=self.next_refresh):
             self.running_action=self.pending.popleft() if self.pending else None
             self.future=self.executor.submit(self.execute,self.running_action)
             self.next_refresh=time.monotonic()+1

@@ -49,6 +49,32 @@ class RestartRequests(unittest.TestCase):
   self.kit.fade_completion=None
   self.kit.command(command);self.assertNotIn('trigger',self.hits)
 
+ def test_master_stop_fades_even_if_cached_state_says_paused(self):
+  self.kit.send=lambda *args:None;self.kit.state=14
+  self.kit.command(json.dumps(dict(action='master-stop',seconds=.3)))
+  self.assertIsNotNone(self.kit.stop_fade)
+  self.assertNotIn('trigger',self.hits)
+  self.kit.finish_stop_fade()
+  self.assertEqual(self.hits,['pause_on'])
+  self.assertEqual(self.kit.state,14)
+
+ def test_subscriptions_use_fresh_callback_and_ignore_previous_scene_updates(self):
+  from types import SimpleNamespace
+  sent=[];self.kit.raw_send=lambda *args:sent.append(args)
+  self.kit.scenes=SimpleNamespace(active=1,receive=lambda *_:False)
+  self.kit.subscribe_loop();previous=self.kit.update_path
+  self.kit.scenes.active=2;self.kit.subscribe_loop()
+  self.assertNotEqual(self.kit.update_path,previous)
+  self.assertIn(('/sl/1/unregister_auto_update','state',self.kit.url,previous),sent)
+  self.kit.udp=SimpleNamespace(recv=lambda _:b'ignored');self.kit.track_dub=lambda:None
+  self.kit.state=4
+  with patch.dict(self.kit.receive.__func__.__globals__,decode=lambda _: (previous,[2,'state',14])):
+   self.kit.receive()
+  self.assertEqual(self.kit.state,4)
+  with patch.dict(self.kit.receive.__func__.__globals__,decode=lambda _: (self.kit.update_path,[2,'state',14])):
+   self.kit.receive()
+  self.assertEqual(self.kit.state,14)
+
  def test_master_pause_resumes_position_and_preserves_already_paused_peer(self):
   self.kit.send=lambda *args:None
   self.kit.state=4

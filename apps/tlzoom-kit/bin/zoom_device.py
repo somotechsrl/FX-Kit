@@ -3,7 +3,7 @@ import json, os, re, signal, subprocess, sys, time
 from pathlib import Path
 from hardware import ASOUND_ROOT
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'config/Jack/Drivers.d'))
-from tonelib_inputs import ARDOUR_TRACK, graph, ardour_active, ARDOUR_NAME, tonelib_inputs, load_controls
+from tonelib_inputs import ARDOUR_TRACK, graph, ardour_active, ARDOUR_NAME, tonelib_inputs, load_controls, default_outputs
 from alsa_midi import devices
 ROOT=Path(__file__).resolve().parents[1]
 CONFIG=json.loads((ROOT/'config/kit.json').read_text())
@@ -130,12 +130,10 @@ def main():
             if card and not children and time.monotonic()>=retry:
                 children.append(subprocess.Popen(['zita-a2j','-d',card['device'],'-r',str(card['rate']),'-p','256','-n','3','-c',str(card['channels']),'-j','FXKit_Device_in'],stdout=log,stderr=subprocess.STDOUT))
                 retry=time.monotonic()+3
-            audio=False;input_source='ardour';capture=None;selected_name='Mixer · SOLO'
+            audio=False;input_source='ardour';capture=None;selected_name='Mixer · PLAY'
             try:
                 ports=graph()
-                usb=[f'FXKit_Device_in:capture_{i}' for i in range(1,(card or {}).get('channels',2)+1)]
-                if profile.get('audio_mode')=='usb' and not load_controls()['solo']:
-                    capture=(usb+usb)[:2];input_source='device';selected_name=profile.get('label','USB')+' · USB'
+                if not ardour_active(ports) and not capture:selected_name='Ingresso diretto'
                 audio=all(port in ports for port in capture) if capture else audio_ready(ports,track=CONFIG['ardour_track'],input_source='ardour')
                 if profile.get('audio_mode')=='processor':
                     from editor_chain import plan as processor_plan
@@ -147,14 +145,13 @@ def main():
                         except (OSError,ValueError,KeyError):owned=False
                     add,remove=processor_plan(ports,CONFIG,profile['audio_editor'],'TLZoom_Drums',load_controls(),enabled=owned)
                     audio=owned and bool(any(tonelib_inputs(ports,CONFIG['ardour_track']))) and all(p in ports for p in profile['audio_editor']['inputs']+profile['audio_editor']['outputs'])
-                    selected_name=profile['label']+' · Mixer SOLO'
+                    selected_name=profile['label']+(' · Mixer PLAY' if ardour_active(ports) else ' · Ingresso diretto')
                 else:
-                    add,remove=plan(ports,kit=(RUNTIME/'tlzoom-kit.active').exists(),track=CONFIG['ardour_track'],capture=capture,input_source=input_source)
+                    add,remove=plan(ports,playback=default_outputs(ports) or None,kit=(RUNTIME/'tlzoom-kit.active').exists(),track=CONFIG['ardour_track'],capture=capture,input_source=input_source)
                 for command,edges in (('jack_disconnect',remove),('jack_connect',add)):
                     for source,dest in edges:subprocess.run([command,source,dest],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=2)
                 if audio:message='Ingresso audio: '+selected_name
-                elif choice=='auto':message='Pocket Master · audio USB non disponibile: controlla il collegamento.'
-                else:message='Seleziona una sorgente con SOLO nel mixer.'
+                else:message='Seleziona una sorgente con PLAY in Ingressi.' if ardour_active(ports) else 'Seleziona un ingresso audio.'
             except (OSError,ValueError,subprocess.TimeoutExpired) as exc:message=str(exc)
             midi=devices(names=tuple(profile.get('midi_names',[]))) if profile.get('midi_names') else []
             try:selected=load_controls()['solo']

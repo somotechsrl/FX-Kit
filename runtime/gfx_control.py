@@ -6,12 +6,18 @@ from app_resources import BASE,application_root
 from alsa_midi import Sequencer
 
 
+CONTROLLER_COUNT=8
+
+
 class GfxControl:
+    scene_parameters=False
     def __init__(self,config):
         self.config=config;self.home=application_root()/'state/native/gfx';self.root=self.home/'.config';self.root.mkdir(parents=True,exist_ok=True)
         seed=Path(os.environ.get('XDG_CONFIG_HOME') or Path.home()/'.config')/'Gadwin'
         if not seed.is_dir():seed=BASE/'native/gfx-profile/Gadwin'
         if not (self.root/'Gadwin').exists():shutil.copytree(seed,self.root/'Gadwin',ignore=shutil.ignore_patterns('AuditionFiles'))
+        from native_profiles import apply_updates
+        apply_updates(self.root,BASE/'native/gfx-profile',self.home/'profile-backups')
         self.reader=None;self.reader_display=None;self.seq=Sequencer('FXKit GFX',port_name='FXKit Controls');self.selected=0;self.number=None;self.state={}
         file=self.root/'Gadwin/ToneLib GFX/_app.cfg';tree=ET.parse(file)
         for key,value in [('gfx.check.updates.on.startup','0'),('release.audio.in.background','0'),('gfx.midi.assign.effects_chain','1'),('gfx.midi.assign.presets_navigation','1')]:
@@ -56,9 +62,9 @@ class GfxControl:
         if number!=self.number:self.selected=0
         self.number=number;self.names[number]=name[1].strip()
         entries=re.findall(r'Effect:\s*"([^"\r\n]+)"[^\r\n]*active\s*-\s*"(yes|no)"',text)
-        effects=[dict(slot=i,id=effect,name=effect,enabled=active=='yes',toggle_available=i<8) for i,(effect,active) in enumerate(entries)]
+        effects=[dict(slot=i,id=effect,name=effect,enabled=active=='yes',toggle_available=i<CONTROLLER_COUNT) for i,(effect,active) in enumerate(entries)]
         self.selected=min(self.selected,max(0,len(effects)-1));effect=effects[self.selected] if effects else None
-        self.state=dict(connected=True,patch_number=number,patch_count=128,patch_name=name[1].strip(),patches=[dict(number=i,name=self.names.get(i,f'Preset {i}')) for i in range(1,129)],effects=effects,effect_count=len(effects),effect_number=self.selected+1 if effect else 0,effect_slot=effect['slot'] if effect else None,effect_name=effect['name'] if effect else 'Nessun effetto',enabled=effect['enabled'] if effect else False)
+        self.state=dict(connected=True,patch_number=number,patch_count=128,patch_name=name[1].strip(),patches=[dict(number=i,name=self.names.get(i,f'Preset {i}')) for i in range(1,129)],effects=effects,controller_slots=CONTROLLER_COUNT,effect_count=len(effects),effect_number=self.selected+1 if effect else 0,effect_slot=effect['slot'] if effect else None,effect_name=effect['name'] if effect else 'Nessun effetto',enabled=effect['enabled'] if effect else False)
         return self.state
     def execute(self,action=None):
         state=self.snapshot(required=bool(action))
@@ -79,7 +85,7 @@ class GfxControl:
         elif op=='effect-next':self.selected=(self.selected+1)%max(1,state['effect_count'])
         elif op=='select-effect':pass
         elif op=='toggle':
-            if self.selected>=8:raise ValueError('Questo effetto richiede l’editor nativo')
+            if self.selected>=CONTROLLER_COUNT:raise ValueError('Questo effetto richiede l’editor nativo')
             expected=not state['effects'][self.selected]['enabled']
             session=json.loads((self.home.parent/'gfx.json').read_text())
             target=self.seq.application_input(session['pid'],'FXKit Controls')

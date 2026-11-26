@@ -10,10 +10,11 @@ from drums_config import RUNTIME, LOOPER_SOCKET, DRUMS_SOCKET
 from drum_patterns import FILL_INTERVALS
 from stop_fade import MAX_SECONDS
 from context_controls import ContextButton,set_action_context
+from looper_panel import LooperCycle
 
 
 class DrumsBar(Gtk.Box):
-    def __init__(self,runtime=None,responsive=False):
+    def __init__(self,runtime=None,responsive=False,external_status=False):
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
         self.set_margin_start(2);self.set_margin_end(2)
         self.set_margin_top(0);self.set_margin_bottom(0)
@@ -23,7 +24,7 @@ class DrumsBar(Gtk.Box):
         self.sync = LooperSync()
         self.runtime=Path(runtime) if runtime is not None else RUNTIME
         self.runtime.mkdir(parents=True,exist_ok=True)
-        self.record_token=None;self.closed=False;self.start_generation=0
+        self.record_token=None;self.closed=False;self.start_generation=0;self.on_settings_changed=None
         self.drums_paused=False;self.master_active=False;self.master_paused=False;self.master_commanded=False
         self.command_path=self.runtime/DRUMS_SOCKET.name
         self.command_path.unlink(missing_ok=True)
@@ -33,7 +34,7 @@ class DrumsBar(Gtk.Box):
         self.command_watch=GLib.io_add_watch(self.commands,GLib.IO_IN,self.receive_command)
         self.restoring = True
         self.controls = {}
-        self.fields=[];self.responsive=responsive;self.narrow=None
+        self.fields=[];self.responsive=responsive;self.narrow=None;self.external_status=external_status
         self.grid = Gtk.Grid(column_spacing=8,row_spacing=2)
         self.grid.set_margin_start(4);self.grid.set_margin_end(4)
         self.grid.set_margin_top(2);self.grid.set_margin_bottom(2)
@@ -127,68 +128,101 @@ class DrumsBar(Gtk.Box):
         self.volume.set_draw_value(False);self.volume.set_size_request(130,-1)
         self.volume.set_value(self.player.db)
         self.volume.set_tooltip_text('Volume batteria (dB)')
-        self.volume.connect('value-changed',lambda slider:self.player.set_db(slider.get_value()))
+        self.volume.connect('value-changed',self.change_volume)
         field('Volume (dB)',self.volume,7,3)
-        timeline=Gtk.Box(spacing=8)
-        self.progress=Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL,0,1,.1)
-        self.progress.set_draw_value(False);self.progress.set_sensitive(False)
-        self.progress.set_size_request(120,-1)
-        self.progress.connect('change-value',self.seek)
-        self.progress.set_tooltip_text('Posizione nella frase ripetuta')
-        timeline.pack_start(self.progress,True,True,0)
-        self.time=Gtk.Label(label='0:00 / 0:00')
-        timeline.pack_start(self.time,False,False,0)
-        field('Avanzamento',timeline,8,3,expand=True)
+        self.cycle=LooperCycle()
+        self.cycle.set_valign(Gtk.Align.CENTER)
+        self.cycle.get_accessible().set_name('Posizione nel ciclo della batteria')
+        self.cycle.set_tooltip_text('Posizione nella frase della batteria')
         self.restoring=False
         if responsive:self.build_responsive_fields(scroll)
+        elif self.external_status:
+            for widget in self.fields[3][:2]:self.grid.remove(widget)
         self.refresh_sync()
 
     def build_responsive_fields(self,scroll):
         """Wrap complete shared fields according to their theme's real widths."""
         self.remove(scroll)
-        layout=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=10)
-        layout.set_border_width(4)
+        layout=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=6)
+        layout.set_border_width(2)
         self.field_boxes=[];self.field_flows=[]
         captions=Gtk.SizeGroup(mode=Gtk.SizeGroupMode.VERTICAL)
-        # Sound, rhythm/sync, playback/fade/level, then position/status.
+        # Sound, rhythm/sync, playback/fade/level, then status.
         groups=(self.fields[:3],
                 [self.fields[i] for i in (5,6,8,7,9)],
                 [self.fields[i] for i in (4,10,11)],
-                [self.fields[12],self.fields[3]])
-        from compact_fields import CompactFields
-        for entries in groups:
-            flow=CompactFields(spacing=10,row_spacing=6)
-            layout.pack_start(flow,False,False,0)
-            self.field_flows.append(flow)
-            for caption,control,_,_,_ in entries:
-                self.grid.remove(caption);self.grid.remove(control)
-                field=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=4);field.set_halign(Gtk.Align.START)
-                caption.set_halign(Gtk.Align.START);captions.add_widget(caption)
-                if not isinstance(control,Gtk.ScrolledWindow):self.control_heights.add_widget(control)
-                if control is not self.status:field.pack_start(caption,False,False,0)
-                else:control.get_accessible().set_name('Stato operativo')
-                field.pack_start(control,False,False,0)
-                flow.add(field);self.field_boxes.append(field)
+                [self.fields[3]])
+        from compact_fields import GroupedFields,CompactFields,dock_controls
+        status_groups=() if self.external_status else ((9,),)
+        flow=GroupedFields(((0,1,2),(3,4,5,6,7,8))+status_groups,
+                           ((0,1,7),(2,3,4),(5,6,8))+status_groups)
+        footer=CompactFields(spacing=8,row_spacing=6)
+        layout.pack_start(flow,False,False,0);self.field_flows.append(flow)
+        for index,(caption,control,_,_,_) in enumerate(entry for group in groups for entry in group):
+            self.grid.remove(caption);self.grid.remove(control)
+            if control is self.status and self.external_status:continue
+            field=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=2);field.set_halign(Gtk.Align.START)
+            caption.set_halign(Gtk.Align.START);captions.add_widget(caption)
+            if not isinstance(control,Gtk.ScrolledWindow):self.control_heights.add_widget(control)
+            if control is not self.status:field.pack_start(caption,False,False,0)
+            else:control.get_accessible().set_name('Stato operativo')
+            field.pack_start(control,False,False,0)
+            (footer if index in (8,10) else flow).add(field);self.field_boxes.append(field)
+        self.footer=dock_controls(layout,footer)
         self.grid=layout
-        self.pack_start(layout,False,False,0)
+        self.pack_start(layout,True,True,0)
+
+    def scene_settings(self):
+        return dict(self.player.selection,db=self.player.db,quantized=self.player.quantized,stop_fade_seconds=self.player.stop_fade_seconds)
+
+    def restore_scene(self,settings,intro=True):
+        selection=self.player.validate(settings)
+        if not intro:selection['intro']=0
+        self.restoring=True
+        try:
+            self.genre.set_active_id(self.player.patterns[selection['pattern']]['genre'])
+            control=self.controls['pattern'];control.remove_all()
+            for key,item in self.player.patterns.items():
+                if item['genre']==self.genre.get_active_id():control.append(key,self.groove_title(item))
+            for key,widget in self.controls.items():
+                if isinstance(widget,Gtk.SpinButton):widget.set_value(selection[key])
+                else:widget.set_active_id(str(selection[key]))
+            self.player.selection=selection
+            self.quantize.set_active(settings['quantized'])
+            self.player.quantized=settings['quantized']
+            self.player.db=float(settings['db']);self.player.stop_fade_seconds=float(settings['stop_fade_seconds'])
+            if self.player.program:self.player.playing_selection=dict(selection)
+            self.fade_duration.set_value(settings['stop_fade_seconds'])
+            self.volume.set_value(settings['db'])
+        finally:self.restoring=False
+        self.player.save();self.refresh_sync()
 
     def set_context_active(self,active):
         set_action_context(self.drum_buttons.values(),active)
 
+    def settings_changed(self):
+        if not self.restoring and self.on_settings_changed:self.on_settings_changed()
+
+    def change_volume(self,slider):
+        if self.restoring:return
+        self.player.set_db(slider.get_value());self.settings_changed()
+
     def change_fade(self, control):
+        if self.restoring:return
         self.player.stop_fade_seconds=control.get_value()
-        self.player.save()
+        self.player.save();self.settings_changed()
 
     def refresh_sync(self):
         if self.drums_paused:return
-        selection=self.player.playing_selection if self.player.player is not None else self.player.selection
+        selection=self.player.current_selection()
         self.sync.update(self.player.quantized or self.master_active,selection['tempo'],
                          self.player.patterns[selection['pattern']]['meter'],self.player)
 
     def toggle_quantize(self, button):
+        if self.restoring:return
         self.player.quantized=button.get_active()
         button.set_label('On' if self.player.quantized else 'Off')
-        self.player.save()
+        self.player.save();self.settings_changed()
         self.refresh_sync()
 
     def close(self):
@@ -269,7 +303,7 @@ class DrumsBar(Gtk.Box):
             self.sync.key=None;self.refresh_sync()
         self.status.set_text('Batteria in pausa' if self.drums_paused else 'In riproduzione')
 
-    def master_transport(self,action):
+    def master_transport(self,action,fade=None):
         from gi.repository import Gst
         if action=='start' and self.master_paused:
             self.master_transport('pause');return
@@ -310,7 +344,7 @@ class DrumsBar(Gtk.Box):
         if action=='start':
             self.send_engine('master-hold');self.player.stop();self.play(master=True)
         else:
-            started=time.monotonic();seconds=self.player.stop_fade_seconds
+            started=time.monotonic();seconds=self.player.stop_fade_seconds if fade is None else fade
             self.send_engine(json.dumps(dict(action='master-stop',seconds=seconds,started=started)))
             if was_paused:self.player.stop()
             else:self.player.fade_stop(seconds,started)
@@ -318,6 +352,7 @@ class DrumsBar(Gtk.Box):
             self.status.set_text('Master · sfumatura…' if seconds else 'Master · fermo')
 
     def change_genre(self, *_):
+        if self.restoring:return
         self.restoring = True
         control = self.controls['pattern']
         control.remove_all()
@@ -341,9 +376,9 @@ class DrumsBar(Gtk.Box):
             draft['tempo'] = self.controls['tempo'].get_value_as_int()
             self.restoring = False
         self.player.selection = self.player.validate(draft)
-        self.player.save()
+        self.player.save();self.settings_changed()
         self.refresh_sync()
-        self.status.set_text('Impostazioni salvate · premi A Start')
+        self.status.set_text('Impostazioni batteria salvate · premi A Start')
 
     def play(self, *_, record=False, restart_token=None, master=False, local=False):
         self.drums_paused=False
@@ -395,21 +430,29 @@ class DrumsBar(Gtk.Box):
         self.status.set_text('Batteria ferma')
         self.update_progress()
 
-    def seek(self, slider, scroll, value):
-        if self.player.seek(value):slider.set_value(value)
-        return True
-
-    def update_progress(self):
+    def update_progress(self,loops=None):
         self.refresh_sync()
+        if loops is not None:self.progress_loops=loops
         position,duration = self.player.progress()
         intro = self.player.intro_progress()
-        self.progress.set_range(0,max(1,duration))
-        self.progress.set_sensitive(duration>0 and intro is None)
-        self.progress.set_value(position)
-        def stamp(value):
-            minutes,seconds = divmod(int(value),60)
-            return f'{minutes}:{seconds:02d}'
-        self.time.set_text(f'{stamp(position)} / {stamp(duration)}')
+        from transport_clock import beat_clock
+        selection=self.player.playing_selection if self.player.player is not None else self.player.selection
+        tempo=selection['tempo'];meter=self.player.patterns[selection['pattern']]['meter']
+        running=not (self.drums_paused or self.master_paused)
+        if intro:
+            clock=beat_clock(max(0,intro[0]-1)*60/tempo,intro[1]*60/tempo,tempo,meter,running and intro[0]>0)
+        elif duration:
+            clock=beat_clock(position,duration,tempo,meter,running)
+        else:
+            from multi_loop import master_state
+            state=master_state([loop for loop in getattr(self,'progress_loops',[]) if loop.get('ready')])
+            clock=beat_clock(state.get('loop_pos',0),state.get('loop_seconds',0),tempo,meter,
+                             running and state.get('state')==4)
+        activity='error' if self.sync.error or self.player.error else 'starting' if self.player.loading else 'paused' if self.player.player is not None and not running else 'playing' if self.player.player is not None else 'stopped'
+        self.status.update_transport(clock,activity)
+        self.cycle.update(min(1.,max(0.,position/duration)) if duration>0 else 0.,
+                          14 if self.drums_paused or self.master_paused else 4,
+                          duration>0)
         if self.sync.error:
             self.status.set_text(self.sync.error)
             self.status.set_tooltip_text(self.sync.error)
@@ -427,7 +470,7 @@ class DrumsBar(Gtk.Box):
         elif not duration and not self.player.loading:
             self.status.set_text('Batteria ferma')
         elif duration:
-            playing = self.player.playing_selection
+            playing = selection
             pattern = self.player.patterns[playing['pattern']]
             beat = int(position*playing['tempo']/60)
             self.status.set_text(f'{pattern["meter"]}/4 · Battuta {beat//pattern["meter"]+1}/{playing["bars"]} · Beat {beat%pattern["meter"]+1}')

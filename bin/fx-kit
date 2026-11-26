@@ -49,6 +49,12 @@ fi
 for variable in XDG_CONFIG_HOME XDG_DATA_HOME XDG_CURRENT_DESKTOP GTK_THEME; do
     if [[ -n ${!variable:-} ]]; then args+=(-e "$variable=${!variable}"); fi
 done
+# Native audio plugins and their assets remain on the workstation.
+if [[ -f $base/host_plugins.py ]]; then
+while IFS= read -r -d '' plugin_path; do
+    args+=(--mount "type=bind,src=$plugin_path,dst=$plugin_path,readonly")
+done < <(python3 "$base/host_plugins.py")
+fi
 image=$(cat "$base/image-name")
 args+=(--label "org.fx-kit.bundle=$image")
 case "$app" in tsmega-kit|tonelib-kit|tlzoom-kit|sonicmaster-kit|guitarix-kit|triple-looper-kit)

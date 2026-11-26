@@ -66,28 +66,35 @@ class Window:
         self.window.move(geometry['x'],geometry['y'])
         self.fit_width=geometry['width'];self.fit_area=area;self.refit_queued=False
         self.window.connect('destroy',lambda *_:self.close())
-        self.outer=outer=Gtk.ScrolledWindow();outer.set_policy(Gtk.PolicyType.NEVER,Gtk.PolicyType.AUTOMATIC);self.window.add(outer)
+        self.outer=outer=Gtk.ScrolledWindow();outer.set_policy(Gtk.PolicyType.NEVER,Gtk.PolicyType.AUTOMATIC)
         self.body=box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=4);box.set_border_width(6);outer.add(box)
-        self.drums=DrumsBar(responsive=True)
+        self.drums=DrumsBar(responsive=True,external_status=True)
+        from status_message import with_status_bar
+        self.window.add(with_status_bar(outer,self.drums.status))
         self.drums.player.save()
         self.drums_frame=ModuleFrame('Batteria','drums',self.drums)
+        self.drums_frame.set_heading_detail(self.drums.cycle)
         from midimix_panel import MidimixPanel
-        self.midimix=MidimixPanel(responsive=True,status_message=self.drums.status)
+        self.midimix=MidimixPanel(responsive=True,status_message=self.drums.status,config=CONFIG,runtime=RUNTIME)
         self.mixer_frame=ModuleFrame('Mixer · MIDImix','mixer',self.midimix)
-        from compact_fields import PanelPair
-        self.performance_panels=PanelPair(self.drums_frame,self.mixer_frame)
-        box.pack_start(self.performance_panels,False,False,0)
-        self.looper_bank=LooperBank(self.count,self.command_for,columns=CONFIG['looper_columns'],include_master=False)
+        self.looper_bank=LooperBank(self.count,self.command_for,columns=CONFIG['looper_columns'],include_master=False,config=CONFIG)
         contexts={'drums':self.drums_frame,'mixer':self.mixer_frame}
+        from setlist_panel import SetlistPanel
+        self.setlist=SetlistPanel(ROOT,CONFIG,RUNTIME,self.drums,self.midimix,switch_context=self.looper_bank.change_context)
+        self.looper_bank.master_panel.pack_start(self.setlist.scene_controls,False,False,0)
+        from compact_fields import PerformanceHeader
+        self.performance_panels=PerformanceHeader(self.drums_frame,self.mixer_frame,self.setlist.frame,self.looper_bank.master)
+        box.pack_start(self.performance_panels,False,False,0)
         self.placeholder=None
         if CONFIG.get('placeholder_editor'):
             from placeholder_editor import PlaceholderEditor
             self.placeholder=PlaceholderEditor(CONFIG['placeholder_editor'],self.window,ROOT,RUNTIME,self.log,self.drums.status.notify,enabled=workers)
             self.editor_frame=ModuleFrame(CONFIG['placeholder_editor']['title'],'editor',self.placeholder)
-            from compact_fields import PanelAside
-            self.editor_row=PanelAside(self.editor_frame,self.looper_bank.master)
+            from compact_fields import performance_row
+            self.editor_row=performance_row(self.editor_frame,self.looper_bank.master)
             box.pack_start(self.editor_row,False,False,0);contexts['editor']=self.editor_frame
         else:box.pack_start(self.looper_bank.master,False,False,0)
+        contexts['setlists']=self.setlist.frame
         self.looper_bank.attach_contexts(contexts)
         box.pack_start(self.looper_bank,False,False,0)
         self.selected=self.looper_bank.selected;self.looper_grid=self.looper_bank.flow
@@ -104,7 +111,8 @@ class Window:
         # Only fit once at startup. Subsequent user resizing must stay in place.
         if not self.closed:
             width=self.window.get_size().width
-            height=self.body.get_preferred_height_for_width(max(1,width-16))[1]
+            from window_layout import content_window_height
+            height=content_window_height(self.window,self.body,viewport=self.outer)
             from window_layout import content_geometry
             geometry=content_geometry(width,height,self.fit_area)
             self.window.resize(geometry['width'],geometry['height'])
@@ -141,7 +149,7 @@ class Window:
         self.ready=all(s.get('ready') for s in states)
         tmp=STATUS.with_suffix('.tmp');tmp.write_text(json.dumps(dict(ready=all(s['ready'] for s in states),engine_pid=[s.get('engine_pid') for s in states],selected=self.selection.selected)));tmp.replace(STATUS)
         (RUNTIME/'triple-looper-gui.json').write_text(json.dumps(dict(ready=True,pid=os.getpid())))
-        self.render_selection();self.drums.update_progress()
+        self.render_selection();self.drums.update_progress(states)
         if not self.run_workers:return True
         try:
             if self.graph is None:self.graph=JackGraph('TripleLooper_Routing')
@@ -159,6 +167,7 @@ class Window:
     def close(self):
         if self.closed:return
         self.closed=True;self.GLib.source_remove(self.timer);self.GLib.source_remove(self.watch)
+        self.setlist.close()
         # Save while engines and drum clock still exist, then let Kit shut down.
         for child in self.children:
             if child.poll() is None:child.terminate()

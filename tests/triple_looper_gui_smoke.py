@@ -3,11 +3,13 @@ import json,os,sys,tempfile,time
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'runtime'))
-os.environ['FX_KIT_APP']='triple-looper-kit'
+os.environ['FX_KIT_APP']=next(iter(json.loads((ROOT/'apps.json').read_text())))
 with tempfile.TemporaryDirectory() as directory:
     root=Path(directory);(root/'config').mkdir();(root/'run').mkdir(mode=0o700)
     (root/'config/kit.json').write_bytes((ROOT/'apps/triple-looper-kit/config/kit.json').read_bytes())
     os.environ.update(FX_KIT_ROOT=str(root),XDG_RUNTIME_DIR=str(root/'run'),XDG_CONFIG_HOME=str(root/'settings'))
+    settings=root/'settings'/os.environ['FX_KIT_APP'];settings.mkdir(parents=True)
+    (settings/'drums.json').write_text(json.dumps(dict(quantized=True)))
     import gi
     gi.require_version('Gtk','3.0')
     from gi.repository import Gtk
@@ -38,10 +40,12 @@ with tempfile.TemporaryDirectory() as directory:
             left_pos=window.drums_frame.translate_coordinates(window.body,0,0);right_pos=window.mixer_frame.translate_coordinates(window.body,0,0)
             if width>=1100:
                 assert left_pos[1]==right_pos[1] and left_pos[0]<right_pos[0],(left_pos,right_pos)
-                assert left.height==right.height and abs(left.width-right.width)<=1,(left,right)
+                assert left.height==right.height,(left.height,right.height)
+                if width>=1400:assert left.width<right.width,(left.width,right.width)
+                else:assert abs(left.width-right.width)<=1,(left.width,right.width)
                 assert window.drums_frame.title.get_allocated_height()==window.mixer_frame.title.get_allocated_height()
             else:assert left_pos[0]==right_pos[0] and left_pos[1]<right_pos[1],(left_pos,right_pos)
-            assert not window.midimix.mutes
+            assert len(window.midimix.mutes)==len(window.midimix.boxes)
             for index,frame in enumerate(window.midimix.boxes):
                 volume=window.midimix.volumes[index];vu=window.midimix.vus[index];solo=window.midimix.solos[index]
                 assert volume.get_orientation()==vu.get_orientation()==Gtk.Orientation.HORIZONTAL
@@ -49,7 +53,9 @@ with tempfile.TemporaryDirectory() as directory:
                 assert solo.translate_coordinates(frame,0,0)[1]<volume.translate_coordinates(frame,0,0)[1]<vu.translate_coordinates(frame,0,0)[1]
                 assert window.midimix.labels[index].translate_coordinates(frame,0,0)[1]<solo.translate_coordinates(frame,0,0)[1]
             field_positions=[box.translate_coordinates(window.drums,0,0) for box in window.drums.field_boxes]
-            if window.drums.get_allocated_width()>=500:assert len({pos[1] for pos in field_positions[:3]})==1,field_positions[:3]
+            fields=window.drums.field_flows[0]
+            if all(fields.group_width(row)<=fields.get_allocated_width() for row in fields.groups):
+                assert len({pos[1] for pos in field_positions[:3]})==1,field_positions[:3]
             for _,control,*_ in window.drums.fields:
                 if control is not window.drums.status:
                     assert control.get_allocated_width()<=control.get_preferred_width()[1]+2,(width,control.get_allocated_width(),control.get_preferred_width())
@@ -63,6 +69,7 @@ with tempfile.TemporaryDirectory() as directory:
             assert max(heights)<=30,heights
             assert len(set(heights))==1,heights
             assert all(button.get_allocated_height()==heights[0] for button in (window.drums.play_button,))
+            assert not window.drums.status.is_ancestor(window.drums_frame)
             before=window.drums.status.get_allocation()
             window.drums.status.set_text('Errore dettagliato ' * 100);pump()
             after=window.drums.status.get_allocation()

@@ -57,11 +57,11 @@ def check():
     from gi.repository import Gtk,Gst
     Gst.init(None)
     for lib in ('libasound.so.2','libjack.so.0','libgtk-3.so.0','libXtst.so.6'):ctypes.CDLL(lib)
-    programs=('sooperlooper','systemd-run','systemctl','jackdbus','jack_control','jack_lsp','zita-a2j','zita-j2a','Xephyr','openbox','xauth','xprop','xwininfo','xrandr','wmctrl','ffmpeg','a2jmidid')
+    programs=('carla','sooperlooper','systemd-run','systemctl','jackdbus','jack_control','jack_lsp','zita-a2j','zita-j2a','Xephyr','openbox','xauth','xprop','xwininfo','xrandr','wmctrl','ffmpeg','a2jmidid')
     programs+=tuple(info['editor_command'][0] for info in APPS.values() if info.get('editor_command'))
     for program in programs:
         if not shutil.which(program):raise RuntimeError('Missing runtime: '+program)
-    for plugin in ('appsrc','appsink','jackaudiosink','audioconvert','audioresample','vorbisdec','oggdemux'):
+    for plugin in ('appsrc','appsink','jackaudiosink','jackaudiosrc','pulsesink','pulsesrc','pipewiresink','pipewiresrc','alsasink','alsasrc','audioconvert','audioresample','vorbisdec','oggdemux'):
         if Gst.ElementFactory.find(plugin) is None:raise RuntimeError('Missing audio plugin: '+plugin)
     for source in (BASE/'runtime').glob('*.py'):compile(source.read_bytes(),str(source),'exec')
     for app in APPS:
