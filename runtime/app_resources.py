@@ -46,7 +46,7 @@ def routing_modules():
     try:config=json.loads((application_root()/'config/kit.json').read_text())
     except (OSError,ValueError):return modules
     for number in range(1,config.get('instances',1)+1):
-        modules[instance(config,number)['config']['jack_client']]=dict(label=f'Loop {number}',column=2,order=number,heading='LOOP / BATTERIA')
+        modules[instance(config,number)['config']['jack_client']]=dict(label=f'Loop {number}',column=2,order=number,heading='LOOP / BATTERIA',loop_number=number)
     return modules
 
 

@@ -36,6 +36,8 @@ button.map.modules={name:dict(label=label,column=1 if name=='FX' else 2,order=99
                             heading='EFFETTI' if name=='FX' else 'LOOP / BATTERIA')
                     for index,(name,label) in enumerate(button.map.internal.items())}
 button.map.sources=('Drums',)
+for number in range(1,5):
+    button.map.modules[f'Loop {number}']['loop_number']=number
 window=Gtk.Window();window.add(button);window.show_all()
 def pump(seconds=.3):
     end=time.monotonic()+seconds
@@ -71,6 +73,21 @@ try:
                      for stack in stacks.values()]
             assert len(centres)==4 and max(centres)==min(centres),centres
             original_geometry=geometry()
+            button.map.update_cycles(
+                [dict(ready=True,state=state,loop_pos=position,loop_seconds=4.)
+                 for state,position in ((2,.5),(4,1.),(5,2.),(14,3.))],(.25,4,True,2.))
+            cycles=button.map.cycles
+            assert set(cycles)=={'Loop 1','Loop 2','Loop 3','Loop 4','Drums'}
+            assert cycles['Loop 1'].state==2
+            assert cycles['Loop 3'].state==5
+            pump(.12)
+            assert cycles['Loop 2'].progress.value>.25
+            assert cycles['Loop 3'].progress.value>.5
+            assert cycles['Drums'].progress.value>.25
+            assert cycles['Loop 4'].progress.value==.75
+            assert geometry()==original_geometry
+            button.map.update_cycles([], (0.,14,False,0.))
+            assert all(not cycle.ready for cycle in cycles.values())
             for role,selected in (('input',['USB:capture_1']),('output',['USB:playback_1','USB:playback_2'])):
                 node=next(node for node in button.map.layout['nodes'] if node.get('ports')==selected)
                 control=button.map.buttons[node['id']]

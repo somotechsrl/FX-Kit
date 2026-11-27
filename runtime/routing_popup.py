@@ -6,6 +6,7 @@ gi.require_version('PangoCairo','1.0')
 from gi.repository import Gtk,GLib,Pango,PangoCairo
 from routing_model import routing_layout
 from button_size import STATUS_CONTROL_HEIGHT
+from looper_panel import LooperCycle
 
 
 class RoutingMap(Gtk.Overlay):
@@ -14,10 +15,33 @@ class RoutingMap(Gtk.Overlay):
         apply_section_style()
         super().__init__();self.internal={};self.modules={};self.sources=();self.config={};self.ports={};self.layout=routing_layout({})
         self.canvas=Gtk.DrawingArea();self.canvas.connect('draw',self.paint);self.add(self.canvas)
+        self.cycles={};self.loop_states=();self.drums_cycle=(0.,-1,False,0.)
         self.actions=Gtk.Fixed();self.actions.set_halign(Gtk.Align.CENTER);self.actions.set_valign(Gtk.Align.CENTER)
         self.add_overlay(self.actions)
         self.buttons={};self.widgets={};self.output_controls={};self.button_key=None;self.syncing=False;self.on_select=None;self.candidate=None;self.input_groups=[]
         self.get_accessible().set_name('Flussi audio da sinistra a destra')
+    def update_cycles(self,loops,drums_cycle):
+        self.loop_states=loops;self.drums_cycle=drums_cycle
+        for client,cycle in self.cycles.items():
+            if client in self.sources:
+                cycle.update(*drums_cycle)
+            else:
+                number=self.modules[client]['loop_number']
+                state=loops[number-1] if number<=len(loops) else {}
+                cycle.update_loop(state)
+    def place_cycles(self):
+        nodes={node['client']:node for node in self.layout['nodes'] if node.get('client') in self.sources
+               or 'loop_number' in self.modules.get(node.get('client'),{})}
+        for client in self.cycles.keys()-nodes.keys():
+            self.actions.remove(self.cycles.pop(client))
+        for client,node in nodes.items():
+            cycle=self.cycles.get(client)
+            if cycle is None:
+                cycle=self.cycles[client]=LooperCycle(size=24)
+                cycle.get_accessible().set_name(node['label']+' · Posizione nel ciclo')
+                self.actions.put(cycle,0,0);cycle.show()
+            self.actions.move(cycle,int(node['x']+6),int(node['y']+(node['height']-24)/2))
+        self.update_cycles(self.loop_states,self.drums_cycle)
     def update(self,ports):
         from tonelib_inputs import routing_endpoints
         from output_control import OutputControl
@@ -25,6 +49,7 @@ class RoutingMap(Gtk.Overlay):
         self.layout=routing_layout(ports,self.internal,self.sources,endpoints=routing_endpoints(ports,self.config,self.input_groups),modules=self.modules,node_heights={'output':OutputControl.HEIGHT})
         self.canvas.set_size_request(self.layout['width'],self.layout['height'])
         self.update_buttons()
+        self.place_cycles()
         description='\n'.join(source[1]+' → '+target[1] for source,target,_ in self.layout['edges']) or 'Nessun collegamento JACK'
         description+=''.join('\n'+node['label']+': senza collegamenti audio' for node in self.layout['nodes'] if not node['connected'])
         self.get_accessible().set_description(description);self.queue_draw()
@@ -191,10 +216,11 @@ class RoutingMap(Gtk.Overlay):
             cr.select_font_face('Sans',0,1);cr.set_font_size(11);cr.set_source_rgb(.94,.98,1)
             label=PangoCairo.create_layout(cr);label.set_text(node['label'],-1)
             label.set_font_description(Pango.FontDescription('Sans Bold 10'))
-            label.set_width(int((w-16)*Pango.SCALE));label.set_wrap(Pango.WrapMode.WORD_CHAR)
+            inset=32 if node.get('client') in self.cycles else 8
+            label.set_width(int((w-2*inset)*Pango.SCALE));label.set_wrap(Pango.WrapMode.WORD_CHAR)
             label.set_alignment(Pango.Alignment.CENTER)
             _,text_height=label.get_pixel_size()
-            cr.move_to(x+8,y+(h-text_height)/2);PangoCairo.show_layout(cr,label)
+            cr.move_to(x+inset,y+(h-text_height)/2);PangoCairo.show_layout(cr,label)
         return False
 
 

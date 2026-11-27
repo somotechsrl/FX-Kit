@@ -11,9 +11,9 @@ from loop_progress import LoopProgress
 
 class LooperCycle(Gtk.DrawingArea):
     """Frame-smooth display anchored to engine telemetry, independent of transport."""
-    def __init__(self):
+    def __init__(self,size=40):
         super().__init__()
-        self.set_size_request(40,40);self.set_halign(Gtk.Align.CENTER);self.set_valign(Gtk.Align.CENTER)
+        self.set_size_request(size,size);self.set_halign(Gtk.Align.CENTER);self.set_valign(Gtk.Align.CENTER)
         self.fraction=0.;self.state=-1;self.ready=False
         self.progress=LoopProgress();self.animation=None
         self.connect('draw',self.draw_cycle)
@@ -30,6 +30,13 @@ class LooperCycle(Gtk.DrawingArea):
         self.get_accessible().set_description(f'Ciclo {fraction*100:.0f}%')
         self.queue_draw()
 
+    def update_loop(self,state):
+        ready=bool(state.get('ready'))
+        length=max(0.,state.get('loop_seconds',0.)) if ready else 0.
+        position=max(0.,state.get('loop_pos',0.)) if ready else 0.
+        self.update(min(1.,position/length) if length else 0.,state.get('state',-1),ready,length)
+        return position,length
+
     def animate(self,widget,frame_clock):
         now=time.monotonic()
         self.progress.advance(now)
@@ -41,7 +48,10 @@ class LooperCycle(Gtk.DrawingArea):
 
     def draw_cycle(self,widget,cr):
         width=self.get_allocated_width();height=self.get_allocated_height()
-        x=width/2;y=height/2;radius=min(width,height)/2-5
+        scale=min(width,height)/40
+        cr.translate((width-40*scale)/2,(height-40*scale)/2)
+        cr.scale(scale,scale)
+        x=y=20;radius=15
         cr.set_line_width(4)
         cr.set_source_rgba(.85,.9,.95,.18)
         cr.arc(x,y,radius,0,2*math.pi);cr.stroke()
@@ -183,10 +193,8 @@ class LooperPanel(Gtk.Box):
         self.info.set_text(names.get(state.get('state'),'Altro') if ready else 'Non pronto')
         self.title.set_tooltip_text('Chocolate D · seleziona questo contesto\n'+self.info.get_text())
         self.undo.set_sensitive(ready and bool(state.get('can_undo_dub')))
-        length=max(0.,state.get('loop_seconds',0.)) if ready else 0.
-        position=max(0.,state.get('loop_pos',0.)) if ready else 0.
+        position,length=self.cycle.update_loop(state)
         self.position.set_text(f'{position:.2f} / {length:.2f} s')
-        self.cycle.update(min(1.,position/length) if length else 0.,state.get('state',-1),ready,length)
         for action,button in self.buttons.items():
             enabled=(action=='next' or ready) if self.is_master else (action=='next' or ready and (action!='overdub' or length>0 or state.get('state') in (2,3,5)))
             button.set_sensitive(enabled)

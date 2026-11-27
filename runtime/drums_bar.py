@@ -456,9 +456,13 @@ class DrumsBar(Gtk.Box):
                              running and state.get('state')==4)
         activity='error' if self.sync.error or self.player.error else 'starting' if self.player.loading else 'paused' if self.player.player is not None and not running else 'playing' if self.player.player is not None else 'stopped'
         self.status.update_transport(clock,activity)
-        self.cycle.update(min(1.,max(0.,position/duration)) if duration>0 else 0.,
-                          14 if self.drums_paused or self.master_paused else 4,
-                          duration>0,duration)
+        cycle=(min(1.,max(0.,position/duration)) if duration>0 else 0.,
+               14 if self.drums_paused or self.master_paused else 4,
+               duration>0,duration)
+        routings=getattr(self.status,'routings',None)
+        if routings is not None:
+            routings.map.update_cycles(getattr(self,'progress_loops',()),cycle)
+        self.cycle.update(*cycle)
         if self.sync.error:
             self.status.set_text(self.sync.error)
             self.status.set_tooltip_text(self.sync.error)
