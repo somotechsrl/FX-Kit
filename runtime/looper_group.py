@@ -22,7 +22,7 @@ def main():
             try:send_command(transport,config,number,action)
             except OSError:pass
     def command_for(number,action):selection.selected=number;command(action)
-    pedals=LooperPedals(selection,command,command_for,APPS[app]['name']+' Chocolate',config,RUNTIME)
+    pedals=LooperPedals(selection,command,command_for,APPS[app]['name']+' Chocolate')
     try:
         for number in range(1,config['instances']+1):
             env=dict(os.environ,FX_KIT_LOOPER_INSTANCE=str(number))

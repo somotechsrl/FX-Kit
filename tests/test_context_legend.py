@@ -8,7 +8,7 @@ class ContextLegendTests(unittest.TestCase):
         config=json.loads((Path(__file__).resolve().parents[1]/'apps/tlzoom-kit/config/kit.json').read_text())
         self.selection=Selection(config['instances'],config['chocolate_contexts'],config['chocolate_bindings'],config['chocolate_hold_bindings'])
     def test_real_bindings_for_each_context(self):
-        cases={1:[('A','REC/PLAY','REC senza intro'),('B','DUB','Undo'),('C','Stop/Restart','Clear')],
+        cases={1:[('A','REC/PLAY',None),('B','DUB','Undo'),('C','Stop/Restart','Clear')],
                0:[('A','Play',None),('B','Pausa/Riprendi',None),('C','Stop',None)],
                'drums':[('A','Start',None),('B','Stop',None),('C','Pausa/Riprendi',None)],
                'routing':[('A','Ingresso successivo','Ingresso precedente'),('B','PLAY On/Off',None),('C','—',None)],

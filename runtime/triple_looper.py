@@ -41,7 +41,7 @@ class Window:
         from window_layout import content_geometry
         self.Gtk=Gtk;self.GLib=GLib;self.closed=False
         self.count=CONFIG['instances'];self.selection=Selection(self.count,CONFIG.get('chocolate_contexts',()),CONFIG.get('chocolate_bindings'),CONFIG.get('chocolate_hold_bindings'));self.children=[];self.graph=None;self.seq=None;self.source=None;self.scan=0
-        self.pedals=LooperPedals(self.selection,self.command,self.command_for,'Quad Looper Chocolate',CONFIG,RUNTIME)
+        self.pedals=LooperPedals(self.selection,self.command,self.command_for,'Quad Looper Chocolate')
         self.run_workers=workers;self.ready=False
         RUNTIME.mkdir(parents=True,exist_ok=True)
         for name in ('state','log'):(ROOT/name).mkdir(exist_ok=True)

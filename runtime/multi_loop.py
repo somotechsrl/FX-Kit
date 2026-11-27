@@ -91,10 +91,12 @@ class Selection:
 
 
     def long_actions(self):
-        defaults={80:'record_in_place',81:'undo',82:'clear'} if isinstance(self.selected,int) and self.selected>0 else {}
+        is_loop=isinstance(self.selected,int) and self.selected>0
         configured=self.hold_bindings.get(self.selected)
-        if configured is not None:return {80+ACTIONS.index(key):value for key,value in configured.items()}
-        return defaults
+        if configured is not None:
+            return {80+ACTIONS.index(key):value for key,value in configured.items()
+                    if not (is_loop and key=='record_play')}
+        return {81:'undo',82:'clear'} if is_loop else {}
 
 
 class PedalGestures:
@@ -127,21 +129,10 @@ class PedalGestures:
 
 class LooperPedals:
     """One hardware gesture reader shared by the dual and quad hosts."""
-    def __init__(self,selection,command,command_for,name,config,runtime):
+    def __init__(self,selection,command,command_for,name):
         self.selection=selection;self.command=command;self.command_for=command_for;self.name=name
-        self.status_paths={i:runtime/instance(config,i)['status'] for i in range(1,selection.count+1)}
         self.seq=None;self.source=None;self.scan=0;self.gestures=PedalGestures();self.targets={80:1,81:1,82:1}
 
-    def hold_actions(self):
-        actions=self.selection.long_actions()
-        if actions.get(80)!='record_in_place':return actions
-        try:
-            status=json.loads(self.status_paths[self.selection.selected].read_text())
-            if status.get('ready') and status.get('state') in (2,3) and time.time()-status['updated']<1:
-                # End REC on the downstroke so the late-hit window remains usable.
-                actions.pop(80)
-        except (OSError,ValueError,KeyError):pass
-        return actions
     def poll(self):
         from alsa_midi import Sequencer,devices
         if time.monotonic()>=self.scan:
@@ -156,7 +147,7 @@ class LooperPedals:
             if origin!=self.source:continue
             if len(raw)==3 and raw[0]&0xf0==0xb0 and raw[1] in (80,81,82) and raw[2]>0 and raw[1] not in self.gestures.pressed:
                 self.targets[raw[1]]=self.selection.selected
-            action=self.gestures.feed(raw,hold_actions=self.hold_actions())
+            action=self.gestures.feed(raw,hold_actions=self.selection.long_actions())
             self.dispatch_gesture(action)
         action=self.gestures.poll()
         self.dispatch_gesture(action)

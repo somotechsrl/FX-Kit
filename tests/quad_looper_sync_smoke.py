@@ -164,7 +164,7 @@ with tempfile.TemporaryDirectory(prefix='quad-sync-') as directory:
             wait(lambda:value(2,'state')==4)
             assert .9<value(2,'loop_len')<1.1
             assert drums.player.player is pipeline and value(4,'state')==14
-            print('A lungo: REC a battuta, clock invariato, posizione peer conservata, peer in pausa',flush=True)
+            print('record_in_place: REC a battuta, clock invariato, posizione peer conservata, peer in pausa',flush=True)
             raise SystemExit(0)
         if '--master' not in sys.argv and '--three' not in sys.argv:
             drums.quantize.set_active(True);pump(.2)
