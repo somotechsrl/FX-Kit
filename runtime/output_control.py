@@ -5,7 +5,7 @@ from output_level import MIN_DB,level_db,set_level
 
 
 class OutputControl(Gtk.Box):
-    HEIGHT=100
+    HEIGHT=94
     def __init__(self,button,names,notice):
         super().__init__(orientation=Gtk.Orientation.VERTICAL,spacing=2)
         self.names=names;self.notice=notice;self.syncing=False;self.dragging=False
@@ -19,7 +19,7 @@ class OutputControl(Gtk.Box):
             row.pack_start(meter,True,True,0);self.pack_start(row,False,False,0);self.meters.append(meter)
         row=Gtk.Box(spacing=3)
         self.slider=Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL,MIN_DB,0,.1)
-        self.slider.set_draw_value(False);self.slider.set_hexpand(True);self.slider.set_size_request(64,28)
+        self.slider.set_draw_value(False);self.slider.set_hexpand(True);self.slider.set_size_request(64,22)
         self.slider.get_accessible().set_name('Volume uscita '+names[0].partition(':')[0])
         self.slider.connect('value-changed',self.changed)
         self.slider.connect('button-press-event',lambda *_:self.drag(True))
@@ -40,7 +40,7 @@ class OutputControl(Gtk.Box):
             try:self.slider.set_value(db)
             finally:self.syncing=False
             self.value.set_text('−∞ dB' if db<=MIN_DB else f'{db:.2f} dB')
-        levels=state.get('peaks',[None,None]) if state.get('ports')==self.names else [-121.,-121.]
+        levels=next((item['peaks'] for item in state.get('outputs',[]) if item['ports']==self.names),[-121.,-121.])
         if not state.get('ready'):levels=[None,None]
         for meter,peak in zip(self.meters,levels):
             meter.set_fraction(meter_fraction(peak));meter.set_tooltip_text(db_text(peak))

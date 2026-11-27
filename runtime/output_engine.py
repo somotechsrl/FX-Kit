@@ -5,14 +5,14 @@ from output_level import OUTPUT_CLIENT
 
 
 class OutputEngine:
-    def __init__(self,library):
+    def __init__(self,library,name=OUTPUT_CLIENT):
         self.lib=lib=C.CDLL(str(library));ptr=C.c_void_p
         signatures={'fx_output_open':([C.c_char_p],ptr),'fx_output_alive':([ptr],C.c_int),
                     'fx_output_gain':([ptr,C.c_float,C.c_int],None),'fx_output_peaks':([ptr,C.POINTER(C.c_float)],None),
                     'fx_output_close':([ptr],None)}
-        for name,(args,result) in signatures.items():
-            fn=getattr(lib,name);fn.argtypes=args;fn.restype=result
-        self.handle=lib.fx_output_open(OUTPUT_CLIENT.encode())
+        for symbol,(args,result) in signatures.items():
+            fn=getattr(lib,symbol);fn.argtypes=args;fn.restype=result
+        self.handle=lib.fx_output_open(name.encode())
         if not self.handle:raise OSError('Impossibile avviare il controllo volume JACK')
     @property
     def alive(self):return bool(self.lib.fx_output_alive(self.handle))

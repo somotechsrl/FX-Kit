@@ -38,15 +38,15 @@ def routing_modules():
     """Stage metadata follows the same configured clients as the audio engines."""
     from multi_loop import instance
     profile=APPS[application_id()]
-    modules={name:dict(label='Effetti',column=1,order=0,heading='EFFETTI / BATTERIA') for name in profile.get('editor_clients',[])}
-    modules[profile['drums_client']]=dict(label='Batteria',column=1,order=20,heading='EFFETTI / BATTERIA')
-    modules['FXKit_Tuner']=dict(label='Tuner',column=1,order=30,heading='EFFETTI / BATTERIA')
+    modules={name:dict(label='Effetti',column=1,order=0,heading='EFFETTI') for name in profile.get('editor_clients',[])}
+    modules[profile['drums_client']]=dict(label='Batteria',column=2,order=20,heading='LOOP / BATTERIA')
+    modules['FXKit_Tuner']=dict(label='Tuner',column=1,order=30,heading='EFFETTI')
     from output_level import OUTPUT_CLIENT
     modules[OUTPUT_CLIENT]=dict(label='Volume uscite',column=2,transparent=True)
     try:config=json.loads((application_root()/'config/kit.json').read_text())
     except (OSError,ValueError):return modules
     for number in range(1,config.get('instances',1)+1):
-        modules[instance(config,number)['config']['jack_client']]=dict(label=f'Loop {number}',column=2,order=number,heading='LOOP')
+        modules[instance(config,number)['config']['jack_client']]=dict(label=f'Loop {number}',column=2,order=number,heading='LOOP / BATTERIA')
     return modules
 
 

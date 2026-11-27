@@ -32,8 +32,8 @@ original=subprocess.Popen
 errors=[]
 button=RoutingsButton(SimpleNamespace(notify=errors.append))
 button.map.internal={'FX':'Effetti','Drums':'Batteria',**{f'Loop {n}':f'Loop {n}' for n in range(1,5)}}
-button.map.modules={name:dict(label=label,column=2 if name.startswith('Loop ') else 1,order=index,
-                            heading='LOOP' if name.startswith('Loop ') else 'EFFETTI / BATTERIA')
+button.map.modules={name:dict(label=label,column=1 if name=='FX' else 2,order=99 if name=='Drums' else index,
+                            heading='EFFETTI' if name=='FX' else 'LOOP / BATTERIA')
                     for index,(name,label) in enumerate(button.map.internal.items())}
 button.map.sources=('Drums',)
 window=Gtk.Window();window.add(button);window.show_all()
@@ -51,21 +51,36 @@ try:
         for width in (1180,390):
             window.resize(width,80);pump();button.set_active(True);pump(.5)
             assert len(button.map.layout['edges'])==10
-            assert 'Batteria' in {node['label'] for node in button.map.layout['nodes']}
+            nodes={node['label']:node for node in button.map.layout['nodes']}
+            assert nodes['Batteria']['column']==nodes['Loop 4']['column']
+            assert nodes['Batteria']['y']>nodes['Loop 4']['y']
+            drums_id=nodes['Batteria']['id']
+            output_ids={node['id'] for node in nodes.values() if node['role']=='output'}
+            assert {target for source,target,_ in button.map.layout['edges'] if source==drums_id}<=output_ids
             assert not any(isinstance(child,(Gtk.ComboBox,Gtk.CheckButton)) for child in children(button.popup))
             def geometry():
                 return ({node['id']:tuple(node[key] for key in ('x','y','width','height')) for node in button.map.layout['nodes']},
                         (button.map.layout['width'],button.map.layout['height']),
                         {ident:(control,tuple(control.translate_coordinates(button.map,0,0)),control.get_allocated_width(),control.get_allocated_height())
                          for ident,control in button.map.buttons.items()})
+            stacks={}
+            for node in button.map.layout['nodes']:
+                stacks.setdefault(node['column'],[]).append(node)
+            centres=[(min(node['y'] for node in stack)+
+                      max(node['y']+node['height'] for node in stack))/2
+                     for stack in stacks.values()]
+            assert len(centres)==4 and max(centres)==min(centres),centres
             original_geometry=geometry()
             for role,selected in (('input',['USB:capture_1']),('output',['USB:playback_1','USB:playback_2'])):
                 node=next(node for node in button.map.layout['nodes'] if node.get('ports')==selected)
                 control=button.map.buttons[node['id']]
                 control.grab_focus();control.activate();pump(.35)
-                assert device_settings.load()['direct_'+role]==selected,(role,device_settings.load(),errors)
+                persisted=device_settings.load()['direct_'+role]
+                if role=='input':assert persisted==selected
+                else:assert selected in persisted
                 active=[node for node in button.map.layout['nodes'] if node['role']==role and node.get('selected')]
-                assert len(active)==1 and active[0]['ports']==selected
+                assert selected in [node['ports'] for node in active]
+                assert len(active)==(1 if role=='input' else 2)
                 assert geometry()==original_geometry,'Selection moved the nodes'
             if button.timer:GLib.source_remove(button.timer);button.timer=None
             import copy
@@ -87,7 +102,7 @@ try:
             cards[0].slider.set_value(-3.);cards[1].slider.set_value(-12.)
             assert level_db(cards[0].names)==-3. and level_db(cards[1].names)==-12.
             assert geometry()==original_geometry,'Volume moved the nodes'
-            state=dict(ready=True,ports=cards[1].names,peaks=[-20.,1.])
+            state=dict(ready=True,outputs=[dict(ports=cards[1].names,peaks=[-20.,1.])])
             with patch('output_level.read_state',return_value=state):button.map.update_levels()
             assert cards[1].meters[0].get_fraction()>0 and cards[1].meters[1].get_style_context().has_class('clip')
             assert all(meter.get_fraction()==0 for meter in cards[0].meters)

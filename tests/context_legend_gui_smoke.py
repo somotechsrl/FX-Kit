@@ -25,7 +25,7 @@ try:
    assert geometry==baseline,(width,context,geometry,baseline)
    assert geometry[0]<=width,(width,context,geometry)
    assert all('come breve' not in label.get_label() for label in guide.captions.values())
-   if context==1:assert guide.captions['rec_hold'].get_label()==''
+   if context==1:assert guide.captions['rec_hold'].get_label()=='A lungo · REC senza intro'
    if context=='editor':assert guide.captions['undo'].get_label()==guide.captions['clear'].get_label()==''
    assert len(guide.get_children())==1
    assert len({label.get_allocated_height() for label in guide.captions.values()})==1

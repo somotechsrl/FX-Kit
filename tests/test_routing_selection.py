@@ -54,15 +54,29 @@ class EndpointSelection(unittest.TestCase):
         select_endpoint(self.graph,'output',['USB:playback_3','USB:playback_4'])
         prefs=device_settings.load()
         self.assertEqual(prefs['direct_input'],['USB:capture_3'])
-        self.assertEqual(selected_outputs(self.graph),['USB:playback_3','USB:playback_4'])
+        self.assertEqual(selected_outputs(self.graph),[['USB:playback_3','USB:playback_4']])
         endpoints=routing_endpoints(self.graph)
         for role in ('input','output'):self.assertEqual(sum(e['selected'] for e in endpoints if e['role']==role),1)
         select_endpoint(self.graph,'output',[])
         self.assertEqual(selected_outputs(self.graph),[])
         self.assertEqual(device_settings.load()['direct_input'],['USB:capture_3'])
 
+    def test_output_toggles_preserve_other_outputs_and_live_hotplug(self):
+        a=['USB:playback_1','USB:playback_2']
+        b=['USB:playback_3','USB:playback_4']
+        device_settings.save(direct_output=a,direct_input=['USB:capture_1'])
+        select_endpoint(self.graph,'output',b,active=True)
+        self.assertEqual(selected_outputs(self.graph),[a,b])
+        unplugged=self.graph.pop(a[1])
+        self.assertEqual(selected_outputs(self.graph),[b])
+        select_endpoint(self.graph,'output',b,active=False)
+        self.assertEqual(selected_outputs(self.graph),[])
+        self.graph[a[1]]=unplugged
+        self.assertEqual(selected_outputs(self.graph),[a])
+        self.assertEqual(device_settings.load()['direct_input'],['USB:capture_1'])
+
     def test_default_preserves_daw_return_but_explicit_choice_overrides_it(self):
-        self.assertEqual(selected_outputs(self.graph),['ardour:FX-Kit/audio_in 1','ardour:FX-Kit/audio_in 2'])
+        self.assertEqual(selected_outputs(self.graph),[['ardour:FX-Kit/audio_in 1','ardour:FX-Kit/audio_in 2']])
         select_endpoint(self.graph,'output',['USB:playback_1','USB:playback_2'])
         del self.graph['USB:playback_2']
         self.assertEqual(selected_outputs(self.graph),[])

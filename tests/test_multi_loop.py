@@ -1,5 +1,6 @@
 """Selection isolation, MIDI releases and parallel audio routing."""
-import sys,unittest
+import json,sys,unittest
+import time
 from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'runtime'))
@@ -18,9 +19,9 @@ class MultiLoop(unittest.TestCase):
             self.assertEqual(selection.dispatch(action),[('routing',expected)])
         self.assertEqual(selection.dispatch('pause'),[])
         self.assertEqual(selection.dispatch('next'),[])
-        self.assertEqual(selection.selected,'editor')
-        selection.dispatch('previous');self.assertEqual(selection.selected,'routing')
-        selection.dispatch('previous');self.assertEqual(selection.selected,'drums')
+        self.assertEqual(selection.selected,'drums')
+        selection.dispatch('select:routing')
+        selection.dispatch('previous');self.assertEqual(selection.selected,4)
 
     def test_selection_cycles_without_transport(self):
         s=Selection(3)
@@ -43,7 +44,7 @@ class MultiLoop(unittest.TestCase):
 
     def test_context_cycle_and_unassigned_actions_are_isolated(self):
         s=Selection(4,('drums','routing','editor'))
-        for expected in (2,3,4,'drums','routing','editor',0,1):
+        for expected in (2,3,4,'drums',0,'editor',1):
             s.dispatch('next');self.assertEqual(s.selected,expected)
         for context in ('drums','routing','editor'):
             s.dispatch('select:'+context);self.assertEqual(s.selected,context)
@@ -92,13 +93,14 @@ class MultiLoop(unittest.TestCase):
 
     def test_d_long_navigates_backwards_once_in_every_context(self):
         selection=Selection(4,('drums','routing','editor'))
-        for context in selection.contexts:
+        order=('drums',0,'editor',1,2,3,4)
+        for index,context in enumerate(order):
             selection.selected=context;pedal=PedalGestures()
             self.assertIsNone(pedal.feed(bytes((0xb0,83,127)),1,hold_actions=selection.long_actions()))
             self.assertIsNone(pedal.feed(bytes((0xb0,83,127)),1.5,hold_actions=selection.long_actions()))
             action=pedal.poll(1.81);self.assertEqual(action,'previous')
             self.assertEqual(selection.dispatch(action),[])
-            self.assertEqual(selection.selected,selection.contexts[(selection.contexts.index(context)-1)%len(selection.contexts)])
+            self.assertEqual(selection.selected,order[index-1])
             self.assertIsNone(pedal.poll(2))
             self.assertIsNone(pedal.feed(bytes((0xb0,83,0)),2))
         pedal=PedalGestures();pedal.feed(bytes((0xb0,83,127)),1,hold=False)
@@ -106,11 +108,32 @@ class MultiLoop(unittest.TestCase):
     def test_polled_d_hold_is_global_and_never_sent_to_a_looper(self):
         from types import SimpleNamespace
         global_actions=[];local_actions=[]
-        reader=LooperPedals(Selection(),global_actions.append,lambda *args:local_actions.append(args),'test')
+        reader=LooperPedals(Selection(),global_actions.append,lambda *args:local_actions.append(args),'test',{'instances':4,'jack_client':'Test','osc_port':19961},Path('/unused'))
         reader.scan=float('inf');reader.seq=SimpleNamespace(pending=lambda:[])
         reader.gestures.feed(bytes((0xb0,83,127)),0)
         with patch('multi_loop.time.monotonic',return_value=1):reader.poll()
         self.assertEqual(global_actions,['previous']);self.assertEqual(local_actions,[])
+
+    def test_a_hold_records_only_the_pressed_loop_and_a_stops_rec_on_press(self):
+        import tempfile
+        selection=Selection(2)
+        selection.selected=2
+        with tempfile.TemporaryDirectory() as directory:
+            sent=[]
+            reader=LooperPedals(selection,lambda _:None,lambda *command:sent.append(command),
+                               'test',{'instances':2,'jack_client':'Test','osc_port':19961},Path(directory))
+            reader.targets[80]=2
+            self.assertIsNone(reader.gestures.feed(bytes((0xb0,80,127)),1,hold_actions=reader.hold_actions()))
+            selection.selected=1
+            reader.dispatch_gesture(reader.gestures.poll(2))
+            self.assertIsNone(reader.gestures.feed(bytes((0xb0,80,0)),2.1,hold_actions=reader.hold_actions()))
+            self.assertEqual(sent,[(2,'record_in_place')])
+            self.assertEqual(Selection(2).dispatch('record_in_place'),[(1,'record_in_place')])
+            selection.selected=2
+            reader.status_paths[2].write_text(json.dumps(dict(ready=True,state=2,updated=time.time())))
+            action=reader.gestures.feed(bytes((0xb0,80,127)),3,hold_actions=reader.hold_actions())
+            self.assertEqual(action,'record_play')
+            self.assertIsNone(reader.gestures.feed(bytes((0xb0,80,0)),3.1,hold_actions=reader.hold_actions()))
 
     def test_b_short_and_hold_do_not_send_both_dub_and_undo(self):
         p=PedalGestures()
@@ -152,7 +175,7 @@ class MultiLoop(unittest.TestCase):
         self.assertEqual(s.dispatch('overdub'),[('editor','editor:effect-next')])
         self.assertEqual(s.dispatch('pause'),[('editor','editor:toggle')])
         s.dispatch('select:1');self.assertEqual(s.dispatch('patch_previous'),[])
-        self.assertEqual(s.long_actions(),{81:'undo',82:'clear'})
+        self.assertEqual(s.long_actions(),{80:'record_in_place',81:'undo',82:'clear'})
         text=json.dumps(dict(action='master-stop',seconds=2,started=100))
         self.assertEqual(s.dispatch(text),[(i,text) for i in range(1,config['instances']+1)])
 

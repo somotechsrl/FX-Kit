@@ -106,7 +106,7 @@ class LooperPanel(Gtk.Box):
         for label,action in actions:
             button=ContextToggleButton(label=label) if action=='overdub' and not self.is_master else Gtk.Button(label=label) if action=='next' else ContextButton(label=label)
             button.get_style_context().add_class({'record_play':'looper-rec','overdub':'looper-dub','pause':'looper-transport','clear':'looper-clear','next':'looper-select'}[action])
-            button.set_tooltip_text({'record_play':'Chocolate A · registra o chiude la registrazione',
+            button.set_tooltip_text({'record_play':'Chocolate A · registra o chiude la registrazione. A lungo · REC in sync senza intro',
                                      'overdub':'Chocolate B breve: DUB · B lungo: Undo (anche con B · ↶)',
                                      'pause':'Chocolate C breve · ferma o riavvia il loop',
                                      'clear':'Chocolate C lungo (0,8 s) · cancella il loop selezionato',

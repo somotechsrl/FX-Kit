@@ -14,7 +14,7 @@ with tempfile.TemporaryDirectory(prefix='quad-sync-') as directory:
     os.environ.update(FX_KIT_APP=APP,FX_KIT_ROOT=str(root),XDG_RUNTIME_DIR=str(root/'run'),XDG_CONFIG_HOME=str(root/'settings'),JACK_DEFAULT_SERVER=f'quad-sync-{os.getpid()}',PATH=str(root/'bin')+':'+os.environ['PATH'],PYTHONPATH=str(ROOT/'runtime'))
     log=(root/'jack.log').open('w')
     jack=subprocess.Popen(['jackd','--no-realtime','-n',os.environ['JACK_DEFAULT_SERVER'],'-d','dummy','-r','48000','-p','256'],stdout=log,stderr=log)
-    window=None;route_probe=None;output_probe=None
+    window=None;route_probe=None;output_probe=None;output_stage=None
     udp=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);udp.bind(('127.0.0.1',0));udp.settimeout(.3)
     from osc import encode,decode
     url=f'osc.udp://127.0.0.1:{udp.getsockname()[1]}/'
@@ -137,6 +137,35 @@ with tempfile.TemporaryDirectory(prefix='quad-sync-') as directory:
             send(i,'/sl/0/hit','trigger')
             wait(lambda i=i:value(i,'state')==4)
         if not DUAL and config['instances']>=4:send(4,'/sl/0/hit','pause_on');wait(lambda:value(4,'state')==14)
+        if '--record-in-place' in sys.argv:
+            from output_engine import OutputEngine
+            output_stage=OutputEngine('/opt/fx-kit/runtime/output_gain.so')
+            output_stage.gain(1.)
+            drums.quantize.set_active(True)
+            drums.play()
+            wait(lambda:drums.player.player is not None)
+            wait(lambda:drums.player.intro_progress() is None)
+            wait(lambda:.2<drums.player.progress()[0]<.5)
+            pipeline=drums.player.player
+            start=time.monotonic()
+            position=value(1,'loop_pos')
+            length=value(1,'loop_len')
+            window.command_for(2,'record_in_place')
+            def recording():
+                assert drums.player.player is pipeline and drums.record_token is None
+                assert value(1,'state')==4 and value(3,'state')==4 and value(4,'state')==14
+                return value(2,'state')==2
+            wait(recording)
+            drift=(value(1,'loop_pos')-position-(time.monotonic()-start)+length/2)%length-length/2
+            assert abs(drift)<.12,drift
+            assert drums.player.progress()[0]%1<.12,drums.player.progress()[0]
+            pump(.25)
+            window.command_for(2,'record_play')
+            wait(lambda:value(2,'state')==4)
+            assert .9<value(2,'loop_len')<1.1
+            assert drums.player.player is pipeline and value(4,'state')==14
+            print('A lungo: REC a battuta, clock invariato, posizione peer conservata, peer in pausa',flush=True)
+            raise SystemExit(0)
         if '--master' not in sys.argv and '--three' not in sys.argv:
             drums.quantize.set_active(True);pump(.2)
             drums.play();wait(lambda:drums.player.player is not None)
@@ -302,4 +331,5 @@ with tempfile.TemporaryDirectory(prefix='quad-sync-') as directory:
         if window:window.window.destroy()
         if route_probe:route_probe.close()
         if output_probe:output_probe.close()
+        if output_stage:output_stage.close()
         jack.terminate();jack.wait(timeout=5);udp.close();log.close()

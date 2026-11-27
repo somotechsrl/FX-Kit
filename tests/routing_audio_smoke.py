@@ -5,7 +5,7 @@ import numpy as np
 ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT/'runtime'))
 from jack_graph import JackGraph
 from tonelib_inputs import select_endpoint
-from output_level import bus_ports,OUTPUT_CLIENT,read_state,set_level,level_db
+from output_level import destination_client,bus_ports,OUTPUT_CLIENT,read_state,set_level,level_db
 from tonelib_inputs import selected_outputs
 from editor_chain import plan
 
@@ -69,40 +69,41 @@ with tempfile.TemporaryDirectory() as directory,tempfile.TemporaryFile() as log:
             deadline=time.monotonic()+4
             expected=selected_outputs(graph.read(),config)
             while time.monotonic()<deadline:
-                if read_state().get('ports')==expected and read_state().get('ready'):break
+                if {tuple(output['ports']) for output in read_state().get('outputs',[])}=={tuple(group) for group in expected} and read_state().get('ready'):break
                 if worker.poll() is not None:raise AssertionError(('output worker exited',worker.returncode))
                 time.sleep(.05)
             time.sleep(.1)
             return graph.read()
-        def wait_peak(db):
+        def wait_peak(names,db):
             deadline=time.monotonic()+4
             while time.monotonic()<deadline:
-                state=read_state();peaks=state.get('peaks',[])
+                state=read_state();peaks=next((item['peaks'] for item in state.get('outputs',[]) if item['ports']==names),[])
                 if len(peaks)==2 and all(peak is not None and abs(peak-db)<.5 for peak in peaks):return
                 time.sleep(.05)
             raise AssertionError(('Output meter',db,read_state()))
+        first=['DeviceOut:playback_1','DeviceOut:playback_2']
+        second=['DeviceOut:playback_3','DeviceOut:playback_4']
         select_endpoint(graph.read(),'input',['DeviceIn:capture_1'])
-        select_endpoint(graph.read(),'output',['DeviceOut:playback_1','DeviceOut:playback_2'])
-        apply();wait_peak(-20.)
-        set_level(['DeviceOut:playback_3','DeviceOut:playback_4'],-12.)
-        time.sleep(.15);wait_peak(-20.)
+        select_endpoint(graph.read(),'output',first)
+        apply();wait_peak(first,-20.)
+        set_level(second,-12.)
         select_endpoint(graph.read(),'input',['DeviceIn:capture_2'])
-        select_endpoint(graph.read(),'output',['DeviceOut:playback_3','DeviceOut:playback_4'])
-        ports=apply();wait_peak(-32.)
+        select_endpoint(graph.read(),'output',second,active=True)
+        ports=apply();wait_peak(first,-20.);wait_peak(second,-32.)
         for channel in (1,2):
-            assert ports[f'FXKit_Carla:audio-in{channel}']['connections']==['DeviceIn:capture_2'],ports[f'FXKit_Carla:audio-in{channel}']
-            assert not ports[f'DeviceOut:playback_{channel}']['connections']
-            assert bus_ports(ports,OUTPUT_CLIENT,True)[channel-1] in ports[f'DeviceOut:playback_{channel+2}']['connections']
+            assert ports[f'FXKit_Carla:audio-in{channel}']['connections']==['DeviceIn:capture_2']
+            for names in (first,second):
+                assert destination_client(names)+f':output_{channel}' in ports[names[channel-1]]['connections']
             assert f'TLZoom_Drums:out_{channel}' in ports[bus_ports(ports,OUTPUT_CLIENT,False)[channel-1]]['connections']
             for n in range(1,5):
                 client='TLZoom_Looper'+(f'_{n}' if n>1 else '')
                 assert ports[f'{client}:common_out_{channel}']['connections']==[bus_ports(ports,OUTPUT_CLIENT,False)[channel-1]]
-        set_level(['DeviceOut:playback_3','DeviceOut:playback_4'],-12.)
-        assert level_db(['DeviceOut:playback_3','DeviceOut:playback_4'])==-12.
-        set_level(['DeviceOut:playback_3','DeviceOut:playback_4'],-60.);wait_peak(-121.)
-        set_level(['DeviceOut:playback_3','DeviceOut:playback_4'],-12.);wait_peak(-32.)
-        select_endpoint(ports,'output',[]);ports=apply()
-        assert all(not ports[f'DeviceOut:playback_{n}']['connections'] for n in (1,2,3,4))
+        set_level(second,-60.);wait_peak(second,-121.);wait_peak(first,-20.)
+        set_level(second,-12.);wait_peak(second,-32.)
+        select_endpoint(ports,'output',first,active=False);ports=apply();wait_peak(second,-32.)
+        assert all(not ports[name]['connections'] for name in first)
+        select_endpoint(ports,'output',second,active=False);ports=apply()
+        assert all(not ports[name]['connections'] for name in first+second)
         print('Real JACK: output selection, independent saved gain, stereo meter at -20/-32 dB and mute OK')
     finally:
         if worker is not None:

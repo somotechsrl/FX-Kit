@@ -60,7 +60,9 @@ class RoutingMap(Gtk.Overlay):
                 text=('✓ ' if node['selected'] else '')+node['label']
                 button.get_child().set_text(text)
                 button.get_accessible().set_name(('Ingresso ' if node['role']=='input' else 'Uscita ')+node['label'])
-                button.get_accessible().set_description('Attivo' if node['selected'] else 'Seleziona · esclude le altre porte della stessa direzione')
+                button.get_accessible().set_description(
+                    'Attivo' if node['selected'] else
+                    'Seleziona ingresso' if node['role']=='input' else 'Attiva uscita')
                 style=button.get_style_context()
                 if node['role']=='input' and tuple(node['ports'])==self.candidate:style.add_class('input-candidate')
                 else:style.remove_class('input-candidate')
@@ -94,7 +96,10 @@ class RoutingMap(Gtk.Overlay):
         from tonelib_inputs import select_endpoint
         node=next(node for node in self.layout['nodes'] if node['id']==ident)
         try:
-            select_endpoint(self.ports,node['role'],node['ports'] if button.get_active() else [],self.config)
+            if node['role']=='output':
+                select_endpoint(self.ports,'output',node['ports'],self.config,active=button.get_active())
+            else:
+                select_endpoint(self.ports,'input',node['ports'] if button.get_active() else [],self.config)
             if self.on_select:self.on_select(node)
         except (OSError,ValueError) as exc:
             if hasattr(self,'notice'):self.notice('Routings · '+str(exc))
@@ -128,8 +133,33 @@ class RoutingMap(Gtk.Overlay):
             outgoing.setdefault(source,[]).append(target)
         lanes={column:sorted(source for source in outgoing if nodes[source]['column']==column)
                for column in range(model['columns'])}
-        cr.set_source_rgba(.2,.83,.72,.8);cr.set_line_width(1.6)
+        cr.set_source_rgba(.25,.78,.69,.85);cr.set_line_width(1.4)
+        output_groups={}
         for target,sources in incoming.items():
+            if nodes[target]['role']=='output' and all(nodes[source]['column']<nodes[target]['column'] for source in sources):
+                output_groups.setdefault(tuple(sources),[]).append(target)
+        shared={target for targets in output_groups.values() if len(targets)>1 for target in targets}
+        def arrow(x,y):
+            cr.move_to(x,y);cr.line_to(x-6,y-3);cr.line_to(x-6,y+3);cr.close_path();cr.fill()
+
+        for sources,targets in output_groups.items():
+            if len(targets)<2:continue
+            first=nodes[targets[0]];trunk=first['x']-22
+            joins=[]
+            for source in sources:
+                src=nodes[source]
+                x=src['x']+src['width'];y=src['y']+src['height']/2
+                join=model['bypasses'].get((source,targets[0]),y)
+                path([(x,y),(x+18,y),(x+18,join),(trunk,join)])
+                joins.append(join)
+            for target in targets:
+                dst=nodes[target];x=dst['x'];y=dst['y']+dst['height']/2
+                path([(trunk,y),(x,y)]);arrow(x,y)
+                joins.append(y)
+            path([(trunk,min(joins)),(trunk,max(joins))])
+
+        for target,sources in incoming.items():
+            if target in shared:continue
             dst=nodes[target];tx=dst['x'];ty=dst['y']+dst['height']/2
             trunk=tx-22;joins=[]
             for source in sources:
@@ -150,7 +180,7 @@ class RoutingMap(Gtk.Overlay):
                 # One collector and one arrow for every destination, including stereo.
                 cr.move_to(trunk,min(joins+[ty]));cr.line_to(trunk,max(joins+[ty]));cr.stroke()
                 path([(trunk,ty),(tx,ty)])
-                cr.move_to(tx,ty);cr.line_to(tx-7,ty-4);cr.line_to(tx-7,ty+4);cr.close_path();cr.fill()
+                arrow(tx,ty)
         for node in model['nodes']:
             if node.get('ports'):continue
             x,y,w,h=(node[key] for key in ('x','y','width','height'))

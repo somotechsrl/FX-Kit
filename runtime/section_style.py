@@ -142,13 +142,13 @@ CSS = b"""
 
         .module-frame .section-detail {font-size:12px;font-weight:bold;color:#f0ce76;}
         .module-frame button.standard-toggle, .sonic-drums button.standard-toggle,
-        button.routing-endpoint {min-height:0;min-width:0;padding:0 6px;background:#203336;border-color:#84959c;font-size:11px;}
+        button.routing-endpoint {min-height:0;min-width:0;padding:0 6px;background:#203336;border-color:#51696d;font-size:11px;}
         button.routing-endpoint:checked {background:#235b50;border-color:#48d8b7;color:#ffffff;}
         button.routing-endpoint:focus {outline:2px solid #f0ce76;outline-offset:-3px;}
-        .routing-output {background:#14272a;border:1px solid #496568;border-radius:5px;padding:3px;}
+        .routing-output {background:#14272a;border:1px solid #344e52;border-radius:7px;padding:3px;}
         .routing-output label {font-size:10px;color:#c4d9d9;}
         .routing-output button label {font-size:11px;}
-        .routing-output scale {min-height:22px;padding:0 4px;}
+        .routing-output scale {min-height:20px;padding:0 4px;}
         .routing-output scale slider {min-width:10px;min-height:10px;margin:-3px;}
         .routing-output scale trough {min-height:4px;}
         .routing-output scale highlight {background:#168e81;}

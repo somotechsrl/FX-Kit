@@ -37,7 +37,10 @@ def boundary_ports(ports,internal):
 
 
 def routing_layout(ports,internal=None,sources=(),inputs=(),endpoints=(),modules=None,node_heights=None):
-    modules=modules or {}
+    from output_level import is_destination_client
+    modules=dict(modules or {})
+    modules.update({client:dict(label='Volume uscite',transparent=True)
+                    for client in {name.partition(':')[0] for name in ports} if is_destination_client(client)})
     internal={**(internal or {}),**{client:item["label"] for client,item in modules.items()}}
     captures={name:ports[name] for name in inputs if name in ports}
     original=ports
@@ -89,19 +92,21 @@ def routing_layout(ports,internal=None,sources=(),inputs=(),endpoints=(),modules
         column.sort(key=lambda ident:(nodes[ident]['order'],natural_key(nodes[ident]['name']),natural_key(ident[1])))
     width=180;column_step=width+96;node_heights=node_heights or {}
     for node in nodes.values():node['height']=node_heights.get(node['role'],28)
-    stack_heights=[sum(nodes[ident]['height']+16 for ident in col) for col in columns]
+    stack_heights=[sum(nodes[ident]['height']+10 for ident in col) for col in columns]
     # Reserve one bypass lane per stage, regardless of current connections.
     content_height=max([144]+stack_heights)
     height=56+content_height+last*14
     for column,col in enumerate(columns):
-        top=40 if column in (0,last) else 40+(content_height-stack_heights[column])/2
+        top=40+(content_height-stack_heights[column])/2
         for ident in col:
             nodes[ident].update(x=20+column*column_step,y=top,width=width)
-            top+=nodes[ident]['height']+16
+            top+=nodes[ident]['height']+10
     headings={0:'ENTRATE',last:'USCITE'}
     for item in modules.values():
         if not item.get('transparent'):headings[item['column']]=item.get('heading','MODULI')
+    bypass_y=max((node['y']+node['height'] for node in nodes.values()
+                  if node['column'] not in (0,last)),default=40)+18
     return dict(nodes=list(nodes.values()),edges=sorted(flows),width=len(columns)*column_step-56,
                 height=height,column_width=width,column_step=column_step,columns=len(columns),headings=headings,
-                bypasses={(source,target):56+content_height+nodes[source]['column']*14 for source,target,_ in flows
+                bypasses={(source,target):bypass_y+nodes[source]['column']*10 for source,target,_ in flows
                           if nodes[target]['column']>nodes[source]['column']+1})

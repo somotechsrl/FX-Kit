@@ -3,7 +3,7 @@ from copy import copy
 from multi_loop import ACTIONS,Selection
 
 COMMAND_LABELS={
-    'record_play':'REC/PLAY','overdub':'DUB','pause':'Stop/Restart',
+    'record_play':'REC/PLAY','record_in_place':'REC senza intro','overdub':'DUB','pause':'Stop/Restart',
     'undo':'Undo','clear':'Clear','save':'Salva',
     'master:start':'Play','master:pause':'Pausa/Riprendi','master:stop':'Stop',
     'master:toggle':'Play/Stop',

@@ -1,13 +1,25 @@
 #!/usr/bin/python3
 """Run JACK audio checks in a private IPC namespace, away from live desktop audio."""
-import os,shlex,subprocess
+import argparse,os,shlex,subprocess
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
 ENGINE=shlex.split(os.environ.get('FX_KIT_BUILD_ENGINE','sudo -n docker'))
 image='fx-kit-runtime:'+(ROOT/'VERSION').read_text().strip()
-for script,extra in (('routing_audio_smoke.py',['--library','/opt/fx-kit/runtime/output_gain.so']),('tuner_audio_smoke.py',[])):
-    subprocess.run([*ENGINE,'run','--rm','--network','none','--ipc','private',
-                    '--entrypoint','/usr/bin/python3','--mount',f'type=bind,src={ROOT},dst=/work',
-                    '--workdir','/work',image,'tests/'+script,*extra],check=True)
-print('Output gain and tuner validated with isolated JACK/IPC.')
+parser=argparse.ArgumentParser()
+parser.add_argument('--record-in-place',action='store_true',
+                    help='Test live quantized recording with a private JACK server and ALSA sequencer.')
+args=parser.parse_args()
+container=[*ENGINE,'run','--rm','--network','none','--ipc','private',
+           '--mount',f'type=bind,src={ROOT},dst=/work','--workdir','/work']
+if args.record_in_place:
+    subprocess.run([*container,'--init','--user','0','--device','/dev/snd/seq',
+                    '--mount','type=bind,src=/proc/asound,dst=/alsa,readonly',
+                    '--env','FX_KIT_ASOUND_ROOT=/alsa','--entrypoint','/bin/bash',image,
+                    '-c','Xvfb :87 -screen 0 1600x1000x24 -nolisten tcp >/tmp/xvfb.log 2>&1 & '
+                         'trap "kill $!" EXIT; export DISPLAY=:87; sleep .5; '
+                         'timeout 45 python3 tests/quad_looper_sync_smoke.py --record-in-place'],check=True)
+else:
+    for script,extra in (('routing_audio_smoke.py',['--library','/opt/fx-kit/runtime/output_gain.so']),('tuner_audio_smoke.py',[])):
+        subprocess.run([*container,'--entrypoint','/usr/bin/python3',image,'tests/'+script,*extra],check=True)
+    print('Output gain and tuner validated with isolated JACK/IPC.')

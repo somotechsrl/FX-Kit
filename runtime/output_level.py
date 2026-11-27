@@ -1,5 +1,5 @@
 """Per-destination output levels and telemetry shared by routing and audio."""
-import json,math,time
+import hashlib,json,math,time
 import device_settings
 
 OUTPUT_CLIENT='FXKit_Output'
@@ -38,10 +38,25 @@ def read_state():
     except (OSError,ValueError):return {}
 
 
-def destination_routes(ports,config):
-    from tonelib_inputs import selected_outputs
-    outputs=selected_outputs(ports,config);channels=(outputs+outputs)[:2]
+def destination_client(names):
+    identity=json.dumps(names,separators=(',',':')).encode()
+    return OUTPUT_CLIENT+'_'+hashlib.blake2s(identity,digest_size=8).hexdigest()
+
+
+def is_destination_client(client):
+    return client.startswith(OUTPUT_CLIENT+'_')
+
+
+def destination_routes(ports,outputs):
     sources=bus_ports(ports,OUTPUT_CLIENT,True)
-    wanted={(source,target) for source,target in zip(sources,channels)}
-    existing={(source,target) for source in sources for target in ports[source].get('connections',[])}
+    wanted=set()
+    owners=set(sources)
+    for names in outputs:
+        client=destination_client(names)
+        inputs=bus_ports(ports,client,False)
+        endpoints=bus_ports(ports,client,True)
+        owners.update(endpoints)
+        wanted.update(zip(sources,inputs))
+        wanted.update(zip(endpoints,(names+names)[:2]))
+    existing={(source,target) for source in owners for target in ports[source].get('connections',[])}
     return wanted-existing,existing-wanted

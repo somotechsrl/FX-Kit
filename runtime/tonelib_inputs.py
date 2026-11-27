@@ -72,22 +72,34 @@ def available_outputs(ports,config=None):
     result=[]
     for group,names in sorted(groups.items()):
         names.sort(key=natural)
-        for start in range(0,len(names),2):
-            pair=names[start:start+2]
-            result.append((group[0],pair))
+        suffixes=[re.search(r'([0-9]+)$',name) for name in names]
+        if all(match and int(match[1])>0 for match in suffixes):
+            pairs={}
+            for name,match in zip(names,suffixes):
+                pairs.setdefault((int(match[1])-1)//2,[]).append(name)
+            result.extend((group[0],pair) for pair in pairs.values())
+        else:
+            result.extend((group[0],names[start:start+2]) for start in range(0,len(names),2))
     return result
 
 
-def selected_outputs(ports,config=None):
-    """An explicit missing/muted destination stays silent, without fallback."""
+def configured_outputs(ports,config=None):
     prefs=device_settings.load()
     if 'direct_output' in prefs:
-        selected=prefs['direct_output']
-        choices=[names for _,names in available_outputs(ports,config)]
-        return selected if selected in choices else []
+        saved=prefs['direct_output']
+        if not isinstance(saved,list) or not saved:return []
+        if all(isinstance(port,str) for port in saved):return [saved]
+        return [group for group in saved if isinstance(group,list) and group and all(isinstance(port,str) for port in group)]
     track=(config or {}).get('ardour_track',ARDOUR_TRACK)
     daw=[names for _,names in available_outputs(ports,config) if names[0].endswith(':'+track+'/audio_in 1')]
-    return daw[0] if daw else default_outputs(ports)
+    default=daw[0] if daw else default_outputs(ports)
+    return [default] if default else []
+
+
+def selected_outputs(ports,config=None):
+    """Missing endpoints stay selected in preferences for their next hotplug."""
+    configured=configured_outputs(ports,config)
+    return [names for _,names in available_outputs(ports,config) if names in configured]
 
 
 def output_routes(ports,sources,config=None):
@@ -98,21 +110,32 @@ def output_routes(ports,sources,config=None):
 
 
 def routing_endpoints(ports,config=None,input_groups=None):
-    selected_input=selected_direct_input();selected_output=selected_outputs(ports,config)
-    return [dict(role=role,ports=names,label=label,selected=names==selected)
-            for role,choices,selected in (('input',available_inputs(ports,selected_input,input_groups),selected_input),
-                                          ('output',available_outputs(ports,config),selected_output))
-            for label,names in choices]
+    selected_input=selected_direct_input()
+    inputs=[dict(role='input',ports=names,label=label,selected=names==selected_input)
+            for label,names in available_inputs(ports,selected_input,input_groups)]
+    outputs=selected_outputs(ports,config)
+    return inputs+[dict(role='output',ports=names,label=label,selected=names in outputs)
+                   for label,names in available_outputs(ports,config)]
 
 
-def select_endpoint(ports,role,names,config=None):
-    """One persisted endpoint per direction; validate against current JACK ports."""
-    choices=available_inputs(ports,selected_direct_input()) if role=='input' else available_outputs(ports,config) if role=='output' else None
-    if choices is None:raise ValueError('Direzione audio non valida')
+def select_endpoint(ports,role,names,config=None,*,active=None):
+    """Validate a JACK endpoint and update the selection."""
     names=list(names)
-    valid_input=role=='input' and 1<=len(names)<=2 and len(set(names))==len(names) and all(name in capture_sources(ports) for name in names)
-    if names and not valid_input and names not in [choice for _,choice in choices]:raise ValueError('Porta audio non più disponibile')
-    device_settings.save(**{('direct_input' if role=='input' else 'direct_output'):names})
+    if role=='input':
+        if names and (len(names)>2 or len(set(names))!=len(names) or
+                      any(name not in capture_sources(ports) for name in names)):
+            raise ValueError('Porta audio non più disponibile')
+        device_settings.save(direct_input=names)
+        return
+    if role!='output':raise ValueError('Direzione audio non valida')
+    if names and names not in [choice for _,choice in available_outputs(ports,config)]:
+        raise ValueError('Porta audio non più disponibile')
+    if active is None:
+        device_settings.save(direct_output=names)
+        return
+    outputs=[group for group in configured_outputs(ports,config) if group!=names]
+    if active:outputs.append(names)
+    device_settings.save(direct_output=outputs)
 
 
 def exclusive_ardour_inputs(ports,config,drums_client):
@@ -121,8 +144,9 @@ def exclusive_ardour_inputs(ports,config,drums_client):
     from multi_loop import instance
     returns={f'{instance(config,n)["config"]["jack_client"]}:common_out_{channel}' for n in range(1,config.get('instances',1)+1) for channel in (1,2)}
     returns.update(name for name,data in ports.items() if name.startswith(drums_client+':') and data.get('output'))
-    from output_level import bus_ports,OUTPUT_CLIENT
-    returns.update(bus_ports(ports,OUTPUT_CLIENT,True))
+    from output_level import OUTPUT_CLIENT,is_destination_client
+    returns.update(name for name,data in ports.items() if data.get('output') and
+                   (name.partition(':')[0]==OUTPUT_CLIENT or is_destination_client(name.partition(':')[0])))
     removed=set()
     for target,data in ports.items():
         client,_,label=target.partition(':');match=re.fullmatch(r'(.+)/audio_in [1-9][0-9]*',label)

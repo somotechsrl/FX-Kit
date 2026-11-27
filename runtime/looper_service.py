@@ -33,7 +33,7 @@ class Kit:
   self.fade_completion=None;self.after_fade_action=None
   self.pending_restart=None;self.restart_deadline=0
   self.pending_intro=None;self.intro_armed=False;self.intro_deadline=0
-  self.canceling_intro=False;self.cancel_check_at=0
+  self.canceling_intro=False;self.cancel_check_at=0;self.direct_record_pending=False
   self.udp=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);self.udp.bind(('127.0.0.1',0));self.udp.setblocking(False)
   self.url=f'osc.udp://127.0.0.1:{self.udp.getsockname()[1]}/'
   self.control=socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM)
@@ -59,7 +59,7 @@ class Kit:
   args=['sooperlooper','-j',CONFIG['jack_client'],'-p',str(CONFIG['osc_port']),'-l','1','-c',str(CONFIG['channels']),'-t',str(CONFIG['loop_seconds']),'-D','no']
   if SESSION.is_file():args+=['-L',str(SESSION)]
   self.engine=subprocess.Popen(args,stdout=self.log,stderr=subprocess.STDOUT)
-  self.telemetry={}
+  self.telemetry={};self.direct_record_pending=False
   self.dub_active=False;self.dub_undo=False;self.undo_pending=False;self.undo_pause=None;self.after_undo_action=None
   self.stop_fade=None;self.output_wet=1.;self.restoring_wet=False
   self.fade_completion=None;self.after_fade_action=None
@@ -112,6 +112,17 @@ class Kit:
   if self.pending_restart:
    self.pending_restart=None
    if action in ('pause','stop'):return
+  if getattr(self,'direct_record_pending',False):
+   if action in ('pause','stop','clear'):self.cancel_direct_record()
+   if action!='clear':return
+  if action=='record_in_place':
+   if self.pending_intro or self.scene_pending or self.state in (1,5):return
+   if self.state in (2,3):self.apply_action('record_play');return
+   if not self.quantized():print('REC senza intro: attiva Sync',flush=True);return
+   self.direct_record_pending=True
+   commands,_,_=transition('record_play',self.state,self.length)
+   for name in commands:self.hit(name)
+   return
   if action in ('pause','stop') and self.state==14 and self.length>0 and self.quantized():
    token=secrets.token_hex(12)
    try:self.notify_drums('restart-at-bar',token)
@@ -133,6 +144,7 @@ class Kit:
   self.apply_action(action)
  def master_transport(self,action,seconds=None,started=None):
   """Global transport never takes the per-loop Stop/Restart toggle path."""
+  if action!='master-resume' and getattr(self,'direct_record_pending',False):self.cancel_direct_record()
   if action=='master-stop':
    self.master_was_playing=False;self.pending_restart=None
    if self.pending_intro:self.cancel_intro()
@@ -269,6 +281,10 @@ class Kit:
   if token:
    try:self.notify_drums('cancel-intro',token)
    except OSError:pass
+ def cancel_direct_record(self):
+  self.direct_record_pending=False
+  self.canceling_intro=True;self.cancel_check_at=time.monotonic()+.04
+  self.hit('undo')
  def poll_intro(self):
   if self.canceling_intro and time.monotonic()>=self.cancel_check_at:
    self.send('/sl/0/get','state',self.url,getattr(self,'update_path','/update'))
@@ -306,7 +322,7 @@ class Kit:
   try:
    path=Path(data['path']).resolve()
    if not path.is_relative_to((ROOT/'state/performances').resolve()):raise ValueError('Percorso scena non valido')
-   if not self.ready or self.state in (1,2,3,5) or self.pending_intro or self.pending_restart or self.stop_fade is not None or self.fade_completion is not None or self.undo_pause is not None or self.scene_pending is not None:raise ValueError('Attendi la fine di REC, DUB o sfumatura')
+   if not self.ready or self.state in (1,2,3,5) or self.pending_intro or self.direct_record_pending or self.pending_restart or self.stop_fade is not None or self.fade_completion is not None or self.undo_pause is not None or self.scene_pending is not None:raise ValueError('Attendi la fine di REC, DUB o sfumatura')
    if data['action']=='scene-save':
     if path.exists():raise ValueError('La scena esiste già')
     self.send('/save_session',str(path),url,'/scene-error',1)
@@ -365,8 +381,10 @@ class Kit:
   elif path==getattr(self,'update_path','/update') and len(args)>=3 and int(args[0])==0:
    if args[1]=='state':
     previous=self.state;self.state=int(args[2]);self.track_dub()
-    if self.state==0:self.canceling_intro=False
-    if self.state==2 and self.pending_intro and self.intro_armed:
+    if self.state in (0,4,14):self.canceling_intro=False
+    if getattr(self,'direct_record_pending',False):
+     if self.state==2:self.direct_record_pending=False
+    elif self.state==2 and self.pending_intro and self.intro_armed:
      try:self.notify_drums('record-started',self.pending_intro)
      except OSError:pass
      self.pending_intro=None;self.intro_armed=False
@@ -399,7 +417,7 @@ class Kit:
     if self.pending_restart and now>=self.restart_deadline:self.pending_restart=None
     if self.pending_intro and now>=self.intro_deadline:self.cancel_intro()
     if now-last_status>=.1:
-     tmp=STATUS.with_suffix('.tmp');tmp.write_text(json.dumps({**self.telemetry,'ready':self.ready,'state':self.state,'can_undo_dub':bool((self.dub_undo or self.state==5) and not self.pending_intro and self.stop_fade is None and self.fade_completion is None and self.undo_pause is None),'intro_pending':bool(self.pending_intro),'transport_busy':self.scene_pending is not None or self.undo_pause is not None or self.stop_fade is not None or self.fade_completion is not None or self.pending_intro is not None,'loop_seconds':self.length,'engine_pid':self.engine.pid if self.engine else None,'kit':str(ROOT),'updated':time.time()}));tmp.replace(STATUS);last_status=now
+     tmp=STATUS.with_suffix('.tmp');tmp.write_text(json.dumps({**self.telemetry,'ready':self.ready,'state':self.state,'can_undo_dub':bool((self.dub_undo or self.state==5) and not self.pending_intro and self.stop_fade is None and self.fade_completion is None and self.undo_pause is None),'intro_pending':bool(self.pending_intro),'transport_busy':self.direct_record_pending or self.scene_pending is not None or self.undo_pause is not None or self.stop_fade is not None or self.fade_completion is not None or self.pending_intro is not None,'loop_seconds':self.length,'engine_pid':self.engine.pid if self.engine else None,'kit':str(ROOT),'updated':time.time()}));tmp.replace(STATUS);last_status=now
   finally:
    self.finish_stop_fade()
    deadline=time.monotonic()+.5

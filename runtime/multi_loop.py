@@ -51,10 +51,16 @@ class Selection:
         self.contexts=tuple(range(count+1))+tuple(contexts)
         if len(set(self.contexts))!=len(self.contexts) or any(c not in CONTEXT_NAMES for c in contexts):
             raise ValueError('Contesti Chocolate non validi')
+        self.navigation=tuple(context for context in ('drums',0,'editor',*range(1,count+1))
+                              if context in self.contexts)
     def dispatch(self,text):
         if text in ('next','previous'):
             step=1 if text=='next' else -1
-            self.selected=self.contexts[(self.contexts.index(self.selected)+step)%len(self.contexts)]
+            if self.selected in self.navigation:
+                index=self.navigation.index(self.selected)+step
+            else:
+                index=0 if step==1 else -1
+            self.selected=self.navigation[index%len(self.navigation)]
             return []
         if text.startswith('select:'):
             value=text.partition(':')[2]
@@ -79,13 +85,13 @@ class Selection:
             if data.get('token'):
                 # Tokens are unique to the requesting Kit; others ignore them.
                 return [(i,text) for i in range(1,self.count+1)]
-        if text in ('record','record_play','overdub','undo','pause','clear','save'):
+        if text in ('record','record_play','record_in_place','overdub','undo','pause','clear','save'):
             return [(self.selected,text)] if isinstance(self.selected,int) and self.selected>0 else []
         return []
 
 
     def long_actions(self):
-        defaults={81:'undo',82:'clear'} if isinstance(self.selected,int) and self.selected>0 else {}
+        defaults={80:'record_in_place',81:'undo',82:'clear'} if isinstance(self.selected,int) and self.selected>0 else {}
         configured=self.hold_bindings.get(self.selected)
         if configured is not None:return {80+ACTIONS.index(key):value for key,value in configured.items()}
         return defaults
@@ -121,9 +127,21 @@ class PedalGestures:
 
 class LooperPedals:
     """One hardware gesture reader shared by the dual and quad hosts."""
-    def __init__(self,selection,command,command_for,name):
+    def __init__(self,selection,command,command_for,name,config,runtime):
         self.selection=selection;self.command=command;self.command_for=command_for;self.name=name
+        self.status_paths={i:runtime/instance(config,i)['status'] for i in range(1,selection.count+1)}
         self.seq=None;self.source=None;self.scan=0;self.gestures=PedalGestures();self.targets={80:1,81:1,82:1}
+
+    def hold_actions(self):
+        actions=self.selection.long_actions()
+        if actions.get(80)!='record_in_place':return actions
+        try:
+            status=json.loads(self.status_paths[self.selection.selected].read_text())
+            if status.get('ready') and status.get('state') in (2,3) and time.time()-status['updated']<1:
+                # End REC on the downstroke so the late-hit window remains usable.
+                actions.pop(80)
+        except (OSError,ValueError,KeyError):pass
+        return actions
     def poll(self):
         from alsa_midi import Sequencer,devices
         if time.monotonic()>=self.scan:
@@ -138,7 +156,7 @@ class LooperPedals:
             if origin!=self.source:continue
             if len(raw)==3 and raw[0]&0xf0==0xb0 and raw[1] in (80,81,82) and raw[2]>0 and raw[1] not in self.gestures.pressed:
                 self.targets[raw[1]]=self.selection.selected
-            action=self.gestures.feed(raw,hold_actions=self.selection.long_actions())
+            action=self.gestures.feed(raw,hold_actions=self.hold_actions())
             self.dispatch_gesture(action)
         action=self.gestures.poll()
         self.dispatch_gesture(action)
