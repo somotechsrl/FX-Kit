@@ -13,13 +13,7 @@ with tempfile.TemporaryDirectory() as directory:
     import gi
     gi.require_version('Gtk','3.0')
     from gi.repository import Gtk
-    import subprocess
     from unittest.mock import patch
-    original_popen=subprocess.Popen
-    def popen(args,**kwargs):
-        if len(args)>1 and Path(args[1]).name=='midimix.py':args=[sys.executable,'-c','import sys;sys.stdin.buffer.read()']
-        return original_popen(args,**kwargs)
-    midi_patch=patch('subprocess.Popen',popen);midi_patch.start()
     from triple_looper import Window
     window=Window(workers=False)
     def pump():
@@ -36,8 +30,8 @@ with tempfile.TemporaryDirectory() as directory:
             assert window.window.get_size().width<=width,(width,window.window.get_size())
             window.command('next');pump()
             assert window.drums.grid.get_allocated_width()<=window.drums.get_allocated_width(),(width,window.drums.grid.get_allocated_width(),window.drums.get_allocated_width())
-            left=window.drums_frame.get_allocation();right=window.mixer_frame.get_allocation()
-            left_pos=window.drums_frame.translate_coordinates(window.body,0,0);right_pos=window.mixer_frame.translate_coordinates(window.body,0,0)
+            left=window.drums_frame.get_allocation();right=window.looper_bank.master.get_allocation()
+            left_pos=window.drums_frame.translate_coordinates(window.body,0,0);right_pos=window.looper_bank.master.translate_coordinates(window.body,0,0)
             volume=window.drums.volume_header
             heading=window.drums_frame.heading
             assert volume.get_parent() is heading
@@ -47,11 +41,9 @@ with tempfile.TemporaryDirectory() as directory:
             if width>=1100:
                 assert left_pos[1]==right_pos[1] and left_pos[0]<right_pos[0],(left_pos,right_pos)
                 assert left.height==right.height,(left.height,right.height)
-                assert window.drums_frame.get_heading_row().get_allocated_height()==window.mixer_frame.get_heading_row().get_allocated_height()
+                assert window.drums_frame.get_heading_row().get_allocated_height()==window.looper_bank.master.get_heading_row().get_allocated_height()
             else:assert left_pos[0]==right_pos[0] and left_pos[1]<right_pos[1],(left_pos,right_pos)
-            assert not hasattr(window.inputs,'mutes')
-            for button in window.inputs.buttons:
-                if button.get_visible():assert button.get_allocated_height()==28
+            assert not hasattr(window,'inputs') and not hasattr(window,'mixer_frame')
             for _,control,*_ in window.drums.fields:
                 if control is not window.drums.status:
                     assert control.get_allocated_width()<=control.get_preferred_width()[1]+2,(width,control.get_allocated_width(),control.get_preferred_width())

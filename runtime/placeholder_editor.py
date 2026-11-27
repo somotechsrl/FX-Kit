@@ -1,5 +1,5 @@
 """A configured native editor placeholder, isolated from desktop settings."""
-import os,shutil,subprocess
+import shutil,subprocess
 from gi.repository import Gtk,GLib
 from native_pane import NativePane,host_visual
 

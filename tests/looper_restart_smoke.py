@@ -7,9 +7,7 @@ import array,ctypes as C,math,socket,subprocess,tempfile,threading,time,wave
 from pathlib import Path
 from controls import transition
 from osc import encode,decode
-from alsa_midi import Sequencer
 from looper_sync import DrumClock,configuration,processing_lead_ns
-from hardware import ASOUND_ROOT
 
 jack=C.CDLL('libjack.so.0')
 callback=C.CFUNCTYPE(C.c_int,C.c_uint,C.c_void_p)

@@ -11,7 +11,7 @@ import gi
 gi.require_version('Gtk', '3.0')
 from gi.repository import Gtk, GLib
 from alsa_midi import Sequencer, devices
-from pedals import (Chocolate, DEFAULT, LOOP_ACTIONS, LOOP_PROFILE, atomic_write, describe,
+from pedals import (Chocolate, LOOP_PROFILE, atomic_write, describe,
                     is_channel_message, load_profile, restore_values, save_profile, summary)
 
 ROOT = Path(__file__).resolve().parents[1]

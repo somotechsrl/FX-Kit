@@ -33,7 +33,7 @@ def prepare(app):
         if dest.is_symlink():dest.unlink()
         if not dest.exists() or dest.read_bytes()!=src.read_bytes():shutil.copy2(src,dest)
     for link in (root/'bin').glob('*.py'):
-        if link.is_symlink() and Path(link.readlink()).name in ('setlist_panel.py', 'scene_program.py', 'looper_scenes.py', 'midimix.py', 'midimix_panel.py', 'midimix_setup.py'):link.unlink()
+        if link.is_symlink() and Path(link.readlink()).name in ('setlist_panel.py', 'scene_program.py', 'looper_scenes.py', 'midimix.py', 'midimix_panel.py', 'midimix_setup.py', 'audio_inputs_panel.py'):link.unlink()
     for name in ('state','log'):(root/name).mkdir(exist_ok=True)
     vendor=root/'vendor'
     if vendor.is_symlink():vendor.unlink()
@@ -54,12 +54,14 @@ def prepare(app):
     return root
 
 def check():
-    import gi, dbus, numpy
+    import gi,importlib
     gi.require_foreign("cairo")
     gi.require_version('Gtk','3.0');gi.require_version('Gst','1.0')
-    from gi.repository import Gtk,Gst
+    for module in ('dbus','numpy','gi.repository.Gtk'):importlib.import_module(module)
+    from gi.repository import Gst
     Gst.init(None)
     for lib in ('libasound.so.2','libjack.so.0','libgtk-3.so.0','libXtst.so.6'):ctypes.CDLL(lib)
+    ctypes.CDLL(str(BASE/'runtime/output_gain.so'))
     programs=('carla','sooperlooper','systemd-run','systemctl','jackdbus','jack_control','jack_lsp','zita-a2j','zita-j2a','Xephyr','openbox','xauth','xprop','xwininfo','xrandr','wmctrl','ffmpeg','a2jmidid')
     programs+=tuple(info['editor_command'][0] for info in APPS.values() if info.get('editor_command'))
     for program in programs:
@@ -189,6 +191,8 @@ def main():
         def interrupted(*_):raise KeyboardInterrupt
         signal.signal(signal.SIGTERM,interrupted);signal.signal(signal.SIGINT,interrupted)
         try:
+            from units import start
+            start(['--unit=fx-kit-output',sys.executable,str(BASE/'runtime/output_service.py')])
             subprocess.run([sys.executable,str(root/'bin/launch.py')],check=True)
             while active(APPS[app]['gui_state'].removesuffix('.json')):time.sleep(.5)
         finally:stop_all()

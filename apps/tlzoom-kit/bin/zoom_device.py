@@ -3,7 +3,7 @@ import json, os, re, signal, subprocess, sys, time
 from pathlib import Path
 from hardware import ASOUND_ROOT
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'config/Jack/Drivers.d'))
-from tonelib_inputs import ARDOUR_TRACK, graph, ardour_active, ARDOUR_NAME, tonelib_inputs, default_outputs,exclusive_ardour_inputs
+from tonelib_inputs import ARDOUR_TRACK, graph, ardour_active, ARDOUR_NAME, tonelib_inputs, default_outputs,exclusive_ardour_inputs,output_routes,available_outputs
 from alsa_midi import devices
 ROOT=Path(__file__).resolve().parents[1]
 CONFIG=json.loads((ROOT/'config/kit.json').read_text())
@@ -68,9 +68,11 @@ def plan(g,kit=True,track=ARDOUR_TRACK,ardour=False,capture=None,playback=None,i
             if dest in g:owned.add(dest)
             for source in sorted(input_sources):edge(source,dest)
         for source,i in sources:
-            if daw:edge(source,f'{daw}:{track}/audio_in {i}')
+            if input_source in ('jack','ardour'):
+                for a,b in output_routes(g,[(source,i)],dict(ardour_track=track)):edge(a,b)
+            elif daw:edge(source,f'{daw}:{track}/audio_in {i}')
             elif input_source=='zoom' or external_playback:edge(source,playback[i-1])
-            if not (ardour or ardour_active(g)):edge(source,f'PipeWire:capture_{"FL" if i==1 else "FR"}')
+            if input_source not in ('jack','ardour') and not (ardour or ardour_active(g)):edge(source,f'PipeWire:capture_{"FL" if i==1 else "FR"}')
     # Only our Zoom playback ports and looper inputs are exclusive. Never
     # disconnect another kit, the desktop mix, or unrelated Ardour sources.
     owned.update(p for p in g if p.startswith('Zoom_out:playback_'))
@@ -78,9 +80,10 @@ def plan(g,kit=True,track=ARDOUR_TRACK,ardour=False,capture=None,playback=None,i
     for dest in owned:
         expected={s for s,d in wanted if d==dest}
         remove.extend((s,dest) for s in g[dest]['connections'] if s not in expected)
+    selectable_outputs={name for _,names in available_outputs(g,dict(ardour_track=track)) for name in names}
     for source,_ in sources:
         for dest in g.get(source,{}).get('connections',[]):
-            if (source,dest) not in wanted and (dest in playback or dest.startswith(('Zoom_out:','PipeWire:capture_')) or any(dest==f'{c}:{track}/audio_in {i}' for c in daw_clients for i in (1,2))):remove.append((source,dest))
+            if (source,dest) not in wanted and (dest in selectable_outputs or dest in playback or dest.startswith(('Zoom_out:','PipeWire:capture_')) or any(dest==f'{c}:{track}/audio_in {i}' for c in daw_clients for i in (1,2))):remove.append((source,dest))
     return [(s,d) for s,d in wanted if d not in g[s]['connections']],list(dict.fromkeys(remove))
 
 

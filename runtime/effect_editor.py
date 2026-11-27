@@ -8,6 +8,7 @@ from context_controls import ContextButton,set_action_context
 from effect_panel import EffectPanel
 import time
 from app_resources import application_id
+from button_size import compact_button
 
 
 class EffectChain(CenteredFields):
@@ -41,7 +42,8 @@ class EffectEditor(EffectPanel):
         super().__init__(*args,**kwargs);self.get_style_context().add_class('effect-controller')
         for widget in (self.patch,self.effect,self.control_row):self.remove(widget)
         self.effect.set_size_request(-1,26)
-        self.chain=EffectChain(spacing=6,row_spacing=6);self.pack_start(self.chain,False,False,0)
+        self.chain=EffectChain(spacing=6,row_spacing=6);self.chain.set_valign(Gtk.Align.CENTER)
+        self.pack_start(self.chain,True,True,0)
         self.no_fx=Gtk.Label(label='');self.no_fx.set_size_request(-1,70)
         self.no_fx.get_style_context().add_class('effect-empty')
         self.pack_start(self.no_fx,False,False,0)
@@ -60,6 +62,7 @@ class EffectEditor(EffectPanel):
             self.next_audio_refresh=0;self.audio_message=None
         controls.append(('Patch',self.patch_selector))
         self.native_button=Gtk.Button(label='Apri editor');self.native_button.connect('clicked',self.open_native)
+        compact_button(self.native_button)
         controls.append(('Editor nativo',self.native_button))
         for label,control in controls:
             field=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=3)

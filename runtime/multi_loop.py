@@ -2,7 +2,7 @@
 import json,math,time
 
 ACTIONS=('record_play','overdub','pause','next')
-CONTEXT_NAMES={'drums':'Batteria','mixer':'Ingressi','editor':'Effetto'}
+CONTEXT_NAMES={'drums':'Batteria','routing':'Routings','editor':'Effetto'}
 
 def context_name(context):
     return CONTEXT_NAMES.get(context, 'Master Loop Control' if context==0 else f'Loop {context}')

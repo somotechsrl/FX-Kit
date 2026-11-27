@@ -5,7 +5,7 @@ from tonelib_inputs import graph
 
 
 def start_bridges(ROOT,CONFIG,run,unit,wait_for,jack_ready):
- HOME=Path.home();PYTHON=sys.executable
+ PYTHON=sys.executable
  RUNTIME=Path(os.environ.get('XDG_RUNTIME_DIR','/tmp'))/f'jack-hooks-{os.getuid()}'
  # The session manager's PID belongs to the host PID namespace. Its live
  # graph socket is the cross-container readiness check, rather than /proc.

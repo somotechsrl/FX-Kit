@@ -1,5 +1,5 @@
 """Selection isolation, MIDI releases and parallel audio routing."""
-import os,sys,unittest
+import sys,unittest
 from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'runtime'))
@@ -10,16 +10,16 @@ class MultiLoop(unittest.TestCase):
         import json
         config=json.loads((Path(__file__).resolve().parents[1]/'apps/tlzoom-kit/config/kit.json').read_text())
         selection=Selection(config['instances'],config['chocolate_contexts'],config['chocolate_bindings'],config['chocolate_hold_bindings'])
-        selection.dispatch('select:mixer')
-        for cc,long_press,expected in ((80,False,'mixer:input-next'),(80,True,'mixer:input-previous'),(81,False,'mixer:solo-toggle'),(81,True,'mixer:solo-toggle')):
+        selection.dispatch('select:routing')
+        for cc,long_press,expected in ((80,False,'routing:input-next'),(80,True,'routing:input-previous'),(81,False,'routing:input-toggle'),(81,True,'routing:input-toggle')):
             pedal=PedalGestures()
             self.assertIsNone(pedal.feed(bytes((0xb0,cc,127)),1,hold_actions=selection.long_actions()))
             action=pedal.feed(bytes((0xb0,cc,0)),2 if long_press else 1.1)
-            self.assertEqual(selection.dispatch(action),[('mixer',expected)])
+            self.assertEqual(selection.dispatch(action),[('routing',expected)])
         self.assertEqual(selection.dispatch('pause'),[])
         self.assertEqual(selection.dispatch('next'),[])
         self.assertEqual(selection.selected,'editor')
-        selection.dispatch('previous');self.assertEqual(selection.selected,'mixer')
+        selection.dispatch('previous');self.assertEqual(selection.selected,'routing')
         selection.dispatch('previous');self.assertEqual(selection.selected,'drums')
 
     def test_selection_cycles_without_transport(self):
@@ -42,10 +42,10 @@ class MultiLoop(unittest.TestCase):
 
 
     def test_context_cycle_and_unassigned_actions_are_isolated(self):
-        s=Selection(4,('drums','mixer','editor'))
-        for expected in (2,3,4,'drums','mixer','editor',0,1):
+        s=Selection(4,('drums','routing','editor'))
+        for expected in (2,3,4,'drums','routing','editor',0,1):
             s.dispatch('next');self.assertEqual(s.selected,expected)
-        for context in ('drums','mixer','editor'):
+        for context in ('drums','routing','editor'):
             s.dispatch('select:'+context);self.assertEqual(s.selected,context)
             for action in ('record','record_play','overdub','undo','pause','clear','save','{"action":"loop-volume","db":-6}'):
                 self.assertEqual(s.dispatch(action),[],(context,action))
@@ -91,7 +91,7 @@ class MultiLoop(unittest.TestCase):
         self.assertEqual(s.dispatch('overdub'),[(1,'overdub')])
 
     def test_d_long_navigates_backwards_once_in_every_context(self):
-        selection=Selection(4,('drums','mixer','editor'))
+        selection=Selection(4,('drums','routing','editor'))
         for context in selection.contexts:
             selection.selected=context;pedal=PedalGestures()
             self.assertIsNone(pedal.feed(bytes((0xb0,83,127)),1,hold_actions=selection.long_actions()))
@@ -206,13 +206,15 @@ class MultiLoop(unittest.TestCase):
             for c in (1,2):
                 graph[f'TripleLooper_{i}:common_in_{c}']={'output':False,'connections':[]}
                 graph[f'TripleLooper_{i}:common_out_{c}']={'output':True,'connections':[]}
+        from audio_fixtures import add_output_stage
+        add_output_stage(graph)
         with patch('device_settings.load',return_value={'direct_input':['capture:left','capture:right']}):
             connect,disconnect=route_plan(graph,config,drums_client='TripleLooper_Drums')
         self.assertEqual(len(connect),13)
         self.assertFalse(disconnect)
         self.assertNotIn(('TripleLooper_1:common_out_1','TripleLooper_2:common_in_1'),connect)
         self.assertIn(('capture:left','TripleLooper_3:common_in_1'),connect)
-        self.assertIn(('TripleLooper_Drums:out_1','ardour:FX-Kit/audio_in 1'),connect)
+        self.assertIn(('TripleLooper_Drums:out_1','FXKit_Output:input_1'),connect)
 
     def test_instance_owns_its_engine_and_only_one_dry_monitor(self):
         c={'instances':3,'jack_client':'TripleLooper','osc_port':20010}

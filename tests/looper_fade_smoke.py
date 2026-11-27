@@ -14,7 +14,6 @@ import wave
 
 BASE=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(BASE/'runtime'),str(BASE/'apps/sonicmaster-kit/bin')]
-from osc import encode,decode
 
 
 def main():

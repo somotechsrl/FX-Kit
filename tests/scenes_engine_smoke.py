@@ -1,10 +1,10 @@
 """Scene audio round-trip on independent real engines and private dummy JACK."""
-import hashlib,json,os,socket,subprocess,sys,tempfile,time,wave,struct,ctypes as C
+import hashlib,json,os,socket,subprocess,sys,tempfile,time
 from pathlib import Path
 BASE=Path(__file__).resolve().parents[1];sys.path.insert(0,str(BASE/'runtime'))
 from multi_loop import instance
 from performance_scenes import EngineScenes,session_audio
-from osc import encode,decode
+from osc import encode
 
 
 def wait(fn,seconds=12):

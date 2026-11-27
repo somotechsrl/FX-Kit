@@ -1,11 +1,13 @@
 """Preserve command availability while enabling only the selected context."""
 from gi.repository import Gtk
+from button_size import compact_button
 
 
 class ContextGate:
     def __init__(self,*args,**kwargs):
         self.context_active=True;self.command_available=True
         super().__init__(*args,**kwargs)
+        compact_button(self)
     def set_sensitive(self,available):
         self.command_available=bool(available)
         super().set_sensitive(self.command_available and self.context_active)

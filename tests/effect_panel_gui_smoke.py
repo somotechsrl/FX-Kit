@@ -21,7 +21,7 @@ class Backend:
               effect_number=3,effect_count=3,effect_name='Effetto molto lungo '*30,effect_slot=4,enabled=True)
  def close(self):self.closed=True
 
-with tempfile.TemporaryDirectory() as directory,patch('effect_panel.BACKENDS',{'zoom-g-series':Backend}),patch('drums_config.RUNTIME',Path(directory)):
+with tempfile.TemporaryDirectory() as directory,patch('effect_panel.BACKENDS',{'zoom-g-series':Backend}),patch('drums_config.RUNTIME',Path(directory)),patch.dict(os.environ,XDG_CONFIG_HOME=directory):
  s=Selection(3,config['chocolate_contexts'],config['chocolate_bindings'],config['chocolate_hold_bindings'])
  sender=socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM)
  def command_for(context,action):

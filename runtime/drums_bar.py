@@ -1,9 +1,9 @@
 """Dedicated native drum controls, below the application header."""
 from gi.repository import Gtk, Pango
 from gi.repository import GLib
-import json,os,socket,time
+import json,socket,time
 from pathlib import Path
-from synthetic_drums import ASSETS, SyntheticDrums
+from synthetic_drums import SyntheticDrums
 from looper_sync import LooperSync
 from section_style import apply_section_style
 from drums_config import RUNTIME, LOOPER_SOCKET, DRUMS_SOCKET
@@ -139,7 +139,7 @@ class DrumsBar(Gtk.Box):
         self.volume_header.set_halign(Gtk.Align.END)
         self.pack_start(self.volume_header,False,False,0)
         self.reorder_child(self.volume_header,0)
-        self.cycle=LooperCycle(32)
+        self.cycle=LooperCycle()
         self.cycle.set_valign(Gtk.Align.CENTER)
         self.cycle.get_accessible().set_name('Posizione nel ciclo della batteria')
         self.cycle.set_tooltip_text('Posizione nella frase della batteria')
@@ -170,10 +170,12 @@ class DrumsBar(Gtk.Box):
         fade_field.pack_start(caption,False,False,0);fade_field.pack_start(fade,False,False,0)
         commands=Gtk.Box(spacing=8);commands.set_halign(Gtk.Align.END);commands.set_valign(Gtk.Align.CENTER)
         commands.pack_start(fade_field,False,False,0);commands.pack_start(transport,False,False,0)
-        self.cycle.set_halign(Gtk.Align.START)
-        self.footer=PanelAside(self.cycle,commands,aside_width=300,min_main_width=32,spacing=8)
+        self.cycle.set_halign(Gtk.Align.END)
+        self.footer=commands
         caption,status,*_=self.fields[3];self.grid.remove(caption);self.grid.remove(status)
-        self.grid=layout;self.pack_start(layout,False,False,0)
+        self.grid=layout
+        self.progress_body=PanelAside(layout,self.cycle,aside_width=40,min_main_width=0,spacing=12)
+        self.pack_start(self.progress_body,True,True,0)
         if not self.external_status:self.pack_start(status,False,False,0)
         dock_controls(self,self.footer)
 

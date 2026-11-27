@@ -30,7 +30,7 @@ with tempfile.TemporaryDirectory() as directory,patch.dict(os.environ,XDG_CONFIG
             while Gtk.events_pending():Gtk.main_iteration_do(False)
             time.sleep(.004)
     try:
-        pump();assert panel.state['patch_name']=='Zoom'
+        pump();assert panel.state['patch_name']==config['effect_control']['devices']['zoom']['label']
         for width in (1100,700,390):
             window.resize(width,300);pump()
             assert window.get_size().width==width,window.get_size()
@@ -51,7 +51,7 @@ with tempfile.TemporaryDirectory() as directory,patch.dict(os.environ,XDG_CONFIG
         panel.device_selector.set_active_id('carla');pump()
         assert panel.label=='Carla' and panel.chain.get_visible() and panel.state['connected']
         assert panel.native_button.get_sensitive()
-        assert json.loads(panel.device_file.read_text())=={'device':'carla','audio_source':'mixer'}
+        assert json.loads(panel.device_file.read_text())=={'device':'carla','audio_source':'jack'}
         panel.device_selector.set_active_id('zoom');pump()
         assert not panel.no_fx.get_visible() and panel.chain.get_visible() and panel.state['connected']
         print('Device selector: Zoom / Pocket Master / Carla; centered chain at 1100, 700, 390: OK')

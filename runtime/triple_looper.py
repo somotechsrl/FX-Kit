@@ -4,7 +4,7 @@ from pathlib import Path
 from app_resources import application_root, app_icon, APPS, application_id
 from drums_config import RUNTIME, STATUS, LOOPER_SOCKET, AUDIO_CLIENT
 from multi_loop import Selection, instance, LooperPedals, send_command
-from tonelib_inputs import tonelib_inputs
+from tonelib_inputs import tonelib_inputs,output_routes
 from jack_graph import JackGraph
 
 ROOT=application_root()
@@ -23,11 +23,7 @@ def route_plan(graph,config,drums_client=AUDIO_CLIENT):
             source=f'{client}:common_out_{channel}';owned_out.add(source)
     for name,data in graph.items():
         if name.startswith(drums_client+':') and data['output']:owned_out.add(name)
-    for source in owned_out:
-        channel=2 if source.endswith(('_2','_FR')) else 1
-        # Discover Ardour's actual JACK client name (including version suffix).
-        destinations=[name for name in graph if name.endswith(f':FX-Kit/audio_in {channel}')]
-        for dest in destinations:wanted.add((source,dest))
+    wanted.update(output_routes(graph,[(source,2 if source.endswith(('_2','_FR')) else 1) for source in owned_out],config))
     wanted={(a,b) for a,b in wanted if a in graph and b in graph}
     existing={(source,dest) for dest in owned_in if dest in graph for source in graph[dest]['connections']}
     existing|={(source,dest) for source in owned_out if source in graph for dest in graph[source]['connections']}
@@ -74,22 +70,20 @@ class Window:
         self.drums.player.save()
         self.drums_frame=ModuleFrame('Batteria','drums',self.drums)
         self.drums_frame.set_heading_detail(self.drums.volume_header)
-        from audio_inputs_panel import InputsPanel
-        self.inputs=InputsPanel(responsive=True,status_message=self.drums.status,config=CONFIG,runtime=RUNTIME)
-        self.mixer_frame=ModuleFrame('Ingressi','mixer',self.inputs)
+        self.drums.status.routings.configure(CONFIG,RUNTIME)
         self.looper_bank=LooperBank(self.count,self.command_for,columns=CONFIG['looper_columns'],include_master=False,config=CONFIG)
-        contexts={'drums':self.drums_frame,'mixer':self.mixer_frame}
+        contexts={'drums':self.drums_frame,'routing':self.drums.status.routings}
         from scene_panel import ScenePanel
         self.scenes=ScenePanel(ROOT,CONFIG,RUNTIME,self.drums)
         self.looper_bank.master_panel.set_header_content(self.scenes)
         from compact_fields import PerformanceHeader
-        self.performance_panels=PerformanceHeader(self.drums_frame,self.mixer_frame,self.looper_bank.master)
+        self.performance_panels=PerformanceHeader(self.drums_frame,self.looper_bank.master)
         box.pack_start(self.performance_panels,False,False,0)
         self.placeholder=None
         if CONFIG.get('placeholder_editor'):
             from placeholder_editor import PlaceholderEditor
             self.placeholder=PlaceholderEditor(CONFIG['placeholder_editor'],self.window,ROOT,RUNTIME,self.log,self.drums.status.notify,enabled=workers)
-            self.editor_frame=ModuleFrame(CONFIG['placeholder_editor']['title'],'editor',self.placeholder)
+            self.editor_frame=ModuleFrame(CONFIG['placeholder_editor']['title'],'editor',self.placeholder,heading_spacing=14)
             self.editor_row=self.editor_frame
             box.pack_start(self.editor_row,False,False,0);contexts['editor']=self.editor_frame
         self.looper_bank.attach_contexts(contexts)
@@ -173,7 +167,7 @@ class Window:
             try:child.wait(timeout=max(.1,deadline-time.monotonic()))
             except subprocess.TimeoutExpired:child.kill();child.wait()
         if self.placeholder:self.placeholder.close()
-        self.drums.close();self.inputs.close()
+        self.drums.status.routings.shutdown();self.drums.close()
         self.pedals.close()
         if self.graph:self.graph.close()
         self.control.close();LOOPER_SOCKET.unlink(missing_ok=True);STATUS.unlink(missing_ok=True)

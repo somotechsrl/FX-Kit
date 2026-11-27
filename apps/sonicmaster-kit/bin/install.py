@@ -1,9 +1,7 @@
 #!/usr/bin/python3
 """Install launchers for the separate SonicMaster/Pocket Master kit."""
 import argparse
-import os
 from pathlib import Path
-import shutil
 import subprocess
 from dependencies import sonicmaster_executable
 

@@ -1,5 +1,5 @@
 """Open the shipped Linux editors in isolated native dialogs and read Guitarix RPC."""
-import json,os,sys,tempfile,subprocess,time,socket
+import json,os,sys,tempfile,subprocess,time
 from pathlib import Path
 sys.path.insert(0,'/opt/fx-kit/runtime')
 import gi

@@ -188,16 +188,16 @@ class InfoButton(Gtk.Button):
 
 
 class PerformanceHeader(MeasuredContainer):
-    """Drums, inputs and Master share each row height and wrap when narrow."""
-    def __init__(self,drums,mixer,master,drums_min=480,mixer_width=200,side_width=320,spacing=8):
-        self.drums_min=drums_min;self.mixer_width=mixer_width;self.side_width=side_width;self.spacing=spacing
+    """Drums and Master share each row height and wrap when narrow."""
+    def __init__(self,drums,master,drums_min=480,side_width=320,spacing=8):
+        self.drums_min=drums_min;self.side_width=side_width;self.spacing=spacing
         super().__init__()
-        for child in (drums,mixer,master):self.add(child)
+        for child in (drums,master):self.add(child)
         self.titles=Gtk.SizeGroup(mode=Gtk.SizeGroupMode.VERTICAL)
         for child in self.fields:self.titles.add_widget(child.get_heading_row())
     def visible_panels(self):return [child for child in self.fields if not child.get_no_show_all()]
     def minimum_widths(self):
-        configured=(self.drums_min,self.mixer_width,self.side_width)
+        configured=(self.drums_min,self.side_width)
         return [max(minimum,child.get_preferred_width()[0]) for minimum,child in zip(configured,self.fields) if child in self.visible_panels()]
     def do_get_preferred_width(self):
         widths=self.minimum_widths()

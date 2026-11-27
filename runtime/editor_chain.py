@@ -1,10 +1,9 @@
 """Configured native editor chain, using the shared input and looper engines."""
-import json, os, signal, sys, time
-from pathlib import Path
+import json, signal, time
 from app_resources import APPS, application_id, application_root
 from jack_graph import JackGraph
 from multi_loop import instance
-from tonelib_inputs import tonelib_inputs, ardour_active, default_outputs,exclusive_ardour_inputs
+from tonelib_inputs import tonelib_inputs,output_routes,exclusive_ardour_inputs
 
 
 def plan(graph, config, editor, drums_client,enabled=True):
@@ -24,12 +23,7 @@ def plan(graph, config, editor, drums_client,enabled=True):
     for port,data in graph.items():
         if port.startswith(drums_client+':') and data['output']:
             owned_outputs.add(port);returns.append((port,2 if port.endswith(('_2','_FR')) else 1))
-    for source,channel in returns:
-        targets=[name for name in graph if name.endswith(f':{config["ardour_track"]}/audio_in {channel}')]
-        if not ardour_active(graph):
-            outputs=default_outputs(graph)
-            targets+=outputs[channel-1:channel]
-        wanted.update((source,target) for target in targets)
+    wanted.update(output_routes(graph,returns,config))
     wanted={(a,b) for a,b in wanted if a in graph and b in graph}
     existing={(a,b) for b in owned_inputs if b in graph for a in graph[b]['connections']}
     existing|={(a,b) for a in owned_outputs if a in graph for b in graph[a]['connections']}

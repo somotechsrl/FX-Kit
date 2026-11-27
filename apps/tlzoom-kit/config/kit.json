@@ -14,14 +14,14 @@
   "looper_columns": 4,
   "chocolate_contexts": [
     "drums",
-    "mixer",
+    "routing",
     "editor"
   ],
   "chocolate_bindings": {
-    "mixer": {
-      "record_play": "mixer:input-next",
-      "undo": "mixer:input-previous",
-      "overdub": "mixer:solo-toggle"
+    "routing": {
+      "record_play": "routing:input-next",
+      "undo": "routing:input-previous",
+      "overdub": "routing:input-toggle"
     },
     "drums": {
       "record_play": "drums:start",
@@ -36,7 +36,7 @@
     }
   },
   "chocolate_hold_bindings": {
-    "mixer": {
+    "routing": {
       "record_play": "undo"
     },
     "editor": {

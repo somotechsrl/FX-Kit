@@ -1,16 +1,15 @@
 #!/usr/bin/python3
 """One native host window containing the two applications on a private X display."""
-import fcntl,json,os,re,signal,subprocess,time
+import fcntl,json,os,signal,subprocess,time
 from pathlib import Path
 # Xephyr's parent and the embedded windows require X11 window IDs. Select
 # XWayland before GTK initializes, including when launched directly or by systemd.
 os.environ['GDK_BACKEND']='x11'
 import gi
 gi.require_version('Gtk','3.0');gi.require_version('GdkX11','3.0')
-from gi.repository import Gtk,Gdk,GdkX11,GLib,Pango
+from gi.repository import Gtk,Gdk,GLib
 from window_layout import load_geometry,save_geometry,fit_geometry,content_window_height
-from audio_inputs_panel import InputsPanel
-from native_pane import NativePane,normal_tonelib_window,host_visual
+from native_pane import NativePane,host_visual
 from looper_panel import LooperBank
 from section_style import ModuleFrame
 from app_resources import APPS, application_id, application_root, app_icon, editor_interface
@@ -51,7 +50,7 @@ def connection_details(kind,status):
 
 
 def monitor_area():
- display=Gdk.Display.get_default();screen=Gdk.Screen.get_default()
+ display=Gdk.Display.get_default()
  monitor=None
  # On first conversion preserve the monitor where ToneLib was placed.
  pids=call(['pgrep','-x',INFO['editor_process']]).stdout.split() if INFO['editor_process'] else []
@@ -132,7 +131,7 @@ class Container(GfxHeader):
     self.menu_guard.connect('scroll-event',lambda *_:True)
     overlay.add_overlay(self.menu_guard);editor_content=overlay
   self.effect_panel=None
-  self.editor_frame=ModuleFrame(CONFIG['effect_control'].get('title','Effetti') if self.custom_editor else INFO['editor_title'],'editor',editor_content)
+  self.editor_frame=ModuleFrame(CONFIG['effect_control'].get('title','Effetti') if self.custom_editor else INFO['editor_title'],'editor',editor_content,heading_spacing=14)
   self.looper_bank=LooperBank(CONFIG['instances'],self.looper_command,columns=CONFIG['looper_columns'],include_master=False,config=CONFIG)
   self.looper_frame=self.looper_bank
   self.scroller=Gtk.ScrolledWindow()
@@ -156,18 +155,16 @@ class Container(GfxHeader):
     self.editor_frame.remove(editor_content)
     editor_layout.pack_start(self.effect_panel,False,False,0);editor_layout.pack_start(editor_content,True,True,0)
     self.editor_frame.add(editor_layout);self.editor_frame.content=editor_layout
-  self.inputs_panel=InputsPanel(responsive=True,status_message=self.drums_bar.status,config=CONFIG,runtime=RUNTIME);self.mixer_frame=ModuleFrame('Ingressi','mixer',self.inputs_panel)
   from scene_panel import ScenePanel
   self.scenes=ScenePanel(ROOT,CONFIG,RUNTIME,self.drums_bar,self.effect_panel)
   self.looper_bank.master_panel.set_header_content(self.scenes)
   from compact_fields import PerformanceHeader
-  self.performance_panels=PerformanceHeader(self.drums_frame,self.mixer_frame,self.looper_bank.master)
+  self.performance_panels=PerformanceHeader(self.drums_frame,self.looper_bank.master)
   body.pack_start(self.performance_panels,False,False,0)
   if self.custom_editor:
    self.scroller.set_propagate_natural_height(True);self.scroller.set_min_content_height(0);self.scroller.set_max_content_height(220)
   self.editor_row=self.scroller
   body.pack_start(self.editor_row,not self.custom_editor,not self.custom_editor,0)
-  self.looper_bank.attach_contexts({'drums':self.drums_frame,'mixer':self.mixer_frame,'editor':self.editor_frame})
   body.pack_start(self.looper_frame,False,False,0);self.body=body
   self.viewport=None
   if self.custom_editor:
@@ -176,6 +173,8 @@ class Container(GfxHeader):
    self.viewport.add(body)
   from status_message import with_status_bar
   self.window.add(with_status_bar(self.viewport if self.viewport is not None else body,self.drums_bar.status,indicators))
+  self.drums_bar.status.routings.configure(CONFIG,RUNTIME)
+  self.looper_bank.attach_contexts({'drums':self.drums_frame,'routing':self.drums_bar.status.routings,'editor':self.editor_frame})
   self.window.connect('delete-event',self.close)
   self.window.connect('configure-event',self.remember_geometry)
   self.window.connect('size-allocate',lambda *_:self.schedule_height_fit())
@@ -188,12 +187,8 @@ class Container(GfxHeader):
  def looper_command(self,number,action):
   self.drums_bar.send_engine(f'select:{number}');self.drums_bar.send_engine(action)
   self.looper_bank.render_selection(number)
- def reload_inputs(self):
-  import importlib,audio_inputs_panel,section_style
-  importlib.reload(section_style).apply_section_style()
-  self.inputs_panel.close()
-  self.inputs_panel=importlib.reload(audio_inputs_panel).InputsPanel(responsive=True,status_message=self.drums_bar.status,config=CONFIG,runtime=RUNTIME)
-  self.mixer_frame.set_content(self.inputs_panel);self.mixer_frame.show_all()
+ def refresh_routing(self):
+  self.drums_bar.status.routings.render()
   return False
  def update_bank(self):
   from hardware import ASOUND_ROOT
@@ -286,7 +281,7 @@ class Container(GfxHeader):
   self.remember_geometry()
   self.scenes.close()
   if self.effect_panel:self.effect_panel.close()
-  self.inputs_panel.close()
+  self.drums_bar.status.routings.shutdown()
   self.drums_bar.close()
   if self.bank_monitor is not None:self.bank_monitor.close();self.effect_names.close()
   try:save_geometry(WINDOW_SETTINGS,self.geometry)
@@ -312,6 +307,6 @@ if __name__=='__main__':
   container=Container()
   def stop(*_):GLib.idle_add(lambda:(container.close(),container.window.destroy(),False)[-1])
   signal.signal(signal.SIGTERM,stop);signal.signal(signal.SIGINT,stop)
-  signal.signal(signal.SIGUSR1,lambda *_:GLib.idle_add(container.reload_inputs))
+  signal.signal(signal.SIGUSR1,lambda *_:GLib.idle_add(container.refresh_routing))
   try:Gtk.main()
   finally:container.close()

@@ -4,7 +4,6 @@ Mappings are approximations; source settings and per-preset omissions accompany
 all generated files. This command writes files only, never MIDI.
 """
 import json
-from pathlib import Path
 import re
 from pocket_bank import EFFECTS, MODULES, ROOT
 
@@ -110,7 +109,7 @@ def main():
     manifest=[];occupied=set()
     short=['EqChoRv','Blues','Jazz','VoxAC30','FDeluxe','JTM45','SantCln','SantCrn','SantDrv','OmegaBs','FXBass','Newsted','SlapBas','Mic','JacoBrd','JacoChk','BXApril']
     for i,item in enumerate(items):
-        doc=adapt(item,i);source_index=int(item['source'][6:9]);bank=i//4+1;letter=i%4
+        doc=adapt(item,i);bank=i//4+1;letter=i%4
         slot=i+1;assert 1<=slot<=50 and slot not in occupied;occupied.add(slot)
         label=f'{bank}{chr(65+letter)}';doc['deviceName']=(label+':'+short[i])[:10];doc['presetName']=label+':'+item['name'].replace(' ','');doc['sourceLabel']=label
         name=f'P{slot:02}-{label}-{short[i]}.json';(target/name).write_text(json.dumps(doc,indent=2,ensure_ascii=False)+'\n');manifest.append({'slot':slot,'name':doc['deviceName'],'source':item['name'],'sourceLabel':label,'file':name,'notes':doc['adaptationNotes']})

@@ -6,8 +6,6 @@ The MIDI destination is only the kit's named SooperLooper ALSA client.
 import json,secrets
 import ctypes as C
 import math
-import os
-from pathlib import Path
 from hardware import ASOUND_ROOT
 import re
 import socket

@@ -1,5 +1,5 @@
 """Embedded clients lose decorations once and settle without repeated resizing."""
-import os,sys,tempfile,time
+import sys,tempfile,time
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT/'runtime'))
 import gi

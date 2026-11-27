@@ -7,12 +7,15 @@ from tonelib_inputs import available_inputs,tonelib_inputs,default_outputs
 from editor_chain import plan
 import device_settings
 
+from audio_fixtures import add_output_stage
+
 class DirectInputs(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         self.env=patch.dict(os.environ,XDG_CONFIG_HOME=self.temp.name,FX_KIT_APP='tlzoom-kit',FX_KIT_ROOT=str(ROOT/'apps/tlzoom-kit'));self.env.start();self.addCleanup(self.env.stop)
         self.config=json.loads((ROOT/'apps/tlzoom-kit/config/kit.json').read_text())
         self.g={}
+        add_output_stage(self.g)
         for name,out in [('system:capture_1',True),('system:capture_2',True),('FXKit_Carla:audio-out1',True),('TLZoom_Looper_2:common_out_1',True),('FXKit_PC_out:input_1',False),('FXKit_PC_out:input_2',False),('system:playback_1',False),('system:playback_2',False)]:self.g[name]=dict(output=out,physical=name.startswith("system:capture"),connections=[])
     def test_selected_pair_is_exclusive_and_stale_source_stays_silent(self):
         self.assertEqual(available_inputs(self.g),[(f'system · {n}',[f'system:capture_{n}']) for n in (1,2)])
@@ -41,6 +44,6 @@ class DirectInputs(unittest.TestCase):
             for name,out in [(f'FXKit_Carla:audio-in{channel}',False),(f'FXKit_Carla:audio-out{channel}',True),(f'TLZoom_Drums:out_{channel}',True),(f'TLZoom_Looper:common_in_{channel}',False),(f'TLZoom_Looper:common_out_{channel}',True)]:self.g[name]=dict(output=out,physical=name.startswith("system:capture"),connections=[])
         added,removed=plan(self.g,self.config,profile['audio_editor'],'TLZoom_Drums')
         self.assertIn(('system:capture_1','FXKit_Carla:audio-in1'),added)
-        self.assertIn(('TLZoom_Looper:common_out_1','FXKit_PC_out:input_1'),added)
-        self.assertIn(('TLZoom_Drums:out_1','FXKit_PC_out:input_1'),added)
+        self.assertIn(('TLZoom_Looper:common_out_1','FXKit_Output:input_1'),added)
+        self.assertIn(('TLZoom_Drums:out_1','FXKit_Output:input_1'),added)
         self.assertNotIn(('TLZoom_Drums:out_1','FXKit_Carla:audio-in1'),added)

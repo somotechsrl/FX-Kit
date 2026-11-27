@@ -4,6 +4,7 @@ from gi.repository import Gtk, Gdk, Pango
 _PROVIDER = None
 CSS = b"""
         button {min-height:26px;min-width:0;padding:0 6px;font-size:11px;background:#35434e;color:#edf5f5;border-color:#84959c;}
+        button.compact-action {min-height:26px;padding:0 6px;}
         entry {min-height:26px;padding:0 6px;font-size:11px;background:#1b292f;color:#edf5f5;border-color:#52666f;}
         combobox button {min-height:26px;padding:0 6px;background:#26383f;color:#edf5f5;border-color:#52666f;}
         spinbutton {min-height:0;padding:0;}
@@ -19,7 +20,6 @@ CSS = b"""
         .module-frame {border:1px solid; border-left-width:3px; border-radius:6px; padding:6px;}
         .module-frame .module-title {font-size:10px; font-weight:bold; padding:0 2px 2px;}
         .module-drums, .global-status .drums-activity {background:#203336; border-color:#6aabaa; color:#e9f1f1;}
-        .module-mixer {background:#26313f; border-color:#819bb7; color:#e5ebf3;}
         .module-editor {background:#302e24; border-color:#c2a65b; color:#f5e8bd;}
         .module-looper {background:#30273b; border-color:#ad87c8; color:#f0e1fc;}
         .module-looper.looper-instance-1 {border-color:#168e81; background:#203532;}
@@ -70,7 +70,7 @@ CSS = b"""
         .compact-looper button.looper-clear:hover {background:#7c3c49;}
         .compact-looper button.looper-undo, .compact-looper button.looper-select, .looper-caption.looper-undo, .looper-caption.looper-select {background:#35434e; border-color:#84959c;}
         .compact-looper button:disabled {opacity:.5;}
-        .compact-looper progressbar, .sonic-mixer progressbar { -GtkProgressBar-min-horizontal-bar-width: 0; }
+        .compact-looper progressbar { -GtkProgressBar-min-horizontal-bar-width: 0; }
         .compact-looper progressbar trough {min-width:0; min-height:10px;}
         .compact-looper progressbar progress {min-width:0;}
         .module-frame.master-loop {background:linear-gradient(to bottom,#343044,#282b38); border-color:#a995ce;}
@@ -136,24 +136,28 @@ CSS = b"""
         .module-frame.looper-selected button.context-select:backdrop label {color:#201b0c;opacity:1;text-shadow:none;}
         .module-frame.looper-selected button.context-select:hover {background:#ffdc70;}
         .module-frame.looper-selected button.context-select:active {background:#e5b936;}
-        .sonic-mixer frame.input-candidate {border-color:#f0e1fc;box-shadow:inset 0 0 0 2px #f0e1fc;}
-        .sonic-mixer button.input-candidate {border-color:#f0e1fc;box-shadow:inset 0 0 0 1px #f0e1fc;}
         .module-editor .editor-guide {background:#353121;border-color:#796746;}
         .module-frame .effect-controller button {min-height:26px;padding:0 6px;}
         .module-frame .sonic-field-label {font-size:10px;}
 
-        .sonic-mixer {background:#26313f; color:#e5ebf3; border:1px solid #536d87;}
-        .module-frame .sonic-mixer {background:transparent; border:0;}
-        .sonic-mixer frame {background:#2d3a4b; border-color:#4e6075; border-radius:3px;}
-        .sonic-mixer frame > border {border-color:#4e6075;}
-        .sonic-mixer button {color:#e5ebf3;background:#35434e;border-color:#84959c;}
-        .sonic-mixer button:disabled {color:#a8b4bd;background:#2b353f;}
-        .sonic-mixer button:hover {background:#40536a;}
-        .sonic-mixer button.tonelib-solo:checked {background:#23524b;border-color:#168e81;color:#edf5f5;box-shadow:inset 0 0 0 1px #168e81;}
-        .sonic-mixer button.tsma-mute:checked {background:#60323b;border-color:#cb6468;color:#edf5f5;}
         .module-frame .section-detail {font-size:12px;font-weight:bold;color:#f0ce76;}
         .module-frame button.standard-toggle, .sonic-drums button.standard-toggle,
-        .sonic-mixer button.standard-toggle {min-width:52px;min-height:26px;padding:0 6px;font-size:11px;}
+        button.routing-endpoint {min-height:0;min-width:0;padding:0 6px;background:#203336;border-color:#84959c;font-size:11px;}
+        button.routing-endpoint:checked {background:#235b50;border-color:#48d8b7;color:#ffffff;}
+        button.routing-endpoint:focus {outline:2px solid #f0ce76;outline-offset:-3px;}
+        .routing-output {background:#14272a;border:1px solid #496568;border-radius:5px;padding:3px;}
+        .routing-output label {font-size:10px;color:#c4d9d9;}
+        .routing-output button label {font-size:11px;}
+        .routing-output scale {min-height:22px;padding:0 4px;}
+        .routing-output scale slider {min-width:10px;min-height:10px;margin:-3px;}
+        .routing-output scale trough {min-height:4px;}
+        .routing-output scale highlight {background:#168e81;}
+        .output-vu trough {min-height:4px;min-width:0;background:#0d1c1e;border:0;}
+        .output-vu progress {min-height:4px;background:#168e81;border:0;}
+        .output-vu.warn progress {background:#c79b39;}
+        .output-vu.clip progress {background:#cb6468;}
+        button.routing-endpoint.input-candidate {border-color:#f0ce76;box-shadow:inset 0 0 0 1px #f0ce76;}
+        .global-status button.tuner-button.looper-selected {box-shadow:inset 0 0 0 2px #f0e1fc;}
 
 """
 
@@ -175,8 +179,8 @@ def context_title(text):
 
 class ModuleFrame(Gtk.Box):
     """Common border, title, padding and alignment for all four modules."""
-    def __init__(self,title,kind,content):
-        super().__init__(orientation=Gtk.Orientation.VERTICAL,spacing=4)
+    def __init__(self,title,kind,content,heading_spacing=4):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL,spacing=heading_spacing)
         apply_section_style()
         self.get_style_context().add_class('module-frame')
         self.get_style_context().add_class('module-'+kind)
@@ -210,7 +214,8 @@ class ModuleFrame(Gtk.Box):
 
 
 def highlight_context(frame,selected):
-    if frame.content is not None and hasattr(frame.content,'set_context_active'):frame.content.set_context_active(selected)
+    content=getattr(frame,'content',frame)
+    if content is not None and hasattr(content,'set_context_active'):content.set_context_active(selected)
     style=frame.get_style_context()
     style.add_class('looper-selected') if selected else style.remove_class('looper-selected')
 
@@ -218,6 +223,8 @@ def highlight_context(frame,selected):
 def style_action(button,role):
     """Use the same semantic colors and dimensions for panel and dialog actions."""
     apply_section_style()
+    from button_size import compact_button
+    compact_button(button)
     button.get_style_context().add_class('action-'+role)
     return button
 

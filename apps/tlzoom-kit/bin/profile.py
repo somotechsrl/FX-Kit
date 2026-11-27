@@ -1,5 +1,4 @@
 """Preserve the native ToneLib Zoom profile and shared JACK settings."""
-from pathlib import Path
 
 def install_profile(root,home,force=False):
  target=home/'.config/ToneLib Zoom/ToneLib Zoom.cfg'

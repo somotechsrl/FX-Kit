@@ -2,7 +2,7 @@
 import json,shutil,uuid
 from concurrent.futures import ThreadPoolExecutor
 from gi.repository import Gtk,GLib
-from compact_fields import CenteredFields
+from compact_fields import CompactFields
 from section_style import action_button
 from performance_scenes import SceneStore,EngineScenes,write_json,capture_effects,restore_effects
 import device_settings
@@ -11,20 +11,26 @@ import device_settings
 class ScenePanel(Gtk.Box):
     def __init__(self,root,config,runtime,drums,effects=None):
         super().__init__(orientation=Gtk.Orientation.VERTICAL,spacing=6)
+        self.set_halign(Gtk.Align.START)
         self.root=root;self.config=config;self.drums=drums;self.effects=effects
         self.store=SceneStore(root);self.engines=EngineScenes(config,runtime)
         self.loaded_scene=None;self.busy=False;self.closed=False;self.future=None
         self.executor=ThreadPoolExecutor(max_workers=1,thread_name_prefix='FX-Kit scenes')
-        self.selector=Gtk.ComboBoxText.new_with_entry();self.selector.set_halign(Gtk.Align.CENTER)
+        self.selector=Gtk.ComboBoxText.new_with_entry();self.selector.set_halign(Gtk.Align.START)
         self.name=self.selector.get_child();self.name.set_width_chars(18);self.name.set_max_length(128)
         self.name.set_placeholder_text('Nome del loop');self.name.get_accessible().set_name('Nome del loop salvato o nuovo nome')
         self.name.connect('activate',lambda _:self.save())
         self.pack_start(self.selector,False,False,0)
-        actions=CenteredFields(spacing=6,row_spacing=4)
-        for label,role,callback in (('Carica','load',self.load),('Salva','save',self.save),('Elimina','delete',self.delete)):
+        actions=CompactFields(spacing=6,row_spacing=4)
+        for label,role,callback in (('Nuovo','add',self.new),('Carica','load',self.load),('Salva','save',self.save),('Elimina','delete',self.delete)):
             button=action_button(label,role);button.connect('clicked',lambda _,fn=callback:fn());actions.add(button)
         self.pack_start(actions,False,False,0)
         self.refresh();self.timer=GLib.timeout_add(50,self.poll)
+    def new(self):
+        try:
+            self.require_idle();self.loaded_scene=None;self.selector.set_active(-1);self.name.set_text('');self.name.grab_focus()
+            self.notice('Nuovo salvataggio · inserisci il nome del loop')
+        except ValueError as exc:self.notice(str(exc))
     def notice(self,text):self.drums.status.notify(text,8)
     def refresh(self,selected=None):
         self.selector.remove_all()
@@ -46,7 +52,8 @@ class ScenePanel(Gtk.Box):
         self.engines.load(folder)
         if self.effects and data.get('effect_device',self.effects.device_id)==self.effects.device_id:self.backend_job(restore_effects,folder,data.get('effects'))
         prefs=data.get('device',{})
-        if 'direct_input' in prefs:device_settings.save(direct_input=prefs['direct_input'])
+        routing={key:prefs[key] for key in ('direct_input','direct_output','output_levels') if key in prefs}
+        if routing:device_settings.save(**routing)
     def submit(self,worker,complete):
         self.require_idle();self.busy=True;self.set_sensitive(False)
         if self.effects:self.effects.suspended=True

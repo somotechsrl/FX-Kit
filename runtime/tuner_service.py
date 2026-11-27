@@ -18,7 +18,7 @@ def main():
                 if capture.route(sources,graph):tracker.reset()
                 samples=capture.samples() if any(sources) else None
                 pitch=tracker.update(samples,capture.rate,time.monotonic()) if samples is not None else None
-                result=dict(pitch=pitch,input=controls.get('solo') or ' / '.join(sorted(set().union(*sources))),selected=bool(any(sources)))
+                result=dict(pitch=pitch,input=' / '.join(sorted(set().union(*sources))),selected=bool(any(sources)))
             except (OSError,ValueError) as exc:
                 result=dict(pitch=None,selected=False,error=str(exc))
             print(json.dumps(result),flush=True);time.sleep(.08)

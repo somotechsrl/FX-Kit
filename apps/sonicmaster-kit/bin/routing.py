@@ -1,7 +1,5 @@
 """Pocket Master USB into SooperLooper, with the kit return sent to Ardour."""
-import ctypes as C
 import json
-import os
 from pathlib import Path
 import re
 import signal

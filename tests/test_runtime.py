@@ -1,5 +1,5 @@
 """Check actual supervisor lifetime and MIDI-only audio routing policy."""
-import importlib.util, json, os, subprocess, sys, tempfile, time, unittest
+import json, os, sys, tempfile, time, unittest
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'runtime'))

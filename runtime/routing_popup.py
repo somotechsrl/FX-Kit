@@ -5,26 +5,108 @@ import gi
 gi.require_version('PangoCairo','1.0')
 from gi.repository import Gtk,GLib,Pango,PangoCairo
 from routing_model import routing_layout
+from button_size import STATUS_CONTROL_HEIGHT
 
 
-class RoutingMap(Gtk.DrawingArea):
+class RoutingMap(Gtk.Overlay):
     def __init__(self):
-        super().__init__();self.internal={};self.sources=();self.layout=routing_layout({});self.connect('draw',self.paint)
+        from section_style import apply_section_style
+        apply_section_style()
+        super().__init__();self.internal={};self.modules={};self.sources=();self.config={};self.ports={};self.layout=routing_layout({})
+        self.canvas=Gtk.DrawingArea();self.canvas.connect('draw',self.paint);self.add(self.canvas)
+        self.actions=Gtk.Fixed();self.actions.set_halign(Gtk.Align.CENTER);self.actions.set_valign(Gtk.Align.CENTER)
+        self.add_overlay(self.actions)
+        self.buttons={};self.widgets={};self.output_controls={};self.button_key=None;self.syncing=False;self.on_select=None;self.candidate=None;self.input_groups=[]
         self.get_accessible().set_name('Flussi audio da sinistra a destra')
     def update(self,ports):
-        from tonelib_inputs import capture_sources
-        self.layout=routing_layout(ports,self.internal,self.sources,inputs=capture_sources(ports));self.set_size_request(self.layout['width'],self.layout['height'])
+        from tonelib_inputs import routing_endpoints
+        from output_control import OutputControl
+        self.ports=ports
+        self.layout=routing_layout(ports,self.internal,self.sources,endpoints=routing_endpoints(ports,self.config,self.input_groups),modules=self.modules,node_heights={'output':OutputControl.HEIGHT})
+        self.canvas.set_size_request(self.layout['width'],self.layout['height'])
+        self.update_buttons()
         description='\n'.join(source[1]+' → '+target[1] for source,target,_ in self.layout['edges']) or 'Nessun collegamento JACK'
         description+=''.join('\n'+node['label']+': senza collegamenti audio' for node in self.layout['nodes'] if not node['connected'])
         self.get_accessible().set_description(description);self.queue_draw()
+    def update_buttons(self):
+        endpoints=[node for node in self.layout['nodes'] if node.get('ports')]
+        key=tuple((node['id'],node['label']) for node in endpoints)
+        if key!=self.button_key:
+            present={node['id'] for node in endpoints}
+            for ident in set(self.buttons)-present:
+                self.actions.remove(self.widgets.pop(ident));self.buttons.pop(ident);self.output_controls.pop(ident,None)
+            for node in endpoints:
+                if node['id'] in self.buttons:continue
+                button=Gtk.ToggleButton();button.get_style_context().add_class('routing-endpoint')
+                from button_size import compact_button
+                compact_button(button)
+                label=Gtk.Label();label.set_line_wrap(True);label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+                label.set_justify(Gtk.Justification.CENTER);button.add(label)
+                button.set_tooltip_text(('Ingresso' if node['role']=='input' else 'Uscita')+' JACK · '+' / '.join(node['ports']))
+                button.connect('toggled',self.choose,node['id'])
+                widget=button
+                if node['role']=='output':
+                    from output_control import OutputControl
+                    widget=OutputControl(button,node['ports'],getattr(self,'notice',lambda _:None))
+                    self.output_controls[node['id']]=widget
+                self.widgets[node['id']]=widget;self.actions.put(widget,0,0)
+                button.connect('focus-in-event',self.ensure_visible)
+                self.buttons[node['id']]=button
+            self.actions.show_all();self.button_key=key
+        self.syncing=True
+        try:
+            for node in endpoints:
+                button=self.buttons[node['id']];button.set_active(node['selected'])
+                text=('✓ ' if node['selected'] else '')+node['label']
+                button.get_child().set_text(text)
+                button.get_accessible().set_name(('Ingresso ' if node['role']=='input' else 'Uscita ')+node['label'])
+                button.get_accessible().set_description('Attivo' if node['selected'] else 'Seleziona · esclude le altre porte della stessa direzione')
+                style=button.get_style_context()
+                if node['role']=='input' and tuple(node['ports'])==self.candidate:style.add_class('input-candidate')
+                else:style.remove_class('input-candidate')
+        finally:self.syncing=False
+        self.place_buttons()
+        self.update_levels()
+    def update_levels(self):
+        from output_level import read_state
+        import device_settings
+        state=read_state();prefs=device_settings.load()
+        for control in self.output_controls.values():control.update(state,prefs)
+    def ensure_visible(self,button,event):
+        scroll=self.get_ancestor(Gtk.ScrolledWindow)
+        if scroll is not None:
+            x,y=button.translate_coordinates(self,0,0)
+            for adjustment,start,size in ((scroll.get_hadjustment(),x,button.get_allocated_width()),
+                                           (scroll.get_vadjustment(),y,button.get_allocated_height())):
+                value=adjustment.get_value();page=adjustment.get_page_size()
+                if start<value:adjustment.set_value(start)
+                elif start+size>value+page:adjustment.set_value(start+size-page)
+        return False
+    def place_buttons(self):
+        self.actions.set_size_request(self.layout['width'],self.layout['height'])
+        for node in self.layout['nodes']:
+            widget=self.widgets.get(node['id'])
+            if widget is not None:
+                widget.set_size_request(node['width'],node['height'])
+                self.actions.move(widget,int(node['x']),int(node['y']))
+    def choose(self,button,ident):
+        if self.syncing:return
+        from tonelib_inputs import select_endpoint
+        node=next(node for node in self.layout['nodes'] if node['id']==ident)
+        try:
+            select_endpoint(self.ports,node['role'],node['ports'] if button.get_active() else [],self.config)
+            if self.on_select:self.on_select(node)
+        except (OSError,ValueError) as exc:
+            if hasattr(self,'notice'):self.notice('Routings · '+str(exc))
+        self.update(self.ports)
     def paint(self,widget,cr):
         model=self.layout;cr.set_source_rgb(.07,.12,.14);cr.paint()
         cr.select_font_face('Sans',0,1);cr.set_font_size(11)
         offset_y=max(0,(self.get_allocated_height()-model['height'])/2)
         offset_x=max(0,(self.get_allocated_width()-model['width'])/2)
         cr.translate(offset_x,offset_y)
-        for column,text in ((0,'ENTRATE'),(model['columns']-1,'USCITE')):
-            cr.set_source_rgb(.68,.79,.81);cr.move_to(18+column*(model['column_width']+74),24);cr.show_text(text)
+        for column,text in model['headings'].items():
+            cr.set_source_rgb(.68,.79,.81);cr.move_to(20+column*model['column_step'],24);cr.show_text(text)
         nodes={node['id']:node for node in model['nodes']}
         def path(points):
             # Orthogonal routes with small rounded elbows.
@@ -70,6 +152,7 @@ class RoutingMap(Gtk.DrawingArea):
                 path([(trunk,ty),(tx,ty)])
                 cr.move_to(tx,ty);cr.line_to(tx-7,ty-4);cr.line_to(tx-7,ty+4);cr.close_path();cr.fill()
         for node in model['nodes']:
+            if node.get('ports'):continue
             x,y,w,h=(node[key] for key in ('x','y','width','height'))
             cr.set_source_rgb(.12,.2,.23);cr.rectangle(x,y,w,h);cr.fill_preserve()
             cr.set_source_rgb(.26,.72,.65) if node['role']=='internal' else cr.set_source_rgb(.36,.55,.59)
@@ -88,7 +171,8 @@ class RoutingMap(Gtk.DrawingArea):
 class RoutingsButton(Gtk.ToggleButton):
     def __init__(self,status):
         super().__init__();self.status=status;self.process=None;self.timer=None;self.buffer=b'';self.closing=False;self.ports={}
-        self.set_size_request(108,56);self.set_valign(Gtk.Align.FILL);self.get_style_context().add_class('tuner-button')
+        self.selection=None;self.selection_timer=None;self.select_context=lambda:None
+        self.set_size_request(108,STATUS_CONTROL_HEIGHT);self.set_valign(Gtk.Align.FILL);self.get_style_context().add_class('tuner-button')
         self.get_accessible().set_name('Routings · collegamenti interni ed esterni')
         face=Gtk.Box(spacing=6);face.set_halign(Gtk.Align.CENTER)
         face.pack_start(Gtk.Image.new_from_icon_name('network-wired-symbolic',Gtk.IconSize.BUTTON),False,False,0)
@@ -99,15 +183,41 @@ class RoutingsButton(Gtk.ToggleButton):
         box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8);box.set_border_width(10);self.popup.add(box)
         self.scroll=Gtk.ScrolledWindow();self.scroll.set_policy(Gtk.PolicyType.AUTOMATIC,Gtk.PolicyType.AUTOMATIC)
         self.map=RoutingMap()
-        from app_resources import routing_clients
-        self.map.internal=routing_clients()
+        self.map.notice=status.notify;self.map.on_select=self.endpoint_selected
+        from app_resources import routing_clients,routing_modules
+        self.map.internal=routing_clients();self.map.modules=routing_modules()
         from drums_config import AUDIO_CLIENT
         self.map.sources=(AUDIO_CLIENT,)
         self.scroll.add(self.map);box.pack_start(self.scroll,True,True,0)
-        self.connect('toggled',self.toggle);self.connect('destroy',lambda *_:self.close());self.popup.connect('hide',lambda *_:self.close())
+        self.connect('toggled',self.toggle);self.connect('destroy',lambda *_:self.shutdown());self.popup.connect('hide',lambda *_:self.close())
+    def configure(self,config,runtime):
+        from routing_selection import RoutingSelection
+        self.map.config=config;self.selection=RoutingSelection(config,runtime)
+        self.selection.input_groups=self.map.input_groups
+        self.selection_timer=GLib.timeout_add(150,self.poll_selection)
+    def bind_context(self,context,select):
+        self.select_context=lambda:select(context)
+    def endpoint_selected(self,node):
+        if node['role']=='input' and self.selection:
+            self.selection.candidate=tuple(node['ports']);self.map.candidate=self.selection.candidate
+        self.select_context()
+    def set_context_active(self,active):
+        if self.selection:self.selection.context_active=bool(active)
+    def poll_selection(self):
+        try:
+            if self.selection.poll():
+                self.map.candidate=self.selection.candidate
+                if self.ports:self.render()
+        except (OSError,ValueError) as exc:self.status.notify('Routings · '+str(exc))
+        return True
+    def shutdown(self):
+        self.close()
+        if self.selection_timer:GLib.source_remove(self.selection_timer);self.selection_timer=None
+        if self.selection:self.selection.close();self.selection=None
     def toggle(self,*_):
         if self.closing:return
         if not self.get_active():self.close();return
+        self.select_context()
         top=self.get_toplevel();self.popup.set_default_size(min(1180,max(320,top.get_allocated_width()-32)),650)
         self.scroll.set_min_content_width(240);self.scroll.set_min_content_height(140)
         self.map.update({});self.buffer=b''
@@ -119,6 +229,7 @@ class RoutingsButton(Gtk.ToggleButton):
     def render(self):
         self.map.update(self.ports)
     def poll(self):
+        self.map.update_levels()
         try:
             while True:
                 part=os.read(self.process.stdout.fileno(),65536)

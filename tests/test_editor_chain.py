@@ -8,11 +8,14 @@ from app_resources import APPS
 from tonelib_inputs import tonelib_inputs
 
 
+from audio_fixtures import add_output_stage
+
 class EditorChain(unittest.TestCase):
     def setUp(self):
         prefs=patch('device_settings.load',return_value={'direct_input':['USB:left','USB:right']});self.prefs=prefs.start();self.addCleanup(prefs.stop)
         self.config=json.loads((BASE/'apps/guitarix-kit/config/kit.json').read_text())
         self.info={'editor_clients':['FXKit_Guitarix'],'drums_client':'Guitarix_Drums','audio_editor':{'inputs':['FXKit_Guitarix:in_0'],'input_channels':['FXKit_Guitarix:in_0']*2,'outputs':['FXKit_Guitarix:out_0','FXKit_Guitarix:out_1']}};self.g={}
+        add_output_stage(self.g)
         def port(name,output=False,connections=()):self.g[name]={'output':output,'physical':name.startswith('USB:'),'connections':list(connections)}
         port('USB:left',True);port('USB:right',True)
         port('ardour:Guitar/audio_in 1',connections=['USB:left'])
@@ -37,7 +40,7 @@ class EditorChain(unittest.TestCase):
         self.assertIn(('USB:left','FXKit_Guitarix:in_0'),added)
         self.assertIn(('USB:right','FXKit_Guitarix:in_0'),added)
         for i in (1,2):
-            self.assertIn((f'Guitarix_Drums:out_{i}',f'ardour:FX-Kit/audio_in {i}'),added)
+            self.assertIn((f'Guitarix_Drums:out_{i}',f'FXKit_Output:input_{i}'),added)
             for client in ('Guitarix_Looper','Guitarix_Looper_2'):
                 self.assertIn((f'FXKit_Guitarix:out_{i-1}',f'{client}:common_in_{i}'),added)
                 self.assertNotIn((f'Guitarix_Drums:out_{i}',f'{client}:common_in_{i}'),added)

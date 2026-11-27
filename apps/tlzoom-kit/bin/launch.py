@@ -3,7 +3,6 @@
 import fcntl,json,os,shutil,subprocess,sys,time
 from pathlib import Path
 from profile import install_profile,fresh_qjackctl
-from app_resources import editor_interface
 PYTHON=os.environ.get('TSMA_PYTHON','/usr/bin/python3')
 ROOT=Path(__file__).resolve().parents[1];HOME=Path.home();CONFIG=json.loads((ROOT/'config/kit.json').read_text())
 RUNTIME=Path(os.environ.get('XDG_RUNTIME_DIR','/tmp'))/f'jack-hooks-{os.getuid()}'

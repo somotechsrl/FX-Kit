@@ -8,8 +8,8 @@ COMMAND_LABELS={
     'master:start':'Play','master:pause':'Pausa/Riprendi','master:stop':'Stop',
     'master:toggle':'Play/Stop',
     'drums:start':'Start','drums:stop':'Stop','drums:pause':'Pausa/Riprendi','drums:toggle':'Play/Stop',
-    'mixer:input-next':'Ingresso successivo','mixer:input-previous':'Ingresso precedente',
-    'mixer:solo-toggle':'PLAY On/Off',
+    'routing:input-next':'Ingresso successivo','routing:input-previous':'Ingresso precedente',
+    'routing:input-toggle':'PLAY On/Off',
     'editor:patch-next':'Patch successiva','editor:patch-previous':'Patch precedente',
     'editor:effect-next':'Effetto successivo','editor:toggle':'On/Off',
 }

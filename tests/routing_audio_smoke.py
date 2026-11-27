@@ -1,0 +1,114 @@
+"""Switch real JACK input/output connections on a private dummy server."""
+import argparse,ctypes as C,json,os,subprocess,sys,tempfile,time
+from pathlib import Path
+import numpy as np
+ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT/'runtime'))
+from jack_graph import JackGraph
+from tonelib_inputs import select_endpoint
+from output_level import bus_ports,OUTPUT_CLIENT,read_state,set_level,level_db
+from tonelib_inputs import selected_outputs
+from editor_chain import plan
+
+parser=argparse.ArgumentParser();parser.add_argument('--library',default=str(ROOT/'runtime/output_gain.so'))
+args=parser.parse_args()
+
+
+with tempfile.TemporaryDirectory() as directory,tempfile.TemporaryFile() as log:
+    os.environ.update(JACK_DEFAULT_SERVER='fx_routes_'+str(os.getpid()),XDG_CONFIG_HOME=directory,
+                      FX_KIT_APP='tlzoom-kit',FX_KIT_ROOT=str(ROOT/'apps/tlzoom-kit'),XDG_RUNTIME_DIR=str(Path(directory)/'run'))
+    (Path(directory)/'run').mkdir(mode=0o700)
+    server=subprocess.Popen(['jackd','-r','-n',os.environ['JACK_DEFAULT_SERVER'],'-d','dummy','-r','48000','-p','256','-w','5333'],stdout=log,stderr=log)
+    clients=[];callbacks=[];worker=None
+    try:
+        time.sleep(1)
+        config=json.loads((ROOT/'apps/tlzoom-kit/config/kit.json').read_text())
+        specs={'DeviceIn':[(f'capture_{n}',6) for n in (1,2)],
+               'DeviceOut':[(f'playback_{n}',5) for n in (1,2,3,4)],
+               'FXKit_Carla':[(f'audio-in{n}',1) for n in (1,2)]+[(f'audio-out{n}',2) for n in (1,2)],
+               'TLZoom_Drums':[(f'out_{n}',2) for n in (1,2)]}
+        for n in range(1,5):
+            client='TLZoom_Looper'+(f'_{n}' if n>1 else '')
+            specs[client]=[(f'common_in_{c}',1) for c in (1,2)]+[(f'common_out_{c}',2) for c in (1,2)]
+        for name,ports in specs.items():
+            graph=JackGraph(name);clients.append(graph);lib=graph.lib
+            lib.jack_port_register.argtypes=[C.c_void_p,C.c_char_p,C.c_char_p,C.c_ulong,C.c_ulong]
+            lib.jack_port_register.restype=C.c_void_p
+            registered=[]
+            for port,flags in ports:
+                pointer=lib.jack_port_register(graph.client,port.encode(),b'32 bit float mono audio',flags,0);assert pointer
+                if flags&2:registered.append(pointer)
+            lib.jack_port_get_buffer.argtypes=[C.c_void_p,C.c_uint];lib.jack_port_get_buffer.restype=C.c_void_p
+            callback_type=C.CFUNCTYPE(C.c_int,C.c_uint,C.c_void_p)
+            def make_callback(lib,outputs,tone):
+                position=[0]
+                @callback_type
+                def process(frames,_):
+                    audio=(.1*np.sin(2*np.pi*220*(position[0]+np.arange(frames))/48000)).astype(np.float32) if tone else None
+                    for port in outputs:
+                        buffer=lib.jack_port_get_buffer(port,frames)
+                        if tone:C.memmove(buffer,audio.ctypes.data,frames*4)
+                        else:C.memset(buffer,0,frames*4)
+                    position[0]+=frames;return 0
+                return process
+            callback=make_callback(lib,registered,name=='TLZoom_Looper');callbacks.append(callback)
+            lib.jack_set_process_callback.argtypes=[C.c_void_p,callback_type,C.c_void_p]
+            assert lib.jack_set_process_callback(graph.client,callback,None)==0
+            lib.jack_activate.argtypes=[C.c_void_p];lib.jack_activate.restype=C.c_int
+            assert lib.jack_activate(graph.client)==0
+        graph=clients[0]
+        worker=subprocess.Popen([sys.executable,str(ROOT/'runtime/output_service.py'),'--library',args.library],stdout=log,stderr=log)
+        deadline=time.monotonic()+6
+        while len(bus_ports(graph.read(),OUTPUT_CLIENT,False))<2 or len(bus_ports(graph.read(),OUTPUT_CLIENT,True))<2:
+            if time.monotonic()>deadline:raise AssertionError(('Output stage not ready',worker.poll(),read_state()))
+            time.sleep(.05)
+        editor=config['effect_control']['devices']['carla']['audio_editor']
+        def apply():
+            add,remove=plan(graph.read(),config,editor,'TLZoom_Drums')
+            for fn,edges in ((graph.lib.jack_disconnect,remove),(graph.lib.jack_connect,add)):
+                for source,target in edges:assert fn(graph.client,source.encode(),target.encode())==0,(source,target)
+            deadline=time.monotonic()+4
+            expected=selected_outputs(graph.read(),config)
+            while time.monotonic()<deadline:
+                if read_state().get('ports')==expected and read_state().get('ready'):break
+                if worker.poll() is not None:raise AssertionError(('output worker exited',worker.returncode))
+                time.sleep(.05)
+            time.sleep(.1)
+            return graph.read()
+        def wait_peak(db):
+            deadline=time.monotonic()+4
+            while time.monotonic()<deadline:
+                state=read_state();peaks=state.get('peaks',[])
+                if len(peaks)==2 and all(peak is not None and abs(peak-db)<.5 for peak in peaks):return
+                time.sleep(.05)
+            raise AssertionError(('Output meter',db,read_state()))
+        select_endpoint(graph.read(),'input',['DeviceIn:capture_1'])
+        select_endpoint(graph.read(),'output',['DeviceOut:playback_1','DeviceOut:playback_2'])
+        apply();wait_peak(-20.)
+        set_level(['DeviceOut:playback_3','DeviceOut:playback_4'],-12.)
+        time.sleep(.15);wait_peak(-20.)
+        select_endpoint(graph.read(),'input',['DeviceIn:capture_2'])
+        select_endpoint(graph.read(),'output',['DeviceOut:playback_3','DeviceOut:playback_4'])
+        ports=apply();wait_peak(-32.)
+        for channel in (1,2):
+            assert ports[f'FXKit_Carla:audio-in{channel}']['connections']==['DeviceIn:capture_2'],ports[f'FXKit_Carla:audio-in{channel}']
+            assert not ports[f'DeviceOut:playback_{channel}']['connections']
+            assert bus_ports(ports,OUTPUT_CLIENT,True)[channel-1] in ports[f'DeviceOut:playback_{channel+2}']['connections']
+            assert f'TLZoom_Drums:out_{channel}' in ports[bus_ports(ports,OUTPUT_CLIENT,False)[channel-1]]['connections']
+            for n in range(1,5):
+                client='TLZoom_Looper'+(f'_{n}' if n>1 else '')
+                assert ports[f'{client}:common_out_{channel}']['connections']==[bus_ports(ports,OUTPUT_CLIENT,False)[channel-1]]
+        set_level(['DeviceOut:playback_3','DeviceOut:playback_4'],-12.)
+        assert level_db(['DeviceOut:playback_3','DeviceOut:playback_4'])==-12.
+        set_level(['DeviceOut:playback_3','DeviceOut:playback_4'],-60.);wait_peak(-121.)
+        set_level(['DeviceOut:playback_3','DeviceOut:playback_4'],-12.);wait_peak(-32.)
+        select_endpoint(ports,'output',[]);ports=apply()
+        assert all(not ports[f'DeviceOut:playback_{n}']['connections'] for n in (1,2,3,4))
+        print('Real JACK: output selection, independent saved gain, stereo meter at -20/-32 dB and mute OK')
+    finally:
+        if worker is not None:
+            worker.terminate()
+            try:worker.wait(timeout=3)
+            except subprocess.TimeoutExpired:worker.kill();worker.wait()
+        log.seek(0);(ROOT/'.cache-build/output-smoke-last.log').write_bytes(log.read())
+        for client in reversed(clients):client.close()
+        server.terminate();server.wait(timeout=5)

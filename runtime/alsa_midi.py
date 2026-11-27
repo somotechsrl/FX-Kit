@@ -6,7 +6,6 @@ No raw-MIDI device is opened, and no global subscriptions are removed.
 import ctypes as C
 import errno
 import re
-from pathlib import Path
 from hardware import ASOUND_ROOT
 
 

@@ -1,5 +1,4 @@
 """Atomic save, overwrite, rollback and dependency validation for named loops."""
-import json
 from pathlib import Path
 import sys,tempfile,unittest
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'runtime'))

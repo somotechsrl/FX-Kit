@@ -4,8 +4,6 @@ from concurrent.futures import ThreadPoolExecutor
 import socket
 import json
 import time
-import os
-from pathlib import Path
 import device_settings
 from gi.repository import Gtk, Pango
 from multi_loop import context_socket
@@ -20,14 +18,6 @@ from context_controls import ContextButton,set_action_context
 BACKENDS={'zoom-g-series':ZoomControl,'pocket-master':PocketControl,'guitarix':GuitarixControl,'tonelib-gfx':GfxControl,'carla':CarlaControl}
 
 
-class NoEffects:
-    def execute(self,action=None):return {}
-    def close(self):pass
-
-
-BACKENDS['none']=NoEffects
-
-
 class EffectPanel(Gtk.Box):
     def __init__(self,config,runtime,command_for,status):
         super().__init__(orientation=Gtk.Orientation.VERTICAL,spacing=3)
@@ -36,7 +26,6 @@ class EffectPanel(Gtk.Box):
         self.profiles=control.get('devices',{})
         self.device_file=device_settings.settings_path()
         self.device_id=device_settings.load().get('device',control.get('default_device','zoom'))
-        if self.device_id=='none' and 'carla' in self.profiles:self.device_id='carla';device_settings.save(device='carla',audio_source='mixer')
         if self.profiles and self.device_id not in self.profiles:self.device_id=control.get('default_device',next(iter(self.profiles)))
         self.pending_device=None
         active=self.profiles.get(self.device_id,control)
@@ -65,7 +54,7 @@ class EffectPanel(Gtk.Box):
         dock_controls(self,row)
         self.render({})
     def make_backend(self,profile):
-        return NoEffects() if profile['backend']=='none' else BACKENDS[profile['backend']](profile)
+        return BACKENDS[profile['backend']](profile)
     def choose_device(self,device):
         if device not in self.profiles or device==self.device_id and self.pending_device is None:return
         self.pending_device=device;self.pending.clear()
@@ -76,7 +65,7 @@ class EffectPanel(Gtk.Box):
         self.backend.close();self.backend=backend
         self.device_id=device;self.label=profile.get('label',device);self.pending_device=None
         self.pending.clear()
-        device_settings.save(device=device,audio_source='auto' if profile.get('audio_mode')=='usb' else 'mixer')
+        device_settings.save(device=device,audio_source='auto' if profile.get('audio_mode')=='usb' else 'jack')
         self.next_refresh=0;self.render({})
         self.status.notify(self.label+' · selezionato')
     def describe(self):

@@ -1,6 +1,6 @@
 """The first intro click survives deliberately delayed JACK routing."""
 import ctypes as C
-import json,os,subprocess,sys,tempfile,time
+import os,subprocess,sys,tempfile,time
 from pathlib import Path
 import numpy as np
 BASE=Path(__file__).resolve().parents[1];sys.path.insert(0,str(BASE/'runtime'))
@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory(prefix='fx-drum-start-') as directory:
         gi.require_version('Gst','1.0')
         from gi.repository import GLib
         import synthetic_drums
-        from synthetic_drums import SyntheticDrums,RATE,STARTUP_LEAD_FRAMES,AUDIO_CLIENT
+        from synthetic_drums import SyntheticDrums,RATE,AUDIO_CLIENT
         from jack_graph import JackGraph
         intro=np.zeros((RATE*2,2),dtype='<f4')
         for beat in range(8):intro[round(beat*RATE/4):round(beat*RATE/4)+round(.04*RATE)]=.5

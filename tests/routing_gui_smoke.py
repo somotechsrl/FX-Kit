@@ -1,13 +1,17 @@
 """Audio-only routing window: real GTK drawing, independent sizing and worker cleanup."""
-import json,subprocess,sys,time
+import json,os,subprocess,sys,time,tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT/'runtime'))
 import gi
 gi.require_version('Gtk','3.0')
-from gi.repository import Gtk,Gdk
+from gi.repository import Gtk,Gdk,GLib
 from routing_popup import RoutingsButton
+import device_settings
+directory=tempfile.TemporaryDirectory()
+os.environ['XDG_CONFIG_HOME']=directory.name
+os.environ['XDG_RUNTIME_DIR']=directory.name
 ports={}
 for channel in (1,2):
     links=[('Guitar','FX'),('Drums','Speakers')]
@@ -17,11 +21,20 @@ for channel in (1,2):
         source=f'{source}:out{channel}';target=f'{target}:in{channel}'
         ports.setdefault(source,dict(audio=True,output=True,connections=[]))['connections'].append(target)
         ports.setdefault(target,dict(audio=True,output=False,connections=[]))['connections'].append(source)
+for channel in (1,2):
+    ports[f'Guitar:out{channel}']['physical']=True
+    ports[f'Speakers:in{channel}']['physical']=True
+    ports[f'USB:capture_{channel}']=dict(audio=True,physical=True,output=True,connections=[])
+    ports[f'USB:playback_{channel}']=dict(audio=True,physical=True,output=False,connections=[])
+device_settings.save(direct_input=['Guitar:out1','Guitar:out2'],direct_output=['Speakers:in1','Speakers:in2'])
 script='import time\nfor _ in range(100):\n print('+repr(json.dumps(dict(ports=ports)))+',flush=True);time.sleep(.1)\n'
 original=subprocess.Popen
 errors=[]
 button=RoutingsButton(SimpleNamespace(notify=errors.append))
 button.map.internal={'FX':'Effetti','Drums':'Batteria',**{f'Loop {n}':f'Loop {n}' for n in range(1,5)}}
+button.map.modules={name:dict(label=label,column=2 if name.startswith('Loop ') else 1,order=index,
+                            heading='LOOP' if name.startswith('Loop ') else 'EFFETTI / BATTERIA')
+                    for index,(name,label) in enumerate(button.map.internal.items())}
 button.map.sources=('Drums',)
 window=Gtk.Window();window.add(button);window.show_all()
 def pump(seconds=.3):
@@ -40,13 +53,65 @@ try:
             assert len(button.map.layout['edges'])==10
             assert 'Batteria' in {node['label'] for node in button.map.layout['nodes']}
             assert not any(isinstance(child,(Gtk.ComboBox,Gtk.CheckButton)) for child in children(button.popup))
+            def geometry():
+                return ({node['id']:tuple(node[key] for key in ('x','y','width','height')) for node in button.map.layout['nodes']},
+                        (button.map.layout['width'],button.map.layout['height']),
+                        {ident:(control,tuple(control.translate_coordinates(button.map,0,0)),control.get_allocated_width(),control.get_allocated_height())
+                         for ident,control in button.map.buttons.items()})
+            original_geometry=geometry()
+            for role,selected in (('input',['USB:capture_1']),('output',['USB:playback_1','USB:playback_2'])):
+                node=next(node for node in button.map.layout['nodes'] if node.get('ports')==selected)
+                control=button.map.buttons[node['id']]
+                control.grab_focus();control.activate();pump(.35)
+                assert device_settings.load()['direct_'+role]==selected,(role,device_settings.load(),errors)
+                active=[node for node in button.map.layout['nodes'] if node['role']==role and node.get('selected')]
+                assert len(active)==1 and active[0]['ports']==selected
+                assert geometry()==original_geometry,'Selection moved the nodes'
+            if button.timer:GLib.source_remove(button.timer);button.timer=None
+            import copy
+            disconnected=copy.deepcopy(ports)
+            for data in disconnected.values():data['connections']=[]
+            button.map.update(disconnected);pump(.15)
+            assert geometry()==original_geometry,'Disconnecting audio moved the nodes'
+            assert not button.map.layout['edges']
+            rewired=copy.deepcopy(disconnected)
+            for source,target in (('USB:capture_1','FX:in1'),('Drums:out1','USB:playback_1'),('FX:out1','Loop 4:in1'),('Loop 4:out1','USB:playback_1')):
+                rewired[source]['connections'].append(target);rewired[target]['connections'].append(source)
+            button.map.update(rewired);pump(.15)
+            assert geometry()==original_geometry,'Reconnecting audio moved the nodes'
+            assert len(button.map.layout['edges'])==4
+            assert all(b.get_can_focus() for b in button.map.buttons.values())
+            from output_level import level_db
+            cards=list(button.map.output_controls.values())
+            assert len(cards)==2
+            cards[0].slider.set_value(-3.);cards[1].slider.set_value(-12.)
+            assert level_db(cards[0].names)==-3. and level_db(cards[1].names)==-12.
+            assert geometry()==original_geometry,'Volume moved the nodes'
+            state=dict(ready=True,ports=cards[1].names,peaks=[-20.,1.])
+            with patch('output_level.read_state',return_value=state):button.map.update_levels()
+            assert cards[1].meters[0].get_fraction()>0 and cards[1].meters[1].get_style_context().has_class('clip')
+            assert all(meter.get_fraction()==0 for meter in cards[0].meters)
             before=window.get_size();button.popup.resize(width,550);pump()
             assert button.popup.get_allocated_width()<=width
             assert window.get_size()==before
+            for node in button.map.layout['nodes']:
+                control=button.map.widgets.get(node['id'])
+                if control is not None:
+                    x,y=control.translate_coordinates(button.map,0,0)
+                    dx=max(0,(button.map.get_allocated_width()-button.map.layout['width'])/2)
+                    dy=max(0,(button.map.get_allocated_height()-button.map.layout['height'])/2)
+                    assert abs(x-node['x']-dx)<=1 and abs(y-node['y']-dy)<=1,(node,x,y,dx,dy)
+                    assert control.get_allocated_width()==node['width']
+                    assert control.get_allocated_height()==node['height'],(node['id'],control.get_allocated_height(),node['height'])
             native=button.popup.get_window()
             Gdk.pixbuf_get_from_window(native,0,0,native.get_width(),native.get_height()).savev(str(ROOT/f'.cache-build/routing-audio-{width}.png'),'png',[],[])
             button.close();pump()
             assert button.process is None and not button.get_active()
+            device_settings.save(direct_input=['Guitar:out1','Guitar:out2'],direct_output=['Speakers:in1','Speakers:in2'])
+        # A disappearing selected endpoint is removed without silently choosing another.
+        device_settings.save(direct_output=['USB:playback_1','USB:playback_2'])
+        button.map.update({name:data for name,data in ports.items() if name!='USB:playback_2'})
+        assert not any(node.get('selected') for node in button.map.layout['nodes'] if node['role']=='output')
     assert not errors,errors
     print('Audio flows, drums, desktop/mobile window sizing and worker cleanup OK')
-finally:window.destroy();pump(.05)
+finally:window.destroy();pump(.05);directory.cleanup()

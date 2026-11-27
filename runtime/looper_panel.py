@@ -11,9 +11,9 @@ from loop_progress import LoopProgress
 
 class LooperCycle(Gtk.DrawingArea):
     """Frame-smooth display anchored to engine telemetry, independent of transport."""
-    def __init__(self,size=40):
+    def __init__(self):
         super().__init__()
-        self.set_size_request(size,size)
+        self.set_size_request(40,40);self.set_halign(Gtk.Align.CENTER);self.set_valign(Gtk.Align.CENTER)
         self.fraction=0.;self.state=-1;self.ready=False
         self.progress=LoopProgress();self.animation=None
         self.connect('draw',self.draw_cycle)
@@ -94,12 +94,12 @@ class LooperPanel(Gtk.Box):
         self.header_section=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8)
         self.header_section.pack_start(header,False,False,0)
         self.pack_start(self.header_section,False,False,0)
-        timeline=Gtk.Box(spacing=8);self.timeline=timeline
-        self.cycle=LooperCycle(28 if self.is_master else 40)
-        if not self.is_master:timeline.pack_start(self.cycle,False,False,0)
+        timeline=Gtk.Box(spacing=12);self.timeline=timeline
+        self.cycle=LooperCycle()
+        timeline.pack_end(self.cycle,False,False,0)
         readings=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=3)
         timeline.pack_start(readings,True,True,0)
-        if not self.is_master:self.pack_start(timeline,False,False,0)
+        self.pack_start(timeline,self.is_master,self.is_master,0)
         row=Gtk.Box(spacing=3,homogeneous=True);self.control_row=row
         self.buttons={}
         actions=(('A · PLAY','record_play'),('B · Pause','overdub'),('C · Stop','pause'),('D · Switch','next')) if self.is_master else (('A · REC/PLAY','record_play'),('B · DUB/↶','overdub'),('C · STOP/↻','pause'),('D · Switch','next'))
@@ -133,11 +133,8 @@ class LooperPanel(Gtk.Box):
             header.pack_end(mouse_actions,False,False,0)
         from compact_fields import dock_controls
         if self.is_master:
-            transport=Gtk.Box(spacing=6)
-            transport.pack_start(self.cycle,False,False,0)
-            transport.pack_start(row,True,True,0)
-            self.control_row=transport
-            dock_controls(self,transport)
+            timeline.remove(readings)
+            dock_controls(self,row)
         else:dock_controls(self,row)
         if self.is_master:
             self.update({});return
@@ -164,8 +161,8 @@ class LooperPanel(Gtk.Box):
         self.update({})
 
     def set_header_content(self,content):
-        self.pack_start(content,True,False,8)
-        self.reorder_child(content,1)
+        content.set_valign(Gtk.Align.CENTER)
+        self.timeline.pack_start(content,True,True,0)
 
     def set_context_active(self,active):
         set_action_context([self.undo,*self.buttons.values()],active)

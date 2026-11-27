@@ -4,7 +4,7 @@
 Only the selected application and the common runtime enter the build context.
 No package or image is downloaded on the target computer during installation.
 """
-import json,os,shutil,subprocess,time
+import json,os,shutil,subprocess
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1];STAGE=ROOT/'.cache-build/context'

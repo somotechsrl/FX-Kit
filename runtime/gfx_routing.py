@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 """Reconnect the guitar chain; use TS MEGA monitoring when the DAW is absent."""
-import os,re,signal,subprocess,time
+import os,signal,subprocess,time
 from tonelib_inputs import ARDOUR_TRACK, ARDOUR_NAME, graph, ardour_active, tonelib_inputs
 from pathlib import Path
 from app_resources import application_id, application_root, APPS
@@ -92,7 +92,7 @@ if __name__=='__main__':
      subprocess.run(['jack_disconnect',source,dest],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=2)
     for source,dest in connect:
      subprocess.run(['jack_connect',source,dest],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=2)
-   except (OSError,ValueError,KeyError,subprocess.TimeoutExpired) as e:
+   except (OSError,ValueError,KeyError,subprocess.TimeoutExpired):
     pass
    time.sleep(.5)
  finally:

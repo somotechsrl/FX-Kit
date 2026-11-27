@@ -2,6 +2,7 @@
 import json,math,os,subprocess,sys
 from pathlib import Path
 from gi.repository import Gtk,GLib,Pango
+from button_size import STATUS_CONTROL_HEIGHT
 
 
 class TuningFork(Gtk.DrawingArea):
@@ -45,7 +46,7 @@ class TuningMeter(Gtk.DrawingArea):
 class TunerButton(Gtk.ToggleButton):
     def __init__(self,status):
         super().__init__();self.status=status;self.process=None;self.timer=None;self.buffer=b'';self.last_issue=None;self.closing=False
-        self.set_size_request(90,56);self.set_valign(Gtk.Align.FILL)
+        self.set_size_request(90,STATUS_CONTROL_HEIGHT);self.set_valign(Gtk.Align.FILL)
         self.get_style_context().add_class('tuner-button')
         self.get_accessible().set_name('Tuner · accordatore dell’ingresso PLAY')
         self.set_tooltip_text('Accordatore cromatico · segnale pulito dell’unico ingresso PLAY · riferimento A4 440 Hz')

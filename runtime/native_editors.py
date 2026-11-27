@@ -1,5 +1,5 @@
 """Shared native editor dialog, using the existing embedded X11 viewport."""
-import json,os,shutil,subprocess,time
+import json,shutil,subprocess,time
 from pathlib import Path
 from gi.repository import Gtk,GLib
 from native_pane import NativePane,host_visual

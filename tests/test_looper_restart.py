@@ -87,7 +87,6 @@ class RestartRequests(unittest.TestCase):
   self.assertEqual(self.kit.state,14)
 
  def test_fade_closes_recording_then_stops_and_restores_volume(self):
-  from stop_fade import StopFade
   self.kit.state=2;self.kit.quantized=lambda:False
   sent=[];self.kit.send=lambda *args:sent.append(args)
   self.kit.action('stop')

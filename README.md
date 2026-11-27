@@ -20,17 +20,17 @@ motori software del kit sono isolati da quelli delle applicazioni esterne.
 
 L'audio rimane locale: JACK, SooperLooper e GStreamer; nessun Web Audio.
 Pocket Master usa il proprio ingresso USB a 44,1 kHz, adattato ai 48 kHz del
-kit. PLAY seleziona un solo ingresso alla volta, anche con Pocket Master;
-disattivandolo nessun ingresso entra nel kit. Con Ardour, per Zoom si sceglie una sorgente PLAY nel pannello Ingressi.
+kit. In **Routings**, il clic su un nodo di entrata seleziona un solo ingresso alla volta, anche con Pocket Master;
+disattivandolo nessun ingresso entra nel kit. Il clic su un nodo di uscita sceglie una sola destinazione, indipendente dall’ingresso.
 Guitarix, ToneLib GFX e Carla elaborano la stessa sorgente prima dei loop. Non è
 presente una seconda tendina audio. La batteria viene miscelata dopo i loop,
 senza essere registrata. I ritorni del kit sono esclusi dagli ingressi.
 
-Senza Ardour, **Ingressi** mostra i pulsanti delle sorgenti audio disponibili,
-a selezione esclusiva e centrati su ogni riga. La scelta viene conservata;
-se la sorgente scompare il kit attende il suo ritorno. Pocket Master usa il
-proprio USB quando non è stato scelto un ingresso diretto. L'uscita segue il
-dispositivo predefinito del PC. Si riusa JACK quando è attivo; altrimenti viene
+**Routings** mostra nell’albero tutti gli ingressi e le uscite disponibili,
+anche scollegati. Un segno di spunta e il verde identificano la scelta attiva in ciascuna direzione.
+Le scelte vengono conservate; se una porta selezionata scompare il kit attende il suo ritorno.
+Le coppie di uscita stereo sono una singola scelta. Disattivando l’uscita attiva si silenziano loop e batteria.
+Prima di una scelta esplicita si conserva il ritorno su Ardour o l’uscita predefinita del PC. Si riusa JACK quando è attivo; altrimenti viene
 avviato JACK interno e collegato a PipeWire (anche tramite il servizio Pulse
 compatibile) oppure ad ALSA. Non si avvia Ardour automaticamente.
 
@@ -58,20 +58,20 @@ Il titolo in alto a sinistra si illumina per indicare il pannello attivo.
 | Master | Play | Pause | Stop con Fade |
 | Batteria | Start | Stop | Pause |
 | Effetti | Patch successiva; lungo precedente | Effetto successivo in rotazione | On/Off |
-| Ingressi | Sorgente successiva; lungo precedente | PLAY On/Off | — |
+| Routings | Ingresso successivo; lungo precedente | PLAY On/Off | — |
 
 Le pressioni lunghe durano 0,8 secondi. Il circolo del master segue il loop
 registrato più lungo; senza loop usa l'avanzamento della batteria.
-In Ingressi, A evidenzia la sorgente candidata senza cambiare l’audio;
+Nel contesto Routings, A evidenzia la sorgente candidata senza cambiare l’audio;
 B attiva o disattiva il suo PLAY. La navigazione include tutti gli ingressi fisici disponibili. D conserva il cambio di contesto.
 
 ## Interfaccia
 
-La riga superiore contiene **Batteria**, **Ingressi** e **Master Loop Control**, con altezze uniformi. Allargando o restringendo la finestra i pannelli si ridispongono mantenendo questo ordine. Batteria mostra Kit, Genere e Groove sulla prima riga; BPM, Battute, Intro, Fill, Sync e Volume sulla seconda. Il circolo di avanzamento è in basso a sinistra, Fade e comandi di trasporto in basso a destra.
+La riga superiore contiene **Batteria** e **Master Loop Control**, con altezze uniformi. Allargando o restringendo la finestra i pannelli si ridispongono mantenendo questo ordine. Batteria mostra Kit, Genere e Groove sulla prima riga; BPM, Battute, Intro, Fill e Sync sulla seconda. Il volume è in alto a destra. Il circolo di avanzamento è al centro a destra, Fade e comandi di trasporto in basso a destra.
 
-Ingressi mostra soltanto pulsanti con i nomi delle sorgenti: verde indica quella attiva. La selezione è esclusiva e si può disattivare. Le sorgenti arrivano direttamente da JACK: solo porte di cattura, senza uscite di Ardour o degli effetti. La traccia «FX-Kit» riceve soltanto il ritorno del kit; le connessioni JACK delle altre tracce di Ardour, inclusi gli ingressi USB, restano gestite dall’utente. Non serve una connessione OSC ad Ardour.
+Il blocco Ingressi è sostituito dai nodi selezionabili nell’albero di **Routings**, utilizzabili con clic, touch e tastiera. Le entrate sono porte di cattura JACK, senza uscite di Ardour o degli effetti. Le destinazioni sono uscite audio fisiche, il ponte audio del PC e la traccia di ritorno «FX-Kit» di Ardour. Cambiare scelta scollega la precedente soltanto dal kit; le connessioni delle altre applicazioni restano gestite dall’utente.
 
-Effetti occupa una riga propria; seguono i quattro loop, affiancati quando entrano oppure disposti automaticamente in due righe da due o in una colonna secondo lo spazio disponibile. Il tempo è nell'intestazione, tra titolo e pulsanti Undo e Cancella, senza barra di avanzamento né scritte di stato ripetute. Il Master affianca il circolo ai comandi di trasporto. La legenda Chocolate resta sotto i quattro loop e segue il contesto selezionato. I comandi Chocolate degli effetti sono in basso a destra nella box Effetti. Pulsanti, campi e selettori condividono le stesse dimensioni compatte.
+Effetti occupa una riga propria; seguono i quattro loop, affiancati quando entrano oppure disposti automaticamente in due righe da due o in una colonna secondo lo spazio disponibile. Il tempo è nell'intestazione, tra titolo e pulsanti Undo e Cancella, senza barra di avanzamento né scritte di stato ripetute. Il Master mostra lo stesso circolo dei SooperLooper, al centro a destra. La legenda Chocolate resta sotto i quattro loop e segue il contesto selezionato. I comandi Chocolate degli effetti sono in basso a destra nella box Effetti. Pulsanti, campi e selettori condividono le stesse dimensioni compatte.
 
 La barra inferiore ospita Tuner con diapason, icona di attività della batteria, contatore battuta/beat a tutta altezza,
 beat numerati con mezze suddivisioni luminose (1 e 2 e 3 e 4 e) e collegamenti allineati.
@@ -86,7 +86,7 @@ Nella stessa barra trovi gli indicatori FX e Chocolate: premili per i dettagli d
 
 ## Loop salvati
 
-Nel **Master Loop Control** scrivi o scegli il nome, poi usa **Carica**, **Salva** o **Elimina**. Salva con lo stesso nome per sovrascrivere quella voce; un nome nuovo crea un nuovo salvataggio. Sono conservati i quattro WAV e le sessioni SooperLooper, batteria, ingresso selezionato ed effetti supportati. Concludi REC, DUB e sfumature prima di salvare; ferma il Master prima di caricare. Il caricamento verifica i WAV e conserva una copia di recupero dello stato precedente. I dati sono in `state/performances`.
+Nel **Master Loop Control** i comandi sono allineati a sinistra: **Nuovo**, **Carica**, **Salva**, **Elimina**. Nuovo prepara un nome vuoto per il prossimo salvataggio, conservando l’audio corrente. Salva con lo stesso nome per sovrascrivere quella voce; un nome nuovo crea un nuovo salvataggio. Sono conservati i quattro WAV e le sessioni SooperLooper, batteria, ingresso selezionato ed effetti supportati. Concludi REC, DUB e sfumature prima di salvare; ferma il Master prima di caricare. Il caricamento verifica i WAV e conserva una copia di recupero dello stato precedente. I dati sono in `state/performances`.
 
 Il clock MIDI segue la posizione audio a ogni battuta. Sync tronca la coda oltre il confine musicale senza modificare i WAV originali. La batteria attende il collegamento audio prima dell’intro.
 
@@ -131,3 +131,7 @@ Generata con imagegen integrato: pedaliera grafite, quattro footswitch con
 accenti verde acqua, oro, corallo e grigio, onda luminosa a forma di infinito,
 incisione FX, sfondo trasparente. Il prompt completo è in
 `assets/icons/design.txt`.
+
+Routings mantiene fisse dimensioni, colonne e ordine dei nodi quando cambiano le connessioni: si aggiornano solo connettori e indicatori. Batteria è sotto Effetti nella stessa colonna. Le uscite mostrano il nome JACK, senza elenco dei canali; i dettagli delle porte rimangono consultabili.
+
+Ogni uscita in Routings ha un VU stereo post-volume e un controllo da silenzio a 0 dB. Il livello è memorizzato per la destinazione e viene ripristinato quando la selezioni; resta attiva una sola uscita. Il volume agisce sul mix finale del kit, senza modificare le registrazioni. I controlli sono presenti anche sulle uscite inattive e non spostano i nodi.

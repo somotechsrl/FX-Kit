@@ -1,7 +1,6 @@
 """Four real isolated engines and an audio-clock drum pipeline; no device ports."""
 import json,os,sys,tempfile,time,subprocess,socket,wave
 from pathlib import Path
-from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT/'runtime'))
 DUAL='--dual' in sys.argv
 APP='tonelib-kit' if DUAL else 'triple-looper-kit'
@@ -36,18 +35,14 @@ with tempfile.TemporaryDirectory(prefix='quad-sync-') as directory:
             frames=round(44100*60/selection['tempo']*4)
             return np.zeros((frames*selection['bars'],2),dtype='<f4'),np.zeros((frames*selection['intro'],2),dtype='<f4')
         synthetic_drums.render=render
-        popen=subprocess.Popen
-        def worker(args,**kwargs):
-            if len(args)>1 and Path(args[1]).name=='midimix.py':args=[sys.executable,'-c','import sys;sys.stdin.buffer.read()']
-            return popen(args,**kwargs)
         if DUAL:
-            from drums_config import RUNTIME,STATUS,LOOPER_SOCKET
+            from drums_config import STATUS,LOOPER_SOCKET
             from drums_bar import DrumsBar
             from looper_panel import LooperBank
             from gi.repository import GLib
             class DualWindow:
                 def __init__(self):
-                    self.worker=popen([sys.executable,str(ROOT/'runtime/looper_service.py')],stdout=log,stderr=log)
+                    self.worker=subprocess.Popen([sys.executable,str(ROOT/'runtime/looper_service.py')],stdout=log,stderr=log)
                     self.control=socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM)
                     self.window=Gtk.Window();self.drums=DrumsBar(responsive=True)
                     self.bank=LooperBank(2,self.command_for)
@@ -69,10 +64,9 @@ with tempfile.TemporaryDirectory(prefix='quad-sync-') as directory:
                     GLib.source_remove(self.timer);self.drums.close();self.worker.terminate();self.worker.wait(timeout=10);self.control.close()
             window=DualWindow()
         else:
-            with patch('subprocess.Popen',worker):
-                from triple_looper import Window
-                Window.midi=lambda self:None
-                window=Window()
+            from triple_looper import Window
+            Window.midi=lambda self:None
+            window=Window()
         def pump(seconds=.05):
             end=time.monotonic()+seconds
             while time.monotonic()<end:

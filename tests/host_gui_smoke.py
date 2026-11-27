@@ -27,14 +27,8 @@ def child(app, directory):
     wm=subprocess.Popen(['openbox'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     time.sleep(.2)
 
-    # Keep the real panel and its pipe handling, with no controller worker.
-    original_popen = subprocess.Popen
+    # Isolate host service management while exercising the actual widgets.
     original_run = subprocess.run
-
-    def popen(args, **kwargs):
-        if len(args) > 1 and Path(args[1]).name == 'midimix.py':
-            args = [sys.executable, '-c', 'import sys; sys.stdin.buffer.read()']
-        return original_popen(args, **kwargs)
 
     def run(args, **kwargs):
         if args[0] == 'systemctl':
@@ -47,7 +41,7 @@ def child(app, directory):
             for item in widget.get_children():
                 yield from descendants(item)
 
-    with patch('subprocess.Popen', popen), patch('subprocess.run', run), patch.object(Gtk, 'main_quit'), patch('audio_inputs_panel.graph',return_value={f'USB:capture_{n}':{'output':True,'physical':True,'connections':[]} for n in range(1,11)}):
+    with patch('subprocess.run', run), patch.object(Gtk, 'main_quit'):
         window = kit_gui.Container()
         try:
             # Container.start opens the editor in a real Xephyr/Openbox viewport.
@@ -55,7 +49,16 @@ def child(app, directory):
             while not window.ready and GLib.get_monotonic_time() < deadline:
                 Gtk.main_iteration_do(False)
             assert window.ready, 'Nested displays did not start'
-            assert len(window.inputs_panel.buttons)==10
+            assert not hasattr(window,'inputs_panel') and not hasattr(window,'mixer_frame')
+            assert len(window.performance_panels.visible_panels())==2
+            assert window.looper_bank.context_frames['routing'] is window.drums_bar.status.routings
+            actions=window.scenes.get_children()[1].get_children()
+            assert [button.get_label() for button in actions]==['Nuovo','Carica','Salva','Elimina']
+            window.scenes.loaded_scene='previous';window.scenes.name.set_text('Da salvare')
+            with patch.object(window.scenes.engines,'save') as save,patch.object(window.scenes.engines,'load') as load:
+                actions[0].clicked()
+                assert window.scenes.loaded_scene is None and window.scenes.name.get_text()==''
+                save.assert_not_called();load.assert_not_called()
             if window.custom_editor:
                 assert window.editor_pane is None and window.effect_panel.__class__.__name__=='EffectEditor'
             else:assert window.editor_pane.alive()
@@ -73,6 +76,12 @@ def child(app, directory):
                     while Gtk.events_pending() and time.monotonic()<deadline:Gtk.main_iteration_do(False)
                     time.sleep(.01)
                 assert window.window.get_size().width<=width,(width,window.window.get_size())
+                footer=window.drums_bar.status
+                assert {control.get_allocated_height() for control in (footer.routings,footer.tuner,footer.activity,footer.beats,window.bank_display,window.chocolate_status)}=={56}
+                cycles=[window.drums_bar.cycle,window.looper_bank.master_panel.cycle,*[panel.cycle for panel in window.looper_bank.widgets]]
+                assert {(cycle.get_allocated_width(),cycle.get_allocated_height()) for cycle in cycles}=={(40,40)}
+                assert {button.get_allocated_height() for button in actions}=={28}
+                assert {button.get_allocated_height() for button in window.effect_panel.buttons.values()}=={28}
                 volume=window.drums_bar.volume_header;heading=window.drums_frame.heading
                 assert volume.get_parent() is heading
                 vx,vy=volume.translate_coordinates(heading,0,0)
@@ -108,9 +117,6 @@ def child(app, directory):
                     assert all(a[0]+a[2]<=b[0] for a,b in zip(rectangles,rectangles[1:])),rectangles
                     preferred=window.body.get_preferred_height_for_width(window.body.get_allocated_width())[1]
                     assert window.body.get_allocated_height()-preferred<=4,(window.body.get_allocated_height(),preferred)
-                    sync=window.drums_bar.quantize;solo=window.inputs_panel.buttons[0]
-                    assert sync.get_allocated_height()==solo.get_allocated_height(),(sync.get_allocated_height(),solo.get_allocated_height())
-                    assert not hasattr(window.inputs_panel,'mutes')
                 if width>=1500:
                     master=window.looper_bank.master
                     master_pos=master.translate_coordinates(window.window,0,0)
@@ -119,16 +125,13 @@ def child(app, directory):
                     assert len({frame.get_allocated_height() for frame in frames})==1
                     drums=window.drums_bar
                     dx,dy=drums.cycle.translate_coordinates(drums,0,0)
-                    assert dx==0 and dy+drums.cycle.get_allocated_height()==drums.get_allocated_height()
+                    assert dx+drums.cycle.get_allocated_width()==drums.get_allocated_width()
                     positions_drums=[field.translate_coordinates(drums,0,0) for field in drums.field_boxes]
                     assert len({y for x,y in positions_drums[:3]})==1
                     assert len({y for x,y in positions_drums[3:]})==1
-                    inputs=window.inputs_panel;flow=inputs.flow
-                    fx,fy=flow.translate_coordinates(inputs,0,0)
-                    assert abs(fy-(inputs.get_allocated_height()-flow.get_allocated_height())/2)<=1
                     selector=window.scenes.selector
                     sx,sy=selector.translate_coordinates(window.scenes,0,0)
-                    assert abs(sx-(window.scenes.get_allocated_width()-selector.get_allocated_width())/2)<=1
+                    assert sx==0
                     assert window.effect_panel.control_row.is_ancestor(window.editor_frame)
                     assert not window.effect_panel.control_row.is_ancestor(window.drums_bar.status.bar)
                     controls=window.effect_panel.control_row
@@ -171,7 +174,6 @@ def child(app, directory):
                            for (x,y),(frame,_,_) in zip(positions,window.looper_bank.panels)),positions
             # The shared footer must also fit a narrow screen and keep its height across connection states.
             from status_message import StatusMessage,with_status_bar,ConnectionIndicators
-            from compact_fields import CompactFields
             status=StatusMessage();indicators=ConnectionIndicators()
             buttons=[kit_gui.connection_indicator(label) for label in ('FX · collegato','Chocolate · collegata')]
             for button in buttons:indicators.add(button)

@@ -1,7 +1,36 @@
 import unittest
-from routing_model import routing_layout,visible_ports,focused_ports,boundary_ports
+from routing_model import routing_layout,visible_ports,focused_ports
 
 class RoutingLayoutTests(unittest.TestCase):
+    def test_volume_stage_is_collapsed_only_along_real_signal_paths(self):
+        ports={}
+        for a,b in (('loop:out','gain:input'),('gain:output','sink:input')):
+            ports[a]=dict(audio=True,output=True,connections=[b])
+            ports[b]=dict(audio=True,output=False,connections=[a])
+        modules={'loop':dict(label='Loop 1',column=2),'gain':dict(label='Volume',column=2,transparent=True)}
+        endpoints=[dict(role='output',ports=['sink:input'],label='sink',selected=False)]
+        model=routing_layout(ports,modules=modules,endpoints=endpoints)
+        self.assertEqual({node['label'] for node in model['nodes']},{'Loop 1','sink'})
+        self.assertEqual(len(model['edges']),1)
+        geometry={node['id']:(node['x'],node['y'],node['width'],node['height']) for node in model['nodes']}
+        for data in ports.values():data['connections']=[]
+        # Keep the same endpoint identity while changing only its wires.
+        connected=routing_layout(ports,modules=modules,endpoints=endpoints)
+        self.assertFalse(connected['edges'])
+        self.assertEqual(geometry,{node['id']:(node['x'],node['y'],node['width'],node['height']) for node in connected['nodes']})
+
+    def test_disconnected_selectable_endpoints_remain_visible_without_fake_edges(self):
+        ports={'USB:capture_1':dict(audio=True,output=True,physical=True,connections=[]),
+               'USB:playback_1':dict(audio=True,output=False,physical=True,connections=[]),
+               'USB:playback_2':dict(audio=True,output=False,physical=True,connections=[])}
+        endpoints=[dict(role='input',ports=['USB:capture_1'],label='USB in',selected=True),
+                   dict(role='output',ports=['USB:playback_1','USB:playback_2'],label='USB stereo',selected=True)]
+        model=routing_layout(ports,{},endpoints=endpoints)
+        self.assertEqual(len(model['nodes']),2)
+        self.assertEqual(model['edges'],[])
+        self.assertEqual({node['role']:node['column'] for node in model['nodes']},{'input':0,'output':1})
+        self.assertTrue(all(node['selected'] and not node['connected'] for node in model['nodes']))
+
     def test_stereo_flows_are_merged_at_the_application_boundary(self):
         ports={}
         for channel in (1,2):
@@ -61,14 +90,16 @@ class RoutingLayoutTests(unittest.TestCase):
             ports.setdefault(source,dict(audio=audio,output=True,connections=[]))['connections'].append(target)
             ports.setdefault(target,dict(audio=audio,output=False,connections=[]))['connections'].append(source)
         ports['idle:out']=dict(audio=True,output=True,connections=[])
-        model=routing_layout(ports,{'fx':'Effetti','loop':'Loop 1','drums':'Batteria','idle':'Inattivo'})
+        modules={'fx':dict(label='Effetti',column=1,order=0),'drums':dict(label='Batteria',column=1,order=1),
+                 'loop':dict(label='Loop 1',column=2,order=0),'idle':dict(label='Inattivo',column=1,order=2)}
+        model=routing_layout(ports,modules=modules)
         nodes={item['name']:item for item in model['nodes']}
         self.assertEqual({name:item['column'] for name,item in nodes.items()},
-                         {'input':0,'drums':0,'fx':1,'loop':2,'speakers':3})
+                         {'input':0,'drums':1,'fx':1,'loop':2,'speakers':3,'idle':1})
         for source,target,_ in model['edges']:
             self.assertLess(nodes[source[1]]['x']+nodes[source[1]]['width'],nodes[target[1]]['x'])
         centres=[]
-        for column in range(model['columns']):
+        for column in (1,2):
             stack=[item for item in nodes.values() if item['column']==column]
             centres.append((min(item['y'] for item in stack)+max(item['y']+item['height'] for item in stack))/2)
         self.assertEqual(len(set(centres)),1)

@@ -1,5 +1,5 @@
 """Read a preset summary from an editor's private X server, never the desktop."""
-import ctypes as C,json,os,sys,time
+import ctypes as C,json,sys,time
 import gi
 gi.require_version('Gtk','3.0')
 from gi.repository import Gtk,Gdk
