@@ -1,5 +1,5 @@
 """Configured native editor chain, using the shared input and looper engines."""
-import json, signal, time
+import errno, json, signal, time
 from app_resources import APPS, application_id, application_root
 from jack_graph import JackGraph
 from multi_loop import instance
@@ -26,7 +26,7 @@ def plan(graph, config, editor, drums_client,enabled=True,post_enabled=()):
             target=f'{client}:common_in_{channel}';owned_inputs.add(target)
             if enabled:wanted.add((editor['outputs'][channel-1],target))
             source=f'{client}:common_out_{channel}';owned_outputs.add(source);returns.append((source,channel))
-        if client not in bypassed:wanted.update(rack.routes(graph,returns,post_enabled))
+        wanted.update(rack.routes(graph,returns,post_enabled))
     drums=post_fx.drum_sources(graph,drums_client)
     rack=post_fx.Rack(post_fx.DRUMS)
     inputs,outputs=rack.ports(post_enabled)
@@ -37,6 +37,26 @@ def plan(graph, config, editor, drums_client,enabled=True,post_enabled=()):
     existing={(a,b) for b in owned_inputs if b in graph for a in graph[b]['connections']}
     existing|={(a,b) for a in owned_outputs if a in graph for b in graph[a]['connections']}
     return wanted-existing,(existing-wanted)|exclusive_ardour_inputs(graph,config,drums_client)
+
+
+def apply_processor_routes(client, added, removed, editor):
+    """Break competing processor routes before making the new signal path."""
+    inputs=set(editor['inputs'])
+    outputs=set(editor['outputs'])
+    processor_targets={target for source,target in added if source in outputs}
+    competing={(source,target) for source,target in removed
+               if source in outputs or target in inputs or target in processor_targets}
+    # Disconnect paths that could sum or feed back while JACK updates the graph.
+    for source,target in sorted(competing):
+        result=client.lib.jack_disconnect(client.client,source.encode(),target.encode())
+        if result not in (0,errno.ENOENT):
+            return
+    for source,target in sorted(added):
+        result=client.lib.jack_connect(client.client,source.encode(),target.encode())
+        if result not in (0,errno.EEXIST):
+            return
+    for source,target in sorted(removed-competing):
+        client.lib.jack_disconnect(client.client,source.encode(),target.encode())
 
 
 def main():

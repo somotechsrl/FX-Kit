@@ -91,7 +91,7 @@ class RoutingMap(Gtk.Overlay):
     def update_source_bypass(self):
         from button_size import compact_button
         from device_settings import bypassed_sources
-        eligible=set(self.sources)|{client for client,module in self.modules.items() if 'loop_number' in module}
+        eligible=set(self.sources)-{client for client,module in self.modules.items() if 'loop_number' in module}
         active=bypassed_sources()
         nodes={node['client']:node for node in self.layout['nodes'] if node.get('client') in eligible}
         for client in self.bypass_buttons.keys()-nodes.keys():

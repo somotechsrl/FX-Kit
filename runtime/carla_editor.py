@@ -30,11 +30,20 @@ class Controller:
             from post_fx import remove_ready_file
             remove_ready_file(self.root)
         self.save();self.server.close();self.path.unlink(missing_ok=True)
+    def ratatouille_enable_parameter(self,slot,info):
+        if info['label']!='urn:brummer:ratatouille':
+            return None
+        return next((index for index in range(self.host.get_parameter_count(slot))
+                     if self.host.get_parameter_info(slot,index)['symbol']=='ENABLE'),None)
     def snapshot(self):
         effects=[]
         for slot in range(self.host.get_current_plugin_count()):
             info=self.host.get_plugin_info(slot)
-            effects.append(dict(slot=slot,id=info['label']+'|'+info['name'],name=info['name'],enabled=bool(self.host.get_internal_parameter_value(slot,PARAMETER_ACTIVE))))
+            enabled=bool(self.host.get_internal_parameter_value(slot,PARAMETER_ACTIVE))
+            parameter=self.ratatouille_enable_parameter(slot,info)
+            if enabled and parameter is not None:
+                enabled=self.host.get_current_parameter_value(slot,parameter)>=.5
+            effects.append(dict(slot=slot,id=info['label']+'|'+info['name'],name=info['name'],enabled=enabled))
         self.selected=min(self.selected,max(0,len(effects)-1));effect=effects[self.selected] if effects else None
         return dict(connected=True,patch_number=1,patch_count=1,patch_name='Sessione Carla',patches=[dict(number=1,name='Sessione Carla')],effects=effects,effect_count=len(effects),effect_number=self.selected+1 if effect else 0,effect_slot=effect['slot'] if effect else None,effect_name=effect['name'] if effect else 'Nessun plugin',enabled=effect['enabled'] if effect else False)
     def execute(self,action):
@@ -63,10 +72,18 @@ class Controller:
         elif op=='select-effect':pass
         elif op=='toggle':
             if not state['effects']:raise ValueError('Aggiungi un plugin nell’editor Carla')
-            self.host.set_active(self.selected,not state['enabled'])
+            enabled=not state['enabled']
+            parameter=self.ratatouille_enable_parameter(self.selected,self.host.get_plugin_info(self.selected))
+            if parameter is None:
+                self.host.set_active(self.selected,enabled)
+            else:
+                # Keep the LV2 instance active so its audio workers survive bypass.
+                self.host.set_parameter_value(self.selected,parameter,float(enabled))
+                if enabled and not self.host.get_internal_parameter_value(self.selected,PARAMETER_ACTIVE):
+                    self.host.set_active(self.selected,True)
             result=self.snapshot()
             if result['enabled']==state['enabled']:raise ValueError('Carla non ha confermato On/Off')
-            self.save();return result
+            return result
         else:raise ValueError('Gestisci progetti e parametri nell’editor Carla')
         return self.snapshot()
     def tick(self):

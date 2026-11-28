@@ -7,7 +7,8 @@ from jack_graph import JackGraph
 from tonelib_inputs import select_endpoint
 from output_level import destination_client,bus_ports,OUTPUT_CLIENT,read_state,set_level,level_db
 from tonelib_inputs import selected_outputs
-from editor_chain import plan
+from editor_chain import apply_processor_routes,plan
+from device_settings import save
 
 parser=argparse.ArgumentParser();parser.add_argument('--library',default=str(ROOT/'runtime/output_gain.so'))
 parser.add_argument('--post-fx',action='store_true')
@@ -26,6 +27,7 @@ with tempfile.TemporaryDirectory() as directory,tempfile.TemporaryFile() as log:
         specs={'DeviceIn':[(f'capture_{n}',6) for n in (1,2)],
                'DeviceOut':[(f'playback_{n}',5) for n in (1,2,3,4)],
                'FXKit_Carla':[(f'audio-in{n}',1) for n in (1,2)]+[(f'audio-out{n}',2) for n in (1,2)],
+               'JUCEJack':[(f'in_{n}',1) for n in (1,2)]+[(f'out_{n}',2) for n in (1,2)],
                'TLZoom_Drums':[(f'out_{n}',2) for n in (1,2)]}
         for n in range(1,5):
             client='TLZoom_Looper'+(f'_{n}' if n>1 else '')
@@ -63,6 +65,8 @@ with tempfile.TemporaryDirectory() as directory,tempfile.TemporaryFile() as log:
             if time.monotonic()>deadline:raise AssertionError(('Output stage not ready',worker.poll(),read_state()))
             time.sleep(.05)
         editor=config['effect_control']['devices']['carla']['audio_editor']
+        # Ignore loop-bypass flags left behind by older installations.
+        save(bypassed_sources=['TLZoom_Looper'])
         def apply(post_enabled=(),*,direct=False):
             if direct:
                 sys.path.insert(0,str(ROOT/'apps/tlzoom-kit/bin'))
@@ -104,6 +108,22 @@ with tempfile.TemporaryDirectory() as directory,tempfile.TemporaryFile() as log:
             for n in range(1,5):
                 client='TLZoom_Looper'+(f'_{n}' if n>1 else '')
                 assert ports[f'{client}:common_out_{channel}']['connections']==[bus_ports(ports,OUTPUT_CLIENT,False)[channel-1]]
+        gfx=config['effect_control']['devices']['gfx']['audio_editor']
+        for processor in (gfx,editor):
+            added,removed=plan(graph.read(),config,processor,'TLZoom_Drums')
+            targets={target for source,target in added if source in processor['outputs']}
+            assert targets
+            def connect(client,source,target):
+                name=target.decode()
+                if name in targets:
+                    assert not graph.read()[name]['connections'],name
+                return graph.lib.jack_connect(client,source,target)
+            from types import SimpleNamespace
+            routing_client=SimpleNamespace(client=graph.client,lib=SimpleNamespace(
+                jack_connect=connect,jack_disconnect=graph.lib.jack_disconnect))
+            apply_processor_routes(routing_client,added,removed,processor)
+            ports=graph.read()
+            assert all(ports[target]['connections']==[source] for source,target in added if target in targets)
         if args.post_fx:
             from post_fx_gui_check import check_post_fx
             check_post_fx(ROOT,Path(directory),config,graph,log,apply,lambda:wait_peak(first,-20.))

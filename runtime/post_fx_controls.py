@@ -187,7 +187,7 @@ class PostFxControls(Gtk.Box):
         from output_level import OUTPUT_CLIENT,bus_ports
         drums=self.rack.number==DRUMS
         client=AUDIO_CLIENT if drums else instance(self.config,self.rack.number)['config']['jack_client']
-        if client in bypassed_sources():return True
+        if drums and client in bypassed_sources():return True
         if not self.graph or not self.graph.alive:return False
         ports=self.graph.read();outputs=bus_ports(ports,OUTPUT_CLIENT,False)
         if drums:

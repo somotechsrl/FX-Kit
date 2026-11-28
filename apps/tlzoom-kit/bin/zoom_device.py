@@ -78,12 +78,12 @@ def plan(g,kit=True,track=ARDOUR_TRACK,ardour=False,capture=None,playback=None,i
             if dest in g:owned.add(dest)
             for source in sorted(input_sources):edge(source,dest)
         if input_source in ('jack','ardour'):
-            for client,rack,pair in zip(clients,racks,loops):
-                if client not in bypassed:wanted.extend(sorted(rack.routes(g,pair,post_enabled)))
+            for rack,pair in zip(racks,loops):
+                wanted.extend(sorted(rack.routes(g,pair,post_enabled)))
             if drums_client not in bypassed:wanted.extend(sorted(drums_rack.routes(g,drums,post_enabled)))
         else:
             for source,i in sources:
-                if source.partition(':')[0] in bypassed:continue
+                if source.partition(':')[0]==drums_client and drums_client in bypassed:continue
                 if daw:edge(source,f'{daw}:{track}/audio_in {i}')
                 elif input_source=='zoom' or external_playback:edge(source,playback[i-1])
                 if not (ardour or ardour_active(g)):edge(source,f'PipeWire:capture_{"FL" if i==1 else "FR"}')
@@ -162,7 +162,7 @@ def main():
                 if not ardour_active(ports) and not capture:selected_name='Ingresso diretto'
                 audio=all(port in ports for port in capture) if capture else audio_ready(ports,track=CONFIG['ardour_track'],input_source='ardour')
                 if profile.get('audio_mode')=='processor':
-                    from editor_chain import plan as processor_plan
+                    from editor_chain import apply_processor_routes, plan as processor_plan
                     owned=True
                     if profile.get('native_engine'):
                         try:
@@ -170,17 +170,21 @@ def main():
                             owned=time.time()-session.get('updated',0)<3 and Path('/proc/'+str(session['pid'])).exists()
                         except (OSError,ValueError,KeyError):owned=False
                     editor=profile['audio_editor']
+                    owned=owned and all(p in ports for p in editor['inputs']+editor['outputs'])
                     add,remove=processor_plan(ports,CONFIG,editor,'TLZoom_Drums',enabled=owned,post_enabled=post_enabled)
-                    audio=owned and bool(any(tonelib_inputs(ports))) and all(p in ports for p in editor['inputs']+editor['outputs'])
+                    audio=owned and bool(any(tonelib_inputs(ports)))
                     selected_name=profile['label']+(' · Ingresso JACK')
                 else:
                     add,remove=plan(ports,playback=default_outputs(ports) or None,kit=(RUNTIME/'tlzoom-kit.active').exists(),track=CONFIG['ardour_track'],capture=capture,input_source=input_source,post_enabled=post_enabled,loop_config=CONFIG)
                 remove=set(remove)|exclusive_ardour_inputs(ports,CONFIG,'TLZoom_Drums')
                 client=graph.client
-                results=[client.lib.jack_connect(client.client,source.encode(),dest.encode()) for source,dest in add]
-                if all(result in (0,errno.EEXIST) for result in results):
-                    for source,dest in remove:
-                        client.lib.jack_disconnect(client.client,source.encode(),dest.encode())
+                if profile.get('audio_mode')=='processor':
+                    apply_processor_routes(client,add,remove,editor)
+                else:
+                    results=[client.lib.jack_connect(client.client,source.encode(),dest.encode()) for source,dest in add]
+                    if all(result in (0,errno.EEXIST) for result in results):
+                        for source,dest in remove:
+                            client.lib.jack_disconnect(client.client,source.encode(),dest.encode())
                 if audio:message='Ingresso audio: '+selected_name
                 else:message='Seleziona un ingresso audio.'
             except (OSError,ValueError,subprocess.TimeoutExpired) as exc:message=str(exc)

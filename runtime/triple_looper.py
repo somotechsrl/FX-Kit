@@ -26,7 +26,8 @@ def route_plan(graph,config,drums_client=AUDIO_CLIENT):
     for name,data in graph.items():
         if name.startswith(drums_client+':') and data['output']:owned_out.add(name)
     wanted.update(output_routes(graph,[(source,2 if source.endswith(('_2','_FR')) else 1)
-                                       for source in owned_out if source.partition(':')[0] not in bypassed],config))
+                                       for source in owned_out if source.partition(':')[0] in clients
+                                       or source.partition(':')[0] not in bypassed],config))
     wanted={(a,b) for a,b in wanted if a in graph and b in graph}
     existing={(source,dest) for dest in owned_in if dest in graph for source in graph[dest]['connections']}
     existing|={(source,dest) for source in owned_out if source in graph for dest in graph[source]['connections']}

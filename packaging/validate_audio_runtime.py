@@ -11,10 +11,19 @@ mode=parser.add_mutually_exclusive_group()
 mode.add_argument('--record-in-place',action='store_true',
                     help='Test live quantized recording with a private JACK server and ALSA sequencer.')
 mode.add_argument('--post-fx',action='store_true',help='Test the Carla Post FX rack with private JACK and X11.')
+mode.add_argument('--ratatouille',type=Path,metavar='LV2_BUNDLE',
+                  help='Test Ratatouille bypass with a private JACK server.')
 args=parser.parse_args()
 container=[*ENGINE,'run','--rm','--network','none','--ipc','private',
            '--mount',f'type=bind,src={ROOT},dst=/work','--workdir','/work']
-if args.post_fx:
+if args.ratatouille:
+    bundle=args.ratatouille.resolve()
+    if not (bundle/'manifest.ttl').is_file():
+        parser.error('Expected a Ratatouille LV2 bundle with manifest.ttl.')
+    subprocess.run([*container,'--mount',f'type=bind,src={bundle},dst=/test-lv2/Ratatouille.lv2,readonly',
+                    '--env','LV2_PATH=/test-lv2','--entrypoint','/usr/bin/python3',image,
+                    'tests/ratatouille_bypass_smoke.py'],check=True,timeout=30)
+elif args.post_fx:
     sequencer=Path('/dev/snd/seq')
     subprocess.run([*container,'--init','--device',str(sequencer),'--group-add',str(sequencer.stat().st_gid),
                     '--entrypoint','/bin/bash',image,
