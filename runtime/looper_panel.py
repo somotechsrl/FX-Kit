@@ -141,6 +141,7 @@ class LooperPanel(Gtk.Box):
             mouse_actions.pack_start(self.undo,False,False,0)
             mouse_actions.pack_start(clear,False,False,0)
             header.pack_end(mouse_actions,False,False,0)
+            self.mouse_actions=mouse_actions
         from compact_fields import dock_controls
         if self.is_master:
             timeline.remove(readings)

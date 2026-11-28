@@ -16,7 +16,7 @@ def main():
     log=(root/'log/looper-group.log').open('a')
     transport=socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM)
     LOOPER_SOCKET.unlink(missing_ok=True);transport.bind(str(LOOPER_SOCKET));LOOPER_SOCKET.chmod(0o600);transport.setblocking(False)
-    selection=Selection(config['instances'],config.get('chocolate_contexts',()),config.get('chocolate_bindings'),config.get('chocolate_hold_bindings'));children=[];graph=None
+    selection=Selection(config['instances'],config.get('chocolate_contexts',()),config.get('chocolate_bindings'),config.get('chocolate_hold_bindings'),post_fx=config.get('looper_post_fx',False));children=[];graph=None
     def command(text):
         for number,action in selection.dispatch(text):
             try:send_command(transport,config,number,action)
@@ -47,7 +47,7 @@ def main():
                 if graph is None:graph=JackGraph(APPS[app]['name'].replace(' ','')+'_LoopRoutes')
                 if not graph.alive:graph.close();graph=None
                 else:
-                    connect,disconnect=mirrored_routes(graph.read(),config)
+                    connect,disconnect=mirrored_routes(graph.read(),config,mirror_outputs=app!='tlzoom-kit')
                     for fn,edges in ((graph.lib.jack_disconnect,disconnect),(graph.lib.jack_connect,connect)):
                         for source,target in edges:fn(graph.client,source.encode(),target.encode())
             except (OSError,ValueError) as exc:print('Routing:',exc,file=log,flush=True)

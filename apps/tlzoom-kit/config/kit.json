@@ -52,7 +52,7 @@
     "max_effect_slots": 9,
     "timeout_seconds": 0.8,
     "interface": "panel",
-    "title": "Effetti",
+    "title": "Effetti PRE",
     "page_size": 12,
     "panel_height": 150,
     "devices": {
@@ -149,6 +149,7 @@
       "gfx": {
         "label": "ToneLib GFX",
         "backend": "tonelib-gfx",
+        "parallel_native": true,
         "audio_mode": "processor",
         "native_engine": true,
         "native_editor": {
@@ -213,5 +214,6 @@
     },
     "default_device": "zoom"
   },
+  "looper_post_fx": true,
   "ardour_return_only": true
 }

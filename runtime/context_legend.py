@@ -4,7 +4,7 @@ from multi_loop import ACTIONS,Selection
 
 COMMAND_LABELS={
     'record_play':'REC/PLAY','record_in_place':'REC senza intro','overdub':'DUB','pause':'Stop/Restart',
-    'undo':'Undo','clear':'Clear','save':'Salva',
+    'post-fx-toggle':'Post FX On/Off','undo':'Undo','clear':'Clear','save':'Salva',
     'master:start':'Play','master:pause':'Pausa/Riprendi','master:stop':'Stop',
     'master:toggle':'Play/Stop',
     'drums:start':'Start','drums:stop':'Stop','drums:pause':'Pausa/Riprendi','drums:toggle':'Play/Stop',
@@ -29,7 +29,7 @@ def gesture_labels(selection):
 # Import GTK only for the widget; gesture_labels is also useful to headless tools.
 def create_legend(count,config,change_context):
     from gi.repository import Gtk
-    selection=Selection(count,config.get("chocolate_contexts",()),config.get('chocolate_bindings'),config.get('chocolate_hold_bindings'))
+    selection=Selection(count,config.get("chocolate_contexts",()),config.get('chocolate_bindings'),config.get('chocolate_hold_bindings'),post_fx=config.get('looper_post_fx',False))
     guide=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=2)
     guide.get_style_context().add_class('looper-guide')
     captions=Gtk.FlowBox();captions.set_selection_mode(Gtk.SelectionMode.NONE)

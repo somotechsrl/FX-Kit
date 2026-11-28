@@ -12,13 +12,13 @@ CONTROLLER_COUNT=8
 class GfxControl:
     scene_parameters=False
     def __init__(self,config):
-        self.config=config;self.home=application_root()/'state/native/gfx';self.root=self.home/'.config';self.root.mkdir(parents=True,exist_ok=True)
+        self.config=config;self.home=Path(config.get('settings_home',application_root()/'state/native/gfx'));self.session_file=Path(config.get('session_file',self.home.parent/'gfx.json'));self.root=self.home/'.config';self.root.mkdir(parents=True,exist_ok=True)
         seed=Path(os.environ.get('XDG_CONFIG_HOME') or Path.home()/'.config')/'Gadwin'
         if not seed.is_dir():seed=BASE/'native/gfx-profile/Gadwin'
         if not (self.root/'Gadwin').exists():shutil.copytree(seed,self.root/'Gadwin',ignore=shutil.ignore_patterns('AuditionFiles'))
         from native_profiles import apply_updates
         apply_updates(self.root,BASE/'native/gfx-profile',self.home/'profile-backups')
-        self.reader=None;self.reader_display=None;self.seq=Sequencer('FXKit GFX',port_name='FXKit Controls');self.selected=0;self.number=None;self.state={}
+        self.port_name=config.get('midi_port','FXKit Controls');self.reader=None;self.reader_display=None;self.seq=Sequencer('FXKit GFX',port_name=self.port_name);self.selected=0;self.number=None;self.state={}
         file=self.root/'Gadwin/ToneLib GFX/_app.cfg';tree=ET.parse(file)
         for key,value in [('gfx.check.updates.on.startup','0'),('release.audio.in.background','0'),('gfx.midi.assign.effects_chain','1'),('gfx.midi.assign.presets_navigation','1')]:
             node=tree.find("VALUE[@name='"+key+"']")
@@ -27,7 +27,7 @@ class GfxControl:
         if setup is not None:
             setup.set('deviceType','JACK');setup.set('audioInputDeviceName','system');setup.set('audioOutputDeviceName','system')
             for node in list(setup):setup.remove(node)
-            ET.SubElement(setup,'MIDIINPUT',name='FXKit Controls',identifier=f'{self.seq.client}-{self.seq.port}')
+            ET.SubElement(setup,'MIDIINPUT',name=self.port_name,identifier=f'{self.seq.client}-{self.seq.port}')
 
         tree.write(file,encoding='utf-8',xml_declaration=True)
         self.names={}
@@ -43,7 +43,7 @@ class GfxControl:
     def close(self):
         self.reset();self.seq.close()
     def snapshot(self,required=False,keys=None):
-        try:session=json.loads((self.home.parent/'gfx.json').read_text())
+        try:session=json.loads(self.session_file.read_text())
         except (OSError,ValueError):raise RuntimeError('Avvio dell’editor ToneLib GFX…')
         env=dict(os.environ,DISPLAY=session['display'],XAUTHORITY=session['xauthority'])
         if self.reader is None or self.reader.poll() is not None or self.reader_display!=session['display']:
@@ -87,8 +87,8 @@ class GfxControl:
         elif op=='toggle':
             if self.selected>=CONTROLLER_COUNT:raise ValueError('Questo effetto richiede l’editor nativo')
             expected=not state['effects'][self.selected]['enabled']
-            session=json.loads((self.home.parent/'gfx.json').read_text())
-            target=self.seq.application_input(session['pid'],'FXKit Controls')
+            session=json.loads(self.session_file.read_text())
+            target=self.seq.application_input(session['pid'],self.port_name)
             for value in (127,0):self.seq.send_control(target,24+self.selected,value,channel=15,subscribe=False)
             time.sleep(.06);result=self.snapshot(required=True)
             if result['effects'][self.selected]['enabled']!=expected:raise ValueError('On/Off ToneLib GFX non confermato')

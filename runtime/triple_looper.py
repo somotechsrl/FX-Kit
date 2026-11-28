@@ -12,6 +12,8 @@ CONFIG=json.loads((ROOT/'config/kit.json').read_text())
 
 
 def route_plan(graph,config,drums_client=AUDIO_CLIENT):
+    from device_settings import bypassed_sources
+    bypassed=bypassed_sources()
     inputs=tonelib_inputs(graph)
     wanted=set();owned_in=set();owned_out=set()
     clients=[instance(config,i)['config']['jack_client'] for i in range(1,config.get('instances',4)+1)]
@@ -23,7 +25,8 @@ def route_plan(graph,config,drums_client=AUDIO_CLIENT):
             source=f'{client}:common_out_{channel}';owned_out.add(source)
     for name,data in graph.items():
         if name.startswith(drums_client+':') and data['output']:owned_out.add(name)
-    wanted.update(output_routes(graph,[(source,2 if source.endswith(('_2','_FR')) else 1) for source in owned_out],config))
+    wanted.update(output_routes(graph,[(source,2 if source.endswith(('_2','_FR')) else 1)
+                                       for source in owned_out if source.partition(':')[0] not in bypassed],config))
     wanted={(a,b) for a,b in wanted if a in graph and b in graph}
     existing={(source,dest) for dest in owned_in if dest in graph for source in graph[dest]['connections']}
     existing|={(source,dest) for source in owned_out if source in graph for dest in graph[source]['connections']}

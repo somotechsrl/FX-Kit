@@ -133,6 +133,8 @@ class Container(GfxHeader):
   self.effect_panel=None
   self.editor_frame=ModuleFrame(CONFIG['effect_control'].get('title','Effetti') if self.custom_editor else INFO['editor_title'],'editor',editor_content,heading_spacing=14)
   self.looper_bank=LooperBank(CONFIG['instances'],self.looper_command,columns=CONFIG['looper_columns'],include_master=False,config=CONFIG)
+  self.post_fx={}
+  carla=CONFIG.get('effect_control',{}).get('devices',{}).get('carla')
   self.looper_frame=self.looper_bank
   self.scroller=Gtk.ScrolledWindow()
   self.scroller.set_policy(Gtk.PolicyType.AUTOMATIC,Gtk.PolicyType.AUTOMATIC)
@@ -141,6 +143,17 @@ class Container(GfxHeader):
   for side in ('top','bottom','start','end'):getattr(body,'set_margin_'+side)(6)
   from drums_bar import DrumsBar
   self.drums_bar=DrumsBar(responsive=True,external_status=True);self.drums_frame=ModuleFrame('Batteria','drums',self.drums_bar)
+  if CONFIG.get('looper_post_fx') and carla and carla.get('native_editor'):
+   from post_fx_controls import PostFxControls
+   from post_fx import DRUMS,Rack
+   for number,panel in enumerate(self.looper_bank.widgets,1):
+    controls=PostFxControls(self.window,ROOT,RUNTIME,self.log,self.drums_bar.status,CONFIG,Rack(number))
+    self.post_fx[number]=controls
+    panel.mouse_actions.pack_start(controls,False,False,0)
+    panel.mouse_actions.reorder_child(controls,0)
+   controls=PostFxControls(self.window,ROOT,RUNTIME,self.log,self.drums_bar.status,CONFIG,Rack(DRUMS))
+   self.post_fx[DRUMS]=controls
+   self.drums_bar.volume_header.pack_start(controls,False,False,0)
   self.drums_frame.set_heading_detail(self.drums_bar.volume_header)
   if CONFIG.get('effect_control'):
    if self.custom_editor:
@@ -174,6 +187,7 @@ class Container(GfxHeader):
   from status_message import with_status_bar
   self.window.add(with_status_bar(self.viewport if self.viewport is not None else body,self.drums_bar.status,indicators))
   self.drums_bar.status.routings.configure(CONFIG,RUNTIME)
+  if self.post_fx:self.drums_bar.status.routings.map.attach_post_fx(self.post_fx)
   self.looper_bank.attach_contexts({'drums':self.drums_frame,'routing':self.drums_bar.status.routings,'editor':self.editor_frame})
   self.window.connect('delete-event',self.close)
   self.window.connect('configure-event',self.remember_geometry)
@@ -267,6 +281,7 @@ class Container(GfxHeader):
    if time.time()-status.get('updated',0)>3:status['ready']=False
   except (OSError,ValueError):status={}
   self.drums_bar.update_progress(status.get('loops',[]))
+  for controls in self.post_fx.values():controls.poll()
   if self.effect_panel:self.effect_panel.poll(status.get('selected',1))
   self.looper_bank.update(status.get('loops',[]),status.get('selected',1),self.drums_bar.transport_state(status.get('loops',[])))
   self.schedule_height_fit()
@@ -280,6 +295,7 @@ class Container(GfxHeader):
   if self.closed:return False
   self.remember_geometry()
   self.scenes.close()
+  for controls in self.post_fx.values():controls.close()
   if self.effect_panel:self.effect_panel.close()
   self.drums_bar.status.routings.shutdown()
   self.drums_bar.close()

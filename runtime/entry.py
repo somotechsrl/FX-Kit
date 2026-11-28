@@ -43,7 +43,7 @@ def prepare(app):
     config.pop('show_setlists',None)
     # Keep the existing kit ID and recordings when upgrading Triple to Quad.
     defaults=json.loads((source/'config/kit.json').read_text())
-    for key in ('instances','looper_columns','primary_client','instance_prefix','stop_drums','ardour_return_only','chocolate_contexts','chocolate_bindings','chocolate_hold_bindings','effect_control','placeholder_editor'):
+    for key in ('instances','looper_columns','primary_client','instance_prefix','stop_drums','ardour_return_only','chocolate_contexts','chocolate_bindings','chocolate_hold_bindings','effect_control','placeholder_editor','looper_post_fx'):
         if key in defaults:config[key]=defaults[key]
     if app=='tsmega-kit':config['audio_source']='tsmega'
     if app in ('tlzoom-kit','sonicmaster-kit'):

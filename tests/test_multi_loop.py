@@ -123,6 +123,16 @@ class MultiLoop(unittest.TestCase):
         self.assertIsNone(pedal.poll(2))
         self.assertIsNone(pedal.feed(bytes((0xb0,80,0)),2.1,hold_actions=holds))
 
+    def test_post_fx_hold_only_toggles_the_loop_selected_at_press(self):
+        selection=Selection(4,post_fx=True);selection.selected=3
+        gestures=PedalGestures()
+        press=bytes((0xb0,80,127));release=bytes((0xb0,80,0))
+        self.assertIsNone(gestures.feed(press,1,hold_actions=selection.long_actions()))
+        self.assertEqual(selection.dispatch(gestures.poll(2)),[('post-fx-3','post-fx-toggle')])
+        self.assertIsNone(gestures.feed(release,2.1))
+        self.assertIsNone(gestures.feed(press,3,hold_actions=selection.long_actions()))
+        self.assertEqual(selection.dispatch(gestures.feed(release,3.1)),[(3,'record_play')])
+
     def test_b_short_and_hold_do_not_send_both_dub_and_undo(self):
         p=PedalGestures()
         self.assertIsNone(p.feed(bytes([0xb0,81,127]),1))

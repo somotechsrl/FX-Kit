@@ -3,27 +3,36 @@ import json, signal, time
 from app_resources import APPS, application_id, application_root
 from jack_graph import JackGraph
 from multi_loop import instance
-from tonelib_inputs import tonelib_inputs,output_routes,exclusive_ardour_inputs
+from tonelib_inputs import tonelib_inputs,exclusive_ardour_inputs
+import post_fx
+from device_settings import bypassed_sources
 
 
-def plan(graph, config, editor, drums_client,enabled=True):
+def plan(graph, config, editor, drums_client,enabled=True,post_enabled=()):
     inputs=tonelib_inputs(graph)
+    bypassed=bypassed_sources()
     wanted=set(); owned_inputs=set(editor['inputs']) if enabled else set(); owned_outputs=set(editor['outputs']) if enabled else set()
     # Mono editors receive both channels at their sole input; stereo mappings
     # remain channel-preserving. The mapping is part of the application profile.
     for channel,target in enumerate(editor['input_channels'] if enabled else []):
         wanted.update((source,target) for source in inputs[channel])
-    clients=[instance(config,i)['config']['jack_client'] for i in range(1,config['instances']+1)]
-    returns=[]
-    for client in clients:
+    for number in range(1,config['instances']+1):
+        rack=post_fx.Rack(number)
+        client=instance(config,number)['config']['jack_client']
+        returns=[]
+        inputs,outputs=rack.ports(post_enabled)
+        owned_inputs.update(inputs);owned_outputs.update(outputs)
         for channel in (1,2):
             target=f'{client}:common_in_{channel}';owned_inputs.add(target)
             if enabled:wanted.add((editor['outputs'][channel-1],target))
             source=f'{client}:common_out_{channel}';owned_outputs.add(source);returns.append((source,channel))
-    for port,data in graph.items():
-        if port.startswith(drums_client+':') and data['output']:
-            owned_outputs.add(port);returns.append((port,2 if port.endswith(('_2','_FR')) else 1))
-    wanted.update(output_routes(graph,returns,config))
+        if client not in bypassed:wanted.update(rack.routes(graph,returns,post_enabled))
+    drums=post_fx.drum_sources(graph,drums_client)
+    rack=post_fx.Rack(post_fx.DRUMS)
+    inputs,outputs=rack.ports(post_enabled)
+    owned_inputs.update(inputs);owned_outputs.update(outputs)
+    owned_outputs.update(port for port,_ in drums)
+    if drums_client not in bypassed:wanted.update(rack.routes(graph,drums,post_enabled))
     wanted={(a,b) for a,b in wanted if a in graph and b in graph}
     existing={(a,b) for b in owned_inputs if b in graph for a in graph[b]['connections']}
     existing|={(a,b) for a in owned_outputs if a in graph for b in graph[a]['connections']}

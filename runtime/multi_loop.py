@@ -45,8 +45,8 @@ def pedal_action(raw):
 
 
 class Selection:
-    def __init__(self,count=4,contexts=(),bindings=None,hold_bindings=None):
-        self.count=count;self.selected=1;self.hold_bindings=hold_bindings or {}
+    def __init__(self,count=4,contexts=(),bindings=None,hold_bindings=None,*,post_fx=False):
+        self.count=count;self.selected=1;self.post_fx=post_fx;self.hold_bindings=hold_bindings or {}
         self.bindings={0:{'record_play':'master:start','overdub':'master:pause','pause':'master:stop'},**(bindings or {})}
         self.contexts=tuple(range(count+1))+tuple(contexts)
         if len(set(self.contexts))!=len(self.contexts) or any(c not in CONTEXT_NAMES for c in contexts):
@@ -67,6 +67,8 @@ class Selection:
             number=int(value) if value.isdigit() else value
             if number in self.contexts:self.selected=number
             return []
+        if text=='post-fx-toggle' and self.post_fx and isinstance(self.selected,int) and self.selected>0:
+            return [(f'post-fx-{self.selected}',text)]
         if text in ('drums:toggle','drums:start','drums:stop','drums:pause'):return [(0,text)]
         if text.startswith('master:'):
             return [(0,text)] if text in ('master:start','master:stop','master:pause','master:toggle') else []
@@ -93,10 +95,11 @@ class Selection:
     def long_actions(self):
         is_loop=isinstance(self.selected,int) and self.selected>0
         configured=self.hold_bindings.get(self.selected)
-        if configured is not None:
-            return {80+ACTIONS.index(key):value for key,value in configured.items()
-                    if not (is_loop and key=='record_play')}
-        return {81:'undo',82:'clear'} if is_loop else {}
+        if configured is None:actions={81:'undo',82:'clear'} if is_loop else {}
+        else:actions={80+ACTIONS.index(key):value for key,value in configured.items()
+                      if not (is_loop and key=='record_play')}
+        if is_loop and self.post_fx:actions[80]='post-fx-toggle'
+        return actions
 
 
 class PedalGestures:
@@ -159,7 +162,7 @@ class LooperPedals:
         if self.seq:self.seq.close();self.seq=None
 
 
-def mirrored_routes(graph,config):
+def mirrored_routes(graph,config,*,mirror_outputs=True):
     """Mirror the established primary signal path, with one dry monitor only."""
     clients=[instance(config,i)['config']['jack_client'] for i in range(1,config['instances']+1)]
     wanted=set();existing=set()
@@ -170,7 +173,7 @@ def mirrored_routes(graph,config):
             if target in graph:
                 existing.update((p,target) for p in graph[target]['connections'])
                 wanted.update((p,target) for p in graph.get(primary_in,{}).get('connections',[]) if p in graph and p.partition(':')[0] not in clients)
-            if source in graph:
+            if mirror_outputs and source in graph:
                 existing.update((source,p) for p in graph[source]['connections'])
                 wanted.update((source,p) for p in graph.get(primary_out,{}).get('connections',[]) if p in graph and p.partition(':')[0] not in clients)
     return wanted-existing,existing-wanted

@@ -50,9 +50,10 @@ def host_visual(window):
 
 
 class NativePane(Gtk.DrawingArea):
- def __init__(self,kind,process,title,minimum,root,runtime,log):
+ def __init__(self,kind,process,title,minimum,root,runtime,log,*,allow_untitled=False):
   super().__init__()
   self.kind=kind;self.process=process;self.title=title;self.minimum=minimum
+  self.allow_untitled=allow_untitled or kind=='editor'
   self.root=root;self.runtime=runtime;self.log=log
   self.server=self.wm=self.keyboard_focus=None;self.peer=None;self.env=None
   self.window_id=None;self.ready=False;self.last=None;self.frameless_window=None
@@ -107,7 +108,7 @@ class NativePane(Gtk.DrawingArea):
    fields=row.split(None,8)
    if len(fields)<9 or (pids is not None and fields[2] not in pids):continue
    title=fields[8]
-   matches=(title=='N/A' or title.startswith(self.title)) if self.kind=='editor' else title.startswith(self.title)
+   matches=title.startswith(self.title) or self.allow_untitled and title=='N/A'
    if not matches or not normal_tonelib_window(fields[0],self.env):continue
    self.window_id=fields[0]
    if self.frameless_window!=self.window_id:

@@ -10,6 +10,7 @@ from tonelib_inputs import selected_outputs
 from editor_chain import plan
 
 parser=argparse.ArgumentParser();parser.add_argument('--library',default=str(ROOT/'runtime/output_gain.so'))
+parser.add_argument('--post-fx',action='store_true')
 args=parser.parse_args()
 
 
@@ -62,9 +63,14 @@ with tempfile.TemporaryDirectory() as directory,tempfile.TemporaryFile() as log:
             if time.monotonic()>deadline:raise AssertionError(('Output stage not ready',worker.poll(),read_state()))
             time.sleep(.05)
         editor=config['effect_control']['devices']['carla']['audio_editor']
-        def apply():
-            add,remove=plan(graph.read(),config,editor,'TLZoom_Drums')
-            for fn,edges in ((graph.lib.jack_disconnect,remove),(graph.lib.jack_connect,add)):
+        def apply(post_enabled=(),*,direct=False):
+            if direct:
+                sys.path.insert(0,str(ROOT/'apps/tlzoom-kit/bin'))
+                from zoom_device import plan as direct_plan
+                add,remove=direct_plan(graph.read(),input_source='jack',post_enabled=post_enabled,loop_config=config)
+            else:
+                add,remove=plan(graph.read(),config,editor,'TLZoom_Drums',post_enabled=post_enabled)
+            for fn,edges in ((graph.lib.jack_connect,add),(graph.lib.jack_disconnect,remove)):
                 for source,target in edges:assert fn(graph.client,source.encode(),target.encode())==0,(source,target)
             deadline=time.monotonic()+4
             expected=selected_outputs(graph.read(),config)
@@ -98,6 +104,10 @@ with tempfile.TemporaryDirectory() as directory,tempfile.TemporaryFile() as log:
             for n in range(1,5):
                 client='TLZoom_Looper'+(f'_{n}' if n>1 else '')
                 assert ports[f'{client}:common_out_{channel}']['connections']==[bus_ports(ports,OUTPUT_CLIENT,False)[channel-1]]
+        if args.post_fx:
+            from post_fx_gui_check import check_post_fx
+            check_post_fx(ROOT,Path(directory),config,graph,log,apply,lambda:wait_peak(first,-20.))
+            ports=apply()
         set_level(second,-60.);wait_peak(second,-121.);wait_peak(first,-20.)
         set_level(second,-12.);wait_peak(second,-32.)
         select_endpoint(ports,'output',first,active=False);ports=apply();wait_peak(second,-32.)

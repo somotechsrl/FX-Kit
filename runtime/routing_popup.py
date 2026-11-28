@@ -8,6 +8,8 @@ from routing_model import routing_layout
 from button_size import STATUS_CONTROL_HEIGHT
 from looper_panel import LooperCycle
 
+POST_ROW_HEIGHT=34
+
 
 class RoutingMap(Gtk.Overlay):
     def __init__(self):
@@ -16,6 +18,8 @@ class RoutingMap(Gtk.Overlay):
         super().__init__();self.internal={};self.modules={};self.sources=();self.config={};self.ports={};self.layout=routing_layout({})
         self.canvas=Gtk.DrawingArea();self.canvas.connect('draw',self.paint);self.add(self.canvas)
         self.cycles={};self.loop_states=();self.drums_cycle=(0.,-1,False,0.)
+        self.post_controls={};self.post_owners={}
+        self.bypass_buttons={}
         self.actions=Gtk.Fixed();self.actions.set_halign(Gtk.Align.CENTER);self.actions.set_valign(Gtk.Align.CENTER)
         self.add_overlay(self.actions)
         self.buttons={};self.widgets={};self.output_controls={};self.button_key=None;self.syncing=False;self.on_select=None;self.candidate=None;self.pair_buttons={}
@@ -45,14 +49,76 @@ class RoutingMap(Gtk.Overlay):
     def update(self,ports):
         from tonelib_inputs import routing_endpoints
         from output_control import OutputControl
+        from post_fx import Rack
         self.ports=ports
-        self.layout=routing_layout(ports,self.internal,self.sources,endpoints=routing_endpoints(ports,self.config),modules=self.modules,node_heights={'input':32,'output':OutputControl.HEIGHT})
+        modules=dict(self.modules);sources=self.sources
+        for client,module in self.modules.items():
+            owner=self.post_owners.get(client)
+            number=module.get('loop_number')
+            if owner is None and number is None:continue
+            rack=owner.rack if owner is not None else Rack(number)
+            route=owner.route if owner else None
+            target=route[2][0].partition(':')[0] if route else rack.client
+            if owner or any(port in ports for port in rack.inputs+rack.outputs):
+                modules[client]={**module,'height':POST_ROW_HEIGHT}
+                modules[target]=dict(label=rack.label,column=3,order=module.get('order',number),heading='POST FX',
+                                     height=POST_ROW_HEIGHT,align_with=client)
+                sources=(*sources,client,target)
+        self.layout=routing_layout(ports,self.internal,sources,endpoints=routing_endpoints(ports,self.config),modules=modules,node_heights={'input':32,'output':OutputControl.HEIGHT})
+        ids={node.get('client'):node['id'] for node in self.layout['nodes'] if node.get('client')}
+        linked={(source,target) for source,target,_ in self.layout['edges']}
+        paired={}
+        for node in self.layout['nodes']:
+            peer=modules.get(node.get('client'),{}).get('align_with')
+            if peer is not None:
+                paired[ids[peer]]=node['id']
+                node.update(post_loop=peer,bypassed=(ids[peer],node['id']) not in linked)
+        drawn=set()
+        for source,target,_ in self.layout['edges']:
+            if paired.get(source)==target:continue
+            if source in paired and target[0]=='output':source=paired[source]
+            drawn.add((source,target))
+        self.layout['draw_edges']=sorted(drawn)
         self.canvas.set_size_request(self.layout['width'],self.layout['height'])
         self.update_buttons()
+        self.update_source_bypass()
         self.place_cycles()
         description='\n'.join(source[1]+' → '+target[1] for source,target,_ in self.layout['edges']) or 'Nessun collegamento JACK'
         description+=''.join('\n'+node['label']+': senza collegamenti audio' for node in self.layout['nodes'] if not node['connected'])
+        description+=''.join('\n'+node['label']+(' · Bypass' if node['bypassed'] else ' · Nel percorso audio')
+                             for node in self.layout['nodes'] if 'bypassed' in node)
         self.get_accessible().set_description(description);self.queue_draw()
+    def update_source_bypass(self):
+        from button_size import compact_button
+        from device_settings import bypassed_sources
+        eligible=set(self.sources)|{client for client,module in self.modules.items() if 'loop_number' in module}
+        active=bypassed_sources()
+        nodes={node['client']:node for node in self.layout['nodes'] if node.get('client') in eligible}
+        for client in self.bypass_buttons.keys()-nodes.keys():
+            self.actions.remove(self.bypass_buttons.pop(client))
+        for client,node in nodes.items():
+            button=self.bypass_buttons.get(client)
+            if button is None:
+                button=compact_button(Gtk.ToggleButton(label='Bypass'))
+                button.get_style_context().add_class('post-fx-compact')
+                button.get_accessible().set_name(node['label']+' · Bypass')
+                button.set_tooltip_text('Escludi '+node['label']+' dal mix')
+                button.connect('clicked',self.toggle_source_bypass,client)
+                button.connect('focus-in-event',self.ensure_visible)
+                self.actions.put(button,0,0);button.show()
+                self.bypass_buttons[client]=button
+            button.set_active(client in active)
+        self.place_buttons()
+
+    def toggle_source_bypass(self,button,client):
+        from device_settings import bypassed_sources,set_source_bypass
+        active=bypassed_sources()
+        if button.get_active()==(client in active):return
+        try:set_source_bypass(client,button.get_active())
+        except OSError as exc:
+            button.set_active(client in active)
+            if hasattr(self,'notice'):self.notice('Routings · '+str(exc))
+
     def update_buttons(self):
         endpoints=[node for node in self.layout['nodes'] if node.get('ports')]
         key=tuple((node['id'],node['label']) for node in endpoints)
@@ -130,11 +196,31 @@ class RoutingMap(Gtk.Overlay):
         return False
     def place_buttons(self):
         self.actions.set_size_request(self.layout['width'],self.layout['height'])
+        visible={node.get('post_loop') for node in self.layout['nodes']}
+        for client,controls in self.post_controls.items():controls.set_visible(client in visible)
         for node in self.layout['nodes']:
             widget=self.widgets.get(node['id'])
             if widget is not None:
                 widget.set_size_request(node['width'],node['height'])
                 self.actions.move(widget,int(node['x']),int(node['y']))
+            controls=self.post_controls.get(node.get('post_loop')) or self.bypass_buttons.get(node.get('client'))
+            if controls is not None:
+                width=controls.get_preferred_width()[1]
+                height=controls.get_preferred_height()[1]
+                self.actions.move(controls,int(node['x']+node['width']-width-6),
+                                  int(node['y']+(node['height']-height)/2))
+
+    def attach_post_fx(self,controls):
+        from post_fx import DRUMS
+        for client,module in self.modules.items():
+            number=DRUMS if client in self.sources else module.get('loop_number')
+            if number in controls:
+                self.post_owners[client]=controls[number]
+                row=self.post_controls[client]=controls[number].routing_controls()
+                self.actions.put(row,0,0)
+                row.show_all()
+                row.set_no_show_all(True)
+                row.hide()
     def change_input_pair(self,button,ident):
         from tonelib_inputs import set_input_pair
         node=next(node for node in self.layout['nodes'] if node['id']==ident)
@@ -168,7 +254,7 @@ class RoutingMap(Gtk.Overlay):
         offset_x=max(0,(self.get_allocated_width()-model['width'])/2)
         cr.translate(offset_x,offset_y)
         for column,text in model['headings'].items():
-            cr.set_source_rgb(.68,.79,.81);cr.move_to(20+column*model['column_step'],24);cr.show_text(text)
+            cr.set_source_rgb(.68,.79,.81);cr.move_to(model['column_x'][column],24);cr.show_text(text)
         nodes={node['id']:node for node in model['nodes']}
         def path(points):
             # Orthogonal routes with small rounded elbows.
@@ -185,7 +271,7 @@ class RoutingMap(Gtk.Overlay):
                                            end[0]+(point[0]-end[0])*.552,end[1]+(point[1]-end[1])*.552,*end)
             cr.line_to(*points[-1]);cr.stroke()
         incoming={};outgoing={}
-        for source,target,_ in model['edges']:
+        for source,target in model.get('draw_edges',()):
             incoming.setdefault(target,[]).append(source)
             outgoing.setdefault(source,[]).append(target)
         lanes={column:sorted(source for source in outgoing if nodes[source]['column']==column)
@@ -243,14 +329,30 @@ class RoutingMap(Gtk.Overlay):
             x,y,w,h=(node[key] for key in ('x','y','width','height'))
             cr.set_source_rgb(.12,.2,.23);cr.rectangle(x,y,w,h);cr.fill_preserve()
             cr.set_source_rgb(.26,.72,.65) if node['role']=='internal' else cr.set_source_rgb(.36,.55,.59)
+            if node.get('bypassed'):cr.set_source_rgb(.66,.58,.36)
             cr.set_dash([] if node['connected'] else [4,3])
             cr.set_line_width(1.3);cr.stroke();cr.set_dash([])
             cr.select_font_face('Sans',0,1);cr.set_font_size(11);cr.set_source_rgb(.94,.98,1)
             label=PangoCairo.create_layout(cr);label.set_text(node['label'],-1)
             label.set_font_description(Pango.FontDescription('Sans Bold 10'))
             inset=32 if node.get('client') in self.cycles else 8
-            label.set_width(int((w-2*inset)*Pango.SCALE));label.set_wrap(Pango.WrapMode.WORD_CHAR)
-            label.set_alignment(Pango.Alignment.CENTER)
+            controls=self.post_controls.get(node.get('post_loop')) or self.bypass_buttons.get(node.get('client'))
+            if 'bypassed' in node:
+                middle=y+h/2
+                cr.set_source_rgb(*((.95,.76,.36) if node['bypassed'] else (.32,.85,.71)))
+                cr.set_line_width(1.6)
+                cr.move_to(x+7,middle);cr.line_to(x+11,middle)
+                if node['bypassed']:
+                    cr.curve_to(x+13,middle-10,x+20,middle-10,x+22,middle)
+                else:
+                    cr.rectangle(x+11,middle-4,11,8)
+                    cr.move_to(x+11,middle);cr.line_to(x+22,middle)
+                cr.line_to(x+26,middle);cr.stroke()
+                cr.set_source_rgb(.94,.98,1)
+                inset=32
+            label_width=w-inset-(controls.get_preferred_width()[1]+9 if controls else inset)
+            label.set_width(int(max(1,label_width)*Pango.SCALE));label.set_wrap(Pango.WrapMode.WORD_CHAR)
+            label.set_alignment(Pango.Alignment.LEFT if controls else Pango.Alignment.CENTER)
             _,text_height=label.get_pixel_size()
             cr.move_to(x+inset,y+(h-text_height)/2);PangoCairo.show_layout(cr,label)
         return False

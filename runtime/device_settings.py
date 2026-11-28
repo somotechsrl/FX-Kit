@@ -22,6 +22,17 @@ def save(**changes):
     try:temporary.replace(path)
     finally:temporary.unlink(missing_ok=True)
 
+def bypassed_sources():
+    sources=load().get('bypassed_sources',[])
+    return {source for source in sources if isinstance(source,str)} if isinstance(sources,list) else set()
+
+
+def set_source_bypass(client, bypassed):
+    sources=bypassed_sources()
+    if bypassed:sources.add(client)
+    else:sources.discard(client)
+    save(bypassed_sources=sorted(sources))
+
 
 def capture_device(profile,base=ASOUND_ROOT):
     """Read stable ALSA card IDs and the actual capture sample rate after hotplug."""

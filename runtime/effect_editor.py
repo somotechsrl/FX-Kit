@@ -84,6 +84,9 @@ class EffectEditor(EffectPanel):
         self.control_row.set_valign(Gtk.Align.END)
         bottom=PanelAside(footer,self.control_row,aside_width=300,min_main_width=280,spacing=8)
         self.footer=dock_controls(self,bottom);self.render({})
+    def native_available(self):
+        return bool(self.profiles.get(self.device_id,{}).get('native_editor'))
+
     def configure_native(self,host,root,runtime,log):
         from native_editors import NativeEditors
         self.native_host=NativeEditors(host,root,runtime,log,self.status.notify)
@@ -133,7 +136,7 @@ class EffectEditor(EffectPanel):
         self.patch.set_text(state['patch_name'] if state else self.label)
         self.patch.set_xalign(1)
         if self.native_host:self.native_host.select(self.device_id,self.profiles.get(self.device_id,{}))
-        self.native_button.set_sensitive(bool(self.profiles.get(self.device_id,{}).get('native_editor')))
+        self.native_button.set_sensitive(self.native_available())
         if self.parameter_popup and (not state or self.parameter_popup.definition['patch']!=state['patch_number']):
             self.parameter_popup.destroy();self.parameter_popup=None
         self.rendering=True

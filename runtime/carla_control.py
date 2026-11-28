@@ -8,7 +8,7 @@ class CarlaControl:
     def __init__(self,config):self.config=config
     def close(self):pass
     def execute(self,action=None):
-        path=application_root()/'state/native/carla/control.sock'
+        path=self.config.get('control_socket') or application_root()/'state/native/carla/control.sock'
         try:
             with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as stream:
                 stream.settimeout(2);stream.connect(str(path));stream.sendall((json.dumps(action)+'\n').encode())

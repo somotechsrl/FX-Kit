@@ -1,10 +1,13 @@
 """Zoom USB discovery, audio supervision and app-local JACK routing."""
-import json, os, re, signal, subprocess, sys, time
+import errno, json, os, re, signal, subprocess, sys, time
 from pathlib import Path
 from hardware import ASOUND_ROOT
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'config/Jack/Drivers.d'))
-from tonelib_inputs import ARDOUR_TRACK, graph, ardour_active, ARDOUR_NAME, tonelib_inputs, default_outputs,exclusive_ardour_inputs,output_routes,available_outputs
+from tonelib_inputs import ARDOUR_TRACK, graph, ardour_active, ARDOUR_NAME, tonelib_inputs, default_outputs,exclusive_ardour_inputs,available_outputs
 from alsa_midi import devices
+import post_fx
+from device_settings import bypassed_sources
+from multi_loop import instance
 ROOT=Path(__file__).resolve().parents[1]
 CONFIG=json.loads((ROOT/'config/kit.json').read_text())
 RUNTIME=Path(os.environ.get('XDG_RUNTIME_DIR','/tmp'))/f'jack-hooks-{os.getuid()}'
@@ -48,9 +51,10 @@ def audio_ready(g,capture=None,playback=None,track=ARDOUR_TRACK,input_source='zo
     return all(p in g for p in capture) and (all(p in g for p in playback) or daw_client(g,track) is not None)
 
 
-def plan(g,kit=True,track=ARDOUR_TRACK,ardour=False,capture=None,playback=None,input_source='zoom',controls=None):
+def plan(g,kit=True,track=ARDOUR_TRACK,ardour=False,capture=None,playback=None,input_source='zoom',controls=None,post_enabled=(),loop_config=None):
     """Zoom wet USB audio enters the looper; drums join only its output."""
     wanted=[];owned=set()
+    bypassed=bypassed_sources()
     external_playback=bool(playback)
     capture,playback=audio_ports(capture,playback)
     inputs=tonelib_inputs(g) if input_source in ('jack','ardour') else [{p} for p in capture]
@@ -60,30 +64,47 @@ def plan(g,kit=True,track=ARDOUR_TRACK,ardour=False,capture=None,playback=None,i
         if source in g:wanted.append((source,dest))
     daw_clients=sorted({p.partition(':')[0] for p in g if p.endswith(f':{track}/audio_in 1')})
     daw=daw_client(g,track)
-    drums=[(p,2 if p.endswith(('_2','_FR')) else 1) for p,d in g.items() if p.startswith('TLZoom_Drums:') and d.get('output')]
-    sources=[(f'TLZoom_Looper:common_out_{i}',i) for i in (1,2)]+drums
+    drums_client='TLZoom_Drums'
+    drums=post_fx.drum_sources(g,drums_client)
+    clients=[instance(loop_config,number)['config']['jack_client'] for number in
+             range(1,loop_config['instances']+1)] if loop_config else ['TLZoom_Looper']
+    loops=[[(f'{client}:common_out_{i}',i) for i in (1,2)] for client in clients]
+    racks=[post_fx.Rack(number) for number in range(1,len(clients)+1)]
+    drums_rack=post_fx.Rack(post_fx.DRUMS)
+    sources=[source for pair in loops for source in pair]+drums
     if kit:
         for i,input_sources in enumerate(inputs,1):
             dest=f'TLZoom_Looper:common_in_{i}'
             if dest in g:owned.add(dest)
             for source in sorted(input_sources):edge(source,dest)
-        for source,i in sources:
-            if input_source in ('jack','ardour'):
-                for a,b in output_routes(g,[(source,i)],dict(ardour_track=track)):edge(a,b)
-            elif daw:edge(source,f'{daw}:{track}/audio_in {i}')
-            elif input_source=='zoom' or external_playback:edge(source,playback[i-1])
-            if input_source not in ('jack','ardour') and not (ardour or ardour_active(g)):edge(source,f'PipeWire:capture_{"FL" if i==1 else "FR"}')
+        if input_source in ('jack','ardour'):
+            for client,rack,pair in zip(clients,racks,loops):
+                if client not in bypassed:wanted.extend(sorted(rack.routes(g,pair,post_enabled)))
+            if drums_client not in bypassed:wanted.extend(sorted(drums_rack.routes(g,drums,post_enabled)))
+        else:
+            for source,i in sources:
+                if source.partition(':')[0] in bypassed:continue
+                if daw:edge(source,f'{daw}:{track}/audio_in {i}')
+                elif input_source=='zoom' or external_playback:edge(source,playback[i-1])
+                if not (ardour or ardour_active(g)):edge(source,f'PipeWire:capture_{"FL" if i==1 else "FR"}')
     # Only our Zoom playback ports and looper inputs are exclusive. Never
     # disconnect another kit, the desktop mix, or unrelated Ardour sources.
     owned.update(p for p in g if p.startswith('Zoom_out:playback_'))
+    racks.append(drums_rack)
+    owned.update(port for rack in racks for port in rack.ports(post_enabled)[0] if port in g)
     remove=[]
     for dest in owned:
         expected={s for s,d in wanted if d==dest}
         remove.extend((s,dest) for s in g[dest]['connections'] if s not in expected)
     selectable_outputs={name for _,names in available_outputs(g,dict(ardour_track=track)) for name in names}
+    from output_level import OUTPUT_CLIENT,bus_ports
+    selectable_outputs.update(bus_ports(g,OUTPUT_CLIENT,False))
+    selectable_outputs.update(port for rack in racks for port in rack.ports(post_enabled)[0])
     for source,_ in sources:
         for dest in g.get(source,{}).get('connections',[]):
             if (source,dest) not in wanted and (dest in selectable_outputs or dest in playback or dest.startswith(('Zoom_out:','PipeWire:capture_')) or any(dest==f'{c}:{track}/audio_in {i}' for c in daw_clients for i in (1,2))):remove.append((source,dest))
+    for source in (port for rack in racks for port in rack.ports(post_enabled)[1]):
+        remove.extend((source,dest) for dest in g.get(source,{}).get('connections',[]) if (source,dest) not in wanted)
     return [(s,d) for s,d in wanted if d not in g[s]['connections']],list(dict.fromkeys(remove))
 
 
@@ -136,6 +157,8 @@ def main():
             audio=False;input_source='jack';capture=None;selected_name='Ingresso JACK'
             try:
                 ports=graph()
+                post_enabled={number:state for number in (*range(1,CONFIG['instances']+1),post_fx.DRUMS)
+                              if (state:=post_fx.Rack(number).current(ROOT))}
                 if not ardour_active(ports) and not capture:selected_name='Ingresso diretto'
                 audio=all(port in ports for port in capture) if capture else audio_ready(ports,track=CONFIG['ardour_track'],input_source='ardour')
                 if profile.get('audio_mode')=='processor':
@@ -146,14 +169,18 @@ def main():
                             session=json.loads((ROOT/'state/native'/(device+'.json')).read_text())
                             owned=time.time()-session.get('updated',0)<3 and Path('/proc/'+str(session['pid'])).exists()
                         except (OSError,ValueError,KeyError):owned=False
-                    add,remove=processor_plan(ports,CONFIG,profile['audio_editor'],'TLZoom_Drums',enabled=owned)
-                    audio=owned and bool(any(tonelib_inputs(ports))) and all(p in ports for p in profile['audio_editor']['inputs']+profile['audio_editor']['outputs'])
+                    editor=profile['audio_editor']
+                    add,remove=processor_plan(ports,CONFIG,editor,'TLZoom_Drums',enabled=owned,post_enabled=post_enabled)
+                    audio=owned and bool(any(tonelib_inputs(ports))) and all(p in ports for p in editor['inputs']+editor['outputs'])
                     selected_name=profile['label']+(' · Ingresso JACK')
                 else:
-                    add,remove=plan(ports,playback=default_outputs(ports) or None,kit=(RUNTIME/'tlzoom-kit.active').exists(),track=CONFIG['ardour_track'],capture=capture,input_source=input_source)
+                    add,remove=plan(ports,playback=default_outputs(ports) or None,kit=(RUNTIME/'tlzoom-kit.active').exists(),track=CONFIG['ardour_track'],capture=capture,input_source=input_source,post_enabled=post_enabled,loop_config=CONFIG)
                 remove=set(remove)|exclusive_ardour_inputs(ports,CONFIG,'TLZoom_Drums')
-                for command,edges in (('jack_disconnect',remove),('jack_connect',add)):
-                    for source,dest in edges:subprocess.run([command,source,dest],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=2)
+                client=graph.client
+                results=[client.lib.jack_connect(client.client,source.encode(),dest.encode()) for source,dest in add]
+                if all(result in (0,errno.EEXIST) for result in results):
+                    for source,dest in remove:
+                        client.lib.jack_disconnect(client.client,source.encode(),dest.encode())
                 if audio:message='Ingresso audio: '+selected_name
                 else:message='Seleziona un ingresso audio.'
             except (OSError,ValueError,subprocess.TimeoutExpired) as exc:message=str(exc)

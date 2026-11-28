@@ -3,7 +3,7 @@
 import json,os,signal,socket,sys,time
 from pathlib import Path
 sys.path.insert(0,'/usr/share/carla')
-os.environ['CARLA_CLIENT_NAME']='FXKit_Carla'
+os.environ.setdefault('CARLA_CLIENT_NAME','FXKit_Carla')
 from carla_host import CarlaApplication,setUpSignals,initHost,HostWindow,loadHostSettings,QApplication
 from carla_backend import ENGINE_PROCESS_MODE_CONTINUOUS_RACK
 from carla_backend import PARAMETER_ACTIVE
@@ -14,6 +14,10 @@ class Controller:
     def __init__(self,host,gui):
         self.host=host;self.gui=gui;self.selected=0;self.loaded=False;self.saved=0
         self.root=Path.home();self.project=self.root/'session.carxp'
+        self.post_fx=bool(os.environ.get('FX_KIT_POST_FX'))
+        if self.post_fx:
+            from post_fx import remove_ready_file
+            remove_ready_file(self.root)
         self.path=self.root/'control.sock';self.path.unlink(missing_ok=True)
         self.server=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM);self.server.bind(str(self.path));self.path.chmod(0o600);self.server.listen(4);self.server.setblocking(False)
         self.timer=QTimer();self.timer.timeout.connect(self.tick);self.timer.start(40)
@@ -22,6 +26,9 @@ class Controller:
             temporary=self.project.with_name('session.tmp.carxp')
             if self.host.save_project(str(temporary)):temporary.replace(self.project)
     def close(self):
+        if self.post_fx:
+            from post_fx import remove_ready_file
+            remove_ready_file(self.root)
         self.save();self.server.close();self.path.unlink(missing_ok=True)
     def snapshot(self):
         effects=[]
@@ -66,6 +73,9 @@ class Controller:
         if self.host.is_engine_running() and not self.loaded:
             if self.project.is_file() and not self.host.load_project(str(self.project)):return
             self.loaded=True
+            if self.post_fx:
+                from post_fx import mark_ready
+                mark_ready(self.root)
         if self.loaded and time.monotonic()-self.saved>=3:
             self.save();self.saved=time.monotonic()
         try:stream,_=self.server.accept()
@@ -88,8 +98,11 @@ class Controller:
 def main():
     app=CarlaApplication('Carla2-Rack','/usr');setUpSignals()
     from carla_catalog import configure_plugin_paths
-    configure_plugin_paths()
-    host=initHost('fx-kit-carla','/usr',False,False,True)
+    post_number=os.environ.get('FX_KIT_POST_FX')
+    configure_plugin_paths(shared_input=bool(post_number))
+    from post_fx import DRUMS,Rack
+    number=DRUMS if post_number==DRUMS else int(post_number) if post_number else None
+    host=initHost(Rack(number).process if number is not None else 'fx-kit-carla','/usr',False,False,True)
     host.processMode=ENGINE_PROCESS_MODE_CONTINUOUS_RACK;host.processModeForced=True;host.audioDriverForced='JACK'
     loadHostSettings(host)
     gui=HostWindow(host,True);gui.showIfNeeded()

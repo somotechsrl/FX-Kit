@@ -19,13 +19,13 @@ BACKENDS={'zoom-g-series':ZoomControl,'pocket-master':PocketControl,'guitarix':G
 
 
 class EffectPanel(Gtk.Box):
-    def __init__(self,config,runtime,command_for,status):
+    def __init__(self,config,runtime,command_for,status,*,context='editor',initial_device=None):
         super().__init__(orientation=Gtk.Orientation.VERTICAL,spacing=3)
         self.get_style_context().add_class('effect-controls')
         control=config['effect_control']
         self.profiles=control.get('devices',{})
         self.device_file=device_settings.settings_path()
-        self.device_id=device_settings.load().get('device',control.get('default_device','zoom'))
+        self.device_id=initial_device or device_settings.load().get('device',control.get('default_device','zoom'))
         if self.profiles and self.device_id not in self.profiles:self.device_id=control.get('default_device',next(iter(self.profiles)))
         self.pending_device=None
         active=self.profiles.get(self.device_id,control)
@@ -33,7 +33,7 @@ class EffectPanel(Gtk.Box):
         self.custom=editor_interface(config)=='panel'
         self.command_for=command_for;self.status=status;self.closed=False
         self.backend=self.make_backend(active)
-        self.path=runtime/context_socket(config,'editor')
+        self.path=runtime/context_socket(config,context)
         self.path.unlink(missing_ok=True)
         self.socket=socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM)
         self.socket.bind(str(self.path));self.path.chmod(0o600);self.socket.setblocking(False)
@@ -65,9 +65,11 @@ class EffectPanel(Gtk.Box):
         self.backend.close();self.backend=backend
         self.device_id=device;self.label=profile.get('label',device);self.pending_device=None
         self.pending.clear()
-        device_settings.save(device=device,audio_source='auto' if profile.get('audio_mode')=='usb' else 'jack')
+        self.save_device(device,profile)
         self.next_refresh=0;self.render({})
         self.status.notify(self.label+' · selezionato')
+    def save_device(self,device,profile):
+        device_settings.save(device=device,audio_source='auto' if profile.get('audio_mode')=='usb' else 'jack')
     def describe(self):
         state=self.state
         if not state:return 'Nessuna selezione disponibile'

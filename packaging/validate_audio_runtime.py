@@ -7,12 +7,22 @@ ROOT=Path(__file__).resolve().parents[1]
 ENGINE=shlex.split(os.environ.get('FX_KIT_BUILD_ENGINE','sudo -n docker'))
 image='fx-kit-runtime:'+(ROOT/'VERSION').read_text().strip()
 parser=argparse.ArgumentParser()
-parser.add_argument('--record-in-place',action='store_true',
+mode=parser.add_mutually_exclusive_group()
+mode.add_argument('--record-in-place',action='store_true',
                     help='Test live quantized recording with a private JACK server and ALSA sequencer.')
+mode.add_argument('--post-fx',action='store_true',help='Test the Carla Post FX rack with private JACK and X11.')
 args=parser.parse_args()
 container=[*ENGINE,'run','--rm','--network','none','--ipc','private',
            '--mount',f'type=bind,src={ROOT},dst=/work','--workdir','/work']
-if args.record_in_place:
+if args.post_fx:
+    sequencer=Path('/dev/snd/seq')
+    subprocess.run([*container,'--init','--device',str(sequencer),'--group-add',str(sequencer.stat().st_gid),
+                    '--entrypoint','/bin/bash',image,
+                    '-c','Xvfb :87 -screen 0 1600x1000x24 -nolisten tcp >/tmp/xvfb.log 2>&1 & '
+                         'trap "kill $!" EXIT; export DISPLAY=:87; sleep .5; '
+                         'timeout 75 python3 tests/routing_audio_smoke.py --post-fx '
+                         '--library /opt/fx-kit/runtime/output_gain.so'],check=True)
+elif args.record_in_place:
     subprocess.run([*container,'--init','--user','0','--device','/dev/snd/seq',
                     '--mount','type=bind,src=/proc/asound,dst=/alsa,readonly',
                     '--env','FX_KIT_ASOUND_ROOT=/alsa','--entrypoint','/bin/bash',image,
