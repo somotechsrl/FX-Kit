@@ -18,7 +18,7 @@ class RoutingMap(Gtk.Overlay):
         self.cycles={};self.loop_states=();self.drums_cycle=(0.,-1,False,0.)
         self.actions=Gtk.Fixed();self.actions.set_halign(Gtk.Align.CENTER);self.actions.set_valign(Gtk.Align.CENTER)
         self.add_overlay(self.actions)
-        self.buttons={};self.widgets={};self.output_controls={};self.button_key=None;self.syncing=False;self.on_select=None;self.candidate=None;self.input_groups=[]
+        self.buttons={};self.widgets={};self.output_controls={};self.button_key=None;self.syncing=False;self.on_select=None;self.candidate=None;self.pair_buttons={}
         self.get_accessible().set_name('Flussi audio da sinistra a destra')
     def update_cycles(self,loops,drums_cycle):
         self.loop_states=loops;self.drums_cycle=drums_cycle
@@ -46,7 +46,7 @@ class RoutingMap(Gtk.Overlay):
         from tonelib_inputs import routing_endpoints
         from output_control import OutputControl
         self.ports=ports
-        self.layout=routing_layout(ports,self.internal,self.sources,endpoints=routing_endpoints(ports,self.config,self.input_groups),modules=self.modules,node_heights={'output':OutputControl.HEIGHT})
+        self.layout=routing_layout(ports,self.internal,self.sources,endpoints=routing_endpoints(ports,self.config),modules=self.modules,node_heights={'input':32,'output':OutputControl.HEIGHT})
         self.canvas.set_size_request(self.layout['width'],self.layout['height'])
         self.update_buttons()
         self.place_cycles()
@@ -59,13 +59,15 @@ class RoutingMap(Gtk.Overlay):
         if key!=self.button_key:
             present={node['id'] for node in endpoints}
             for ident in set(self.buttons)-present:
-                self.actions.remove(self.widgets.pop(ident));self.buttons.pop(ident);self.output_controls.pop(ident,None)
+                self.actions.remove(self.widgets.pop(ident));self.buttons.pop(ident);self.output_controls.pop(ident,None);self.pair_buttons.pop(ident,None)
             for node in endpoints:
                 if node['id'] in self.buttons:continue
                 button=Gtk.ToggleButton();button.get_style_context().add_class('routing-endpoint')
                 from button_size import compact_button
                 compact_button(button)
                 label=Gtk.Label();label.set_line_wrap(True);label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+                if node['role']=='input':
+                    label.set_lines(2);label.set_ellipsize(Pango.EllipsizeMode.END)
                 label.set_justify(Gtk.Justification.CENTER);button.add(label)
                 button.set_tooltip_text(('Ingresso' if node['role']=='input' else 'Uscita')+' JACK · '+' / '.join(node['ports']))
                 button.connect('toggled',self.choose,node['id'])
@@ -74,6 +76,16 @@ class RoutingMap(Gtk.Overlay):
                     from output_control import OutputControl
                     widget=OutputControl(button,node['ports'],getattr(self,'notice',lambda _:None))
                     self.output_controls[node['id']]=widget
+                else:
+                    widget=Gtk.Box(spacing=3);widget.pack_start(button,True,True,0)
+                    pair_button=Gtk.Button()
+                    compact_button(pair_button)
+                    pair_button.get_style_context().add_class('routing-endpoint')
+                    pair_button.set_no_show_all(True)
+                    pair_button.connect('clicked',self.change_input_pair,node['id'])
+                    pair_button.connect('focus-in-event',self.ensure_visible)
+                    widget.pack_start(pair_button,False,False,0)
+                    self.pair_buttons[node['id']]=pair_button
                 self.widgets[node['id']]=widget;self.actions.put(widget,0,0)
                 button.connect('focus-in-event',self.ensure_visible)
                 self.buttons[node['id']]=button
@@ -88,6 +100,13 @@ class RoutingMap(Gtk.Overlay):
                 button.get_accessible().set_description(
                     'Attivo' if node['selected'] else
                     'Seleziona ingresso' if node['role']=='input' else 'Attiva uscita')
+                pair_button=self.pair_buttons.get(node['id'])
+                if pair_button is not None:
+                    joined=len(node['ports'])==2
+                    action='Separa' if joined else 'Unisci'
+                    pair_button.set_label(action)
+                    pair_button.set_tooltip_text('Separa in due ingressi mono' if joined else 'Unisci i canali 1 e 2 in stereo')
+                    pair_button.set_visible(bool(node['input_pair']))
                 style=button.get_style_context()
                 if node['role']=='input' and tuple(node['ports'])==self.candidate:style.add_class('input-candidate')
                 else:style.remove_class('input-candidate')
@@ -116,6 +135,19 @@ class RoutingMap(Gtk.Overlay):
             if widget is not None:
                 widget.set_size_request(node['width'],node['height'])
                 self.actions.move(widget,int(node['x']),int(node['y']))
+    def change_input_pair(self,button,ident):
+        from tonelib_inputs import set_input_pair
+        node=next(node for node in self.layout['nodes'] if node['id']==ident)
+        try:
+            ports=set_input_pair(self.ports,node['input_pair'],len(node['ports'])==1)
+        except (OSError,ValueError) as exc:
+            if hasattr(self,'notice'):self.notice('Routings · '+str(exc))
+            return
+        self.candidate=ports
+        if self.on_select:self.on_select(dict(role='input',ports=ports))
+        self.update(self.ports)
+        target=self.buttons.get(('input','\n'.join(ports)))
+        if target is not None:target.grab_focus()
     def choose(self,button,ident):
         if self.syncing:return
         from tonelib_inputs import select_endpoint
@@ -249,7 +281,6 @@ class RoutingsButton(Gtk.ToggleButton):
     def configure(self,config,runtime):
         from routing_selection import RoutingSelection
         self.map.config=config;self.selection=RoutingSelection(config,runtime)
-        self.selection.input_groups=self.map.input_groups
         self.selection_timer=GLib.timeout_add(150,self.poll_selection)
     def bind_context(self,context,select):
         self.select_context=lambda:select(context)

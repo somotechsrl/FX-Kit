@@ -1,7 +1,7 @@
-"""Shared full-height tuner button and raw-input chromatic tuner popover."""
+"""Shared full-height tuner button and detached chromatic tuner window."""
 import json,math,os,subprocess,sys
 from pathlib import Path
-from gi.repository import Gtk,GLib,Pango
+from gi.repository import Gtk,GLib
 from button_size import STATUS_CONTROL_HEIGHT
 
 
@@ -52,7 +52,9 @@ class TunerButton(Gtk.ToggleButton):
         self.set_tooltip_text('Accordatore cromatico · segnale pulito dell’unico ingresso PLAY · riferimento A4 440 Hz')
         face=Gtk.Box(spacing=6);face.set_halign(Gtk.Align.CENTER)
         face.pack_start(TuningFork(),False,False,0);face.pack_start(Gtk.Label(label='Tuner'),False,False,0);self.add(face)
-        self.popup=Gtk.Popover.new(self);self.popup.set_position(Gtk.PositionType.TOP)
+        self.popup=Gtk.Window(title='Tuner')
+        self.popup.connect('delete-event',self.close_window)
+        self.popup.connect('hide',lambda *_:self.close())
         box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=5)
         for side in ('top','bottom','start','end'):getattr(box,'set_margin_'+side)(12)
         self.popup.add(box)
@@ -60,11 +62,14 @@ class TunerButton(Gtk.ToggleButton):
         self.note=Gtk.Label();self.note.set_size_request(264,66);box.pack_start(self.note,False,False,0)
         self.values=Gtk.Label();self.values.set_size_request(-1,22);box.pack_start(self.values,False,False,0)
         self.meter=TuningMeter();box.pack_start(self.meter,False,False,0)
-        self.source=Gtk.Label(label='PLAY · —');self.source.set_max_width_chars(30);self.source.set_width_chars(30);self.source.set_ellipsize(Pango.EllipsizeMode.END)
-        box.pack_start(self.source,False,False,0)
         self.render(None)
-        self.connect('toggled',self.toggle);self.connect('destroy',lambda *_:self.close())
-        self.popup.connect('closed',lambda *_:self.close())
+        self.connect('toggled',self.toggle);self.connect('destroy',self.destroy_window)
+    def close_window(self,*_):
+        self.close()
+        return True
+    def destroy_window(self,*_):
+        self.close()
+        self.popup.destroy()
     def render(self,pitch):
         if pitch:
             note=GLib.markup_escape_text(pitch['note']);color='#48d8b7' if abs(pitch['cents'])<=5 else '#f0ce76'
@@ -80,7 +85,7 @@ class TunerButton(Gtk.ToggleButton):
         try:
             self.process=subprocess.Popen([sys.executable,str(Path(__file__).with_name('tuner_service.py'))],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
             os.set_blocking(self.process.stdout.fileno(),False)
-            self.timer=GLib.timeout_add(80,self.poll);self.popup.show_all();self.popup.popup()
+            self.timer=GLib.timeout_add(80,self.poll);self.popup.show_all();self.popup.present()
         except OSError as exc:self.status.notify('Tuner · '+str(exc));self.close()
     def poll(self):
         if self.process is None:return False
@@ -97,7 +102,6 @@ class TunerButton(Gtk.ToggleButton):
             try:state=json.loads(rows[-1])
             except (ValueError,UnicodeError):return True
             self.render(state.get('pitch'))
-            source='PLAY · '+(state.get('input') or '—');self.source.set_text(source);self.source.set_tooltip_text(source)
             issue=state.get('error') or (None if state.get('selected') else 'Attiva PLAY su un ingresso per accordare')
             if issue and issue!=self.last_issue:self.status.notify('Tuner · '+issue)
             self.last_issue=issue
@@ -113,5 +117,5 @@ class TunerButton(Gtk.ToggleButton):
                     try:self.process.wait(timeout=1)
                     except subprocess.TimeoutExpired:self.process.kill();self.process.wait()
                 self.process.stdout.close();self.process=None
-            self.popup.popdown();self.set_active(False)
+            self.popup.hide();self.set_active(False)
         finally:self.closing=False

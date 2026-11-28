@@ -29,13 +29,28 @@ def capture_sources(ports):
     return result
 
 
-def available_inputs(ports,selected=(),groups=None):
-    sources=capture_sources(ports);paired=tuple(selected) if len(selected)==2 and all(port in sources for port in selected) else ()
-    # Port grouping is inventory, not a consequence of the active connection.
-    if groups is not None:
-        if paired and paired not in groups:groups.append(paired)
-        pairs=[pair for pair in groups if all(port in sources for port in pair)]
-    else:pairs=[paired] if paired else []
+def input_pairs(prefs):
+    saved=prefs.get('input_groups',[])
+    pairs=[tuple(pair) for pair in saved if isinstance(pair,list) and len(pair)==2
+           and all(isinstance(port,str) for port in pair) and pair[0]!=pair[1]] if isinstance(saved,list) else []
+    selected=prefs.get('direct_input') or []
+    if len(selected)==2 and len(set(selected))==2 and not any(set(selected).intersection(pair) for pair in pairs):
+        pairs.append(tuple(selected))
+    return pairs
+
+
+def input_pair_candidate(port,sources):
+    match=re.fullmatch(r'(.+?)([12])',port)
+    if not match or match[1][-1].isdigit():return ()
+    pair=(match[1]+'1',match[1]+'2')
+    return pair if all(name in sources for name in pair) else ()
+
+
+def available_inputs(ports,selected=()):
+    sources=capture_sources(ports)
+    prefs=device_settings.load()
+    if selected:prefs['direct_input']=selected
+    pairs=[pair for pair in input_pairs(prefs) if all(port in sources for port in pair)]
     label=lambda port:('PC · '+port.rsplit('_',1)[-1] if port.partition(':')[0]==PC_CAPTURE_CLIENT else re.sub(r' · capture_([0-9]+)$',r' · \1',port.replace(':',' · ',1)))
     members={port for pair in pairs for port in pair}
     result=[(label(port),[port]) for port in sources if port not in members]
@@ -109,10 +124,33 @@ def output_routes(ports,sources,config=None):
             if source in ports and channel<=len(channels)}
 
 
-def routing_endpoints(ports,config=None,input_groups=None):
+def set_input_pair(ports,pair,joined):
+    pair=tuple(pair)
+    prefs=device_settings.load()
+    pairs=input_pairs(prefs)
+    selected=prefs.get('direct_input') or []
+    if joined:
+        if len(pair)!=2 or pair!=input_pair_candidate(pair[0],capture_sources(ports)):
+            raise ValueError('Canali 1 e 2 non disponibili')
+        if any(set(pair).intersection(group) for group in pairs):
+            raise ValueError('Separa prima la coppia esistente')
+        pairs.append(pair)
+        if len(selected)==1 and selected[0] in pair:selected=list(pair)
+    else:
+        if pair not in pairs:raise ValueError('Coppia non disponibile')
+        pairs.remove(pair)
+        if tuple(selected)==pair:selected=[pair[0]]
+    device_settings.save(input_groups=[list(group) for group in pairs],direct_input=selected)
+    return pair if joined else pair[:1]
+
+
+def routing_endpoints(ports,config=None):
     selected_input=selected_direct_input()
-    inputs=[dict(role='input',ports=names,label=label,selected=names==selected_input)
-            for label,names in available_inputs(ports,selected_input,input_groups)]
+    available=available_inputs(ports,selected_input)
+    mono={names[0] for _,names in available if len(names)==1}
+    inputs=[dict(role='input',ports=names,label=label,selected=names==selected_input,
+                 input_pair=tuple(names) if len(names)==2 else input_pair_candidate(names[0],mono))
+            for label,names in available]
     outputs=selected_outputs(ports,config)
     return inputs+[dict(role='output',ports=names,label=label,selected=names in outputs)
                    for label,names in available_outputs(ports,config)]
@@ -125,7 +163,8 @@ def select_endpoint(ports,role,names,config=None,*,active=None):
         if names and (len(names)>2 or len(set(names))!=len(names) or
                       any(name not in capture_sources(ports) for name in names)):
             raise ValueError('Porta audio non più disponibile')
-        device_settings.save(direct_input=names)
+        pairs=input_pairs(device_settings.load())
+        device_settings.save(direct_input=names,input_groups=[list(pair) for pair in pairs])
         return
     if role!='output':raise ValueError('Direzione audio non valida')
     if names and names not in [choice for _,choice in available_outputs(ports,config)]:

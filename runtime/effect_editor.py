@@ -22,17 +22,30 @@ class EffectChain(CenteredFields):
         return Gtk.Container.do_draw(self,context)
 
 
+PEDAL_WIDTH=100
+PEDAL_HEIGHT=56
+
+
 class PedalFace(Gtk.DrawingArea):
     def __init__(self,name):
-        super().__init__();self.name=name;self.set_size_request(70,40);self.connect('draw',self.paint)
+        super().__init__();self.name=name
+        _,text_height=self.name_layout(PEDAL_WIDTH).get_pixel_size()
+        self.set_size_request(PEDAL_WIDTH,max(PEDAL_HEIGHT,29+text_height))
+        self.connect('draw',self.paint)
+    def name_layout(self,width):
+        layout=self.create_pango_layout(self.name)
+        layout.set_font_description(Pango.FontDescription('Sans Bold 8'))
+        layout.set_width(max(1,width-24)*Pango.SCALE)
+        layout.set_wrap(Pango.WrapMode.WORD_CHAR)
+        layout.set_alignment(Pango.Alignment.CENTER)
+        return layout
     def paint(self,widget,context):
         width=self.get_allocated_width();height=self.get_allocated_height()
         context.set_source_rgb(.1,.12,.12);context.rectangle(5,4,width-10,height-7);context.fill()
         context.set_source_rgb(.77,.74,.43);context.rectangle(8,5,width-16,height-11);context.fill()
         context.set_source_rgb(.15,.17,.12)
         for x in (width*.25,width*.5,width*.75):context.arc(x,13,2,0,6.2832);context.fill()
-        layout=self.create_pango_layout(self.name);layout.set_font_description(Pango.FontDescription('Sans Bold 7'))
-        text_width,text_height=layout.get_pixel_size();context.move_to((width-text_width)/2,21);PangoCairo.show_layout(context,layout)
+        context.move_to(12,21);PangoCairo.show_layout(context,self.name_layout(width))
         return False
 
 
@@ -102,8 +115,9 @@ class EffectEditor(EffectPanel):
         content=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=3);content.set_border_width(3)
         title=Gtk.Button()
         if empty:
-            visual=Gtk.Label(label=name);visual.set_size_request(70,40)
+            visual=Gtk.Label(label=name);visual.set_size_request(PEDAL_WIDTH,PEDAL_HEIGHT)
         else:visual=PedalFace(name)
+        self.face_heights.add_widget(visual)
         title.add(visual);title.set_tooltip_text(name);title.get_accessible().set_name(name if empty else 'Seleziona '+name)
         if select:title.connect('clicked',lambda _:select())
         else:title.set_sensitive(False)
@@ -143,6 +157,7 @@ class EffectEditor(EffectPanel):
             if key!=self.chain_key:
                 self.chain_key=key;self.cards={};self.empty_cards={}
                 for child in self.chain.get_children():self.chain.remove(child)
+                self.face_heights=Gtk.SizeGroup(mode=Gtk.SizeGroupMode.VERTICAL)
                 for effect in effects:
                     slot=effect['slot'];ident=effect['id']
                     self.cards[slot]=self.make_effect_card(effect['name'],lambda slot=slot:self.open_effect(slot),

@@ -88,6 +88,22 @@ try:
             assert geometry()==original_geometry
             button.map.update_cycles([], (0.,14,False,0.))
             assert all(not cycle.ready for cycle in cycles.values())
+            channel_1=('input','USB:capture_1')
+            channel_2=('input','USB:capture_2')
+            stereo=('input','USB:capture_1\nUSB:capture_2')
+            button.map.buttons[channel_2].clicked()
+            button.map.pair_buttons[channel_2].clicked()
+            assert stereo in button.map.buttons and channel_1 not in button.map.buttons
+            assert button.map.buttons[stereo].get_active()
+            assert device_settings.load()['direct_input']==['USB:capture_1','USB:capture_2']
+            button.map.pair_buttons[stereo].clicked()
+            assert channel_1 in button.map.buttons and channel_2 in button.map.buttons
+            assert button.map.buttons[channel_1].get_active()
+            assert ['USB:capture_1','USB:capture_2'] not in device_settings.load()['input_groups']
+            button.map.buttons[('input','Guitar:out1\nGuitar:out2')].clicked()
+            # Grouping replaces endpoint widgets, so compare geometry from here.
+            pump()
+            original_geometry=geometry()
             for role,selected in (('input',['USB:capture_1']),('output',['USB:playback_1','USB:playback_2'])):
                 node=next(node for node in button.map.layout['nodes'] if node.get('ports')==selected)
                 control=button.map.buttons[node['id']]

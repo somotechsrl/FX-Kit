@@ -7,7 +7,7 @@ from tonelib_inputs import graph,available_inputs,selected_direct_input,select_e
 class RoutingSelection:
     def __init__(self,config,runtime):
         from multi_loop import context_socket
-        self.config=config;self.context_active=False;self.candidate=None;self.input_groups=[]
+        self.config=config;self.context_active=False;self.candidate=None
         self.path=Path(runtime)/context_socket(config,'routing')
         self.path.parent.mkdir(parents=True,exist_ok=True);self.path.unlink(missing_ok=True)
         self.socket=socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM)
@@ -15,7 +15,7 @@ class RoutingSelection:
 
     def input_action(self,action,ports):
         if not self.context_active:return
-        selected=selected_direct_input();keys=[tuple(names) for _,names in available_inputs(ports,selected,self.input_groups)]
+        selected=selected_direct_input();keys=[tuple(names) for _,names in available_inputs(ports,selected)]
         if not keys:return
         current=self.candidate or tuple(selected);index=keys.index(current) if current in keys else None
         if action in ('input-next','input-previous'):

@@ -1,4 +1,4 @@
-"""Stable full-height transport/connection controls and a keyboard/touch tuner popup."""
+"""Stable full-height transport/connection controls and a keyboard/touch tuner window."""
 import json,sys,time,subprocess
 from pathlib import Path
 from unittest.mock import patch
@@ -28,7 +28,7 @@ try:
   baseline=geometry()
   assert len({widget.get_allocated_height() for widget in [status.beats,status.activity,status.tuner,status.routings,*buttons]})==1,baseline
   assert status.beats.get_allocated_height()>=56
-  positions=[widget.translate_coordinates(window,0,0)[::-1] for widget in (status.tuner,status.activity,status.beats,status.routings)]
+  positions=[widget.translate_coordinates(window,0,0)[::-1] for widget in (status.routings,status.tuner,status.activity,status.beats)]
   assert positions==sorted(positions),positions
   for message in ('','Pronto','Errore: '+('dettagli leggibili e completi '*100)):
    status.notice_until=0;status.set_text(message)
@@ -50,11 +50,14 @@ try:
   status.tuner.set_active(True);pump(.4)
   assert status.tuner.popup.get_visible() and status.tuner.process.poll() is None
   assert '110.02 Hz' in status.tuner.values.get_text()
-  x,y=status.tuner.popup.translate_coordinates(window,0,0)
-  assert x>=0 and x+status.tuner.popup.get_allocated_width()<=390,(x,status.tuner.popup.get_allocation())
-  capture('status-tuner-popup')
-  status.tuner.popup.popdown();pump(.3)
+  assert isinstance(status.tuner.popup,Gtk.Window) and status.tuner.popup.get_transient_for() is None
+  assert not any(isinstance(child,Gtk.Label) and 'ardour:Guitar' in child.get_text()
+                 for child in status.tuner.popup.get_child().get_children())
+  capture('status-tuner-popup',status.tuner.popup)
+  status.tuner.popup.close();pump(.3)
   assert status.tuner.process is None and not status.tuner.get_active()
+  status.tuner.set_active(True);pump(.2);status.tuner.set_active(False);pump(.2)
+  assert not status.tuner.popup.get_visible() and status.tuner.process is None
  window.resize(390,600);pump()
  routing_data={'ports':{'Guitar:out':{'audio':True,'output':True,'connections':['FX:in']},'FX:in':{'audio':True,'output':False,'connections':['Guitar:out']},'FX:out':{'audio':True,'output':True,'connections':['Speakers:in']},'Speakers:in':{'audio':True,'output':False,'connections':['FX:out']}}}
  routing_script='import time\nfor _ in range(30):\n print('+repr(json.dumps(routing_data))+',flush=True);time.sleep(.1)\n'
@@ -71,5 +74,5 @@ try:
    capture(f'routings-{width}',status.routings.popup)
    status.routings.close();pump(.2)
    assert status.routings.process is None and not status.routings.get_active()
- print('Status bar: equal full-height controls, real-clock LEDs, stable long messages, desktop/mobile, tuner popup and cleanup OK')
+ print('Status bar: equal full-height controls, real-clock LEDs, stable long messages, desktop/mobile, tuner window and cleanup OK')
 finally:window.destroy();pump(.05)
