@@ -6,11 +6,11 @@ from context_legend import gesture_labels
 class ContextLegendTests(unittest.TestCase):
     def setUp(self):
         config=json.loads((Path(__file__).resolve().parents[1]/'apps/tlzoom-kit/config/kit.json').read_text())
-        self.selection=Selection(config['instances'],config['chocolate_contexts'],config['chocolate_bindings'],config['chocolate_hold_bindings'])
+        self.selection=Selection(config['instances'],config['chocolate_contexts'],config['chocolate_bindings'],config['chocolate_hold_bindings'],post_fx=config['looper_post_fx'])
     def test_real_bindings_for_each_context(self):
-        cases={1:[('A','REC/PLAY',None),('B','DUB','Undo'),('C','Stop/Restart','Clear')],
+        cases={1:[('A','REC/PLAY','Post FX On/Off'),('B','DUB','Undo'),('C','Stop/Restart','Clear')],
                0:[('A','Play',None),('B','Pausa/Riprendi',None),('C','Stop',None)],
-               'drums':[('A','Start',None),('B','Stop',None),('C','Pausa/Riprendi',None)],
+               'drums':[('A','Start','Post FX On/Off'),('B','Stop',None),('C','Pausa/Riprendi',None)],
                'routing':[('A','Ingresso successivo','Ingresso precedente'),('B','PLAY On/Off',None),('C','—',None)],
                'editor':[('A','Patch successiva','Patch precedente'),('B','Effetto successivo',None),('C','On/Off',None)]}
         for context,expected in cases.items():

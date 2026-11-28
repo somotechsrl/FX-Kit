@@ -133,6 +133,19 @@ class MultiLoop(unittest.TestCase):
         self.assertIsNone(gestures.feed(press,3,hold_actions=selection.long_actions()))
         self.assertEqual(selection.dispatch(gestures.feed(release,3.1)),[(3,'record_play')])
 
+    def test_drums_a_hold_toggles_post_fx_without_starting_transport(self):
+        config=json.loads((Path(__file__).resolve().parents[1]/'apps/tlzoom-kit/config/kit.json').read_text())
+        selection=Selection(config['instances'],config['chocolate_contexts'],config['chocolate_bindings'],
+                            config['chocolate_hold_bindings'],post_fx=config['looper_post_fx'])
+        selection.selected='drums'
+        gestures=PedalGestures()
+        press=bytes((0xb0,80,127));release=bytes((0xb0,80,0))
+        self.assertIsNone(gestures.feed(press,1,hold_actions=selection.long_actions()))
+        self.assertEqual(selection.dispatch(gestures.poll(2)),[('post-fx-drums','post-fx-toggle')])
+        self.assertIsNone(gestures.feed(release,2.1))
+        self.assertIsNone(gestures.feed(press,3,hold_actions=selection.long_actions()))
+        self.assertEqual(selection.dispatch(gestures.feed(release,3.1)),[(0,'drums:start')])
+
     def test_b_short_and_hold_do_not_send_both_dub_and_undo(self):
         p=PedalGestures()
         self.assertIsNone(p.feed(bytes([0xb0,81,127]),1))

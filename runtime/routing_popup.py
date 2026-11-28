@@ -362,6 +362,7 @@ class RoutingsButton(Gtk.ToggleButton):
     def __init__(self,status):
         super().__init__();self.status=status;self.process=None;self.timer=None;self.buffer=b'';self.closing=False;self.ports={}
         self.selection=None;self.selection_timer=None;self.select_context=lambda:None
+        self.fit_on_snapshot=False
         self.set_size_request(108,STATUS_CONTROL_HEIGHT);self.set_valign(Gtk.Align.FILL);self.get_style_context().add_class('tuner-button')
         self.get_accessible().set_name('Routings · collegamenti interni ed esterni')
         face=Gtk.Box(spacing=6);face.set_halign(Gtk.Align.CENTER)
@@ -407,14 +408,28 @@ class RoutingsButton(Gtk.ToggleButton):
         if self.closing:return
         if not self.get_active():self.close();return
         self.select_context()
-        top=self.get_toplevel();self.popup.set_default_size(min(1180,max(320,top.get_allocated_width()-32)),650)
         self.scroll.set_min_content_width(240);self.scroll.set_min_content_height(140)
-        self.map.update({});self.buffer=b''
+        self.map.update(self.ports);self.fit_popup();self.fit_on_snapshot=True
+        self.buffer=b''
         try:
             self.process=subprocess.Popen([sys.executable,str(Path(__file__).with_name('routing_service.py'))],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
             os.set_blocking(self.process.stdout.fileno(),False);self.timer=GLib.timeout_add(150,self.poll)
             self.popup.show_all();self.popup.present()
         except OSError as exc:self.status.notify('Routings · '+str(exc));self.close()
+    def fit_popup(self):
+        from window_layout import content_geometry
+        display=self.get_display()
+        parent=self.get_toplevel().get_window()
+        monitor=display.get_monitor_at_window(parent) if parent else display.get_primary_monitor()
+        if monitor is None:monitor=display.get_monitor(0)
+        area=monitor.get_workarea()
+        layout=self.map.layout
+        desired=content_geometry(max(320,layout['width']+22),max(220,layout['height']+22),
+                                 (area.x,area.y,area.width,area.height))
+        size=desired['width'],desired['height']
+        self.popup.set_default_size(*size)
+        self.popup.resize(*size)
+        self.popup.move(desired['x'],desired['y'])
     def render(self):
         self.map.update(self.ports)
     def poll(self):
@@ -430,7 +445,12 @@ class RoutingsButton(Gtk.ToggleButton):
             try:
                 data=json.loads(rows[-1])
                 if data.get('error'):self.status.notify('Routings · '+data['error']);self.close();return False
+                previous_size=(self.map.layout['width'],self.map.layout['height'])
                 self.ports=data['ports'];self.render()
+                if self.fit_on_snapshot:
+                    self.fit_on_snapshot=False
+                    if previous_size!=(self.map.layout['width'],self.map.layout['height']):
+                        self.fit_popup()
             except (ValueError,KeyError):self.status.notify('Routings · risposta non valida');self.close();return False
         if self.process.poll() is not None:self.status.notify('Routings · lettura JACK interrotta');self.close();return False
         return True

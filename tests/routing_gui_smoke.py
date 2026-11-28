@@ -53,6 +53,10 @@ try:
         for width in (1180,390):
             window.resize(width,80);pump();button.set_active(True);pump(.5)
             assert len(button.map.layout['edges'])==10
+            monitor=window.get_display().get_monitor_at_window(window.get_window()).get_workarea()
+            popup_width,popup_height=button.popup.get_size()
+            assert popup_width==min(button.map.layout['width']+22,monitor.width-24)
+            assert popup_height==min(max(220,button.map.layout['height']+22),monitor.height-48)
             nodes={node['label']:node for node in button.map.layout['nodes']}
             assert nodes['Batteria']['column']==nodes['Loop 4']['column']
             assert nodes['Batteria']['y']>nodes['Loop 4']['y']

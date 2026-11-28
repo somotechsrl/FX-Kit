@@ -115,7 +115,7 @@ class PostFxControls(Gtk.Box):
         return result
 
     def add_buttons(self,box):
-        power=compact_button(Gtk.ToggleButton(label='FX' if self.rack.number==DRUMS else 'A FX'))
+        power=compact_button(Gtk.ToggleButton(label='A FX'))
         power.get_style_context().add_class('post-fx-compact')
         power.get_accessible().set_name(f'{self.rack.title} · Post FX On/Off')
         edit=compact_button(Gtk.Button(label='⋯'))
@@ -178,8 +178,7 @@ class PostFxControls(Gtk.Box):
         else:self.stop_engine()
 
     def power_tooltip(self,active):
-        prefix='' if self.rack.number==DRUMS else 'A lungo · '
-        return prefix+'Post FX '+('On' if active else 'Off')
+        return 'A lungo · Post FX '+('On' if active else 'Off')
 
     def direct_ready(self):
         from drums_config import AUDIO_CLIENT

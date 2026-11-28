@@ -53,6 +53,9 @@ class Selection:
             raise ValueError('Contesti Chocolate non validi')
         self.navigation=tuple(context for context in ('drums',0,'editor',*range(1,count+1))
                               if context in self.contexts)
+    def post_fx_target(self):
+        if self.post_fx and (self.selected=='drums' or isinstance(self.selected,int) and self.selected>0):
+            return f'post-fx-{self.selected}'
     def dispatch(self,text):
         if text in ('next','previous'):
             step=1 if text=='next' else -1
@@ -67,8 +70,9 @@ class Selection:
             number=int(value) if value.isdigit() else value
             if number in self.contexts:self.selected=number
             return []
-        if text=='post-fx-toggle' and self.post_fx and isinstance(self.selected,int) and self.selected>0:
-            return [(f'post-fx-{self.selected}',text)]
+        if text=='post-fx-toggle':
+            target=self.post_fx_target()
+            return [(target,text)] if target else []
         if text in ('drums:toggle','drums:start','drums:stop','drums:pause'):return [(0,text)]
         if text.startswith('master:'):
             return [(0,text)] if text in ('master:start','master:stop','master:pause','master:toggle') else []
@@ -98,7 +102,7 @@ class Selection:
         if configured is None:actions={81:'undo',82:'clear'} if is_loop else {}
         else:actions={80+ACTIONS.index(key):value for key,value in configured.items()
                       if not (is_loop and key=='record_play')}
-        if is_loop and self.post_fx:actions[80]='post-fx-toggle'
+        if self.post_fx_target():actions[80]='post-fx-toggle'
         return actions
 
 
