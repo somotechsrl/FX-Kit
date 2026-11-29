@@ -142,5 +142,7 @@ def routing_layout(ports,internal=None,sources=(),inputs=(),endpoints=(),modules
                   if node['column'] not in (0,last)),default=40)+18
     return dict(nodes=list(nodes.values()),edges=sorted(flows),width=left-76,
                 height=height,column_width=width,column_step=column_step,column_x=column_x,columns=len(columns),headings=headings,
-                bypasses={(source,target):bypass_y+nodes[source]['column']*10 for source,target,_ in flows
+                bypasses={(source,target):nodes[source]['y']+nodes[source]['height']/2
+                          if nodes[source].get('client')==MONITOR_CLIENT
+                          else bypass_y+nodes[source]['column']*10 for source,target,_ in flows
                           if nodes[target]['column']>nodes[source]['column']+1})

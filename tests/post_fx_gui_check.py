@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from pathlib import Path
 from post_fx import DRUMS,Rack
 from routing_popup import RoutingMap
+from routing_model import MONITOR_CLIENT
 from device_settings import bypassed_sources
 
 
@@ -113,6 +114,10 @@ def check_post_fx(repo, temporary, config, graph, log, apply, check_audio):
             assert [node['bypassed'] for node in sorted(
                 (node for node in diagram.layout['nodes'] if 'bypassed' in node),
                 key=lambda node:node['label'])]==[True,False,True,False,True]
+            monitor=next(node for node in diagram.layout['nodes'] if node.get('client')==MONITOR_CLIENT)
+            monitor_routes=[(source,target) for source,target in diagram.layout['draw_edges'] if source==monitor['id']]
+            assert monitor_routes
+            assert all(diagram.layout['bypasses'][edge]==monitor['y']+monitor['height']/2 for edge in monitor_routes)
             assert not any(source[1].startswith('TLZoom_Looper') for source,_ in diagram.layout['draw_edges'])
             for channel,output in enumerate(bus_ports(ports,OUTPUT_CLIENT,False),1):
                 assert set(ports[output]['connections'])=={
