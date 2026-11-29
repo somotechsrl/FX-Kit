@@ -129,6 +129,7 @@ with tempfile.TemporaryDirectory(prefix='quad-sync-') as directory:
         drums.controls['intro'].set_active_id('1')
         drums.fade_duration.set_value(0)
         for i,seconds in (((1,2),) if DUAL else ((1,2),(3,4)) if '--three' in sys.argv else ((1,2),(3,4),(4,3))):
+            if '--record-in-place' in sys.argv:seconds=seconds*3//2
             audio=root/f'loop-{i}.wav'
             with wave.open(str(audio),'wb') as stream:
                 stream.setnchannels(2);stream.setsampwidth(2);stream.setframerate(48000);stream.writeframes(bytes(seconds*48000*4))
@@ -141,11 +142,13 @@ with tempfile.TemporaryDirectory(prefix='quad-sync-') as directory:
             from output_engine import OutputEngine
             output_stage=OutputEngine('/opt/fx-kit/runtime/output_gain.so')
             output_stage.gain(1.)
+            drums.controls['tempo'].set_value(160)
             drums.quantize.set_active(True)
             drums.play()
             wait(lambda:drums.player.player is not None)
             wait(lambda:drums.player.intro_progress() is None)
-            wait(lambda:.2<drums.player.progress()[0]<.5)
+            bar_seconds=4*60/160
+            wait(lambda:.65<drums.player.progress()[0]<.95)
             pipeline=drums.player.player
             start=time.monotonic()
             position=value(1,'loop_pos')
@@ -158,13 +161,16 @@ with tempfile.TemporaryDirectory(prefix='quad-sync-') as directory:
             wait(recording)
             drift=(value(1,'loop_pos')-position-(time.monotonic()-start)+length/2)%length-length/2
             assert abs(drift)<.12,drift
-            assert drums.player.progress()[0]%1<.12,drums.player.progress()[0]
-            pump(.25)
+            phase=drums.player.progress()[0]%bar_seconds
+            assert min(phase,bar_seconds-phase)<.12,phase
+            # Close four bars late enough to miss the old 100 ms window.
+            pump(6.30)
             window.command_for(2,'record_play')
             wait(lambda:value(2,'state')==4)
-            assert .9<value(2,'loop_len')<1.1
+            recorded=value(2,'loop_len')
+            assert abs(recorded-6.0)<.06,recorded
             assert drums.player.player is pipeline and value(4,'state')==14
-            print('record_in_place: REC a battuta, clock invariato, posizione peer conservata, peer in pausa',flush=True)
+            print(f'record_in_place: chiusura tardiva a 160 BPM, durata {recorded:.3f} s, clock e peer invariati',flush=True)
             raise SystemExit(0)
         if '--master' not in sys.argv and '--three' not in sys.argv:
             drums.quantize.set_active(True);pump(.2)

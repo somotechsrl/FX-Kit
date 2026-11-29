@@ -13,6 +13,7 @@ APP=application_id()
 ROOT=application_root()
 CONFIG=json.loads((ROOT/'config/kit.json').read_text())
 SESSION=ROOT/'state/looper.slsess'
+RECORD_LATE_WINDOW_MS=500.
 SOCKET=LOOPER_SOCKET
 FLAG=RUNTIME/('kit.active' if APP=='sonicmaster-kit' else APP+'.active')
 INSTANCE=int(os.environ.get('FX_KIT_LOOPER_INSTANCE','0'))
@@ -68,6 +69,7 @@ class Kit:
   self.raw_send('/set','selected_loop_num',0.)
   self.send('/set','dry',float(CONFIG.get('monitor_dry',1.)));self.send('/set','wet',1.);self.send('/set','input_gain',1.)
   self.send('/set','auto_disable_latency',1.)
+  self.send('/set','late_hit_window_ms',RECORD_LATE_WINDOW_MS)
   for name,value in {'dry':0.,'wet':1.,'input_gain':1.,'feedback':1.,'rec_thresh':0.,'quantize':0.,'round':0.,'sync':0.,'playback_sync':0.,'use_common_ins':1.,'use_common_outs':1.,'fade_samples':64.}.items():
    if name!='wet' or not SESSION.is_file():self.send('/sl/0/set',name,value)
   self.send('/register_auto_update','wet',20,self.url,'/global-update')
@@ -349,6 +351,7 @@ class Kit:
   if pending is None:return
   now=time.monotonic()
   if now>=pending['deadline']:
+   self.send('/set','late_hit_window_ms',RECORD_LATE_WINDOW_MS)
    self.send('/sl/0/set','mute_quantized',pending['quantized'])
    port=int(pending['url'].split(':')[-1].strip('/'))
    self.udp.sendto(encode('/scene-error','Caricamento scena: pausa non confermata'),('127.0.0.1',port))
@@ -368,6 +371,7 @@ class Kit:
   elif path=='/scene-state' and self.scene_pending and len(args)>=3:
    if int(args[2]) in (0,14) and time.monotonic()>=self.scene_pending['settle']:
     pending=self.scene_pending;self.scene_pending=None
+    self.send('/set','late_hit_window_ms',RECORD_LATE_WINDOW_MS)
     self.send('/sl/0/set','mute_quantized',pending['quantized'])
     self.send('/ping',pending['url'],'/scene-ready')
   elif path.startswith('/fade-state/'):

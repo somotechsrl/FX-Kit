@@ -5,6 +5,8 @@ from app_resources import routing_clients,PC_CAPTURE_CLIENT,PC_PLAYBACK_CLIENT
 
 ARDOUR_TRACK='FX-Kit'
 ARDOUR_NAME=r'ardour(-?[0-9][a-zA-Z0-9.~+-]*)?'
+PIPEWIRE_INPUTS=('PipeWire:playback_FL','PipeWire:playback_FR')
+PIPEWIRE_OUTPUTS=('PipeWire:capture_FL','PipeWire:capture_FR')
 
 
 def graph():
@@ -18,12 +20,21 @@ def graph():
 def ardour_active(ports):return any(re.fullmatch(ARDOUR_NAME,name.partition(':')[0],re.I) for name in ports)
 
 
+def pipewire_pair_available(ports,pair,output):
+    return all(name in ports and bool(ports[name].get('output'))==output and ports[name].get('audio',True)
+               for name in pair)
+
+
 def capture_sources(ports):
     excluded=set(routing_clients())|{PC_PLAYBACK_CLIENT}
+    if pipewire_pair_available(ports,PIPEWIRE_INPUTS,True):excluded.add(PC_CAPTURE_CLIENT)
     result=[]
     for name,data in sorted(ports.items()):
         client,_,label=name.partition(':')
         if not data.get('output') or not data.get('audio',True) or client in excluded or re.fullmatch(ARDOUR_NAME,client,re.I):continue
+        if name in PIPEWIRE_INPUTS:
+            result.append(name)
+            continue
         if any(word in label.lower() for word in ('playback','monitor','midi','common_out')):continue
         if data.get('physical',False) or client==PC_CAPTURE_CLIENT:result.append(name)
     return result
@@ -48,6 +59,8 @@ def input_pair_candidate(port,sources):
 
 def available_inputs(ports,selected=()):
     sources=capture_sources(ports)
+    pipewire_available=all(port in sources for port in PIPEWIRE_INPUTS)
+    sources=[port for port in sources if port not in PIPEWIRE_INPUTS]
     prefs=device_settings.load()
     if selected:prefs['direct_input']=selected
     pairs=[pair for pair in input_pairs(prefs) if all(port in sources for port in pair)]
@@ -55,31 +68,40 @@ def available_inputs(ports,selected=()):
     members={port for pair in pairs for port in pair}
     result=[(label(port),[port]) for port in sources if port not in members]
     for pair in pairs:result.insert(0,(' + '.join(label(port) for port in pair),list(pair)))
+    if pipewire_available:result.append(('PipeWire',list(PIPEWIRE_INPUTS)))
     return result
 
 
-def selected_direct_input(ports=None):return device_settings.load().get('direct_input') or []
+def selected_direct_input(ports=None):
+    selected=device_settings.load().get('direct_input') or []
+    if ports is not None and selected and all(port.startswith(PC_CAPTURE_CLIENT+':') for port in selected):
+        if pipewire_pair_available(ports,PIPEWIRE_INPUTS,True):return list(PIPEWIRE_INPUTS)
+    return selected
 
 
 def tonelib_inputs(ports):
-    selected=selected_direct_input();available=set(capture_sources(ports))
+    selected=selected_direct_input(ports);available=set(capture_sources(ports))
     if not 1<=len(selected)<=2 or any(port not in available for port in selected):return [set(),set()]
     return [{port} for port in (selected+selected)[:2]]
 
 
 def default_outputs(ports):
     outputs=sorted(name for name,data in ports.items() if name.startswith(PC_PLAYBACK_CLIENT+':') and not data.get('output') and data.get('audio',True))
+    if len(outputs)>=2 and pipewire_pair_available(ports,PIPEWIRE_OUTPUTS,False):return list(PIPEWIRE_OUTPUTS)
     return outputs[:2] if len(outputs)>=2 else [name for name in ('system:playback_1','system:playback_2') if name in ports]
 
 
 def available_outputs(ports,config=None):
     """Physical/desktop playback pairs and the configured DAW return only."""
     track=(config or {}).get('ardour_track',ARDOUR_TRACK)
+    pipewire_available=pipewire_pair_available(ports,PIPEWIRE_OUTPUTS,False)
     groups={}
     for name,data in ports.items():
         client,_,label=name.partition(':')
         daw=bool(re.fullmatch(ARDOUR_NAME,client,re.I) and re.fullmatch(re.escape(track)+r'/audio_in [1-9][0-9]*',label))
         if data.get('output') or not data.get('audio',True):continue
+        if name in PIPEWIRE_OUTPUTS:continue
+        if pipewire_available and client==PC_PLAYBACK_CLIENT:continue
         if not (data.get('physical') or client==PC_PLAYBACK_CLIENT or daw):continue
         key=(client,label.rpartition('/')[0])
         groups.setdefault(key,[]).append(name)
@@ -95,6 +117,8 @@ def available_outputs(ports,config=None):
             result.extend((group[0],pair) for pair in pairs.values())
         else:
             result.extend((group[0],names[start:start+2]) for start in range(0,len(names),2))
+    if pipewire_available:
+        result.append(('PipeWire',list(PIPEWIRE_OUTPUTS)))
     return result
 
 
@@ -103,8 +127,12 @@ def configured_outputs(ports,config=None):
     if 'direct_output' in prefs:
         saved=prefs['direct_output']
         if not isinstance(saved,list) or not saved:return []
-        if all(isinstance(port,str) for port in saved):return [saved]
-        return [group for group in saved if isinstance(group,list) and group and all(isinstance(port,str) for port in group)]
+        groups=[saved] if all(isinstance(port,str) for port in saved) else [
+            group for group in saved if isinstance(group,list) and group and all(isinstance(port,str) for port in group)]
+        if pipewire_pair_available(ports,PIPEWIRE_OUTPUTS,False):
+            return [list(PIPEWIRE_OUTPUTS) if all(port.startswith(PC_PLAYBACK_CLIENT+':') for port in group)
+                    else group for group in groups]
+        return groups
     track=(config or {}).get('ardour_track',ARDOUR_TRACK)
     daw=[names for _,names in available_outputs(ports,config) if names[0].endswith(':'+track+'/audio_in 1')]
     default=daw[0] if daw else default_outputs(ports)
@@ -145,11 +173,12 @@ def set_input_pair(ports,pair,joined):
 
 
 def routing_endpoints(ports,config=None):
-    selected_input=selected_direct_input()
+    selected_input=selected_direct_input(ports)
     available=available_inputs(ports,selected_input)
     mono={names[0] for _,names in available if len(names)==1}
     inputs=[dict(role='input',ports=names,label=label,selected=names==selected_input,
-                 input_pair=tuple(names) if len(names)==2 else input_pair_candidate(names[0],mono))
+                 input_pair=() if tuple(names)==PIPEWIRE_INPUTS else
+                 tuple(names) if len(names)==2 else input_pair_candidate(names[0],mono))
             for label,names in available]
     outputs=selected_outputs(ports,config)
     return inputs+[dict(role='output',ports=names,label=label,selected=names in outputs)

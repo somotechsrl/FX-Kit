@@ -15,7 +15,7 @@ class RoutingSelection:
 
     def input_action(self,action,ports):
         if not self.context_active:return
-        selected=selected_direct_input();keys=[tuple(names) for _,names in available_inputs(ports,selected)]
+        selected=selected_direct_input(ports);keys=[tuple(names) for _,names in available_inputs(ports,selected)]
         if not keys:return
         current=self.candidate or tuple(selected);index=keys.index(current) if current in keys else None
         if action in ('input-next','input-previous'):
