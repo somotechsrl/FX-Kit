@@ -123,11 +123,7 @@ class LooperPanel(Gtk.Box):
             self.wait_loop.get_accessible().set_name('Attendi inizio loop per REC Sync')
             self.wait_loop.set_tooltip_text('REC Sync: attendi il prossimo inizio del loop in riproduzione senza ripetere l’intro. A batteria ferma usa l’intro normale.')
             self.wait_loop.connect('toggled',lambda button:command(json.dumps(dict(action='loop-record-mode',enabled=button.get_active()))) if not self.updating else None)
-            row.set_homogeneous(False)
-            row.pack_start(self.wait_loop,False,False,0)
-            actions_row=Gtk.Box(spacing=3)
-            row.pack_start(actions_row,True,True,0)
-        else:actions_row=row
+        actions_row=row
         actions=(('A · PLAY','record_play'),('B · Pause','overdub'),('C · Stop','pause'),('D · Switch','next')) if self.is_master else (('A · REC/PLAY','record_play'),('B · DUB/↶','overdub'),('C · STOP/↻','pause'),('D · Switch','next'))
         for label,action in actions:
             button=ContextToggleButton(label=label) if action=='overdub' and not self.is_master else Gtk.Button(label=label) if action=='next' else ContextButton(label=label)
@@ -153,10 +149,15 @@ class LooperPanel(Gtk.Box):
             clear.get_accessible().set_name('Cancella loop · C lungo')
             clear.connect('clicked',lambda _:command('clear'))
             self.buttons['clear']=clear
-            mouse_actions=Gtk.Box(spacing=4)
+            mouse_actions=Gtk.Box(spacing=3)
             mouse_actions.pack_start(self.undo,False,False,0)
             mouse_actions.pack_start(clear,False,False,0)
-            header.add(mouse_actions)
+            mouse_actions.pack_start(self.wait_loop,False,False,0)
+            mouse_actions.set_valign(Gtk.Align.CENTER)
+            from compact_fields import PanelAside
+            self.header_section.remove(header)
+            self.header=PanelAside(header,mouse_actions,aside_width=0,min_main_width=0,spacing=4)
+            self.header_section.pack_start(self.header,False,False,0)
             self.mouse_actions=mouse_actions
         from compact_fields import dock_controls
         if self.is_master:

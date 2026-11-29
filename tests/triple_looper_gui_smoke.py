@@ -25,7 +25,7 @@ with tempfile.TemporaryDirectory() as directory:
         pump();time.sleep(.5);pump()
         for panel in window.compact_panels:
             assert panel.wait_loop.get_active()
-            assert panel.control_row.get_children()[0] is panel.wait_loop
+            assert panel.mouse_actions.get_children()[-1] is panel.wait_loop
 
         for width in (1600,1100,390):
             window.window.resize(width,850);pump()
