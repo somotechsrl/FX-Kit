@@ -1,5 +1,26 @@
 """Shared JACK graph access; never starts a JACK server."""
 import ctypes as C
+import os
+
+
+def default_driver_is_dummy():
+    if os.environ.get('JACK_DEFAULT_SERVER', 'default') != 'default':
+        return False
+    try:
+        import dbus
+    except ImportError:
+        return False
+    try:
+        bus = dbus.SessionBus()
+        owner = bus.get_name_owner('org.jackaudio.service')
+        controller = bus.get_object(owner, '/org/jackaudio/Controller', introspect=False)
+        if not controller.IsStarted(dbus_interface='org.jackaudio.JackControl', timeout=1):
+            return False
+        _, _, driver = controller.GetParameterValue(
+            ['engine', 'driver'], dbus_interface='org.jackaudio.Configure', timeout=1)
+        return driver == 'dummy'
+    except dbus.DBusException:
+        return False
 
 class JackGraph:
     def __init__(self, name="SonicMaster_Routing"):
@@ -24,6 +45,7 @@ class JackGraph:
         if not self.client:
             raise OSError('JACK non disponibile')
         self.alive = True
+        self.dummy = default_driver_is_dummy()
         callback_type = C.CFUNCTYPE(None, ptr)
         self.shutdown = callback_type(lambda _: setattr(self, 'alive', False))
         lib.jack_on_shutdown.argtypes = [ptr, callback_type, ptr]
@@ -47,6 +69,8 @@ class JackGraph:
             if port:
                 flags=self.lib.jack_port_flags(port)
                 result[name] = {'audio':self.lib.jack_port_type(port)==b'32 bit float mono audio','output':bool(flags&2),'physical':bool(flags&4), 'connections':self.strings(self.lib.jack_port_get_all_connections(self.client, port))}
+                if self.dummy and name.startswith('system:'):
+                    result[name]['dummy'] = True
         return result
 
     def close(self):

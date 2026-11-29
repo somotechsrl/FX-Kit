@@ -31,6 +31,8 @@ script='import time\nfor _ in range(100):\n print('+repr(json.dumps(dict(ports=p
 original=subprocess.Popen
 errors=[]
 button=RoutingsButton(SimpleNamespace(notify=errors.append))
+contexts=[]
+button.bind_context('routing',contexts.append)
 button.map.internal={'FX':'Effetti','Drums':'Batteria',**{f'Loop {n}':f'Loop {n}' for n in range(1,5)}}
 button.map.modules={name:dict(label=label,column=1 if name=='FX' else 2,order=99 if name=='Drums' else index,
                             heading='EFFETTI' if name=='FX' else 'LOOP / BATTERIA')
@@ -56,7 +58,8 @@ try:
             monitor=window.get_display().get_monitor_at_window(window.get_window()).get_workarea()
             popup_width,popup_height=button.popup.get_size()
             assert popup_width==min(button.map.layout['width']+22,monitor.width-24)
-            assert popup_height==min(max(220,button.map.layout['height']+22),monitor.height-48)
+            controls_height=button.chocolate_button.get_preferred_height()[1]+8
+            assert popup_height==min(max(220,button.map.layout['height']+22+controls_height),monitor.height-48)
             nodes={node['label']:node for node in button.map.layout['nodes']}
             assert nodes['Batteria']['column']==nodes['Loop 4']['column']
             assert nodes['Batteria']['y']>nodes['Loop 4']['y']
@@ -96,6 +99,7 @@ try:
             channel_2=('input','USB:capture_2')
             stereo=('input','USB:capture_1\nUSB:capture_2')
             button.map.buttons[channel_2].clicked()
+            assert not contexts
             button.map.pair_buttons[channel_2].clicked()
             assert stereo in button.map.buttons and channel_1 not in button.map.buttons
             assert button.map.buttons[stereo].get_active()
@@ -105,6 +109,7 @@ try:
             assert button.map.buttons[channel_1].get_active()
             assert ['USB:capture_1','USB:capture_2'] not in device_settings.load()['input_groups']
             button.map.buttons[('input','Guitar:out1\nGuitar:out2')].clicked()
+            assert not contexts
             # Grouping replaces endpoint widgets, so compare geometry from here.
             pump()
             original_geometry=geometry()
@@ -160,6 +165,8 @@ try:
             button.close();pump()
             assert button.process is None and not button.get_active()
             device_settings.save(direct_input=['Guitar:out1','Guitar:out2'],direct_output=['Speakers:in1','Speakers:in2'])
+        button.chocolate_button.clicked()
+        assert contexts==['routing']
         # A disappearing selected endpoint is removed without silently choosing another.
         device_settings.save(direct_output=['USB:playback_1','USB:playback_2'])
         button.map.update({name:data for name,data in ports.items() if name!='USB:playback_2'})

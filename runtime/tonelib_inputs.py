@@ -31,6 +31,7 @@ def capture_sources(ports):
     result=[]
     for name,data in sorted(ports.items()):
         client,_,label=name.partition(':')
+        if data.get('dummy'):continue
         if not data.get('output') or not data.get('audio',True) or client in excluded or re.fullmatch(ARDOUR_NAME,client,re.I):continue
         if name in PIPEWIRE_INPUTS:
             result.append(name)
@@ -87,8 +88,9 @@ def tonelib_inputs(ports):
 
 def default_outputs(ports):
     outputs=sorted(name for name,data in ports.items() if name.startswith(PC_PLAYBACK_CLIENT+':') and not data.get('output') and data.get('audio',True))
-    if len(outputs)>=2 and pipewire_pair_available(ports,PIPEWIRE_OUTPUTS,False):return list(PIPEWIRE_OUTPUTS)
-    return outputs[:2] if len(outputs)>=2 else [name for name in ('system:playback_1','system:playback_2') if name in ports]
+    system=[name for name in ('system:playback_1','system:playback_2') if name in ports and not ports[name].get('dummy')]
+    if (len(outputs)>=2 or not system) and pipewire_pair_available(ports,PIPEWIRE_OUTPUTS,False):return list(PIPEWIRE_OUTPUTS)
+    return outputs[:2] if len(outputs)>=2 else system
 
 
 def available_outputs(ports,config=None):
@@ -99,7 +101,7 @@ def available_outputs(ports,config=None):
     for name,data in ports.items():
         client,_,label=name.partition(':')
         daw=bool(re.fullmatch(ARDOUR_NAME,client,re.I) and re.fullmatch(re.escape(track)+r'/audio_in [1-9][0-9]*',label))
-        if data.get('output') or not data.get('audio',True):continue
+        if data.get('output') or not data.get('audio',True) or data.get('dummy'):continue
         if name in PIPEWIRE_OUTPUTS:continue
         if pipewire_available and client==PC_PLAYBACK_CLIENT:continue
         if not (data.get('physical') or client==PC_PLAYBACK_CLIENT or daw):continue

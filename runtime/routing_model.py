@@ -59,6 +59,7 @@ def boundary_ports(ports,internal):
 
 def routing_layout(ports,internal=None,sources=(),inputs=(),endpoints=(),modules=None,node_heights=None):
     from output_level import is_destination_client
+    ports={name:data for name,data in ports.items() if not data.get('dummy')}
     modules=dict(modules or {})
     modules.update({client:dict(label='Volume uscite',transparent=True)
                     for client in {name.partition(':')[0] for name in ports} if is_destination_client(client)})

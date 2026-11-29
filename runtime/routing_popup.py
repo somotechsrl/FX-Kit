@@ -412,6 +412,11 @@ class RoutingsButton(Gtk.ToggleButton):
         from drums_config import AUDIO_CLIENT
         self.map.sources=(AUDIO_CLIENT,)
         self.scroll.add(self.map);box.pack_start(self.scroll,True,True,0)
+        self.chocolate_button=Gtk.Button(label='Controlla Routings con Chocolate')
+        self.chocolate_button.set_halign(Gtk.Align.END)
+        self.chocolate_button.set_no_show_all(True)
+        self.chocolate_button.connect('clicked',lambda *_:self.select_context())
+        box.pack_start(self.chocolate_button,False,False,0)
         self.connect('toggled',self.toggle);self.connect('destroy',lambda *_:self.shutdown());self.popup.connect('hide',lambda *_:self.close())
     def configure(self,config,runtime):
         from routing_selection import RoutingSelection
@@ -419,12 +424,13 @@ class RoutingsButton(Gtk.ToggleButton):
         self.selection_timer=GLib.timeout_add(150,self.poll_selection)
     def bind_context(self,context,select):
         self.select_context=lambda:select(context)
+        self.chocolate_button.show()
     def endpoint_selected(self,node):
         if node['role']=='input' and self.selection:
             self.selection.candidate=tuple(node['ports']);self.map.candidate=self.selection.candidate
-        self.select_context()
     def set_context_active(self,active):
         if self.selection:self.selection.context_active=bool(active)
+        self.chocolate_button.set_sensitive(not active)
     def poll_selection(self):
         try:
             if self.selection.poll():
@@ -439,7 +445,6 @@ class RoutingsButton(Gtk.ToggleButton):
     def toggle(self,*_):
         if self.closing:return
         if not self.get_active():self.close();return
-        self.select_context()
         self.scroll.set_min_content_width(240);self.scroll.set_min_content_height(140)
         self.map.update(self.ports);self.fit_popup();self.fit_on_snapshot=True
         self.buffer=b''
@@ -456,7 +461,8 @@ class RoutingsButton(Gtk.ToggleButton):
         if monitor is None:monitor=display.get_monitor(0)
         area=monitor.get_workarea()
         layout=self.map.layout
-        desired=content_geometry(max(320,layout['width']+22),max(220,layout['height']+22),
+        controls_height=self.chocolate_button.get_preferred_height()[1]+8 if self.chocolate_button.get_visible() else 0
+        desired=content_geometry(max(320,layout['width']+22),max(220,layout['height']+22+controls_height),
                                  (area.x,area.y,area.width,area.height))
         size=desired['width'],desired['height']
         self.popup.set_default_size(*size)

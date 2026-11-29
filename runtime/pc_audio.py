@@ -35,7 +35,8 @@ def main():
             try:ports=graph.read()
             finally:graph.close()
             # Native JACK already owns the sound card. Reuse its hardware ports.
-            if all(f'system:playback_{i}' in ports for i in (1,2)):return
+            hardware=[ports.get(f'system:playback_{i}') for i in (1,2)]
+            if all(port is not None and not port.get('dummy') for port in hardware):return
         except OSError:pass
     try:
         while running[0]:

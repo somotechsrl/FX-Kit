@@ -3,10 +3,21 @@ import json,sys,unittest
 from pathlib import Path
 from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT/'runtime'))
-from tonelib_inputs import capture_sources,exclusive_ardour_inputs,routing_endpoints,select_endpoint,selected_outputs,tonelib_inputs
+from tonelib_inputs import capture_sources,default_outputs,exclusive_ardour_inputs,routing_endpoints,select_endpoint,selected_outputs,tonelib_inputs
 from multi_loop import instance
 
 class AudioPolicy(unittest.TestCase):
+    def test_system_ports_are_selectable_only_when_they_are_not_dummy(self):
+        capture='system:capture_1'
+        playback='system:playback_1'
+        ports={capture:dict(output=True,physical=True),playback:dict(output=False,physical=True)}
+        with patch('device_settings.load',return_value={}):
+            self.assertEqual([item['ports'] for item in routing_endpoints(ports)],[[capture],[playback]])
+            self.assertEqual(default_outputs(ports),[playback])
+            for data in ports.values():data['dummy']=True
+            self.assertEqual(routing_endpoints(ports),[])
+            self.assertEqual(default_outputs(ports),[])
+
     def test_only_capture_sources_are_selectable(self):
         ports={name:dict(output=out,physical=physical,audio=audio,connections=[]) for name,out,physical,audio in (
             ('USB:capture_1',True,True,True),('USB:capture_2',True,True,True),
