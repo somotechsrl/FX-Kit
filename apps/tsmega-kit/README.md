@@ -172,3 +172,7 @@ These checks run without audio hardware. The nested editor GUI is managed by `bi
 ## Cambio dispositivo durante la riproduzione
 
 Il cambio di Dispositivo modifica i collegamenti audio mantenendo aperti i motori già avviati. Loop e batteria continuano a girare; JACK e i bridge zita non vengono riavviati. Tornando a un dispositivo già usato viene riutilizzato il suo motore, con le impostazioni correnti. Solo il dispositivo selezionato riceve l’ingresso e raggiunge il mix: quelli inattivi restano scollegati. I motori vengono liberati alla chiusura di FX-Kit; mantenerli pronti richiede memoria e risorse audio per i dispositivi usati nella sessione.
+
+## Continuità degli indicatori grafici
+
+Circoli, VU meter e tempi continuano ad aggiornarsi anche se il gestore grafico X11 perde una conferma di visualizzazione. Il disegno usa il clock locale di GTK senza attendere quella conferma. Questa impostazione riguarda soltanto le finestre dell’app: audio, JACK, bridge e registrazioni restano indipendenti.

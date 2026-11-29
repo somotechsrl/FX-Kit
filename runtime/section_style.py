@@ -165,6 +165,8 @@ CSS = b"""
 
 
 def apply_section_style():
+    from window_paint import install
+    install()
     global _PROVIDER
     if _PROVIDER is None:
         _PROVIDER = Gtk.CssProvider()
