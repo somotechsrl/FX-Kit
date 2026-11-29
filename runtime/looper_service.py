@@ -14,6 +14,7 @@ ROOT=application_root()
 CONFIG=json.loads((ROOT/'config/kit.json').read_text())
 SESSION=ROOT/'state/looper.slsess'
 RECORD_LATE_WINDOW_MS=500.
+OPTIONS=ROOT/f'state/looper-options-{os.environ.get("FX_KIT_LOOPER_INSTANCE","0")}.json'
 SOCKET=LOOPER_SOCKET
 FLAG=RUNTIME/('kit.active' if APP=='sonicmaster-kit' else APP+'.active')
 INSTANCE=int(os.environ.get('FX_KIT_LOOPER_INSTANCE','0'))
@@ -29,6 +30,8 @@ class Kit:
  def __init__(self):
   self.running=True;self.engine=None;self.ready=False;self.state=-1;self.length=0.;self.next_start=0;self.save_at=None
   self.telemetry={};self.scene_pending=None
+  try:self.wait_loop=json.loads(OPTIONS.read_text()).get('wait_loop',True) is True
+  except (OSError,ValueError,AttributeError):self.wait_loop=True
   self.dub_active=False;self.dub_undo=False;self.undo_pending=False;self.undo_pause=None;self.after_undo_action=None
   self.stop_fade=None;self.output_wet=1.;self.restoring_wet=False
   self.fade_completion=None;self.after_fade_action=None
@@ -268,11 +271,11 @@ class Kit:
   self.control.sendto(json.dumps(dict(action=action,token=token)).encode(),str(DRUMS))
  def request_intro(self,armed=False):
   token=secrets.token_hex(12)
-  try:self.notify_drums('record-intro',token)
+  try:self.notify_drums('record-loop' if getattr(self,'wait_loop',True) else 'record-intro',token)
   except OSError as exc:print('Intro REC non disponibile:',exc,flush=True);return
   if armed:self.hit('undo')
   self.canceling_intro=False
-  self.pending_intro=token;self.intro_armed=False;self.intro_deadline=time.monotonic()+60
+  self.pending_intro=token;self.intro_armed=False;self.intro_deadline=time.monotonic()+600
   self.send('/set','sync_source',-2.)
   print('REC: preparazione e conteggio iniziale',flush=True)
  def cancel_intro(self):
@@ -296,6 +299,11 @@ class Kit:
   try:data=json.loads(text)
   except ValueError:return
   if not isinstance(data,dict):return
+  if data.get('action')=='loop-record-mode':
+   if type(data.get('enabled')) is not bool or self.pending_intro or self.direct_record_pending:return
+   self.wait_loop=data['enabled']
+   tmp=OPTIONS.with_suffix('.tmp');tmp.write_text(json.dumps(dict(wait_loop=self.wait_loop)));tmp.replace(OPTIONS)
+   return
   if data.get('action') in ('scene-save','scene-load'):
    self.scene_command(data);return
   if data.get('action')=='master-stop':
@@ -421,7 +429,7 @@ class Kit:
     if self.pending_restart and now>=self.restart_deadline:self.pending_restart=None
     if self.pending_intro and now>=self.intro_deadline:self.cancel_intro()
     if now-last_status>=.1:
-     tmp=STATUS.with_suffix('.tmp');tmp.write_text(json.dumps({**self.telemetry,'ready':self.ready,'state':self.state,'can_undo_dub':bool((self.dub_undo or self.state==5) and not self.pending_intro and self.stop_fade is None and self.fade_completion is None and self.undo_pause is None),'intro_pending':bool(self.pending_intro),'transport_busy':self.direct_record_pending or self.scene_pending is not None or self.undo_pause is not None or self.stop_fade is not None or self.fade_completion is not None or self.pending_intro is not None,'loop_seconds':self.length,'engine_pid':self.engine.pid if self.engine else None,'kit':str(ROOT),'updated':time.time()}));tmp.replace(STATUS);last_status=now
+     tmp=STATUS.with_suffix('.tmp');tmp.write_text(json.dumps({**self.telemetry,'ready':self.ready,'state':self.state,'can_undo_dub':bool((self.dub_undo or self.state==5) and not self.pending_intro and self.stop_fade is None and self.fade_completion is None and self.undo_pause is None),'wait_loop':self.wait_loop,'intro_pending':bool(self.pending_intro),'transport_busy':self.direct_record_pending or self.scene_pending is not None or self.undo_pause is not None or self.stop_fade is not None or self.fade_completion is not None or self.pending_intro is not None,'loop_seconds':self.length,'engine_pid':self.engine.pid if self.engine else None,'kit':str(ROOT),'updated':time.time()}));tmp.replace(STATUS);last_status=now
   finally:
    self.finish_stop_fade()
    deadline=time.monotonic()+.5

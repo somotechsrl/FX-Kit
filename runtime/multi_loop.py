@@ -87,7 +87,7 @@ class Selection:
             data=json.loads(text)
             if data.get('action')=='editor-control':return [('editor',text)] if self.selected=='editor' else []
             if data.get('action')=='master-stop':return [(i,text) for i in range(1,self.count+1)]
-            if data.get('action')=='loop-volume':return [(self.selected,text)] if isinstance(self.selected,int) and self.selected>0 else []
+            if data.get('action') in ('loop-volume','loop-record-mode'):return [(self.selected,text)] if isinstance(self.selected,int) and self.selected>0 else []
             if data.get('token'):
                 # Tokens are unique to the requesting Kit; others ignore them.
                 return [(i,text) for i in range(1,self.count+1)]

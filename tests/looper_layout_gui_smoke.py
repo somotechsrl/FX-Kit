@@ -13,6 +13,9 @@ window=Gtk.Window()
 bank=LooperBank(4,lambda *args:None,columns=4,include_master=False)
 window.add(bank);window.show_all()
 try:
+    for panel in bank.widgets:
+        assert panel.wait_loop.get_active()
+        assert panel.control_row.get_children()[0] is panel.wait_loop
     cards=[frame for frame,_,_ in bank.panels]
     natural=max(card.get_preferred_width()[1] for card in cards)
     chrome=bank.get_preferred_width()[1]-bank.flow.get_preferred_width()[1]
@@ -29,5 +32,9 @@ try:
         assert len({card.get_allocated_height() for card in cards})==1
         for card,(x,y) in zip(cards,positions):
             assert x+card.get_allocated_width()<=width
+        for panel in bank.widgets:
+            controls=[panel.wait_loop,*[panel.buttons[key] for key in ('record_play','overdub','pause','next')]]
+            assert len({button.get_allocated_height() for button in controls})==1
+            assert len({button.translate_coordinates(panel,0,0)[1] for button in controls})==1
         print('Looper layout:',width,'px,',expected,'rows OK',flush=True)
 finally:window.destroy()

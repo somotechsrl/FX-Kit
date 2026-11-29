@@ -6,6 +6,19 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'runtime'))
 import looper_sync as sync
 
 class ClockTimeline(unittest.TestCase):
+ def test_record_waits_for_full_cycle_instead_of_the_next_bar(self):
+  from gi.repository import Gst
+  worker=sync.DrumClock.__new__(sync.DrumClock)
+  worker.grid=sync.TickGrid(types.SimpleNamespace(playing_selection=dict(bars=4,intro=0),pcm=range(264600),_intro_frames=0,_start_offset=0),4)
+  worker.pipeline=types.SimpleNamespace(query_position=lambda _: (True,2*Gst.SECOND))
+  worker.lead_ns=0;worker.lock=threading.Lock();worker.loop_actions=[]
+  callback=lambda:None
+  self.assertTrue(worker.at_next_loop(callback))
+  self.assertEqual(worker.loop_actions,[(372,callback)])
+  worker.loop_actions=[]
+  self.assertTrue(worker.at_next_loop(callback,3.))
+  self.assertEqual(worker.loop_actions,[(180,callback)])
+
  def test_audio_clock_correction_does_not_accumulate_midi_phase_error(self):
   second=1_000_000_000
   class Clock:
@@ -24,7 +37,7 @@ class ClockTimeline(unittest.TestCase):
   worker.player=types.SimpleNamespace(record_intro=False,clock_resuming=False)
   worker.pipeline=pipeline;worker.realign=None;worker.lead_ns=0
   worker.grid=sync.TickGrid(types.SimpleNamespace(playing_selection=dict(bars=4,intro=0),pcm=range(264600),_intro_frames=0,_start_offset=0),4)
-  worker.cancel=threading.Event();worker.lock=threading.Lock();worker.wait_id=None;worker.bar_actions=[];worker.targets=[{}];worker.error=''
+  worker.cancel=threading.Event();worker.lock=threading.Lock();worker.wait_id=None;worker.bar_actions=[];worker.loop_actions=[];worker.targets=[{}];worker.error=''
   def emit(target,message):
    tick=len(errors);position=pipeline.query_position(1)[1]
    errors.append((position-tick*second/64)/second)

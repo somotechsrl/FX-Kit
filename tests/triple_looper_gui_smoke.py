@@ -23,6 +23,10 @@ with tempfile.TemporaryDirectory() as directory:
             time.sleep(.01)
     try:
         pump();time.sleep(.5);pump()
+        for panel in window.compact_panels:
+            assert panel.wait_loop.get_active()
+            assert panel.control_row.get_children()[0] is panel.wait_loop
+
         for width in (1600,1100,390):
             window.window.resize(width,850);pump()
             window.window.resize(width,600);pump();pump()
@@ -146,7 +150,7 @@ with tempfile.TemporaryDirectory() as directory:
             assert a.to_string()==b.to_string(),(drum_action,a.to_string(),b.to_string())
         assert window.drums.player.quantized
         assert json.loads(window.drums.player.settings.read_text())['quantized']
-        # Every REC request, including while drums play, restarts the full count-in.
+        # Explicit record-intro requests preserve the full count-in (Loop Off).
         from types import SimpleNamespace
         from unittest.mock import patch
         drums=window.drums

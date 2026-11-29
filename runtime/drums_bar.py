@@ -24,6 +24,7 @@ class DrumsBar(Gtk.Box):
         self.sync = LooperSync()
         self.runtime=Path(runtime) if runtime is not None else RUNTIME
         self.runtime.mkdir(parents=True,exist_ok=True)
+        self.loop_record_tokens=set()
         self.record_token=None;self.closed=False;self.start_generation=0;self.on_settings_changed=None
         self.drums_paused=False;self.master_active=False;self.master_paused=False;self.master_commanded=False
         self.command_path=self.runtime/DRUMS_SOCKET.name
@@ -221,8 +222,10 @@ class DrumsBar(Gtk.Box):
     def refresh_sync(self):
         if self.drums_paused:return
         selection=self.player.current_selection()
+        clock=self.sync.clock
         self.sync.update(self.player.quantized or self.master_active,selection['tempo'],
                          self.player.patterns[selection['pattern']]['meter'],self.player)
+        if self.sync.clock is not clock:self.cancel_loop_records()
 
     def toggle_quantize(self, button):
         if self.restoring:return
@@ -231,7 +234,12 @@ class DrumsBar(Gtk.Box):
         self.player.save();self.settings_changed()
         self.refresh_sync()
 
+    def cancel_loop_records(self):
+        tokens,self.loop_record_tokens=self.loop_record_tokens,set()
+        for token in tokens:self.send_engine('intro-failed',token)
+
     def close(self):
+        self.cancel_loop_records()
         self.closed=True;self.start_generation+=1
         GLib.source_remove(self.command_watch)
         self.commands.close();self.command_path.unlink(missing_ok=True)
@@ -262,12 +270,29 @@ class DrumsBar(Gtk.Box):
             self.refresh_sync()
             def ready():self.send_engine('restart-ready',token)
             if not self.sync.at_next_bar(ready):ready()
-        elif action=='record-intro' and self.player.quantized:
+        elif action=='record-loop' and self.player.quantized:
+            if self.record_token:
+                self.send_engine('intro-failed',token);return True
+            pipeline=self.player.player
+            if pipeline is not None and not self.drums_paused and not self.master_paused and not self.player.loading:
+                self.loop_record_tokens.add(token)
+                def arm():
+                    if token in self.loop_record_tokens and self.player.player is pipeline:
+                        self.send_engine('intro-ready',token)
+                if not self.sync.record_at_next_loop(arm):
+                    self.loop_record_tokens.discard(token)
+                    self.send_engine('intro-failed',token)
+                    self.status.notify('REC annullato: clock Sync non disponibile.')
+                return True
+            action='record-intro'
+        if action=='record-intro' and self.player.quantized:
             if len(self.sync.ports)>1 and self.record_token and self.record_token!=token:
                 self.send_engine('intro-failed',token);return True
             self.record_token=token
             self.quantize.set_sensitive(False)
             self.play(record=True)
+        elif token in self.loop_record_tokens and action in ('cancel-intro','record-started'):
+            self.loop_record_tokens.discard(token)
         elif token==self.record_token and action in ('cancel-intro','record-started'):
             self.record_token=None
             self.quantize.set_sensitive(True);self.play_button.set_sensitive(True)
@@ -289,6 +314,7 @@ class DrumsBar(Gtk.Box):
         else:self.play(local=True)
 
     def drums_transport(self,action):
+        if action in ('pause','stop'):self.cancel_loop_records()
         from gi.repository import Gst
         self.send_engine('select:drums')
         if action=='stop':self.stop();return
@@ -310,6 +336,7 @@ class DrumsBar(Gtk.Box):
         self.status.set_text('')
 
     def master_transport(self,action,fade=None):
+        self.cancel_loop_records()
         from gi.repository import Gst
         if action=='start' and self.master_paused:
             self.master_transport('pause');return
@@ -387,6 +414,7 @@ class DrumsBar(Gtk.Box):
         self.status.notify('Impostazioni batteria salvate · premi A Start')
 
     def play(self, *_, record=False, restart_token=None, master=False, local=False):
+        self.cancel_loop_records()
         self.drums_paused=False
         self.start_generation+=1;generation=self.start_generation
         realign=not local and (master or len(self.sync.ports)>1 and self.player.quantized)
@@ -425,6 +453,7 @@ class DrumsBar(Gtk.Box):
         if start():GLib.timeout_add(10,start)
 
     def stop(self, *_):
+        self.cancel_loop_records()
         if self.record_token:
             self.send_engine('intro-failed',self.record_token);return
         self.start_generation+=1;self.sync.cancel_hold()

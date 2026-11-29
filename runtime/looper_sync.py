@@ -109,11 +109,25 @@ class DrumClock:
         self.lock=threading.Lock()
         self.wait_id=None
         self.bar_actions=[]
+        self.loop_actions=[]
         self.error=''
         self.thread=threading.Thread(target=self.run,daemon=True)
 
     def at_next_bar(self, action):
         with self.lock:self.bar_actions.append(action)
+
+    def at_next_loop(self, action, seconds=None):
+        """Arm REC shortly before the next full musical cycle, on the audio clock."""
+        from gi.repository import Gst
+        ok,position=self.pipeline.query_position(Gst.Format.TIME)
+        if not ok:return False
+        tick=self.grid.next_tick((position+self.lead_ns)*self.grid.rate/Gst.SECOND)
+        cycle=self.grid.ticks if seconds is None else max(self.grid.bar,round(seconds*self.grid.rate/self.grid.frames*self.grid.ticks/self.grid.bar)*self.grid.bar)
+        boundary=(tick//cycle+1)*cycle
+        # Leave enough time for IPC/OSC; the native engine quantizes to the downbeat.
+        if boundary-tick<4:boundary+=cycle
+        with self.lock:self.loop_actions.append((max(tick+1,boundary-12),action))
+        return True
 
     def start(self):self.thread.start()
 
@@ -161,6 +175,10 @@ class DrumClock:
                 if record_intro and tick==-24:
                     arm=getattr(self.player,'record_arm',None)
                     if arm:arm()
+                with self.lock:
+                    due=[action for when,action in self.loop_actions if when<=tick]
+                    self.loop_actions=[(when,action) for when,action in self.loop_actions if when>tick]
+                for action in due:action()
                 tick+=1
         except Exception as exc:self.error=str(exc)
         finally:
@@ -325,6 +343,14 @@ class LooperSync:
                 waiting=held and state.get('engine_pid')==held[1] and state.get('state')==14
                 playing=(state.get('state')==4 or waiting) and not state.get('transport_busy')
             self.socket.sendto(encode('/set','use_midi_start',float(bool(playing))),('127.0.0.1',port))
+
+    def record_at_next_loop(self, action):
+        if self.closed or self.preparing or self.clock is None or self.clock.error:return False
+        from multi_loop import master_state
+        loops=[self.read_loop(path) for path in self.status_paths]
+        live=[state for state in loops if state.get('state') in (4,5)]
+        reference=master_state(live)
+        return self.clock.at_next_loop(action,reference.get('loop_seconds'))
 
     def at_next_bar(self, action):
         if self.closed or self.clock is None or self.clock.error:return False

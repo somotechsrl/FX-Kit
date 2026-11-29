@@ -36,7 +36,7 @@ User data lives in **`~/.local/share/tonelib-kit/kit`** (or `$XDG_DATA_HOME/tone
 
 The Drums section uses the native Pocket Master kit drum player: **510 grooves, 15 genres and 8 kits**. Select genre, groove, kit, BPM (30–240), phrase length (1–32 bars), fill and intro. Play/Stop, volume and the seekable timeline are available in two compact rows.
 
-Drums enter the final stereo mix **after SooperLooper**, so they are not recorded into loops. Quantization On synchronizes Record to the private drum MIDI clock, including odd meters; REC starts the intro and records on the first beat. Off retains free recording. The clock accounts for the actual JACK processing period so the first recorded attack is retained. Playback sync keeps subsequent loop wraps on the drum grid. JACK/Ardour transport is unchanged. Settings are saved under `~/.config/tonelib-kit/drums.json`; reopening the app never starts playback or recording automatically.
+Drums enter the final stereo mix **after SooperLooper**, so they are not recorded into loops. Quantization On synchronizes Record to the private drum MIDI clock, including odd meters; With Loop Off, REC starts the intro and records on the first beat. Off retains free recording. The clock accounts for the actual JACK processing period so the first recorded attack is retained. Playback sync keeps subsequent loop wraps on the drum grid. JACK/Ardour transport is unchanged. Settings are saved under `~/.config/tonelib-kit/drums.json`; reopening the app never starts playback or recording automatically.
 
 Patterns and sound banks are packaged locally, with provenance and attribution in `data/drums/README.md` and `LICENSES/`. Previously imported backing-track files remain in the user's library and can still be loaded using ToneLib's native player.
 
@@ -158,3 +158,7 @@ cc -Wall -Wextra -Werror -O2 config/Jack/Drivers.d/tsmega-midi.c \
 ```
 
 These checks run without audio hardware. The nested editor GUI is managed by `bin/gui.py` using GTK3, Xephyr and Openbox.
+
+## Registrazione multitraccia sincronizzata
+
+**Loop** è il primo pulsante nella riga dei comandi di ogni SooperLooper ed è **On per impostazione predefinita**. Con Sync attivo e batteria già in riproduzione, premi REC: la registrazione attende il prossimo inizio del giro sincronizzato senza ripetere l’intro né fermare o riavviare le altre tracce. Il riferimento è il loop più lungo in Play (altrimenti la frase della batteria). Una seconda pressione di REC o Stop annulla l’attesa senza interrompere la base. A batteria ferma viene eseguita l’intro normale; con Loop Off ogni nuovo REC Sync ripete l’intro. Con Sync Off il REC rimane libero. La scelta Loop viene conservata separatamente per ogni traccia.

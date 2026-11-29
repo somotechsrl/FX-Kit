@@ -66,3 +66,7 @@ Il pacchetto `.deb` contiene il runtime Ubuntu 22.04, il binario ufficiale ToneL
 Gli indicatori Zoom e Chocolate diventano verdi quando il rispettivo collegamento MIDI è attivo. Il popup Zoom conferma che il suo audio USB è disattivato e mostra l’ingresso Ardour selezionato.
 
 Il pulsante Check è rimosso. L’intestazione mostra anche lo stato di Chocolate/SINCO, verificando il collegamento ALSA al controller del kit. Il comando `check-pedals` resta disponibile per manutenzione manuale. Le attribuzioni delle librerie, della batteria e del codice ereditato sono in `NOTICE`, `LICENSES/` e `data/drums/`.
+
+## Registrazione multitraccia sincronizzata
+
+**Loop** è il primo pulsante nella riga dei comandi di ogni SooperLooper ed è **On per impostazione predefinita**. Con Sync attivo e batteria già in riproduzione, premi REC: la registrazione attende il prossimo inizio del giro sincronizzato senza ripetere l’intro né fermare o riavviare le altre tracce. Il riferimento è il loop più lungo in Play (altrimenti la frase della batteria). Una seconda pressione di REC o Stop annulla l’attesa senza interrompere la base. A batteria ferma viene eseguita l’intro normale; con Loop Off ogni nuovo REC Sync ripete l’intro. Con Sync Off il REC rimane libero. La scelta Loop viene conservata separatamente per ogni traccia.

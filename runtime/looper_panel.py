@@ -84,7 +84,9 @@ class LooperPanel(Gtk.Box):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=3)
         self.get_style_context().add_class('compact-looper')
         self.updating=False;self.dragging=False;self.command=command;self.is_master=number==0
-        header=Gtk.Box(spacing=6);self.header=header
+        from compact_fields import CompactFields
+        header=Gtk.Box(spacing=6) if self.is_master else CompactFields(spacing=6,row_spacing=3)
+        header.set_halign(Gtk.Align.FILL);self.header=header
         self.title=context_title('Master Loop Control' if self.is_master else f'SooperLooper {number}')
         self.title.get_style_context().add_class('looper-select')
         self.title.set_tooltip_text('Chocolate D · seleziona questo contesto')
@@ -96,11 +98,13 @@ class LooperPanel(Gtk.Box):
         self.undo.set_tooltip_text('Annulla ultimo DUB · B lungo')
         self.undo.get_accessible().set_name('Annulla ultimo DUB')
         self.undo.connect('clicked',lambda _:command('undo'))
-        header.pack_start(self.title,False,False,0)
+        if self.is_master:header.pack_start(self.title,False,False,0)
+        else:header.add(self.title)
         self.position=Gtk.Label(label='0.00 / 0.00 s',xalign=.5)
         self.position.set_width_chars(14)
         self.position.get_accessible().set_name('Tempo del loop · posizione e durata')
-        header.pack_start(self.position,True,True,0)
+        if self.is_master:header.pack_start(self.position,True,True,0)
+        else:header.add(self.position)
         self.header_section=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8)
         self.header_section.pack_start(header,False,False,0)
         self.pack_start(self.header_section,False,False,0)
@@ -112,6 +116,18 @@ class LooperPanel(Gtk.Box):
         self.pack_start(timeline,self.is_master,self.is_master,0)
         row=Gtk.Box(spacing=3,homogeneous=True);self.control_row=row
         self.buttons={}
+        if not self.is_master:
+            from button_size import compact_button
+            self.wait_loop=compact_button(Gtk.ToggleButton(label='Loop'))
+            self.wait_loop.set_active(True)
+            self.wait_loop.get_accessible().set_name('Attendi inizio loop per REC Sync')
+            self.wait_loop.set_tooltip_text('REC Sync: attendi il prossimo inizio del loop in riproduzione senza ripetere l’intro. A batteria ferma usa l’intro normale.')
+            self.wait_loop.connect('toggled',lambda button:command(json.dumps(dict(action='loop-record-mode',enabled=button.get_active()))) if not self.updating else None)
+            row.set_homogeneous(False)
+            row.pack_start(self.wait_loop,False,False,0)
+            actions_row=Gtk.Box(spacing=3)
+            row.pack_start(actions_row,True,True,0)
+        else:actions_row=row
         actions=(('A · PLAY','record_play'),('B · Pause','overdub'),('C · Stop','pause'),('D · Switch','next')) if self.is_master else (('A · REC/PLAY','record_play'),('B · DUB/↶','overdub'),('C · STOP/↻','pause'),('D · Switch','next'))
         for label,action in actions:
             button=ContextToggleButton(label=label) if action=='overdub' and not self.is_master else Gtk.Button(label=label) if action=='next' else ContextButton(label=label)
@@ -129,7 +145,7 @@ class LooperPanel(Gtk.Box):
                                          'overdub':'Chocolate B · pausa / ripresa di batteria e tutti i loop',
                                          'pause':'Chocolate C · ferma batteria e tutti i loop',
                                          'next':'D breve · avanti; lungo (0,8 s) · indietro'}[action])
-            row.pack_start(button,True,True,0);self.buttons[action]=button
+            actions_row.pack_start(button,True,True,0);self.buttons[action]=button
         if not self.is_master:
             clear=ContextButton(label='C · ×')
             clear.get_style_context().add_class('looper-clear')
@@ -140,7 +156,7 @@ class LooperPanel(Gtk.Box):
             mouse_actions=Gtk.Box(spacing=4)
             mouse_actions.pack_start(self.undo,False,False,0)
             mouse_actions.pack_start(clear,False,False,0)
-            header.pack_end(mouse_actions,False,False,0)
+            header.add(mouse_actions)
             self.mouse_actions=mouse_actions
         from compact_fields import dock_controls
         if self.is_master:
@@ -204,6 +220,8 @@ class LooperPanel(Gtk.Box):
         style.add_class('recording') if ready and state.get('state') in (2,3) else style.remove_class('recording')
         self.updating=True
         try:
+            self.wait_loop.set_active(state.get('wait_loop',True))
+            self.wait_loop.set_sensitive(ready and not state.get('transport_busy',False))
             self.buttons['overdub'].set_active(ready and state.get('state')==5)
             self.volume.set_sensitive(ready and 'wet' in state)
             if not self.dragging:

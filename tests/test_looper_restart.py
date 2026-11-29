@@ -26,6 +26,26 @@ class RestartRequests(unittest.TestCase):
   self.hits=[];self.messages=[]
   self.kit.hit=self.hits.append
   self.kit.notify_drums=lambda action,token:self.messages.append((action,token))
+ def test_wait_loop_defaults_on_and_off_preserves_intro(self):
+  self.kit.send=lambda *args:None
+  self.kit.request_intro()
+  self.assertEqual(self.messages[-1][0],'record-loop')
+  self.kit.wait_loop=False
+  self.kit.request_intro()
+  self.assertEqual(self.messages[-1][0],'record-intro')
+
+ def test_loop_mode_is_persisted_per_engine_and_cannot_change_while_waiting(self):
+  root=Path(self.directory.name);(root/'state').mkdir()
+  self.kit.direct_record_pending=False
+  command=json.dumps(dict(action='loop-record-mode',enabled=False))
+  self.kit.command(command)
+  self.assertFalse(self.kit.wait_loop)
+  options=self.kit.command.__func__.__globals__['OPTIONS']
+  self.assertEqual(json.loads(options.read_text()),dict(wait_loop=False))
+  self.kit.pending_intro='waiting'
+  self.kit.command(json.dumps(dict(action='loop-record-mode',enabled=True)))
+  self.assertFalse(self.kit.wait_loop)
+
  def test_master_stop_is_idempotent_and_never_uses_restart(self):
   sent=[];self.kit.send=lambda *args:sent.append(args)
   self.kit.action('master-hold');self.kit.action('master-hold')

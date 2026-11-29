@@ -37,3 +37,7 @@ dbus-run-session -- xvfb-run -a -s '-screen 0 1920x1080x24' \
 La prova richiede accesso al sequencer ALSA per le porte MIDI virtuali di
 SooperLooper, ma esclude la scoperta e il collegamento dei controller fisici.
 Il collaudo fisico di ingresso, latenza e pedaliera resta distinto.
+
+## Registrazione multitraccia sincronizzata
+
+**Loop** è il primo pulsante nella riga dei comandi di ogni SooperLooper ed è **On per impostazione predefinita**. Con Sync attivo e batteria già in riproduzione, premi REC: la registrazione attende il prossimo inizio del giro sincronizzato senza ripetere l’intro né fermare o riavviare le altre tracce. Il riferimento è il loop più lungo in Play (altrimenti la frase della batteria). Una seconda pressione di REC o Stop annulla l’attesa senza interrompere la base. A batteria ferma viene eseguita l’intro normale; con Loop Off ogni nuovo REC Sync ripete l’intro. Con Sync Off il REC rimane libero. La scelta Loop viene conservata separatamente per ogni traccia.

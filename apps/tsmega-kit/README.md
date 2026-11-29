@@ -164,3 +164,7 @@ cc -Wall -Wextra -Werror -O2 config/Jack/Drivers.d/tsmega-midi.c \
 ```
 
 These checks run without audio hardware. The nested editor GUI is managed by `bin/gui.py` using GTK3, Xephyr and Openbox.
+
+## Registrazione multitraccia sincronizzata
+
+**Loop** è il primo pulsante nella riga dei comandi di ogni SooperLooper ed è **On per impostazione predefinita**. Con Sync attivo e batteria già in riproduzione, premi REC: la registrazione attende il prossimo inizio del giro sincronizzato senza ripetere l’intro né fermare o riavviare le altre tracce. Il riferimento è il loop più lungo in Play (altrimenti la frase della batteria). Una seconda pressione di REC o Stop annulla l’attesa senza interrompere la base. A batteria ferma viene eseguita l’intro normale; con Loop Off ogni nuovo REC Sync ripete l’intro. Con Sync Off il REC rimane libero. La scelta Loop viene conservata separatamente per ogni traccia.

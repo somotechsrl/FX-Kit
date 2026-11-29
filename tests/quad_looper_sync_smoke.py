@@ -129,7 +129,7 @@ with tempfile.TemporaryDirectory(prefix='quad-sync-') as directory:
         drums.controls['intro'].set_active_id('1')
         drums.fade_duration.set_value(0)
         for i,seconds in (((1,2),) if DUAL else ((1,2),(3,4)) if '--three' in sys.argv else ((1,2),(3,4),(4,3))):
-            if '--record-in-place' in sys.argv:seconds=seconds*3//2
+            if '--record-in-place' in sys.argv or '--wait-loop' in sys.argv:seconds=seconds*3//2
             audio=root/f'loop-{i}.wav'
             with wave.open(str(audio),'wb') as stream:
                 stream.setnchannels(2);stream.setsampwidth(2);stream.setframerate(48000);stream.writeframes(bytes(seconds*48000*4))
@@ -138,7 +138,7 @@ with tempfile.TemporaryDirectory(prefix='quad-sync-') as directory:
             send(i,'/sl/0/hit','trigger')
             wait(lambda i=i:value(i,'state')==4)
         if not DUAL and config['instances']>=4:send(4,'/sl/0/hit','pause_on');wait(lambda:value(4,'state')==14)
-        if '--record-in-place' in sys.argv:
+        if '--record-in-place' in sys.argv or '--wait-loop' in sys.argv:
             from output_engine import OutputEngine
             output_stage=OutputEngine('/opt/fx-kit/runtime/output_gain.so')
             output_stage.gain(1.)
@@ -153,7 +153,15 @@ with tempfile.TemporaryDirectory(prefix='quad-sync-') as directory:
             start=time.monotonic()
             position=value(1,'loop_pos')
             length=value(1,'loop_len')
-            window.command_for(2,'record_in_place')
+            wait_loop='--wait-loop' in sys.argv
+            if wait_loop:
+                # Default ON: normal REC queues, cancellation leaves audio untouched.
+                window.command_for(2,'record_play')
+                wait(lambda:bool(drums.loop_record_tokens))
+                window.command_for(2,'pause')
+                wait(lambda:not drums.loop_record_tokens)
+                assert drums.player.player is pipeline
+            window.command_for(2,'record_play' if wait_loop else 'record_in_place')
             def recording():
                 assert drums.player.player is pipeline and drums.record_token is None
                 assert value(1,'state')==4 and value(3,'state')==4 and value(4,'state')==14
@@ -161,8 +169,9 @@ with tempfile.TemporaryDirectory(prefix='quad-sync-') as directory:
             wait(recording)
             drift=(value(1,'loop_pos')-position-(time.monotonic()-start)+length/2)%length-length/2
             assert abs(drift)<.12,drift
-            phase=drums.player.progress()[0]%bar_seconds
-            assert min(phase,bar_seconds-phase)<.12,phase
+            phase=drums.player.progress()[0]%(6. if wait_loop else bar_seconds)
+            period=6. if wait_loop else bar_seconds
+            assert min(phase,period-phase)<.12,phase
             # Close four bars late enough to miss the old 100 ms window.
             pump(6.30)
             window.command_for(2,'record_play')
@@ -170,8 +179,10 @@ with tempfile.TemporaryDirectory(prefix='quad-sync-') as directory:
             recorded=value(2,'loop_len')
             assert abs(recorded-6.0)<.06,recorded
             assert drums.player.player is pipeline and value(4,'state')==14
-            print(f'record_in_place: chiusura tardiva a 160 BPM, durata {recorded:.3f} s, clock e peer invariati',flush=True)
+            print(f'{"wait_loop" if wait_loop else "record_in_place"}: chiusura tardiva a 160 BPM, durata {recorded:.3f} s, clock e peer invariati',flush=True)
             raise SystemExit(0)
+        for i in range(1,config['instances']+1):window.command_for(i,json.dumps(dict(action='loop-record-mode',enabled=False)))
+        pump(.2)
         if '--master' not in sys.argv and '--three' not in sys.argv:
             drums.quantize.set_active(True);pump(.2)
             drums.play();wait(lambda:drums.player.player is not None)
