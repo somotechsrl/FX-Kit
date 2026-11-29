@@ -132,6 +132,6 @@ accenti verde acqua, oro, corallo e grigio, onda luminosa a forma di infinito,
 incisione FX, sfondo trasparente. Il prompt completo è in
 `assets/icons/design.txt`.
 
-Routings mantiene fisse dimensioni, colonne e ordine dei nodi quando cambiano le connessioni: si aggiornano solo connettori e indicatori. Batteria è sotto Effetti nella stessa colonna. Le uscite mostrano il nome JACK, senza elenco dei canali; i dettagli delle porte rimangono consultabili.
+La colonna Entrate di Routings si adatta automaticamente al numero di canali e allo spazio verticale disponibile: compatta righe e spazi senza nascondere ingressi, con scorrimento se necessario. La finestra cresce o si riduce quando cambia l’inventario delle porte. Routings mantiene fisse dimensioni, colonne e ordine dei nodi quando cambiano le connessioni: si aggiornano solo connettori e indicatori. Batteria è sotto Effetti nella stessa colonna. Le uscite mostrano il nome JACK, senza elenco dei canali; i dettagli delle porte rimangono consultabili.
 
 Ogni uscita in Routings ha un VU stereo post-volume e un controllo da silenzio a 0 dB. Il livello è memorizzato per la destinazione e viene ripristinato quando la selezioni; resta attiva una sola uscita. Il volume agisce sul mix finale del kit, senza modificare le registrazioni. I controlli sono presenti anche sulle uscite inattive e non spostano i nodi.

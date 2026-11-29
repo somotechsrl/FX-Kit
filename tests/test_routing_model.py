@@ -19,6 +19,27 @@ class RoutingLayoutTests(unittest.TestCase):
         self.assertFalse(connected['edges'])
         self.assertEqual(geometry,{node['id']:(node['x'],node['y'],node['width'],node['height']) for node in connected['nodes']})
 
+    def test_input_inventory_fits_height_and_retains_every_channel(self):
+        def inventory(count):
+            ports={f'USB:capture_{n}':dict(audio=True,output=True,physical=True,connections=[])
+                   for n in range(1,count+1)}
+            endpoints=[dict(role='input',ports=[name],label=name,selected=False) for name in ports]
+            return ports,endpoints
+        for count in (4,12,4):
+            ports,endpoints=inventory(count)
+            model=routing_layout(ports,endpoints=endpoints,node_heights={'input':32},height_budget=480)
+            self.assertEqual(len(model['nodes']),count)
+            self.assertLessEqual(model['height'],480)
+            ordered=sorted(model['nodes'],key=lambda node:node['y'])
+            for before,after in zip(ordered,ordered[1:]):
+                self.assertGreaterEqual(after['y']-before['y']-before['height'],4)
+            self.assertTrue(all(node['height']>=28 for node in ordered))
+            if count==4:self.assertTrue(all(node['height']==32 for node in ordered))
+        ports,endpoints=inventory(30)
+        model=routing_layout(ports,endpoints=endpoints,node_heights={'input':32},height_budget=300)
+        self.assertEqual(len(model['nodes']),30)
+        self.assertGreater(model['height'],300) # Scroll rather than hide or overlap inputs.
+
     def test_disconnected_selectable_endpoints_remain_visible_without_fake_edges(self):
         ports={'USB:capture_1':dict(audio=True,output=True,physical=True,connections=[]),
                'USB:playback_1':dict(audio=True,output=False,physical=True,connections=[]),

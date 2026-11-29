@@ -26,6 +26,8 @@ for channel in (1,2):
     ports[f'Speakers:in{channel}']['physical']=True
     ports[f'USB:capture_{channel}']=dict(audio=True,physical=True,output=True,connections=[])
     ports[f'USB:playback_{channel}']=dict(audio=True,physical=True,output=False,connections=[])
+for channel in (3,4):
+    ports[f'USB:capture_{channel}']=dict(audio=True,physical=True,output=True,connections=[])
 device_settings.save(direct_input=['Guitar:out1','Guitar:out2'],direct_output=['Speakers:in1','Speakers:in2'])
 script='import time\nfor _ in range(100):\n print('+repr(json.dumps(dict(ports=ports)))+',flush=True);time.sleep(.1)\n'
 original=subprocess.Popen
@@ -60,6 +62,7 @@ try:
             assert popup_width==min(button.map.layout['width']+22,monitor.width-24)
             controls_height=button.chocolate_button.get_preferred_height()[1]+8
             assert popup_height==min(max(220,button.map.layout['height']+22+controls_height),monitor.height-48)
+            assert all(('input',f'USB:capture_{n}') in button.map.buttons for n in range(1,5))
             nodes={node['label']:node for node in button.map.layout['nodes']}
             assert nodes['Batteria']['column']==nodes['Loop 4']['column']
             assert nodes['Batteria']['y']>nodes['Loop 4']['y']
@@ -180,6 +183,26 @@ try:
         assert monitor_button.get_active()
         monitor_button.clicked();assert not device_settings.monitor_enabled()
         monitor_button.clicked();assert device_settings.monitor_enabled()
+        # Hotplug grows and shrinks the input column; a small viewport compacts
+        # it without losing channels or allowing GTK controls to overlap.
+        for count in (4,12,4):
+            button.ports={f'USB:capture_{n}':dict(audio=True,physical=True,output=True,connections=[])
+                          for n in range(1,count+1)}
+            button.popup.show_all();button.render();pump()
+            for width,height in ((1180,800),(390,550)):
+                button.popup.resize(width,height);pump()
+                inputs=sorted((node for node in button.map.layout['nodes'] if node['role']=='input'),key=lambda node:node['y'])
+                assert len(inputs)==count
+                for node in inputs:
+                    control=button.map.widgets[node['id']]
+                    assert control.get_allocated_height()==node['height'],(count,width,node,control.get_allocated_height(),control.get_preferred_height())
+                    assert control.get_allocated_height()>=28
+                for first,second in zip(inputs,inputs[1:]):
+                    assert second['y']>=first['y']+first['height']+4
+                native=button.popup.get_window()
+                Gdk.pixbuf_get_from_window(native,0,0,native.get_width(),native.get_height()).savev(
+                    str(ROOT/f'.cache-build/routing-inputs-{count}-{width}.png'),'png',[],[])
+        button.close()
     assert not errors,errors
     print('Audio flows, drums, desktop/mobile window sizing and worker cleanup OK')
 finally:window.destroy();pump(.05);directory.cleanup()

@@ -57,7 +57,7 @@ def boundary_ports(ports,internal):
                 if (name,target) in edges or (target,name) in edges)) for name in sorted(names)}
 
 
-def routing_layout(ports,internal=None,sources=(),inputs=(),endpoints=(),modules=None,node_heights=None):
+def routing_layout(ports,internal=None,sources=(),inputs=(),endpoints=(),modules=None,node_heights=None,height_budget=None):
     from output_level import is_destination_client
     ports={name:data for name,data in ports.items() if not data.get('dummy')}
     modules=dict(modules or {})
@@ -122,7 +122,19 @@ def routing_layout(ports,internal=None,sources=(),inputs=(),endpoints=(),modules
         left+=column_step
     for node in nodes.values():
         node['height']=modules.get(node.get('client'),{}).get('height',node_heights.get(node['role'],28))
-    stack_heights=[sum(nodes[ident]['height']+10 for ident in col) for col in columns]
+    gaps={column:10 for column in range(len(columns))}
+    # Compress the input inventory within the available column before scrolling.
+    # Controls keep their shared minimum height and wires never affect geometry.
+    if height_budget is not None and columns[0]:
+        from math import floor
+        count=len(columns[0]);available=max(144,height_budget-56-last*14)
+        natural=sum(nodes[ident]['height']+10 for ident in columns[0])
+        if natural>available:
+            gap=max(4,min(10,floor((available-sum(nodes[ident]['height'] for ident in columns[0]))/count)))
+            gaps[0]=gap
+            for ident in columns[0]:
+                nodes[ident]['height']=max(28,min(nodes[ident]['height'],floor(available/count)-gap))
+    stack_heights=[sum(nodes[ident]['height']+gaps[column] for ident in col) for column,col in enumerate(columns)]
     # Reserve one bypass lane per stage, regardless of current connections.
     content_height=max([144]+stack_heights)
     height=56+content_height+last*14
@@ -130,7 +142,7 @@ def routing_layout(ports,internal=None,sources=(),inputs=(),endpoints=(),modules
         top=40+(content_height-stack_heights[column])/2
         for ident in col:
             nodes[ident].update(x=column_x[column],y=top,width=width)
-            top+=nodes[ident]['height']+10
+            top+=nodes[ident]['height']+gaps[column]
     by_client={node.get('client'):node for node in nodes.values()}
     for node in nodes.values():
         peer=modules.get(node.get('client'),{}).get('align_with')

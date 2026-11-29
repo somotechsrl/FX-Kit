@@ -18,7 +18,7 @@ class RoutingMap(Gtk.Overlay):
         super().__init__();self.internal={};self.modules={};self.sources=();self.config={};self.ports={};self.layout=routing_layout({})
         self.canvas=Gtk.DrawingArea();self.canvas.connect('draw',self.paint);self.add(self.canvas)
         self.cycles={};self.loop_states=();self.drums_cycle=(0.,-1,False,0.)
-        self.post_controls={};self.post_owners={}
+        self.post_controls={};self.post_owners={};self.height_budget=None
         self.bypass_buttons={};self.monitor_button=None
         self.actions=Gtk.Fixed();self.actions.set_halign(Gtk.Align.CENTER);self.actions.set_valign(Gtk.Align.CENTER)
         self.add_overlay(self.actions)
@@ -69,7 +69,7 @@ class RoutingMap(Gtk.Overlay):
             modules[MONITOR_CLIENT]=dict(label='Monitor',column=2,order=0,height=POST_ROW_HEIGHT,heading='LOOP / BATTERIA')
             sources=(*sources,MONITOR_CLIENT)
             display=monitor_graph(ports,self.config)
-        self.layout=routing_layout(display,self.internal,sources,endpoints=routing_endpoints(ports,self.config),modules=modules,node_heights={'input':32,'output':OutputControl.HEIGHT})
+        self.layout=routing_layout(display,self.internal,sources,endpoints=routing_endpoints(ports,self.config),modules=modules,node_heights={'input':32,'output':OutputControl.HEIGHT},height_budget=self.height_budget)
         ids={node.get('client'):node['id'] for node in self.layout['nodes'] if node.get('client')}
         linked={(source,target) for source,target,_ in self.layout['edges']}
         paired={}
@@ -394,7 +394,7 @@ class RoutingsButton(Gtk.ToggleButton):
     def __init__(self,status):
         super().__init__();self.status=status;self.process=None;self.timer=None;self.buffer=b'';self.closing=False;self.ports={}
         self.selection=None;self.selection_timer=None;self.select_context=lambda:None
-        self.fit_on_snapshot=False
+        self.fit_on_snapshot=False;self.column_fit_pending=False
         self.set_size_request(108,STATUS_CONTROL_HEIGHT);self.set_valign(Gtk.Align.FILL);self.get_style_context().add_class('tuner-button')
         self.get_accessible().set_name('Routings · collegamenti interni ed esterni')
         face=Gtk.Box(spacing=6);face.set_halign(Gtk.Align.CENTER)
@@ -412,6 +412,7 @@ class RoutingsButton(Gtk.ToggleButton):
         from drums_config import AUDIO_CLIENT
         self.map.sources=(AUDIO_CLIENT,)
         self.scroll.add(self.map);box.pack_start(self.scroll,True,True,0)
+        self.scroll.connect('size-allocate',self.fit_columns)
         self.chocolate_button=Gtk.Button(label='Controlla Routings con Chocolate')
         self.chocolate_button.set_halign(Gtk.Align.END)
         self.chocolate_button.set_no_show_all(True)
@@ -453,6 +454,17 @@ class RoutingsButton(Gtk.ToggleButton):
             os.set_blocking(self.process.stdout.fileno(),False);self.timer=GLib.timeout_add(150,self.poll)
             self.popup.show_all();self.popup.present()
         except OSError as exc:self.status.notify('Routings · '+str(exc));self.close()
+    def fit_columns(self,scroll,allocation):
+        if not self.column_fit_pending:
+            self.column_fit_pending=True
+            GLib.idle_add(self.apply_column_fit)
+    def apply_column_fit(self):
+        self.column_fit_pending=False
+        height=int(self.scroll.get_vadjustment().get_page_size())
+        if self.popup.get_visible() and height>1 and self.map.height_budget!=height:
+            self.map.height_budget=height
+            self.map.update(self.ports)
+        return False
     def fit_popup(self):
         from window_layout import content_geometry
         display=self.get_display()
@@ -460,8 +472,10 @@ class RoutingsButton(Gtk.ToggleButton):
         monitor=display.get_monitor_at_window(parent) if parent else display.get_primary_monitor()
         if monitor is None:monitor=display.get_monitor(0)
         area=monitor.get_workarea()
-        layout=self.map.layout
         controls_height=self.chocolate_button.get_preferred_height()[1]+8 if self.chocolate_button.get_visible() else 0
+        self.map.height_budget=max(140,area.height-48-22-controls_height)
+        self.map.update(self.ports)
+        layout=self.map.layout
         desired=content_geometry(max(320,layout['width']+22),max(220,layout['height']+22+controls_height),
                                  (area.x,area.y,area.width,area.height))
         size=desired['width'],desired['height']
@@ -469,7 +483,10 @@ class RoutingsButton(Gtk.ToggleButton):
         self.popup.resize(*size)
         self.popup.move(desired['x'],desired['y'])
     def render(self):
+        previous=frozenset(node['id'] for node in self.map.layout['nodes'])
         self.map.update(self.ports)
+        if self.popup.get_visible() and previous!=frozenset(node['id'] for node in self.map.layout['nodes']):
+            self.fit_popup()
     def poll(self):
         self.map.update_levels()
         try:
