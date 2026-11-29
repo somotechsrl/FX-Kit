@@ -32,6 +32,7 @@ with tempfile.TemporaryDirectory() as directory,tempfile.TemporaryFile() as log:
         for n in range(1,5):
             client='TLZoom_Looper'+(f'_{n}' if n>1 else '')
             specs[client]=[(f'common_in_{c}',1) for c in (1,2)]+[(f'common_out_{c}',2) for c in (1,2)]
+        tone_clients={'TLZoom_Looper'}
         for name,ports in specs.items():
             graph=JackGraph(name);clients.append(graph);lib=graph.lib
             lib.jack_port_register.argtypes=[C.c_void_p,C.c_char_p,C.c_char_p,C.c_ulong,C.c_ulong]
@@ -42,10 +43,11 @@ with tempfile.TemporaryDirectory() as directory,tempfile.TemporaryFile() as log:
                 if flags&2:registered.append(pointer)
             lib.jack_port_get_buffer.argtypes=[C.c_void_p,C.c_uint];lib.jack_port_get_buffer.restype=C.c_void_p
             callback_type=C.CFUNCTYPE(C.c_int,C.c_uint,C.c_void_p)
-            def make_callback(lib,outputs,tone):
+            def make_callback(lib,outputs,name):
                 position=[0]
                 @callback_type
                 def process(frames,_):
+                    tone=name in tone_clients
                     audio=(.1*np.sin(2*np.pi*220*(position[0]+np.arange(frames))/48000)).astype(np.float32) if tone else None
                     for port in outputs:
                         buffer=lib.jack_port_get_buffer(port,frames)
@@ -53,7 +55,7 @@ with tempfile.TemporaryDirectory() as directory,tempfile.TemporaryFile() as log:
                         else:C.memset(buffer,0,frames*4)
                     position[0]+=frames;return 0
                 return process
-            callback=make_callback(lib,registered,name=='TLZoom_Looper');callbacks.append(callback)
+            callback=make_callback(lib,registered,name);callbacks.append(callback)
             lib.jack_set_process_callback.argtypes=[C.c_void_p,callback_type,C.c_void_p]
             assert lib.jack_set_process_callback(graph.client,callback,None)==0
             lib.jack_activate.argtypes=[C.c_void_p];lib.jack_activate.restype=C.c_int
@@ -108,22 +110,48 @@ with tempfile.TemporaryDirectory() as directory,tempfile.TemporaryFile() as log:
             for n in range(1,5):
                 client='TLZoom_Looper'+(f'_{n}' if n>1 else '')
                 assert ports[f'{client}:common_out_{channel}']['connections']==[bus_ports(ports,OUTPUT_CLIENT,False)[channel-1]]
+        ports=apply(direct=True)
+        for channel,bus in enumerate(bus_ports(ports,OUTPUT_CLIENT,False),1):
+            assert 'DeviceIn:capture_2' in ports[bus]['connections']
+            assert editor['outputs'][channel-1] not in ports[bus]['connections']
         gfx=config['effect_control']['devices']['gfx']['audio_editor']
         for processor in (gfx,editor):
             added,removed=plan(graph.read(),config,processor,'TLZoom_Drums')
             targets={target for source,target in added if source in processor['outputs']}
-            assert targets
+            buses=bus_ports(graph.read(),OUTPUT_CLIENT,False)
+            assert set(buses)<=targets
             def connect(client,source,target):
                 name=target.decode()
                 if name in targets:
-                    assert not graph.read()[name]['connections'],name
+                    connections=graph.read()[name]['connections']
+                    if name in buses:
+                        assert not set(connections).intersection(
+                            ['DeviceIn:capture_2',*editor['outputs'],*gfx['outputs']]),name
+                    else:
+                        assert not connections,name
                 return graph.lib.jack_connect(client,source,target)
             from types import SimpleNamespace
             routing_client=SimpleNamespace(client=graph.client,lib=SimpleNamespace(
                 jack_connect=connect,jack_disconnect=graph.lib.jack_disconnect))
             apply_processor_routes(routing_client,added,removed,processor)
             ports=graph.read()
-            assert all(ports[target]['connections']==[source] for source,target in added if target in targets)
+            assert all(source in ports[target]['connections'] for source,target in added if target in targets)
+        tone_clients.clear()
+        tone_clients.add('FXKit_Carla')
+        wait_peak(first,-20.);wait_peak(second,-32.)
+        save(monitor_enabled=False)
+        ports=apply()
+        for channel,bus in enumerate(bus_ports(ports,OUTPUT_CLIENT,False),1):
+            assert editor['outputs'][channel-1] not in ports[bus]['connections']
+            assert editor['outputs'][channel-1] in ports[f'TLZoom_Looper:common_in_{channel}']['connections']
+        wait_peak(first,-121.);wait_peak(second,-121.)
+        save(monitor_enabled=True)
+        ports=apply()
+        assert all(source in ports[bus]['connections'] for source,bus in
+                   zip(editor['outputs'],bus_ports(ports,OUTPUT_CLIENT,False)))
+        wait_peak(first,-20.)
+        tone_clients.clear()
+        tone_clients.add('TLZoom_Looper')
         if args.post_fx:
             from post_fx_gui_check import check_post_fx
             check_post_fx(ROOT,Path(directory),config,graph,log,apply,lambda:wait_peak(first,-20.))

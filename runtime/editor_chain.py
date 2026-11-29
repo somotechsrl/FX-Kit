@@ -3,9 +3,10 @@ import errno, json, signal, time
 from app_resources import APPS, application_id, application_root
 from jack_graph import JackGraph
 from multi_loop import instance
-from tonelib_inputs import tonelib_inputs,exclusive_ardour_inputs
+from output_level import OUTPUT_CLIENT,bus_ports
+from tonelib_inputs import tonelib_inputs,exclusive_ardour_inputs,output_routes
 import post_fx
-from device_settings import bypassed_sources
+from device_settings import bypassed_sources,monitor_enabled
 
 
 def plan(graph, config, editor, drums_client,enabled=True,post_enabled=()):
@@ -16,6 +17,10 @@ def plan(graph, config, editor, drums_client,enabled=True,post_enabled=()):
     # remain channel-preserving. The mapping is part of the application profile.
     for channel,target in enumerate(editor['input_channels'] if enabled else []):
         wanted.update((source,target) for source in inputs[channel])
+    if config.get('direct_pre_monitor'):
+        owned_inputs.update(bus_ports(graph,OUTPUT_CLIENT,False))
+        if enabled and monitor_enabled():
+            wanted.update(output_routes(graph,list(zip(editor['outputs'],(1,2)))))
     for number in range(1,config['instances']+1):
         rack=post_fx.Rack(number)
         client=instance(config,number)['config']['jack_client']

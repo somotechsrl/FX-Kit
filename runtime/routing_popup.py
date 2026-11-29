@@ -4,7 +4,7 @@ from pathlib import Path
 import gi
 gi.require_version('PangoCairo','1.0')
 from gi.repository import Gtk,GLib,Pango,PangoCairo
-from routing_model import routing_layout
+from routing_model import MONITOR_CLIENT,monitor_graph,routing_layout
 from button_size import STATUS_CONTROL_HEIGHT
 from looper_panel import LooperCycle
 
@@ -19,7 +19,7 @@ class RoutingMap(Gtk.Overlay):
         self.canvas=Gtk.DrawingArea();self.canvas.connect('draw',self.paint);self.add(self.canvas)
         self.cycles={};self.loop_states=();self.drums_cycle=(0.,-1,False,0.)
         self.post_controls={};self.post_owners={}
-        self.bypass_buttons={}
+        self.bypass_buttons={};self.monitor_button=None
         self.actions=Gtk.Fixed();self.actions.set_halign(Gtk.Align.CENTER);self.actions.set_valign(Gtk.Align.CENTER)
         self.add_overlay(self.actions)
         self.buttons={};self.widgets={};self.output_controls={};self.button_key=None;self.syncing=False;self.on_select=None;self.candidate=None;self.pair_buttons={}
@@ -64,7 +64,12 @@ class RoutingMap(Gtk.Overlay):
                 modules[target]=dict(label=rack.label,column=3,order=module.get('order',number),heading='POST FX',
                                      height=POST_ROW_HEIGHT,align_with=client)
                 sources=(*sources,client,target)
-        self.layout=routing_layout(ports,self.internal,sources,endpoints=routing_endpoints(ports,self.config),modules=modules,node_heights={'input':32,'output':OutputControl.HEIGHT})
+        display=ports
+        if self.config.get('direct_pre_monitor'):
+            modules[MONITOR_CLIENT]=dict(label='Monitor',column=2,order=0,height=POST_ROW_HEIGHT,heading='LOOP / BATTERIA')
+            sources=(*sources,MONITOR_CLIENT)
+            display=monitor_graph(ports,self.config)
+        self.layout=routing_layout(display,self.internal,sources,endpoints=routing_endpoints(ports,self.config),modules=modules,node_heights={'input':32,'output':OutputControl.HEIGHT})
         ids={node.get('client'):node['id'] for node in self.layout['nodes'] if node.get('client')}
         linked={(source,target) for source,target,_ in self.layout['edges']}
         paired={}
@@ -80,6 +85,7 @@ class RoutingMap(Gtk.Overlay):
             drawn.add((source,target))
         self.layout['draw_edges']=sorted(drawn)
         self.canvas.set_size_request(self.layout['width'],self.layout['height'])
+        self.update_monitor()
         self.update_buttons()
         self.update_source_bypass()
         self.place_cycles()
@@ -88,6 +94,27 @@ class RoutingMap(Gtk.Overlay):
         description+=''.join('\n'+node['label']+(' · Bypass' if node['bypassed'] else ' · Nel percorso audio')
                              for node in self.layout['nodes'] if 'bypassed' in node)
         self.get_accessible().set_description(description);self.queue_draw()
+    def update_monitor(self):
+        from button_size import compact_button
+        from device_settings import monitor_enabled
+        if not self.config.get('direct_pre_monitor'):return
+        if self.monitor_button is None:
+            button=self.monitor_button=compact_button(Gtk.ToggleButton(label='Attiva'))
+            button.get_style_context().add_class('post-fx-compact')
+            button.get_accessible().set_name('Monitor · Attiva')
+            button.set_tooltip_text('Collega il segnale live alle uscite selezionate')
+            button.connect('clicked',self.toggle_monitor)
+            button.connect('focus-in-event',self.ensure_visible)
+            self.actions.put(button,0,0);button.show()
+        self.monitor_button.set_active(monitor_enabled())
+
+    def toggle_monitor(self,button):
+        from device_settings import monitor_enabled,save
+        try:save(monitor_enabled=button.get_active())
+        except OSError as exc:
+            button.set_active(monitor_enabled())
+            if hasattr(self,'notice'):self.notice('Routings · '+str(exc))
+
     def update_source_bypass(self):
         from button_size import compact_button
         from device_settings import bypassed_sources
@@ -203,12 +230,17 @@ class RoutingMap(Gtk.Overlay):
             if widget is not None:
                 widget.set_size_request(node['width'],node['height'])
                 self.actions.move(widget,int(node['x']),int(node['y']))
-            controls=self.post_controls.get(node.get('post_loop')) or self.bypass_buttons.get(node.get('client'))
+            controls=self.node_controls(node)
             if controls is not None:
                 width=controls.get_preferred_width()[1]
                 height=controls.get_preferred_height()[1]
                 self.actions.move(controls,int(node['x']+node['width']-width-6),
                                   int(node['y']+(node['height']-height)/2))
+
+    def node_controls(self,node):
+        client=node.get('client')
+        if client==MONITOR_CLIENT:return self.monitor_button
+        return self.post_controls.get(node.get('post_loop')) or self.bypass_buttons.get(client)
 
     def attach_post_fx(self,controls):
         from post_fx import DRUMS
@@ -336,7 +368,7 @@ class RoutingMap(Gtk.Overlay):
             label=PangoCairo.create_layout(cr);label.set_text(node['label'],-1)
             label.set_font_description(Pango.FontDescription('Sans Bold 10'))
             inset=32 if node.get('client') in self.cycles else 8
-            controls=self.post_controls.get(node.get('post_loop')) or self.bypass_buttons.get(node.get('client'))
+            controls=self.node_controls(node)
             if 'bypassed' in node:
                 middle=y+h/2
                 cr.set_source_rgb(*((.95,.76,.36) if node['bypassed'] else (.32,.85,.71)))

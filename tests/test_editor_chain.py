@@ -6,6 +6,7 @@ BASE=Path(__file__).resolve().parents[1];sys.path.insert(0,str(BASE/'runtime'))
 from editor_chain import plan
 from app_resources import APPS
 from tonelib_inputs import tonelib_inputs
+from multi_loop import instance
 
 
 from audio_fixtures import add_output_stage
@@ -37,10 +38,13 @@ class EditorChain(unittest.TestCase):
         self.assertFalse(any(a.startswith('FXKit_Guitarix:') or b.startswith('FXKit_Guitarix:') for a,b in added|removed))
     def test_selected_source_is_processed_once_drums_bypass_both_recorders(self):
         added,removed=plan(self.g,self.config,self.info['audio_editor'],self.info['drums_client'])
+        self.assertTrue(all(instance(self.config,n)['config']['monitor_dry']==0.
+                            for n in range(1,self.config['instances']+1)))
         self.assertIn(('USB:left','FXKit_Guitarix:in_0'),added)
         self.assertIn(('USB:right','FXKit_Guitarix:in_0'),added)
         for i in (1,2):
             self.assertIn((f'Guitarix_Drums:out_{i}',f'FXKit_Output:input_{i}'),added)
+            self.assertIn((f'FXKit_Guitarix:out_{i-1}',f'FXKit_Output:input_{i}'),added)
             for client in ('Guitarix_Looper','Guitarix_Looper_2'):
                 self.assertIn((f'FXKit_Guitarix:out_{i-1}',f'{client}:common_in_{i}'),added)
                 self.assertNotIn((f'Guitarix_Drums:out_{i}',f'{client}:common_in_{i}'),added)

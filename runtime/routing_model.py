@@ -1,6 +1,27 @@
 """Stable audio stages: inventory determines positions, connections only the wires."""
 import re
 
+MONITOR_CLIENT='FXKit_Monitor'
+
+
+def monitor_graph(ports,config):
+    """Display the live mixer routes through the Monitor control."""
+    from multi_loop import instance
+    from output_level import OUTPUT_CLIENT,bus_ports
+    primary=instance(config,1)['config']['jack_client']
+    display=dict(ports)
+    for channel,bus in enumerate(bus_ports(ports,OUTPUT_CLIENT,False),1):
+        inlet=f'{primary}:common_in_{channel}'
+        sources=set(ports.get(inlet,{}).get('connections',[]))
+        for source in sources.intersection(ports[bus]['connections'],ports):
+            monitor_in=f'{MONITOR_CLIENT}:in_{channel}'
+            monitor_out=f'{MONITOR_CLIENT}:out_{channel}'
+            display[monitor_in]=dict(audio=True,output=False,connections=[])
+            display[monitor_out]=dict(audio=True,output=True,connections=[bus])
+            connections=[monitor_in if dest==bus else dest for dest in display[source]['connections']]
+            display[source]=dict(display[source],connections=connections)
+    return display
+
 def natural_key(value):
     return tuple((1,int(part)) if part.isdigit() else (0,part.casefold()) for part in re.split(r"(\d+)",str(value)))
 

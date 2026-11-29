@@ -22,6 +22,10 @@ def save(**changes):
     try:temporary.replace(path)
     finally:temporary.unlink(missing_ok=True)
 
+def monitor_enabled():
+    return load().get('monitor_enabled',True)
+
+
 def bypassed_sources():
     sources=load().get('bypassed_sources',[])
     return {source for source in sources if isinstance(source,str)} if isinstance(sources,list) else set()

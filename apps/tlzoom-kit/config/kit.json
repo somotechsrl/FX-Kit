@@ -9,6 +9,7 @@
   "audio_source": "jack",
   "instances": 4,
   "primary_client": true,
+  "direct_pre_monitor": true,
   "instance_prefix": "tlzoom-kit",
   "stop_drums": false,
   "looper_columns": 4,

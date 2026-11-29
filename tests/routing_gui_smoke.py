@@ -164,6 +164,15 @@ try:
         device_settings.save(direct_output=['USB:playback_1','USB:playback_2'])
         button.map.update({name:data for name,data in ports.items() if name!='USB:playback_2'})
         assert not any(node.get('selected') for node in button.map.layout['nodes'] if node['role']=='output')
+        button.map.config=dict(jack_client='Loop',osc_port=9951,instances=4,direct_pre_monitor=True)
+        button.map.update(ports)
+        nodes={node['label']:node for node in button.map.layout['nodes']}
+        assert nodes['Monitor']['column']==nodes['Loop 1']['column']
+        assert nodes['Monitor']['y']<nodes['Loop 1']['y']
+        monitor_button=button.map.monitor_button
+        assert monitor_button.get_active()
+        monitor_button.clicked();assert not device_settings.monitor_enabled()
+        monitor_button.clicked();assert device_settings.monitor_enabled()
     assert not errors,errors
     print('Audio flows, drums, desktop/mobile window sizing and worker cleanup OK')
 finally:window.destroy();pump(.05);directory.cleanup()

@@ -3,10 +3,10 @@ import errno, json, os, re, signal, subprocess, sys, time
 from pathlib import Path
 from hardware import ASOUND_ROOT
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'config/Jack/Drivers.d'))
-from tonelib_inputs import ARDOUR_TRACK, graph, ardour_active, ARDOUR_NAME, tonelib_inputs, default_outputs,exclusive_ardour_inputs,available_outputs
+from tonelib_inputs import ARDOUR_TRACK, graph, ardour_active, ARDOUR_NAME, tonelib_inputs, default_outputs,exclusive_ardour_inputs,available_outputs,output_routes
 from alsa_midi import devices
 import post_fx
-from device_settings import bypassed_sources
+from device_settings import bypassed_sources,monitor_enabled
 from multi_loop import instance
 ROOT=Path(__file__).resolve().parents[1]
 CONFIG=json.loads((ROOT/'config/kit.json').read_text())
@@ -52,7 +52,7 @@ def audio_ready(g,capture=None,playback=None,track=ARDOUR_TRACK,input_source='zo
 
 
 def plan(g,kit=True,track=ARDOUR_TRACK,ardour=False,capture=None,playback=None,input_source='zoom',controls=None,post_enabled=(),loop_config=None):
-    """Zoom wet USB audio enters the looper; drums join only its output."""
+    """Route the live input and independent loop and drum returns."""
     wanted=[];owned=set()
     bypassed=bypassed_sources()
     external_playback=bool(playback)
@@ -72,11 +72,14 @@ def plan(g,kit=True,track=ARDOUR_TRACK,ardour=False,capture=None,playback=None,i
     racks=[post_fx.Rack(number) for number in range(1,len(clients)+1)]
     drums_rack=post_fx.Rack(post_fx.DRUMS)
     sources=[source for pair in loops for source in pair]+drums
+    direct_monitor=loop_config and loop_config.get('direct_pre_monitor')
+    monitor=[(source,i) for i,ports in enumerate(inputs,1) for source in sorted(ports)] if direct_monitor and monitor_enabled() else []
     if kit:
         for i,input_sources in enumerate(inputs,1):
             dest=f'TLZoom_Looper:common_in_{i}'
             if dest in g:owned.add(dest)
             for source in sorted(input_sources):edge(source,dest)
+        wanted.extend(sorted(output_routes(g,monitor)))
         if input_source in ('jack','ardour'):
             for rack,pair in zip(racks,loops):
                 wanted.extend(sorted(rack.routes(g,pair,post_enabled)))
@@ -98,8 +101,15 @@ def plan(g,kit=True,track=ARDOUR_TRACK,ardour=False,capture=None,playback=None,i
         remove.extend((s,dest) for s in g[dest]['connections'] if s not in expected)
     selectable_outputs={name for _,names in available_outputs(g,dict(ardour_track=track)) for name in names}
     from output_level import OUTPUT_CLIENT,bus_ports
-    selectable_outputs.update(bus_ports(g,OUTPUT_CLIENT,False))
+    buses=bus_ports(g,OUTPUT_CLIENT,False)
+    selectable_outputs.update(buses)
     selectable_outputs.update(port for rack in racks for port in rack.ports(post_enabled)[0])
+    # The mixer input is shared by loops, drums and the live signal. Remove
+    # stale live routes after an input or processor change.
+    if direct_monitor:
+        for dest in buses:
+            remove.extend((source,dest) for source in g[dest]['connections']
+                          if (source,dest) not in wanted)
     for source,_ in sources:
         for dest in g.get(source,{}).get('connections',[]):
             if (source,dest) not in wanted and (dest in selectable_outputs or dest in playback or dest.startswith(('Zoom_out:','PipeWire:capture_')) or any(dest==f'{c}:{track}/audio_in {i}' for c in daw_clients for i in (1,2))):remove.append((source,dest))

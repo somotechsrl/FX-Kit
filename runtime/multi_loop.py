@@ -22,7 +22,7 @@ def instance(config, number):
     if not 1 <= number <= config.get('instances',1):raise ValueError('Istanza non valida')
     return dict(config=dict(jack_client=config['jack_client'] if number==1 and config.get('primary_client') else f'{config["jack_client"]}_{number}',
                             osc_port=config['osc_port']+number-1,
-                            monitor_dry=1. if number==1 else 0.),
+                            monitor_dry=1. if number==1 and not config.get('direct_pre_monitor') else 0.),
                 socket=f'{config.get("instance_prefix","triple-looper")}-{number}.sock',
                 status=f'{config.get("instance_prefix","triple-looper")}-{number}.status.json')
 
@@ -167,7 +167,7 @@ class LooperPedals:
 
 
 def mirrored_routes(graph,config,*,mirror_outputs=True):
-    """Mirror the established primary signal path, with one dry monitor only."""
+    """Mirror the primary looper connections."""
     clients=[instance(config,i)['config']['jack_client'] for i in range(1,config['instances']+1)]
     wanted=set();existing=set()
     for client in clients[1:]:

@@ -33,7 +33,7 @@ def check_post_fx(repo, temporary, config, graph, log, apply, check_audio):
     status=SimpleNamespace(notify=notices.append)
     controls={number:PostFxControls(window,root,temporary/'run',log,status,config,rack)
               for number,rack in racks.items()}
-    diagram=RoutingMap();diagram.modules={
+    diagram=RoutingMap();diagram.config=config;diagram.modules={
         'TLZoom_Looper'+(f'_{number}' if number>1 else ''):
         dict(label=f'Loop {number}',loop_number=number,column=2,heading='LOOP')
         for number in range(1,5)}
@@ -80,7 +80,7 @@ def check_post_fx(repo, temporary, config, graph, log, apply, check_audio):
             assert not any(source==loop['id'] for source,_ in diagram.layout['draw_edges'])
             assert any(source==post['id'] for source,_ in diagram.layout['draw_edges'])
         assert len(diagram.post_controls)==5
-        assert set(diagram.bypass_buttons)==set(loop_clients)|{'TLZoom_Drums'}
+        assert set(diagram.bypass_buttons)=={'TLZoom_Drums'}
         assert {node['client'] for node in diagram.layout['nodes'] if node.get('client','').startswith('FXKit_PostFX_')}=={r.client for r in racks.values()}
         assert all(control.editor.process is None and not racks[number].current(root) for number,control in controls.items())
         buttons={number:diagram.post_controls[client].get_children() for number,client in rack_clients.items()}
@@ -118,20 +118,21 @@ def check_post_fx(repo, temporary, config, graph, log, apply, check_audio):
                 assert set(ports[output]['connections'])=={
                     f'TLZoom_Drums:out_{channel}',racks[1].outputs[channel-1],
                     racks[3].outputs[channel-1],f'TLZoom_Looper_2:common_out_{channel}',
-                    f'TLZoom_Looper_4:common_out_{channel}'}
+                    f'TLZoom_Looper_4:common_out_{channel}',
+                    'DeviceIn:capture_2' if direct else profile['audio_editor']['outputs'][channel-1]}
                 assert ports[racks[1].inputs[channel-1]]['connections']==[f'TLZoom_Looper:common_out_{channel}']
                 assert ports[racks[3].inputs[channel-1]]['connections']==[f'TLZoom_Looper_3:common_out_{channel}']
             check_audio()
-            for client in (loop_clients[0],'TLZoom_Drums'):diagram.bypass_buttons[client].clicked()
-            assert bypassed_sources()=={loop_clients[0],'TLZoom_Drums'}
+            diagram.bypass_buttons['TLZoom_Drums'].clicked()
+            assert bypassed_sources()=={'TLZoom_Drums','TLZoom_Looper'}
             muted=apply({1,3},direct=direct)
             for channel,output in enumerate(bus_ports(muted,OUTPUT_CLIENT,False),1):
-                assert not any(source.startswith(('TLZoom_Drums:',racks[1].client+':'))
-                               for source in muted[output]['connections'])
+                assert f'TLZoom_Drums:out_{channel}' not in muted[output]['connections']
+                assert racks[1].outputs[channel-1] in muted[output]['connections']
                 assert racks[3].outputs[channel-1] in muted[output]['connections']
-                assert not muted[racks[1].inputs[channel-1]]['connections']
-            for client in (loop_clients[0],'TLZoom_Drums'):diagram.bypass_buttons[client].clicked()
-            assert not bypassed_sources()
+                assert muted[racks[1].inputs[channel-1]]['connections']==[f'TLZoom_Looper:common_out_{channel}']
+            diagram.bypass_buttons['TLZoom_Drums'].clicked()
+            assert bypassed_sources()=={'TLZoom_Looper'}
             apply({1,3},direct=direct)
             check_audio()
 
