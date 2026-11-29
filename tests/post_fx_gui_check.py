@@ -18,7 +18,7 @@ from device_settings import bypassed_sources
 def check_post_fx(repo, temporary, config, graph, log, apply, check_audio):
     from output_level import OUTPUT_CLIENT, bus_ports
     root=temporary/'kit'
-    (root/'config').mkdir(parents=True)
+    (root/'config').mkdir(parents=True,exist_ok=True)
     shutil.copy2(repo/'apps/tlzoom-kit/config/openbox.xml',root/'config/openbox.xml')
     profile=config['effect_control']['devices']['carla']
     profile['native_editor']['command']=[sys.executable,str(repo/'runtime/carla_editor.py')]

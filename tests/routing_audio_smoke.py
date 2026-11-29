@@ -17,8 +17,10 @@ args=parser.parse_args()
 
 with tempfile.TemporaryDirectory() as directory,tempfile.TemporaryFile() as log:
     os.environ.update(JACK_DEFAULT_SERVER='fx_routes_'+str(os.getpid()),XDG_CONFIG_HOME=directory,
-                      FX_KIT_APP='tlzoom-kit',FX_KIT_ROOT=str(ROOT/'apps/tlzoom-kit'),XDG_RUNTIME_DIR=str(Path(directory)/'run'))
+                      FX_KIT_APP='tlzoom-kit',FX_KIT_ROOT=str(Path(directory)/'kit'),XDG_RUNTIME_DIR=str(Path(directory)/'run'))
     (Path(directory)/'run').mkdir(mode=0o700)
+    kit=Path(directory)/'kit';(kit/'config').mkdir(parents=True)
+    (kit/'config/kit.json').write_bytes((ROOT/'apps/tlzoom-kit/config/kit.json').read_bytes())
     server=subprocess.Popen(['jackd','-r','-n',os.environ['JACK_DEFAULT_SERVER'],'-d','dummy','-r','48000','-p','256','-w','5333'],stdout=log,stderr=log)
     clients=[];callbacks=[];worker=None
     try:
