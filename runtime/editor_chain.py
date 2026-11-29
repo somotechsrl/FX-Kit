@@ -9,10 +9,19 @@ import post_fx
 from device_settings import bypassed_sources,monitor_enabled
 
 
-def plan(graph, config, editor, drums_client,enabled=True,post_enabled=()):
+def processor_ports(editors):
+    """Collect ports from explicitly owned processors, never external editors."""
+    return ({port for editor in editors for port in editor.get('inputs',[])},
+            {port for editor in editors for port in editor.get('outputs',[])})
+
+
+def plan(graph, config, editor, drums_client,enabled=True,post_enabled=(),owned_editors=()):
     inputs=tonelib_inputs(graph)
     bypassed=bypassed_sources()
-    wanted=set(); owned_inputs=set(editor['inputs']) if enabled else set(); owned_outputs=set(editor['outputs']) if enabled else set()
+    owned_inputs,owned_outputs=processor_ports(owned_editors)
+    if enabled:
+        owned_inputs.update(editor['inputs']);owned_outputs.update(editor['outputs'])
+    wanted=set()
     # Mono editors receive both channels at their sole input; stereo mappings
     # remain channel-preserving. The mapping is part of the application profile.
     for channel,target in enumerate(editor['input_channels'] if enabled else []):

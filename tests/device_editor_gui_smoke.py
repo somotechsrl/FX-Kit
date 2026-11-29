@@ -46,13 +46,14 @@ with tempfile.TemporaryDirectory() as directory,patch.dict(os.environ,XDG_CONFIG
         assert request==dict(op='set-parameters',patch=1,slot=0,effect_id=10,values={'gain':43.0}),request
         old=panel.backend
         panel.device_selector.set_active_id('pocket');pump()
-        assert old.closed and panel.label=='Pocket Master' and panel.state['patch_name']=='Pocket Master'
+        assert not old.closed and panel.label=='Pocket Master' and panel.state['patch_name']=='Pocket Master'
         assert json.loads(panel.device_file.read_text())['audio_source']=='auto'
         panel.device_selector.set_active_id('carla');pump()
         assert panel.label=='Carla' and panel.chain.get_visible() and panel.state['connected']
         assert panel.native_button.get_sensitive()
         assert json.loads(panel.device_file.read_text())=={'device':'carla','audio_source':'jack'}
         panel.device_selector.set_active_id('zoom');pump()
+        assert panel.backend is old and not old.closed
         assert not panel.no_fx.get_visible() and panel.chain.get_visible() and panel.state['connected']
         print('Device selector: Zoom / Pocket Master / Carla; centered chain at 1100, 700, 390: OK')
     finally:panel.close();window.destroy()

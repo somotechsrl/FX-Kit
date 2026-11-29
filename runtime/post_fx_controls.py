@@ -199,7 +199,7 @@ class PostFxControls(Gtk.Box):
             for channel,output in enumerate(outputs,1))
 
     def select_device(self,device):
-        self.clear_route();self.editor.close()
+        self.clear_route();self.editor.park()
         self.device=device
         self.home.mkdir(parents=True,exist_ok=True)
         (self.home/'engine').write_text(device+'\n')

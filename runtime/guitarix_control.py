@@ -7,6 +7,7 @@ import json,os,shutil,socket,subprocess,time
 from pathlib import Path
 from app_resources import BASE,application_root
 from parameter_controls import parameter_state,validate_changes,verify_changes
+from native_process import close_process
 
 
 class GuitarixControl:
@@ -16,11 +17,7 @@ class GuitarixControl:
     def close(self):
         if self.socket:self.socket.close()
         self.socket=None;self.buffer=b''
-        if self.process:
-            if self.process.poll() is None:
-                self.process.terminate()
-                try:self.process.wait(timeout=5)
-                except subprocess.TimeoutExpired:self.process.kill();self.process.wait()
+        close_process(self.process,timeout=5)
         self.process=None
         if self.log:self.log.close()
         self.log=None;self.ui_ids={};self.schemas={};self.plugins={};self.presets=[];self.state={};self.identity=None
@@ -37,6 +34,8 @@ class GuitarixControl:
         with socket.socket() as reserve:reserve.bind(('127.0.0.1',port))
         env=dict(os.environ,XDG_CONFIG_HOME=str(root),LD_PRELOAD=str(library),LANG='C.UTF-8')
         self.process=subprocess.Popen(['guitarix','-N','-J','-D','-n',self.config['client_name'],'-p',str(port)],env=env,stdout=self.log,stderr=self.log)
+        from processor_ownership import register
+        register(application_root(),self.process.pid,self.config.get('audio_editor',{}))
         deadline=time.monotonic()+8
         while time.monotonic()<deadline:
             if self.process.poll() is not None:raise OSError('Motore Guitarix non avviato: consulta engine.log')

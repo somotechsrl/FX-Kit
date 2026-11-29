@@ -67,15 +67,16 @@ with tempfile.TemporaryDirectory() as directory,tempfile.TemporaryFile() as log:
             if time.monotonic()>deadline:raise AssertionError(('Output stage not ready',worker.poll(),read_state()))
             time.sleep(.05)
         editor=config['effect_control']['devices']['carla']['audio_editor']
+        owned=[profile['audio_editor'] for profile in config['effect_control']['devices'].values() if profile.get('audio_mode')=='processor']
         # Ignore loop-bypass flags left behind by older installations.
         save(bypassed_sources=['TLZoom_Looper'])
         def apply(post_enabled=(),*,direct=False):
             if direct:
                 sys.path.insert(0,str(ROOT/'apps/tlzoom-kit/bin'))
                 from zoom_device import plan as direct_plan
-                add,remove=direct_plan(graph.read(),input_source='jack',post_enabled=post_enabled,loop_config=config)
+                add,remove=direct_plan(graph.read(),input_source='jack',post_enabled=post_enabled,loop_config=config,owned_editors=owned)
             else:
-                add,remove=plan(graph.read(),config,editor,'TLZoom_Drums',post_enabled=post_enabled)
+                add,remove=plan(graph.read(),config,editor,'TLZoom_Drums',post_enabled=post_enabled,owned_editors=owned)
             for fn,edges in ((graph.lib.jack_connect,add),(graph.lib.jack_disconnect,remove)):
                 for source,target in edges:assert fn(graph.client,source.encode(),target.encode())==0,(source,target)
             deadline=time.monotonic()+4
@@ -116,7 +117,7 @@ with tempfile.TemporaryDirectory() as directory,tempfile.TemporaryFile() as log:
             assert editor['outputs'][channel-1] not in ports[bus]['connections']
         gfx=config['effect_control']['devices']['gfx']['audio_editor']
         for processor in (gfx,editor):
-            added,removed=plan(graph.read(),config,processor,'TLZoom_Drums')
+            added,removed=plan(graph.read(),config,processor,'TLZoom_Drums',owned_editors=owned)
             targets={target for source,target in added if source in processor['outputs']}
             buses=bus_ports(graph.read(),OUTPUT_CLIENT,False)
             assert set(buses)<=targets

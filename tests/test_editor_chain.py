@@ -36,6 +36,18 @@ class EditorChain(unittest.TestCase):
         self.g['FXKit_Guitarix:out_0']['connections']=['External:input']
         added,removed=plan(self.g,self.config,self.info['audio_editor'],self.info['drums_client'],enabled=False)
         self.assertFalse(any(a.startswith('FXKit_Guitarix:') or b.startswith('FXKit_Guitarix:') for a,b in added|removed))
+    def test_parked_owned_processor_is_disconnected_without_touching_loop_returns(self):
+        old=dict(inputs=['Parked:in'],outputs=['Parked:out1','Parked:out2'])
+        self.g['Parked:in']=dict(output=False,connections=['USB:left'])
+        self.g['Parked:out1']=dict(output=True,connections=['FXKit_Output:input_1'])
+        self.g['Parked:out2']=dict(output=True,connections=['Guitarix_Looper:common_in_2'])
+        self.g['Guitarix_Looper:common_out_1']['connections']=['FXKit_Output:input_1']
+        added,removed=plan(self.g,self.config,self.info['audio_editor'],self.info['drums_client'],owned_editors=[old])
+        self.assertIn(('USB:left','Parked:in'),removed)
+        self.assertIn(('Parked:out1','FXKit_Output:input_1'),removed)
+        self.assertIn(('Parked:out2','Guitarix_Looper:common_in_2'),removed)
+        self.assertNotIn(('Guitarix_Looper:common_out_1','FXKit_Output:input_1'),removed)
+
     def test_selected_source_is_processed_once_drums_bypass_both_recorders(self):
         added,removed=plan(self.g,self.config,self.info['audio_editor'],self.info['drums_client'])
         self.assertTrue(all(instance(self.config,n)['config']['monitor_dry']==0.

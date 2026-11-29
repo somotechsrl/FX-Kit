@@ -4,19 +4,24 @@ from pathlib import Path
 import cairo
 from gi.repository import Gtk,GLib
 from native_pane import NativePane,host_visual
+from native_process import close_process
 
 
-class NativeEditors:
+class NativeEditor:
     def __init__(self,host,root,runtime,log,notify,*,on_close=None):
         self.host=host;self.root=root;self.runtime=runtime;self.log=log;self.notify=notify
         self.auto_hide=False;self.device=None;self.profile={};self.dialog=None;self.process=None;self.pane=None;self.timer=None;self.session_file=None
         self.on_close=on_close
-        self.start_pending=None
+        self.start_pending=None;self.parked=False
     def select(self,device,profile,*,autostart=True):
         if device==self.device:return
         self.close();self.device=device;self.profile=profile
         if autostart and profile.get('native_engine'):GLib.idle_add(lambda:self.open(automatic=True) if self.device==device else False)
+    def park(self):
+        self.parked=True
+        if self.dialog:self.dialog.hide()
     def open(self,*_,automatic=False):
+        self.parked=False
         if self.dialog:
             if not automatic:
                 self.auto_hide=False
@@ -69,6 +74,9 @@ class NativeEditors:
             editor=self.profile['native_editor']
             self.process=subprocess.Popen(editor['command'],env=env,stdout=self.log,stderr=subprocess.STDOUT,
                                           start_new_session=editor.get('separate_process_group',False))
+            if self.profile.get('native_engine'):
+                from processor_ownership import register
+                register(self.root,self.process.pid,self.profile.get('audio_editor',{}))
             if self.auto_hide:self.dialog.hide()
             self.session_file=self.root/'state/native'/(self.device+'.json')
             self.timer=GLib.timeout_add(150,self.tick)
@@ -76,7 +84,7 @@ class NativeEditors:
         return False
     def tick(self):
         if not self.dialog:return False
-        self.pane.tick()
+        if not self.parked:self.pane.tick()
         if self.process.poll() is not None:
             self.notify('Editor nativo chiuso');self.close();return False
         if not self.pane.alive():
@@ -93,10 +101,8 @@ class NativeEditors:
         if self.start_pending:GLib.source_remove(self.start_pending);self.start_pending=None
         if self.timer:GLib.source_remove(self.timer);self.timer=None
         if self.session_file:self.session_file.unlink(missing_ok=True);self.session_file=None
-        if self.process and self.process.poll() is None:
-            self.process.terminate()
-            try:self.process.wait(timeout=4)
-            except subprocess.TimeoutExpired:self.process.kill();self.process.wait()
+        close_process(self.process,window=self.pane.window_id if self.pane else None,
+                      env=self.pane.env if self.pane else None)
         if self.process and self.profile['native_editor'].get('separate_process_group'):
             try:os.killpg(self.process.pid,signal.SIGKILL)
             except ProcessLookupError:pass
@@ -105,3 +111,33 @@ class NativeEditors:
         if self.dialog:
             dialog=self.dialog;self.dialog=None;dialog.destroy()
             if self.on_close:self.on_close()
+
+
+class NativeEditors:
+    """Keep device engines alive while selecting another audio route."""
+    def __init__(self,*args,**kwargs):
+        self.args=args;self.kwargs=kwargs;self.editors={};self.current=None
+    def __getattr__(self,name):
+        current=self.__dict__.get('current')
+        if current is not None:return getattr(current,name)
+        if name in ('device','dialog','process','pane','timer','session_file'):return None
+        if name=='profile':return {}
+        raise AttributeError(name)
+    def select(self,device,profile,*,autostart=True):
+        if self.current is not None and self.current.device==device:return
+        self.park()
+        editor=self.editors.get(device)
+        if editor is None:
+            editor=self.editors[device]=NativeEditor(*self.args,**self.kwargs)
+            editor.select(device,profile,autostart=autostart)
+        elif autostart and profile.get('native_engine') and editor.dialog is None:
+            GLib.idle_add(lambda:editor.open(automatic=True) if self.current is editor else False)
+        self.current=editor
+    def park(self):
+        if self.current is not None:self.current.park()
+    def open(self,*args,**kwargs):
+        if self.current is not None:return self.current.open(*args,**kwargs)
+    def visible(self):return bool(self.current and self.current.visible())
+    def close(self):
+        for editor in self.editors.values():editor.close()
+        self.editors.clear();self.current=None

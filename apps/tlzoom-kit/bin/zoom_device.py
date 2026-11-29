@@ -51,9 +51,11 @@ def audio_ready(g,capture=None,playback=None,track=ARDOUR_TRACK,input_source='zo
     return all(p in g for p in capture) and (all(p in g for p in playback) or daw_client(g,track) is not None)
 
 
-def plan(g,kit=True,track=ARDOUR_TRACK,ardour=False,capture=None,playback=None,input_source='zoom',controls=None,post_enabled=(),loop_config=None):
+def plan(g,kit=True,track=ARDOUR_TRACK,ardour=False,capture=None,playback=None,input_source='zoom',controls=None,post_enabled=(),loop_config=None,owned_editors=()):
     """Route the live input and independent loop and drum returns."""
-    wanted=[];owned=set()
+    from editor_chain import processor_ports
+    processor_inputs,processor_outputs=processor_ports(owned_editors)
+    wanted=[];owned=set(processor_inputs)
     bypassed=bypassed_sources()
     external_playback=bool(playback)
     capture,playback=audio_ports(capture,playback)
@@ -98,7 +100,7 @@ def plan(g,kit=True,track=ARDOUR_TRACK,ardour=False,capture=None,playback=None,i
     remove=[]
     for dest in owned:
         expected={s for s,d in wanted if d==dest}
-        remove.extend((s,dest) for s in g[dest]['connections'] if s not in expected)
+        remove.extend((s,dest) for s in g.get(dest,{}).get('connections',[]) if s not in expected)
     selectable_outputs={name for _,names in available_outputs(g,dict(ardour_track=track)) for name in names}
     from output_level import OUTPUT_CLIENT,bus_ports
     buses=bus_ports(g,OUTPUT_CLIENT,False)
@@ -115,6 +117,7 @@ def plan(g,kit=True,track=ARDOUR_TRACK,ardour=False,capture=None,playback=None,i
             if (source,dest) not in wanted and (dest in selectable_outputs or dest in playback or dest.startswith(('Zoom_out:','PipeWire:capture_')) or any(dest==f'{c}:{track}/audio_in {i}' for c in daw_clients for i in (1,2))):remove.append((source,dest))
     for source in (port for rack in racks for port in rack.ports(post_enabled)[1]):
         remove.extend((source,dest) for dest in g.get(source,{}).get('connections',[]) if (source,dest) not in wanted)
+    remove.extend((source,dest) for source in processor_outputs for dest in g.get(source,{}).get('connections',[]) if (source,dest) not in wanted)
     return [(s,d) for s,d in wanted if d not in g[s]['connections']],list(dict.fromkeys(remove))
 
 
@@ -167,6 +170,8 @@ def main():
             audio=False;input_source='jack';capture=None;selected_name='Ingresso JACK'
             try:
                 ports=graph()
+                from processor_ownership import owned_editors
+                processors=owned_editors(ROOT)
                 post_enabled={number:state for number in (*range(1,CONFIG['instances']+1),post_fx.DRUMS)
                               if (state:=post_fx.Rack(number).current(ROOT))}
                 if not ardour_active(ports) and not capture:selected_name='Ingresso diretto'
@@ -181,11 +186,11 @@ def main():
                         except (OSError,ValueError,KeyError):owned=False
                     editor=profile['audio_editor']
                     owned=owned and all(p in ports for p in editor['inputs']+editor['outputs'])
-                    add,remove=processor_plan(ports,CONFIG,editor,'TLZoom_Drums',enabled=owned,post_enabled=post_enabled)
+                    add,remove=processor_plan(ports,CONFIG,editor,'TLZoom_Drums',enabled=owned,post_enabled=post_enabled,owned_editors=processors)
                     audio=owned and bool(any(tonelib_inputs(ports)))
                     selected_name=profile['label']+(' · Ingresso JACK')
                 else:
-                    add,remove=plan(ports,playback=default_outputs(ports) or None,kit=(RUNTIME/'tlzoom-kit.active').exists(),track=CONFIG['ardour_track'],capture=capture,input_source=input_source,post_enabled=post_enabled,loop_config=CONFIG)
+                    add,remove=plan(ports,playback=default_outputs(ports) or None,kit=(RUNTIME/'tlzoom-kit.active').exists(),track=CONFIG['ardour_track'],capture=capture,input_source=input_source,post_enabled=post_enabled,loop_config=CONFIG,owned_editors=processors)
                 remove=set(remove)|exclusive_ardour_inputs(ports,CONFIG,'TLZoom_Drums')
                 client=graph.client
                 if profile.get('audio_mode')=='processor':

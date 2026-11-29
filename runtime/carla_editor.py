@@ -12,7 +12,7 @@ from PyQt5.QtCore import QTimer
 
 class Controller:
     def __init__(self,host,gui):
-        self.host=host;self.gui=gui;self.selected=0;self.loaded=False;self.saved=0
+        self.host=host;self.gui=gui;self.selected=0;self.loaded=False;self.saved=0;self.stopping=False;self.closed=False
         self.root=Path.home();self.project=self.root/'session.carxp'
         self.post_fx=bool(os.environ.get('FX_KIT_POST_FX'))
         if self.post_fx:
@@ -25,7 +25,20 @@ class Controller:
         if self.loaded and self.host.is_engine_running():
             temporary=self.project.with_name('session.tmp.carxp')
             if self.host.save_project(str(temporary)):temporary.replace(self.project)
+    def request_stop(self):
+        if self.stopping:return
+        self.stopping=True
+        # Leave the signal handler before invoking Carla's Qt/JACK shutdown.
+        QTimer.singleShot(0,self.stop)
+    def stop(self):
+        self.timer.stop();self.save()
+        # HostWindow closes the JACK engine through set_engine_about_to_close,
+        # engine_close and its asynchronous retry before quitting Qt.
+        self.gui.fCustomStopAction=self.gui.CUSTOM_ACTION_APP_CLOSE
+        self.gui.close()
     def close(self):
+        if self.closed:return
+        self.closed=True;self.timer.stop()
         if self.post_fx:
             from post_fx import remove_ready_file
             remove_ready_file(self.root)
@@ -112,6 +125,13 @@ class Controller:
             except OSError:pass
 
 
+class OwnedHostWindow(HostWindow):
+    def closeEvent(self,event):
+        controller=getattr(self,'controller',None)
+        if controller is not None:controller.save()
+        super().closeEvent(event)
+
+
 def main():
     app=CarlaApplication('Carla2-Rack','/usr');setUpSignals()
     from carla_catalog import configure_plugin_paths
@@ -122,10 +142,10 @@ def main():
     host=initHost(Rack(number).process if number is not None else 'fx-kit-carla','/usr',False,False,True)
     host.processMode=ENGINE_PROCESS_MODE_CONTINUOUS_RACK;host.processModeForced=True;host.audioDriverForced='JACK'
     loadHostSettings(host)
-    gui=HostWindow(host,True);gui.showIfNeeded()
-    controller=Controller(host,gui)
+    gui=OwnedHostWindow(host,True);gui.showIfNeeded()
+    controller=Controller(host,gui);gui.controller=controller
     # NativeEditors owns this process. Save before its graceful termination.
-    def stop(*_):controller.save();QApplication.instance().quit()
+    def stop(*_):controller.request_stop()
     signal.signal(signal.SIGTERM,stop);signal.signal(signal.SIGINT,stop)
     QApplication.instance().aboutToQuit.connect(controller.close)
     app.exit_exec()

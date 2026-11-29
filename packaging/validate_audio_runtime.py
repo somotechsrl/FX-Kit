@@ -10,6 +10,7 @@ parser=argparse.ArgumentParser()
 mode=parser.add_mutually_exclusive_group()
 mode.add_argument('--record-in-place',action='store_true',
                     help='Test live quantized recording with a private JACK server and ALSA sequencer.')
+mode.add_argument('--device-switch',action='store_true',help='Verify real Carla shutdown preserves JACK peer processing.')
 mode.add_argument('--wait-loop',action='store_true',help='Test queued REC on the next live loop boundary, without restarting audio.')
 mode.add_argument('--post-fx',action='store_true',help='Test the Carla Post FX rack with private JACK and X11.')
 mode.add_argument('--ratatouille',type=Path,metavar='LV2_BUNDLE',
@@ -24,6 +25,12 @@ if args.ratatouille:
     subprocess.run([*container,'--mount',f'type=bind,src={bundle},dst=/test-lv2/Ratatouille.lv2,readonly',
                     '--env','LV2_PATH=/test-lv2','--entrypoint','/usr/bin/python3',image,
                     'tests/ratatouille_bypass_smoke.py'],check=True,timeout=30)
+elif args.device_switch:
+    sequencer=Path('/dev/snd/seq')
+    subprocess.run([*container,'--init','--device',str(sequencer),'--group-add',str(sequencer.stat().st_gid),'--entrypoint','/bin/bash',image,
+                    '-c','Xvfb :87 -screen 0 1600x1000x24 -nolisten tcp >/tmp/xvfb.log 2>&1 & '
+                         'trap "kill $!" EXIT; export DISPLAY=:87; sleep .5; '
+                         'timeout 115 python3 tests/carla_shutdown_audio_smoke.py --all-engines'],check=True)
 elif args.post_fx:
     sequencer=Path('/dev/snd/seq')
     subprocess.run([*container,'--init','--device',str(sequencer),'--group-add',str(sequencer.stat().st_gid),

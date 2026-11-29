@@ -33,6 +33,7 @@ class EffectPanel(Gtk.Box):
         self.custom=editor_interface(config)=='panel'
         self.command_for=command_for;self.status=status;self.closed=False
         self.backend=self.make_backend(active)
+        self.backends={self.device_id:self.backend}
         self.path=runtime/context_socket(config,context)
         self.path.unlink(missing_ok=True)
         self.socket=socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM)
@@ -61,8 +62,9 @@ class EffectPanel(Gtk.Box):
         self.render({})
     def apply_device(self):
         device=self.pending_device;profile=self.profiles[device]
-        backend=self.make_backend(profile)
-        self.backend.close();self.backend=backend
+        backend=self.backends.get(device)
+        if backend is None:backend=self.backends[device]=self.make_backend(profile)
+        self.backend=backend
         self.device_id=device;self.label=profile.get('label',device);self.pending_device=None
         self.pending.clear()
         self.save_device(device,profile)
@@ -124,6 +126,10 @@ class EffectPanel(Gtk.Box):
             getattr(self.backend,'reset',self.backend.close)();raise
     def close(self):
         self.closed=True;self.socket.close();self.path.unlink(missing_ok=True)
-        if self.future and not self.future.done():self.future.add_done_callback(lambda _:self.backend.close())
-        else:self.backend.close()
+        active=self.backend
+        for backend in self.backends.values():
+            if backend is active and self.future and not self.future.done():
+                self.future.add_done_callback(lambda _,backend=backend:backend.close())
+            else:backend.close()
+        self.backends.clear()
         self.executor.shutdown(wait=False,cancel_futures=True)
