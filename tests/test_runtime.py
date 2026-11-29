@@ -3,7 +3,23 @@ import json, os, sys, tempfile, time, unittest
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'runtime'))
+from unittest.mock import patch
+import entry
 import units
+
+class Upgrade(unittest.TestCase):
+    def test_existing_profiles_pick_up_direct_monitor(self):
+        with tempfile.TemporaryDirectory() as directory, patch('entry.Path.home', return_value=Path(directory)):
+            for app in ('tlzoom-kit','guitarix-kit'):
+                with self.subTest(app=app):
+                    root=Path(directory)/'.local/share/fx-kit'/app/'kit'
+                    config=root/'config/kit.json'
+                    config.parent.mkdir(parents=True)
+                    config.write_text(json.dumps({'jack_client':'ExistingLooper'}))
+                    entry.prepare(app)
+                    migrated=json.loads(config.read_text())
+                    self.assertTrue(migrated['direct_pre_monitor'])
+                    self.assertEqual(migrated['jack_client'],'ExistingLooper')
 
 class Lifetime(unittest.TestCase):
     def test_shared_worker_imports_selected_app_after_environment_cleanup(self):
