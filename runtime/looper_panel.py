@@ -118,10 +118,10 @@ class LooperPanel(Gtk.Box):
         self.buttons={}
         if not self.is_master:
             from button_size import compact_button
-            self.wait_loop=compact_button(Gtk.ToggleButton(label='Loop'))
+            self.wait_loop=compact_button(Gtk.ToggleButton(label='A · Loop'))
             self.wait_loop.set_active(True)
             self.wait_loop.get_accessible().set_name('Attendi inizio loop per REC Sync')
-            self.wait_loop.set_tooltip_text('REC Sync: attendi il prossimo inizio del loop in riproduzione senza ripetere l’intro. A batteria ferma usa l’intro normale.')
+            self.wait_loop.set_tooltip_text('Chocolate A lungo · Loop Restart On/Off per REC. On: attendi il prossimo inizio del loop senza ripetere l’intro. Off: ripeti l’intro. A batteria ferma usa l’intro normale.')
             self.wait_loop.connect('toggled',lambda button:command(json.dumps(dict(action='loop-record-mode',enabled=button.get_active()))) if not self.updating else None)
         actions_row=row
         actions=(('A · PLAY','record_play'),('B · Pause','overdub'),('C · Stop','pause'),('D · Switch','next')) if self.is_master else (('A · REC/PLAY','record_play'),('B · DUB/↶','overdub'),('C · STOP/↻','pause'),('D · Switch','next'))
@@ -150,10 +150,11 @@ class LooperPanel(Gtk.Box):
             clear.connect('clicked',lambda _:command('clear'))
             self.buttons['clear']=clear
             mouse_actions=Gtk.Box(spacing=3)
+            mouse_actions.pack_start(self.wait_loop,False,False,0)
             mouse_actions.pack_start(self.undo,False,False,0)
             mouse_actions.pack_start(clear,False,False,0)
-            mouse_actions.pack_start(self.wait_loop,False,False,0)
             mouse_actions.set_valign(Gtk.Align.CENTER)
+            mouse_actions.set_halign(Gtk.Align.END)
             from compact_fields import PanelAside
             self.header_section.remove(header)
             self.header=PanelAside(header,mouse_actions,aside_width=0,min_main_width=0,spacing=4)

@@ -100,6 +100,7 @@ class Kit:
  def action(self,action):
   if action=='save':self.save();return
   if not self.ready or self.state<0:print('Looper non ancora pronto',flush=True);return
+  if action=='loop-record-toggle':self.set_record_mode(not getattr(self,'wait_loop',True));return
   if action.startswith('master-'):self.master_transport(action);return
   if action=='undo':self.undo_dub();return
   if getattr(self,'undo_pause',None) is not None:self.after_undo_action=action;return
@@ -303,9 +304,7 @@ class Kit:
   except ValueError:return
   if not isinstance(data,dict):return
   if data.get('action')=='loop-record-mode':
-   if type(data.get('enabled')) is not bool or self.pending_intro or self.direct_record_pending:return
-   self.wait_loop=data['enabled']
-   tmp=OPTIONS.with_suffix('.tmp');tmp.write_text(json.dumps(dict(wait_loop=self.wait_loop)));tmp.replace(OPTIONS)
+   self.set_record_mode(data.get('enabled'))
    return
   if data.get('action') in ('scene-save','scene-load'):
    self.scene_command(data);return
@@ -327,6 +326,10 @@ class Kit:
   if data.get('action')=='intro-ready':
    if not self.intro_armed:self.hit('record');self.intro_armed=True
   elif data.get('action')=='intro-failed':self.cancel_intro()
+ def set_record_mode(self,enabled):
+  if type(enabled) is not bool or self.pending_intro or getattr(self,'direct_record_pending',False):return
+  tmp=OPTIONS.with_suffix('.tmp');tmp.write_text(json.dumps(dict(wait_loop=enabled)));tmp.replace(OPTIONS)
+  self.wait_loop=enabled
  def scene_command(self,data):
   """Scene jobs share the engine owner, so transient transports cannot leak in."""
   port=data.get('reply_port')

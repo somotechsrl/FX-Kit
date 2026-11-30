@@ -4,7 +4,7 @@ from multi_loop import ACTIONS,Selection
 
 COMMAND_LABELS={
     'record_play':'REC/PLAY','record_in_place':'REC senza intro','overdub':'DUB','pause':'Stop/Restart',
-    'post-fx-toggle':'Post FX On/Off','undo':'Undo','clear':'Clear','save':'Salva',
+    'post-fx-toggle':'Post FX On/Off','loop-record-toggle':'Loop Restart On/Off','undo':'Undo','clear':'Clear','save':'Salva',
     'master:start':'Play','master:pause':'Pausa/Riprendi','master:stop':'Stop',
     'master:toggle':'Play/Stop',
     'drums:start':'Start','drums:stop':'Stop','drums:pause':'Pausa/Riprendi','drums:toggle':'Play/Stop',

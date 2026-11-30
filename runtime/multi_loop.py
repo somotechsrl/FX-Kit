@@ -91,7 +91,7 @@ class Selection:
             if data.get('token'):
                 # Tokens are unique to the requesting Kit; others ignore them.
                 return [(i,text) for i in range(1,self.count+1)]
-        if text in ('record','record_play','record_in_place','overdub','undo','pause','clear','save'):
+        if text in ('record','record_play','record_in_place','loop-record-toggle','overdub','undo','pause','clear','save'):
             return [(self.selected,text)] if isinstance(self.selected,int) and self.selected>0 else []
         return []
 
@@ -102,7 +102,8 @@ class Selection:
         if configured is None:actions={81:'undo',82:'clear'} if is_loop else {}
         else:actions={80+ACTIONS.index(key):value for key,value in configured.items()
                       if not (is_loop and key=='record_play')}
-        if self.post_fx_target():actions[80]='post-fx-toggle'
+        if is_loop:actions[80]='loop-record-toggle'
+        elif self.post_fx_target():actions[80]='post-fx-toggle'
         return actions
 
 

@@ -85,7 +85,7 @@ def check_post_fx(repo, temporary, config, graph, log, apply, check_audio):
         assert {node['client'] for node in diagram.layout['nodes'] if node.get('client','').startswith('FXKit_PostFX_')}=={r.client for r in racks.values()}
         assert all(control.editor.process is None and not racks[number].current(root) for number,control in controls.items())
         buttons={number:diagram.post_controls[client].get_children() for number,client in rack_clients.items()}
-        assert buttons[DRUMS][0].get_label()=='A FX' and not buttons[DRUMS][1].get_sensitive()
+        assert buttons[DRUMS][0].get_label()=='POST FX' and not buttons[DRUMS][1].get_sensitive()
         for number in (1,3):
             buttons[number][0].set_active(True)
             rack=racks[number];editor=controls[number].editor

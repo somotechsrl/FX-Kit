@@ -52,6 +52,22 @@ class RestartRequests(unittest.TestCase):
   self.assertNotIn('trigger',self.hits)
   self.assertFalse(self.messages)
   self.assertEqual(self.kit.state,14)
+ def test_pedal_toggle_shares_persisted_record_mode_without_transport(self):
+  root=Path(self.directory.name);(root/'state').mkdir()
+  options=self.kit.command.__func__.__globals__['OPTIONS']
+  self.kit.command('loop-record-toggle')
+  self.assertFalse(self.kit.wait_loop)
+  self.assertEqual(json.loads(options.read_text()),dict(wait_loop=False))
+  self.kit.command(json.dumps(dict(action='loop-record-mode',enabled=True)))
+  self.assertTrue(self.kit.wait_loop)
+  self.kit.pending_intro='waiting'
+  self.kit.command('loop-record-toggle')
+  self.assertTrue(self.kit.wait_loop)
+  self.kit.pending_intro=None;self.kit.direct_record_pending=True
+  self.kit.command('loop-record-toggle')
+  self.assertTrue(self.kit.wait_loop)
+  self.assertEqual(self.hits,[]);self.assertEqual(self.messages,[])
+  self.assertEqual(self.kit.state,14)
  def test_master_stop_uses_shared_fade_and_preserves_original_deadline(self):
   import time
   self.kit.send=lambda *args:None;self.kit.state=5

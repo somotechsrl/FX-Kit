@@ -187,6 +187,12 @@ with tempfile.TemporaryDirectory(prefix='quad-sync-') as directory:
             length=value(1,'loop_len')
             wait_loop='--wait-loop' in sys.argv
             if wait_loop:
+                window.command_for(2,'loop-record-toggle')
+                wait(lambda:not window.compact_panels[1].wait_loop.get_active())
+                assert all(panel.wait_loop.get_active() for i,panel in enumerate(window.compact_panels) if i!=1)
+                assert drums.player.player is pipeline
+                window.command_for(2,'loop-record-toggle')
+                wait(lambda:window.compact_panels[1].wait_loop.get_active())
                 # Default ON: normal REC queues, cancellation leaves audio untouched.
                 window.command_for(2,'record_play')
                 wait(lambda:bool(drums.loop_record_tokens))

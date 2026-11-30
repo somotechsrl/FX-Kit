@@ -113,22 +113,22 @@ class MultiLoop(unittest.TestCase):
         with patch('multi_loop.time.monotonic',return_value=1):reader.poll()
         self.assertEqual(global_actions,['previous']);self.assertEqual(local_actions,[])
 
-    def test_a_fires_only_rec_play_on_press_even_when_held(self):
+    def test_loop_a_hold_uses_record_mode_instead_of_legacy_record_binding(self):
         selection=Selection(2,hold_bindings={2:{'record_play':'record_in_place'}})
         selection.selected=2
         pedal=PedalGestures()
         holds=selection.long_actions()
         action=pedal.feed(bytes((0xb0,80,127)),1,hold_actions=holds)
-        self.assertEqual(selection.dispatch(action),[(2,'record_play')])
-        self.assertIsNone(pedal.poll(2))
+        self.assertIsNone(action)
+        self.assertEqual(selection.dispatch(pedal.poll(2)),[(2,'loop-record-toggle')])
         self.assertIsNone(pedal.feed(bytes((0xb0,80,0)),2.1,hold_actions=holds))
 
-    def test_post_fx_hold_only_toggles_the_loop_selected_at_press(self):
+    def test_loop_a_hold_toggles_record_mode_without_toggling_post_fx(self):
         selection=Selection(4,post_fx=True);selection.selected=3
         gestures=PedalGestures()
         press=bytes((0xb0,80,127));release=bytes((0xb0,80,0))
         self.assertIsNone(gestures.feed(press,1,hold_actions=selection.long_actions()))
-        self.assertEqual(selection.dispatch(gestures.poll(2)),[('post-fx-3','post-fx-toggle')])
+        self.assertEqual(selection.dispatch(gestures.poll(2)),[(3,'loop-record-toggle')])
         self.assertIsNone(gestures.feed(release,2.1))
         self.assertIsNone(gestures.feed(press,3,hold_actions=selection.long_actions()))
         self.assertEqual(selection.dispatch(gestures.feed(release,3.1)),[(3,'record_play')])
@@ -186,7 +186,7 @@ class MultiLoop(unittest.TestCase):
         self.assertEqual(s.dispatch('overdub'),[('editor','editor:effect-next')])
         self.assertEqual(s.dispatch('pause'),[('editor','editor:toggle')])
         s.dispatch('select:1');self.assertEqual(s.dispatch('patch_previous'),[])
-        self.assertEqual(s.long_actions(),{81:'undo',82:'clear'})
+        self.assertEqual(s.long_actions(),{80:'loop-record-toggle',81:'undo',82:'clear'})
         text=json.dumps(dict(action='master-stop',seconds=2,started=100))
         self.assertEqual(s.dispatch(text),[(i,text) for i in range(1,config['instances']+1)])
 

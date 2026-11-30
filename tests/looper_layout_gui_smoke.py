@@ -15,14 +15,15 @@ bank=LooperBank(4,lambda *args:None,columns=4,include_master=False)
 from button_size import compact_button
 for panel in bank.widgets:
     effects=Gtk.Box(spacing=3)
-    for label in ('A FX','⋯'):effects.pack_start(compact_button(Gtk.Button(label=label)),False,False,0)
+    for label in ('POST FX','⋯'):effects.pack_start(compact_button(Gtk.Button(label=label)),False,False,0)
     panel.mouse_actions.pack_start(effects,False,False,0)
     panel.mouse_actions.reorder_child(effects,0)
 window.add(bank);window.show_all()
 try:
     for panel in bank.widgets:
         assert panel.wait_loop.get_active()
-        assert panel.mouse_actions.get_children()[-1] is panel.wait_loop
+        assert panel.mouse_actions.get_children()[-3:]==[panel.wait_loop,panel.undo,panel.buttons['clear']]
+        assert panel.wait_loop.get_label()=='A · Loop'
         assert panel.wait_loop not in panel.control_row.get_children()
     cards=[frame for frame,_,_ in bank.panels]
     natural=max(card.get_preferred_width()[1] for card in cards)
@@ -45,7 +46,8 @@ try:
             assert len({button.get_allocated_height() for button in controls})==1
             assert len({button.translate_coordinates(panel,0,0)[1] for button in controls})==1
             x,y=panel.wait_loop.translate_coordinates(panel.header,0,0)
-            assert x+panel.wait_loop.get_allocated_width()==panel.header.get_allocated_width()
+            last=panel.buttons['clear'];last_x,_=last.translate_coordinates(panel.header,0,0)
+            assert last_x+last.get_allocated_width()==panel.header.get_allocated_width(),(width,last_x,last.get_allocated_width(),panel.header.get_allocated_width(),panel.mouse_actions.get_allocated_width())
         if '--capture' in sys.argv:
             shot=Gdk.pixbuf_get_from_window(window.get_window(),0,0,*window.get_size())
             shot.savev(str(Path(__file__).resolve().parents[1]/'.cache-build'/f'loop-header-{width}.png'),'png',[],[])
