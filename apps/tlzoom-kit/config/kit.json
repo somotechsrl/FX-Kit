@@ -99,6 +99,7 @@
         "audio_mode": "usb",
         "native_editor": {
           "title": "SonicMaster",
+          "embedded": false,
           "process": "sonicmaster",
           "command": [
             "sonicmaster"

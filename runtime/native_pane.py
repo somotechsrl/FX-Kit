@@ -15,6 +15,15 @@ def normal_tonelib_window(window,env):
  return '_NET_WM_WINDOW_TYPE_NORMAL' in call(['xprop','-id',window,'_NET_WM_WINDOW_TYPE'],env=env).stdout
 
 
+def editor_windows(title,env,*,pids=None,allow_untitled=False):
+ """Find owned normal editor windows on either the host or private display."""
+ for row in call(['wmctrl','-lpG'],env=env).stdout.splitlines():
+  fields=row.split(None,8)
+  if len(fields)<9 or pids is not None and fields[2] not in pids:continue
+  if not (fields[8].startswith(title) or allow_untitled and fields[8]=='N/A'):continue
+  if normal_tonelib_window(fields[0],env):yield fields
+
+
 def remove_decorations(window,env):
  """Set Motif hints with their required atom type, on the private display."""
  # XOpenDisplay takes a display name but reads authentication from the
@@ -25,7 +34,12 @@ def remove_decorations(window,env):
        '--undecorate',window],env=env,check=True)
 
 
-def undecorate_display_window(window):
+def iconify_window(window,env):
+ call([os.environ.get('TSMA_PYTHON','/usr/bin/python3'),str(Path(__file__).resolve()),
+       '--iconify',window],env=env,check=True)
+
+
+def configure_display_window(window,action):
  x=C.CDLL('libX11.so.6');ptr=C.c_void_p;word=C.c_ulong
  x.XOpenDisplay.argtypes=[C.c_char_p];x.XOpenDisplay.restype=ptr
  x.XInternAtom.argtypes=[ptr,C.c_char_p,C.c_int];x.XInternAtom.restype=word
@@ -34,9 +48,14 @@ def undecorate_display_window(window):
  display=x.XOpenDisplay(None)
  if not display:raise RuntimeError('Display grafico non disponibile')
  try:
-  atom=x.XInternAtom(display,b'_MOTIF_WM_HINTS',0)
-  hints=(word*5)(2,0,0,0,0)
-  x.XChangeProperty(display,int(window,16),atom,atom,32,0,hints,5)
+  if action=='--iconify':
+   x.XDefaultScreen.argtypes=[ptr];x.XDefaultScreen.restype=C.c_int
+   x.XIconifyWindow.argtypes=[ptr,word,C.c_int]
+   x.XIconifyWindow(display,int(window,16),x.XDefaultScreen(display))
+  else:
+   atom=x.XInternAtom(display,b'_MOTIF_WM_HINTS',0)
+   hints=(word*5)(2,0,0,0,0)
+   x.XChangeProperty(display,int(window,16),atom,atom,32,0,hints,5)
  finally:x.XCloseDisplay(display)
 
 
@@ -104,12 +123,7 @@ class NativePane(Gtk.DrawingArea):
   if not self.alive():return
   pids=call(['pgrep','-x',self.process]).stdout.split() if self.process else None
   self.window_id=None
-  for row in call(['wmctrl','-lpG'],env=self.env).stdout.splitlines():
-   fields=row.split(None,8)
-   if len(fields)<9 or (pids is not None and fields[2] not in pids):continue
-   title=fields[8]
-   matches=title.startswith(self.title) or self.allow_untitled and title=='N/A'
-   if not matches or not normal_tonelib_window(fields[0],self.env):continue
+  for fields in editor_windows(self.title,self.env,pids=pids,allow_untitled=self.allow_untitled):
    self.window_id=fields[0]
    if self.frameless_window!=self.window_id:
     # Each editor uses the same viewport, irrespective of the kit's Openbox
@@ -147,4 +161,4 @@ class NativePane(Gtk.DrawingArea):
 
 if __name__=='__main__':
  import sys
- if len(sys.argv)==3 and sys.argv[1]=='--undecorate':undecorate_display_window(sys.argv[2])
+ if len(sys.argv)==3 and sys.argv[1] in ('--undecorate','--iconify'):configure_display_window(sys.argv[2],sys.argv[1])

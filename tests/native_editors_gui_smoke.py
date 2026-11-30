@@ -51,9 +51,9 @@ with tempfile.TemporaryDirectory(prefix='fx-native-') as directory:
                     deadline=time.monotonic()+12
                     while time.monotonic()<deadline:
                         pump(.1)
-                        if manager.pane and manager.pane.window_id:break
+                        if manager.window_id:break
                         if errors:raise AssertionError((errors,(root/'log/editors.log').read_text()[-4000:]))
-                    assert manager.pane and manager.pane.window_id,(subprocess.check_output(['wmctrl','-lpG'],env=manager.pane.env,text=True),device,(root/'log/editors.log').read_text()[-4000:])
+                    assert manager.window_id,(subprocess.check_output(['wmctrl','-lpG'],env=manager.editor_env,text=True),device,(root/'log/editors.log').read_text()[-4000:])
                     print('Native dialog',device,'OK',flush=True)
                     if device=='gfx':
                         pump(2)

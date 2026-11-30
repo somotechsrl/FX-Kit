@@ -14,6 +14,7 @@ mode.add_argument('--gui-paint',action='store_true',help='Verify GUI drawing sur
 mode.add_argument('--device-switch',action='store_true',help='Verify real Carla shutdown preserves JACK peer processing.')
 mode.add_argument('--wait-loop',action='store_true',help='Test queued REC on the next live loop boundary, without restarting audio.')
 mode.add_argument('--rec-play',action='store_true',help='Test REC/PLAY restarting recorded loops with and without Sync.')
+mode.add_argument('--native-windows',action='store_true',help='Verify standalone native editor window controls and embedded editor regression.')
 mode.add_argument('--post-fx',action='store_true',help='Test the Carla Post FX rack with private JACK and X11.')
 mode.add_argument('--ratatouille',type=Path,metavar='LV2_BUNDLE',
                   help='Test Ratatouille bypass with a private JACK server.')
@@ -27,6 +28,14 @@ if args.ratatouille:
     subprocess.run([*container,'--mount',f'type=bind,src={bundle},dst=/test-lv2/Ratatouille.lv2,readonly',
                     '--env','LV2_PATH=/test-lv2','--entrypoint','/usr/bin/python3',image,
                     'tests/ratatouille_bypass_smoke.py'],check=True,timeout=30)
+elif args.native_windows:
+    subprocess.run([*container,'--init','--entrypoint','/bin/bash',image,'-c',
+                    'Xvfb :87 -screen 0 1600x1000x24 -nolisten tcp >/tmp/xvfb.log 2>&1 & '
+                    'export DISPLAY=:87; sleep .5; '
+                    'openbox --sm-disable >/tmp/openbox.log 2>&1 & sleep .5; '
+                    'python3 tests/native_standalone_gui_smoke.py && '
+                    'python3 tests/native_standalone_gui_smoke.py --sonicmaster && '
+                    'python3 tests/native_pane_gui_smoke.py'],check=True,timeout=65)
 elif args.gui_paint:
     subprocess.run([*container,'--entrypoint','/usr/bin/python3',image,
                     'tests/gui_paint_clock_smoke.py'],check=True,timeout=30)
