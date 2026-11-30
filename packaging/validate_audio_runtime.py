@@ -13,6 +13,7 @@ mode.add_argument('--record-in-place',action='store_true',
 mode.add_argument('--gui-paint',action='store_true',help='Verify GUI drawing survives missing X11 frame acknowledgements.')
 mode.add_argument('--device-switch',action='store_true',help='Verify real Carla shutdown preserves JACK peer processing.')
 mode.add_argument('--wait-loop',action='store_true',help='Test queued REC on the next live loop boundary, without restarting audio.')
+mode.add_argument('--rec-play',action='store_true',help='Test REC/PLAY restarting recorded loops with and without Sync.')
 mode.add_argument('--post-fx',action='store_true',help='Test the Carla Post FX rack with private JACK and X11.')
 mode.add_argument('--ratatouille',type=Path,metavar='LV2_BUNDLE',
                   help='Test Ratatouille bypass with a private JACK server.')
@@ -43,13 +44,13 @@ elif args.post_fx:
                          'trap "kill $!" EXIT; export DISPLAY=:87; sleep .5; '
                          'timeout 75 python3 tests/routing_audio_smoke.py --post-fx '
                          '--library /opt/fx-kit/runtime/output_gain.so'],check=True)
-elif args.record_in_place or args.wait_loop:
+elif args.record_in_place or args.wait_loop or args.rec_play:
     subprocess.run([*container,'--init','--user','0','--device','/dev/snd/seq',
                     '--mount','type=bind,src=/proc/asound,dst=/alsa,readonly',
                     '--env','FX_KIT_ASOUND_ROOT=/alsa','--entrypoint','/bin/bash',image,
                     '-c','Xvfb :87 -screen 0 1600x1000x24 -nolisten tcp >/tmp/xvfb.log 2>&1 & '
                          'trap "kill $!" EXIT; export DISPLAY=:87; sleep .5; '
-                         'timeout 55 python3 tests/quad_looper_sync_smoke.py '+('--wait-loop' if args.wait_loop else '--record-in-place')],check=True)
+                         'timeout 55 python3 tests/quad_looper_sync_smoke.py '+('--rec-play' if args.rec_play else '--wait-loop' if args.wait_loop else '--record-in-place')],check=True)
 else:
     for script,extra in (('routing_audio_smoke.py',['--library','/opt/fx-kit/runtime/output_gain.so']),('tuner_audio_smoke.py',[])):
         subprocess.run([*container,'--entrypoint','/usr/bin/python3',image,'tests/'+script,*extra],check=True)

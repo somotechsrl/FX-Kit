@@ -2,7 +2,10 @@
 def transition(action,state,length):
  if state<0:return [],state,False
  empty=length<=0 or state==0
- if action in ('record','record_play'):
+ if action in ('record','record_play','restart'):
+  if action=='restart' or action=='record_play' and not empty and state not in (1,2,3):
+   if empty:return [],state,False
+   return (['overdub'] if state==5 else [])+['trigger'],4,state==5
   if state in (2,3):return ['record'],4,True
   if empty:return ['record'],2,False
   ending=['overdub'] if state==5 else []

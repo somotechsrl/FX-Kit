@@ -138,6 +138,38 @@ with tempfile.TemporaryDirectory(prefix='quad-sync-') as directory:
             send(i,'/sl/0/hit','trigger')
             wait(lambda i=i:value(i,'state')==4)
         if not DUAL and config['instances']>=4:send(4,'/sl/0/hit','pause_on');wait(lambda:value(4,'state')==14)
+        if '--rec-play' in sys.argv:
+            from output_engine import OutputEngine
+            output_stage=OutputEngine('/opt/fx-kit/runtime/output_gain.so')
+            output_stage.gain(1.)
+            original=value(1,'loop_len')
+            for sync in (False,True):
+                drums.quantize.set_active(sync);pump(.2)
+                if sync:
+                    drums.play();wait(lambda:drums.player.player is not None)
+                    wait(lambda:drums.player.intro_progress() is None)
+                pipeline=drums.player.player
+                for stopped in (True,False):
+                    send(1,'/sl/0/set','mute_quantized',0.)
+                    send(1,'/sl/0/hit','pause_on');wait(lambda:value(1,'state')==14)
+                    if not stopped:
+                        send(1,'/sl/0/hit','trigger');wait(lambda:value(1,'state')==4);pump(.35)
+                    if sync:wait(lambda:.30<drums.player.progress()[0]%1.<.40)
+                    start=time.monotonic()
+                    window.compact_panels[0].buttons['record_play'].clicked()
+                    if sync:
+                        pump(.12)
+                        assert value(1,'state')==(14 if stopped else 4),'REC/PLAY changed transport before boundary'
+                    wait(lambda:value(1,'state')==4 and value(1,'loop_pos')<.12)
+                    elapsed=time.monotonic()-start
+                    assert elapsed>(.4 if sync else 0) and elapsed<(1.2 if sync else .3),(sync,stopped,elapsed)
+                    assert abs(value(1,'loop_len')-original)<.001,'REC/PLAY replaced the recorded take'
+                    assert drums.player.player is pipeline,'REC/PLAY restarted the drum pipeline'
+                    if sync:
+                        phase=drums.player.progress()[0]%1.
+                        assert min(phase,1.-phase)<.15,('PLAY missed the bar',phase)
+                    print(f'PASS REC/PLAY sync={sync} stopped={stopped}: restart after {elapsed:.3f}s, take preserved',flush=True)
+            raise SystemExit(0)
         if '--record-in-place' in sys.argv or '--wait-loop' in sys.argv:
             from output_engine import OutputEngine
             output_stage=OutputEngine('/opt/fx-kit/runtime/output_gain.so')
@@ -188,6 +220,7 @@ with tempfile.TemporaryDirectory(prefix='quad-sync-') as directory:
             drums.play();wait(lambda:drums.player.player is not None)
             wait(lambda:drums.player.intro_progress() is None);pump(.3)
             def record(i):
+                window.command_for(i,'clear');wait(lambda:value(i,'state')==0)
                 old=drums.player.player
                 window.compact_panels[i-1].buttons['record_play'].clicked()
                 wait(lambda:drums.record_token and drums.player.player is not None and drums.player.player is not old)

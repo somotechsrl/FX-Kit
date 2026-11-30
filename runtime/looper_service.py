@@ -125,19 +125,16 @@ class Kit:
    if self.state in (2,3):self.apply_action('record_play');return
    if not self.quantized():print('REC senza intro: attiva Sync',flush=True);return
    self.direct_record_pending=True
-   commands,_,_=transition('record_play',self.state,self.length)
+   commands,_,_=transition('record',self.state,self.length)
    for name in commands:self.hit(name)
    return
-  if action in ('pause','stop') and self.state==14 and self.length>0 and self.quantized():
-   token=secrets.token_hex(12)
-   try:self.notify_drums('restart-at-bar',token)
-   except OSError as exc:print('Restart sincronizzato non disponibile:',exc,flush=True);return
-   self.pending_restart=token;self.restart_deadline=time.monotonic()+60
+  playback=action in ('record_play','record_play_overdub') and self.state not in (0,1,2,3) and self.length>0
+  if playback or action in ('pause','stop') and self.state==14 and self.length>0:
+   self.restart_playback()
    return
   fresh_record=action in ('record','record_play','record_play_overdub')
-  if fresh_record:action='record_play'
   action={'record_play_overdub':'record_play','stop':'pause'}.get(action,action)
-  if self.pending_intro and action in ('record_play','pause','clear'):
+  if self.pending_intro and action in ('record','record_play','pause','clear'):
    self.cancel_intro()
    if action!='clear':return
   if fresh_record and self.state not in (1,2,3) and self.quantized():
@@ -147,6 +144,12 @@ class Kit:
   if action=='clear' or (action=='pause' and self.state!=14):
    self.begin_stop_fade(action);return
   self.apply_action(action)
+ def restart_playback(self):
+  if not self.quantized():self.apply_action('restart');return
+  token=secrets.token_hex(12)
+  try:self.notify_drums('restart-at-bar',token)
+  except OSError as exc:print('Restart sincronizzato non disponibile:',exc,flush=True);return
+  self.pending_restart=token;self.restart_deadline=time.monotonic()+60
  def master_transport(self,action,seconds=None,started=None):
   """Global transport never takes the per-loop Stop/Restart toggle path."""
   if action!='master-resume' and getattr(self,'direct_record_pending',False):self.cancel_direct_record()
@@ -317,7 +320,7 @@ class Kit:
    return
   if self.pending_restart and data.get('token')==self.pending_restart:
    self.pending_restart=None
-   if data.get('action')=='restart-ready':self.hit('trigger')
+   if data.get('action')=='restart-ready':self.apply_action('restart')
    else:print('Restart annullato: avviare la batteria per sincronizzare',flush=True)
    return
   if data.get('token')!=self.pending_intro or not self.pending_intro:return

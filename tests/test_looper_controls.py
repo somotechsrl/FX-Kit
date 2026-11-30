@@ -9,8 +9,10 @@ class ChocolateControls(unittest.TestCase):
   self.assertEqual(transition('record_play',0,0),(['record'],2,False))
   self.assertEqual(transition('record_play',2,4),(['record'],4,True))
   for state in (4,14):
-   self.assertEqual(transition('record_play',state,4),(['pause_off','mute_off','record'],2,False))
-  self.assertEqual(transition('record_play',5,4),(['overdub','pause_off','mute_off','record'],2,False))
+   self.assertEqual(transition('record_play',state,4),(['trigger'],4,False))
+  self.assertEqual(transition('record_play',5,4),(['overdub','trigger'],4,True))
+ def test_explicit_record_can_replace_existing_audio(self):
+  self.assertEqual(transition('record',14,4),(['pause_off','mute_off','record'],2,False))
  def test_dub_toggles_and_requires_recorded_loop(self):
   self.assertEqual(transition('overdub',0,0),([],0,False))
   self.assertEqual(transition('overdub',4,4),(['pause_off','mute_off','overdub'],5,False))

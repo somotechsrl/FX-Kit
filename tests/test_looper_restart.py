@@ -208,6 +208,40 @@ class RestartRequests(unittest.TestCase):
   command=json.dumps({'action':'restart-ready','token':token})
   self.kit.command(command);self.kit.command(command)
   self.assertEqual(self.hits,['trigger'])
+ def test_rec_play_existing_audio_waits_for_matching_sync_boundary(self):
+  for state in (4,14,5):
+   with self.subTest(state=state):
+    self.kit.state=state;self.hits.clear();self.messages.clear()
+    self.kit.action('record_play')
+    self.assertIsNone(self.kit.pending_intro)
+    self.assertEqual(self.hits,[])
+    action,token=self.messages[-1]
+    self.assertEqual(action,'restart-at-bar')
+    self.kit.command(json.dumps(dict(action='restart-ready',token='stale')))
+    self.assertEqual(self.hits,[])
+    self.kit.command(json.dumps(dict(action='restart-ready',token=token)))
+    self.assertEqual(self.hits,(['overdub'] if state==5 else [])+['trigger'])
+    self.assertEqual(self.kit.state,4);self.assertEqual(self.kit.length,2)
+ def test_rec_play_existing_audio_restarts_immediately_without_sync(self):
+  self.kit.quantized=lambda:False
+  for state in (4,14,5):
+   with self.subTest(state=state):
+    self.kit.state=state;self.hits.clear()
+    self.kit.action('record_play')
+    self.assertEqual(self.hits,(['overdub'] if state==5 else [])+['trigger'])
+    self.assertEqual(self.messages,[])
+    self.assertEqual(self.kit.length,2);self.assertEqual(self.kit.state,4)
+ def test_rec_play_empty_loop_records_and_second_press_closes_take(self):
+  self.kit.quantized=lambda:False;self.kit.state=0;self.kit.length=0
+  self.kit.action('record_play')
+  self.assertEqual(self.hits,['record']);self.assertEqual(self.kit.state,2)
+  self.kit.length=2;self.kit.action('record_play')
+  self.assertEqual(self.hits,['record','record']);self.assertEqual(self.kit.state,4)
+ def test_rec_play_empty_loop_requests_sync_recording(self):
+  self.kit.state=0;self.kit.length=0;self.kit.send=lambda *args:None
+  self.kit.action('record_play')
+  self.assertEqual(self.messages[-1][0],'record-loop')
+  self.assertIsNotNone(self.kit.pending_intro);self.assertEqual(self.hits,[])
  def test_second_stop_cancels_queued_restart(self):
   self.kit.action('pause');token=self.messages[-1][1]
   self.kit.action('pause')
