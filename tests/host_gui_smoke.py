@@ -76,6 +76,19 @@ def child(app, directory):
                     while Gtk.events_pending() and time.monotonic()<deadline:Gtk.main_iteration_do(False)
                     time.sleep(.01)
                 assert window.window.get_size().width<=width,(width,window.window.get_size())
+                def panel_geometry():
+                    return [(frame.get_allocated_width(),frame.get_allocated_height())
+                            for frame in (window.drums_frame,window.looper_bank.master)]
+                initial=window.looper_bank.context_selected
+                expected=panel_geometry()
+                for context in ('drums',0,'editor',1,2,3,4,initial):
+                    kit_gui.STATUS.write_text(json.dumps(dict(selected=context,updated=time.time())))
+                    window.looper_bank.render_selection(context)
+                    deadline=time.monotonic()+.2
+                    while time.monotonic()<deadline:
+                        while Gtk.events_pending() and time.monotonic()<deadline:Gtk.main_iteration_do(False)
+                        time.sleep(.005)
+                    assert panel_geometry()==expected,(width,context,panel_geometry(),expected)
                 footer=window.drums_bar.status
                 assert {control.get_allocated_height() for control in (footer.routings,footer.tuner,footer.activity,footer.beats,window.bank_display,window.chocolate_status)}=={56}
                 cycles=[window.drums_bar.cycle,window.looper_bank.master_panel.cycle,*[panel.cycle for panel in window.looper_bank.widgets]]

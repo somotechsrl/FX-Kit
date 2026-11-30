@@ -1,3 +1,7 @@
+# Installazione locale
+
+- Installare gli aggiornamenti sul PC locale per impostazione predefinita, completando build e verifiche. Aggiornare Cornalba soltanto su richiesta esplicita.
+
 # Aggiornamento Cornalba
 
 - Host: `cornalba.yais.vpn`, accesso SSH come `localuser` con chiave e `sudo -n`.

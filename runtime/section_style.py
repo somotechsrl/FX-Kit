@@ -175,10 +175,23 @@ def apply_section_style():
                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
 
+class ContextTitle(Gtk.Button):
+    """Keep title measurements stable when selection replaces the label child."""
+    def __init__(self,text):
+        super().__init__()
+        self.set_halign(Gtk.Align.START)
+        self.get_style_context().add_class('context-select')
+        self.set_label(text)
+
+    def set_label(self,text):
+        super().set_label(text)
+        label=self.get_child()
+        label.set_width_chars(-1);label.set_max_width_chars(20)
+        label.set_ellipsize(Pango.EllipsizeMode.END)
+
+
 def context_title(text):
-    button=Gtk.Button(label=text);button.set_halign(Gtk.Align.START)
-    button.get_style_context().add_class('context-select');button.get_child().set_width_chars(20)
-    return button
+    return ContextTitle(text)
 
 
 class ModuleFrame(Gtk.Box):

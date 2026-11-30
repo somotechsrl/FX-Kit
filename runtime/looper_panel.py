@@ -300,10 +300,10 @@ class LooperBank(Gtk.Box):
         self.guide.render_context(selected)
         self.selected.set_text('Chocolate → '+context_name(selected))
         highlight_context(self.master,selected==0)
-        self.master_title.set_label(('▶ ' if selected==0 else '')+'Master Loop Control')
+        self.master_title.set_label('Master Loop Control')
         for context,frame in self.context_frames.items():highlight_context(frame,selected==context)
         for number,(frame,title,_) in enumerate(self.panels,1):
-            title.set_label(f'{"▶ " if number==selected else ""}SooperLooper {number}')
+            title.set_label(f'SooperLooper {number}')
             highlight_context(frame,number==selected)
 
     def update_master(self,state):self.master_panel.update(state)
