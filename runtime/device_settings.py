@@ -26,6 +26,18 @@ def monitor_enabled():
     return load().get('monitor_enabled',True)
 
 
+def capture_label():
+    """Name the shared USB capture bridge from the selected device profile."""
+    from app_resources import application_root
+    try:
+        config=json.loads((application_root()/'config/kit.json').read_text())
+        controls=config.get('effect_control',{})
+        device=load().get('device',controls.get('default_device'))
+        profile=controls.get('devices',{}).get(device,{})
+        return profile.get('label','Dispositivo USB')
+    except (OSError,ValueError):return 'Dispositivo USB'
+
+
 def bypassed_sources():
     sources=load().get('bypassed_sources',[])
     return {source for source in sources if isinstance(source,str)} if isinstance(sources,list) else set()

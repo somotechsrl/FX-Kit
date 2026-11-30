@@ -27,6 +27,7 @@ with tempfile.TemporaryDirectory() as directory,tempfile.TemporaryFile() as log:
         time.sleep(1)
         config=json.loads((ROOT/'apps/tlzoom-kit/config/kit.json').read_text())
         specs={'DeviceIn':[(f'capture_{n}',6) for n in (1,2)],
+               'FXKit_Device_in':[(f'capture_{n}',2) for n in (1,2)],
                'DeviceOut':[(f'playback_{n}',5) for n in (1,2,3,4)],
                'FXKit_Carla':[(f'audio-in{n}',1) for n in (1,2)]+[(f'audio-out{n}',2) for n in (1,2)],
                'JUCEJack':[(f'in_{n}',1) for n in (1,2)]+[(f'out_{n}',2) for n in (1,2)],
@@ -98,6 +99,14 @@ with tempfile.TemporaryDirectory() as directory,tempfile.TemporaryFile() as log:
             raise AssertionError(('Output meter',db,read_state()))
         first=['DeviceOut:playback_1','DeviceOut:playback_2']
         second=['DeviceOut:playback_3','DeviceOut:playback_4']
+        from tonelib_inputs import available_inputs
+        save(device='pocket')
+        usb=[f'FXKit_Device_in:capture_{n}' for n in (1,2)]
+        for n,port in enumerate(usb,1):assert (f'Pocket Master · {n}',[port]) in available_inputs(graph.read())
+        select_endpoint(graph.read(),'input',usb)
+        ports=apply()
+        for n,port in enumerate(usb,1):assert ports[f'FXKit_Carla:audio-in{n}']['connections']==[port]
+        print('Real JACK: USB capture bridge without physical flag is visible and selectable in stereo')
         select_endpoint(graph.read(),'input',['DeviceIn:capture_1'])
         select_endpoint(graph.read(),'output',first)
         apply();wait_peak(first,-20.)

@@ -6,6 +6,11 @@
 - Conservare registrazioni, scene, scalette, preset e configurazioni dell'utente.
 - Non interrompere la VPN `openvpn@yais-cornalba.service`; confrontare stato, MainPID e indirizzo di `tun0` prima e dopo l'aggiornamento.
 
+# Salvataggio GitHub
+
+- Non caricare o aggiornare i pacchetti `.deb` su GitHub, salvo nuova richiesta esplicita. Salvare i sorgenti; mantenere i pacchetti per l’installazione in locale.
+- Non allegare archivi ZIP dei sorgenti alle release.
+
 # Test audio
 
 - Eseguire i test JACK del runtime con `packaging/validate_audio_runtime.py`, che usa IPC privato e non monta i dati personali.

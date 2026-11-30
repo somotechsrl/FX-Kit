@@ -37,6 +37,21 @@ class DirectInputs(unittest.TestCase):
         self.g['ardour:Guitar/audio_in 1']=dict(output=False,connections=['system:capture_1'])
         self.assertEqual(tonelib_inputs(self.g),[{'system:capture_1'},{'system:capture_2'}])
 
+    def test_usb_capture_bridge_is_named_selectable_and_keeps_existing_selection(self):
+        from tonelib_inputs import select_endpoint,capture_sources
+        ports=[f'FXKit_Device_in:capture_{channel}' for channel in (1,2)]
+        for port in ports:self.g[port]=dict(output=True,audio=True,physical=False,connections=[])
+        self.g['Unrelated:out_1']=dict(output=True,audio=True,physical=False,connections=[])
+        device_settings.save(device='pocket',direct_input=['system:capture_1'])
+        available=available_inputs(self.g)
+        for channel,port in enumerate(ports,1):self.assertIn((f'Pocket Master · {channel}',[port]),available)
+        self.assertNotIn('Unrelated:out_1',capture_sources(self.g))
+        self.assertEqual(tonelib_inputs(self.g),[{'system:capture_1'},{'system:capture_1'}])
+        select_endpoint(self.g,'input',ports)
+        self.assertEqual(tonelib_inputs(self.g),[{ports[0]},{ports[1]}])
+        del self.g[ports[1]]
+        self.assertEqual(tonelib_inputs(self.g),[set(),set()])
+
     def test_pc_default_output_is_preferred_and_drums_bypass_carla(self):
         self.assertEqual(default_outputs(self.g),['FXKit_PC_out:input_1','FXKit_PC_out:input_2'])
         profile=self.config['effect_control']['devices']['carla'];device_settings.save(direct_input=['system:capture_1','system:capture_2'])

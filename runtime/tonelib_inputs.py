@@ -1,7 +1,7 @@
 """Shared JACK capture discovery, exclusive source selection and kit return policy."""
 import re
 import device_settings
-from app_resources import routing_clients,PC_CAPTURE_CLIENT,PC_PLAYBACK_CLIENT
+from app_resources import routing_clients,PC_CAPTURE_CLIENT,PC_PLAYBACK_CLIENT,DEVICE_CAPTURE_CLIENT
 
 ARDOUR_TRACK='FX-Kit'
 ARDOUR_NAME=r'ardour(-?[0-9][a-zA-Z0-9.~+-]*)?'
@@ -37,7 +37,7 @@ def capture_sources(ports):
             result.append(name)
             continue
         if any(word in label.lower() for word in ('playback','monitor','midi','common_out')):continue
-        if data.get('physical',False) or client==PC_CAPTURE_CLIENT:result.append(name)
+        if data.get('physical',False) or client in (PC_CAPTURE_CLIENT,DEVICE_CAPTURE_CLIENT):result.append(name)
     return result
 
 
@@ -65,7 +65,13 @@ def available_inputs(ports,selected=()):
     prefs=device_settings.load()
     if selected:prefs['direct_input']=selected
     pairs=[pair for pair in input_pairs(prefs) if all(port in sources for port in pair)]
-    label=lambda port:('PC · '+port.rsplit('_',1)[-1] if port.partition(':')[0]==PC_CAPTURE_CLIENT else re.sub(r' · capture_([0-9]+)$',r' · \1',port.replace(':',' · ',1)))
+    labels={PC_CAPTURE_CLIENT:'PC'}
+    if any(port.startswith(DEVICE_CAPTURE_CLIENT+':') for port in sources):labels[DEVICE_CAPTURE_CLIENT]=device_settings.capture_label()
+    def label(port):
+        client,_,name=port.partition(':')
+        if client==PC_CAPTURE_CLIENT:return 'PC · '+port.rsplit('_',1)[-1]
+        title=labels.get(client,client)+' · '+name
+        return re.sub(r' · capture_([0-9]+)$',r' · \1',title)
     members={port for pair in pairs for port in pair}
     result=[(label(port),[port]) for port in sources if port not in members]
     for pair in pairs:result.insert(0,(' + '.join(label(port) for port in pair),list(pair)))

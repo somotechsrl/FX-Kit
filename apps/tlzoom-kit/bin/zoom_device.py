@@ -8,6 +8,7 @@ from alsa_midi import devices
 import post_fx
 from device_settings import bypassed_sources,monitor_enabled
 from multi_loop import instance
+from app_resources import DEVICE_CAPTURE_CLIENT
 ROOT=Path(__file__).resolve().parents[1]
 CONFIG=json.loads((ROOT/'config/kit.json').read_text())
 RUNTIME=Path(os.environ.get('XDG_RUNTIME_DIR','/tmp'))/f'jack-hooks-{os.getuid()}'
@@ -165,7 +166,7 @@ def main():
             elif any(child.poll() is not None for child in children):
                 stop_audio();retry=time.monotonic()+3
             if card and not children and time.monotonic()>=retry:
-                children.append(subprocess.Popen(['zita-a2j','-d',card['device'],'-r',str(card['rate']),'-p','256','-n','3','-c',str(card['channels']),'-j','FXKit_Device_in'],stdout=log,stderr=subprocess.STDOUT))
+                children.append(subprocess.Popen(['zita-a2j','-d',card['device'],'-r',str(card['rate']),'-p','256','-n','3','-c',str(card['channels']),'-j',DEVICE_CAPTURE_CLIENT],stdout=log,stderr=subprocess.STDOUT))
                 retry=time.monotonic()+3
             audio=False;input_source='jack';capture=None;selected_name='Ingresso JACK'
             try:

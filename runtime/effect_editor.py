@@ -22,7 +22,7 @@ class EffectChain(CenteredFields):
         return Gtk.Container.do_draw(self,context)
 
 
-PEDAL_WIDTH=100
+PEDAL_WIDTH=84
 PEDAL_HEIGHT=56
 
 
@@ -30,7 +30,7 @@ class PedalFace(Gtk.DrawingArea):
     def __init__(self,name):
         super().__init__();self.name=name
         _,text_height=self.name_layout(PEDAL_WIDTH).get_pixel_size()
-        self.set_size_request(PEDAL_WIDTH,max(PEDAL_HEIGHT,29+text_height))
+        self.set_size_request(PEDAL_WIDTH,max(PEDAL_HEIGHT,16+text_height))
         self.connect('draw',self.paint)
     def name_layout(self,width):
         layout=self.create_pango_layout(self.name)
@@ -44,8 +44,9 @@ class PedalFace(Gtk.DrawingArea):
         context.set_source_rgb(.1,.12,.12);context.rectangle(5,4,width-10,height-7);context.fill()
         context.set_source_rgb(.77,.74,.43);context.rectangle(8,5,width-16,height-11);context.fill()
         context.set_source_rgb(.15,.17,.12)
-        for x in (width*.25,width*.5,width*.75):context.arc(x,13,2,0,6.2832);context.fill()
-        context.move_to(12,21);PangoCairo.show_layout(context,self.name_layout(width))
+        layout=self.name_layout(width)
+        _,text_height=layout.get_pixel_size()
+        context.move_to(12,(height-text_height)/2);PangoCairo.show_layout(context,layout)
         return False
 
 
