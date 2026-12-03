@@ -1,5 +1,26 @@
 # FX-Kit
 
+![FX-Kit GUI: quattro loop, batteria ed effetti Pocket Master con parametri modificabili](docs/images/fx-kit-gui-demo.png)
+
+**FX-Kit GUI** conserva l’interfaccia Linux originale (`fx-kit-gui`).
+**FX-Kit Web** usa il browser locale (`fx-kit-web`), con server solo su
+`127.0.0.1:17890`. Le due interfacce usano gli stessi motori, dispositivi e
+salvataggi; avviane una alla volta. Il comando `fx-kit` rimane compatibile.
+
+Il browser controlla audio e MIDI locali: non genera audio Web Audio.
+Chiudere la scheda lascia suonare il motore; **Esci** chiude FX-Kit.
+Gli editor dei produttori si aprono sul desktop. La versione Web Linux
+usa ancora il coordinatore GTK e richiede una sessione grafica locale.
+Il trasporto HTTP e l’interfaccia sono riutilizzabili su Windows; il motore
+Windows e l’installer MSI non sono ancora disponibili.
+
+Le release Linux contengono `fx-kit` (runtime condiviso), `fx-kit-gui` e
+`fx-kit-web` (avvii e icone). Installa i tre pacchetti della stessa versione:
+
+```bash
+sudo apt install ./fx-kit_0.1.98_amd64.deb ./fx-kit-gui_0.1.98_amd64.deb ./fx-kit-web_0.1.98_amd64.deb
+```
+
 Un'unica applicazione GTK per una performance con quattro loop indipendenti,
 master, batteria, ingressi JACK e controller effetti. La tendina Dispositivo
 sceglie **ToneLib Zoom**, **Pocket Master**, **Guitarix**, **ToneLib GFX** oppure

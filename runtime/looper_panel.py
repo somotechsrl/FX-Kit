@@ -1,7 +1,7 @@
 """Shared compact view of a looper, independent of the native editor's size."""
 import math,json,time
 from gi.repository import Gtk
-from audio_format import db_text, meter_fraction
+from audio_format import db_text, meter_fraction, peak_db
 from controls import LOOP_MIN_DB,loop_db
 from multi_loop import context_name,master_state
 from context_controls import ContextButton,ContextToggleButton,set_action_context
@@ -234,7 +234,7 @@ class LooperPanel(Gtk.Box):
         finally:self.updating=False
         for key,(meter,label) in self.meters.items():
             peak=state.get(key) if ready else None
-            db=20*math.log10(peak) if peak and peak>0 else -121. if peak is not None else None
+            db=peak_db(peak)
             meter.set_fraction(meter_fraction(db));meter.set_text(f'{label} {db_text(db)}')
             style=meter.get_style_context()
             for name,active in (('clip',peak is not None and peak>=1),('warn',db is not None and -6<=db<0)):

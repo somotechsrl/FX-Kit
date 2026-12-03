@@ -1,0 +1,171 @@
+"""Loopback-only HTTP transport. The injected controller owns all audio logic."""
+from concurrent.futures import Future, TimeoutError
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import secrets
+import threading
+from pathlib import Path
+from urllib.parse import urlsplit
+
+ASSETS = Path(__file__).with_name('web')
+
+
+class MainThreadController:
+    """Serialize engine access on its event loop, with cancellation before execution."""
+    def __init__(self, controller, schedule):
+        self.controller = controller
+        self.schedule = schedule
+
+    def call(self, operation, value=None):
+        result = Future()
+
+        def execute():
+            if not result.set_running_or_notify_cancel():
+                return False
+            try:
+                result.set_result(getattr(self.controller, operation)(value))
+            except Exception as exc:
+                result.set_exception(exc)
+            return False
+
+        self.schedule(execute)
+        try:
+            return result.result(timeout=5)
+        except TimeoutError:
+            result.cancel()
+            raise RuntimeError('Motore occupato: attendi e verifica lo stato prima di ripetere') from None
+
+
+class LocalServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+    request_queue_size = 8
+
+    def __init__(self, controller, port=17890):
+        self.controller = controller
+        self.token = secrets.token_urlsafe(32)
+        self.slots = threading.BoundedSemaphore(8)
+        super().__init__(('127.0.0.1', port), Handler)
+        self.origin = 'http://127.0.0.1:' + str(self.server_port)
+
+    @property
+    def url(self):
+        return self.origin + '/#' + self.token
+
+    def process_request(self, request, client_address):
+        if not self.slots.acquire(blocking=False):
+            request.close()
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            request.settimeout(8)
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = 'FX-Kit-Web'
+
+    def log_message(self, *_):
+        pass  # URLs and authorization headers must never enter logs.
+
+    def reply(self, status, value, content_type='application/json; charset=utf-8'):
+        payload = json.dumps(value, allow_nan=False).encode() if content_type.startswith('application/json') else value
+        self.send_response(status)
+        self.send_header('Content-Type', content_type)
+        self.send_header('Content-Length', str(len(payload)))
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Referrer-Policy', 'no-referrer')
+        self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def permitted(self, authenticated=False):
+        expected = '127.0.0.1:' + str(self.server.server_port)
+        if self.headers.get('Host') != expected:
+            self.reply(403, {'error': 'Host non consentito'})
+            return False
+        origin = self.headers.get('Origin')
+        if origin is not None and origin != self.server.origin:
+            self.reply(403, {'error': 'Origine non consentita'})
+            return False
+        if authenticated:
+            supplied = self.headers.get('Authorization', '')
+            if not secrets.compare_digest(supplied.encode(), ('Bearer ' + self.server.token).encode()):
+                self.reply(401, {'error': 'Apri FX-Kit Web dal collegamento locale'})
+                return False
+        return True
+
+    def do_GET(self):
+        path = urlsplit(self.path).path
+        if not self.permitted(path.startswith('/api/')):
+            return
+        operations = {'/api/state': 'snapshot', '/api/catalog': 'catalog', '/api/routing': 'routing'}
+        if path in operations:
+            self.invoke(operations[path])
+            return
+        files = {'/': ('index.html', 'text/html; charset=utf-8'),
+                 '/app.js': ('app.js', 'text/javascript; charset=utf-8'),
+                 '/app.css': ('app.css', 'text/css; charset=utf-8'),
+                 '/icon.png': ('../fx-kit.png', 'image/png')}
+        if path not in files:
+            self.reply(404, {'error': 'Risorsa non disponibile'})
+            return
+        name, kind = files[path]
+        self.reply(200, (ASSETS / name).read_bytes(), kind)
+
+    def do_POST(self):
+        if not self.permitted(True):
+            return
+        if self.path != '/api/command':
+            self.reply(404, {'error': 'Comando non disponibile'})
+            return
+        try:
+            if self.headers.get('Content-Type', '').split(';')[0] != 'application/json':
+                raise ValueError('Usa un comando JSON')
+            if self.headers.get('Transfer-Encoding'):
+                raise ValueError('Trasferimento non supportato')
+            length = int(self.headers.get('Content-Length', '0'))
+            if not 0 < length <= 65536:
+                raise ValueError('Dimensione comando non valida')
+            value = json.loads(self.rfile.read(length), parse_constant=lambda _: None)
+            if not isinstance(value, dict):
+                raise ValueError('Comando non valido')
+        except (ValueError, UnicodeError) as exc:
+            self.reply(400, {'error': str(exc)})
+            return
+        self.invoke('command', value)
+
+    def invoke(self, operation, value=None):
+        try:
+            self.reply(200, self.server.controller.call(operation, value))
+        except (ValueError, KeyError, TypeError) as exc:
+            self.reply(400, {'error': str(exc)})
+        except (OSError, RuntimeError) as exc:
+            self.reply(409, {'error': str(exc)})
+        except Exception:
+            self.reply(500, {'error': 'Operazione non riuscita: controlla il motore locale'})
+
+
+def start(controller, schedule, manifest, port=17890):
+    server = LocalServer(MainThreadController(controller, schedule), port)
+    thread = threading.Thread(target=server.serve_forever, name='FX-Kit HTTP', daemon=True)
+    thread.start()
+    manifest = Path(manifest)
+    manifest.parent.mkdir(parents=True, exist_ok=True)
+    # Session metadata, never application persistence; private to this local user.
+    import os
+    temporary = manifest.with_suffix('.tmp')
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, 'w') as stream:
+        json.dump({'origin': server.origin, 'token': server.token, 'pid': os.getpid()}, stream)
+    temporary.replace(manifest)
+    return server

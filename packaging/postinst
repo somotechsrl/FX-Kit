@@ -15,10 +15,14 @@ if [[ $1 == configure ]]; then
                 favorites=$("${session[@]}" gsettings get org.gnome.shell favorite-apps 2>/dev/null) || favorites=
                 favorites=${favorites#@as }
                 if [[ $favorites == \[*\] ]]; then
-                    favorites=${favorites//\'kit-folder.desktop\'/\'fx-kit.desktop\'}
-                    if [[ $favorites != *"'fx-kit.desktop'"* ]]; then
-                        favorites="${favorites%]}${favorites:+, }'fx-kit.desktop']"
+                    favorites=${favorites//\'kit-folder.desktop\'/\'fx-kit-gui.desktop\'}
+                    favorites=${favorites//\'fx-kit.desktop\'/\'fx-kit-gui.desktop\'}
+                    if [[ $favorites != *"'fx-kit-gui.desktop'"* ]]; then
+                        favorites="${favorites%]}${favorites:+, }'fx-kit-gui.desktop']"
                         favorites=${favorites/\[, /\[}
+                    fi
+                    if [[ $favorites != *"'fx-kit-web.desktop'"* ]]; then
+                        favorites=${favorites/\'fx-kit-gui.desktop\'/\'fx-kit-gui.desktop\', \'fx-kit-web.desktop\'}
                     fi
                     "${session[@]}" gsettings set org.gnome.shell favorite-apps "$favorites" || true
                 fi
@@ -28,7 +32,9 @@ if [[ $1 == configure ]]; then
     if [[ -d /run/systemd/system ]]; then
         systemctl daemon-reload
         systemctl enable fx-kit-engine.service
-        systemctl restart fx-kit-engine.service
+        # An application update must not stop an ongoing audio performance.
+        systemctl start fx-kit-engine.service
+        /usr/lib/fx-kit/load-image
     fi
     command -v update-desktop-database >/dev/null && update-desktop-database -q || true
 fi

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Compatibility launcher and the explicit name of the original Linux interface.
+exec /usr/bin/fx-kit "$@"

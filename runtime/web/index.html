@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FX-Kit Web</title>
+    <link rel="icon" href="/icon.png" />
+    <link rel="stylesheet" href="/app.css" />
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <header class="app-header">
+      <img src="/icon.png" width="44" height="44" alt="" />
+      <div>
+        <h1>FX-Kit <span>Web</span></h1>
+        <p>Quattro loop. Una performance.</p>
+      </div>
+      <div class="header-actions">
+        <span class="local-badge">Locale · 127.0.0.1</span
+        ><button id="exit">Esci</button>
+      </div>
+    </header>
+    <main>
+      <div class="performance">
+        <section class="panel drums" id="drums-panel">
+          <div class="panel-heading">
+            <button class="context-title" data-context="drums">Batteria</button
+            ><button
+              class="help"
+              data-help="drums"
+              aria-label="Informazioni batteria"
+            >
+              i</button
+            ><span class="spacer"></span
+            ><label class="volume-label"
+              >Volume
+              <input
+                id="drum-volume"
+                type="range"
+                min="-40"
+                max="0"
+                step="1"
+                aria-label="Volume batteria"
+              /><output id="drum-db">−18.00 dB</output></label
+            >
+          </div>
+          <div class="drum-fields">
+            <label>Kit<select id="kit"></select></label
+            ><label>Genere<select id="genre"></select></label
+            ><label class="groove">Groove<select id="pattern"></select></label>
+          </div>
+          <div class="drum-fields timing">
+            <label
+              >BPM<input id="tempo" type="number" min="30" max="240" /></label
+            ><label
+              >Battute<input id="bars" type="number" min="1" max="32" /></label
+            ><label
+              >Intro<select id="intro">
+                <option value="0">No</option>
+                <option value="1">1 battuta</option>
+                <option value="2">2 battute</option>
+              </select></label
+            ><label>Fill<select id="fills"></select></label
+            ><label
+              >Sync<button id="sync" aria-pressed="false">Off</button></label
+            >
+          </div>
+          <div class="panel-bottom">
+            <div class="transport" id="drum-transport"></div>
+            <button class="post" id="post-drums">POST FX</button>
+          </div>
+        </section>
+        <section class="panel master" id="master-panel">
+          <div class="panel-heading">
+            <button class="context-title" data-context="0">
+              Master Loop Control</button
+            ><button
+              class="help"
+              data-help="master"
+              aria-label="Informazioni Master"
+            >
+              i</button
+            ><span class="spacer"></span
+            ><span
+              class="cycle"
+              id="master-cycle"
+              aria-label="Ciclo Master"
+            ></span>
+          </div>
+          <div class="scene-library">
+            <label
+              >Loop salvato<input
+                id="scene-name"
+                list="scene-names"
+                maxlength="128"
+                placeholder="Nome del loop"
+                autocomplete="off" /><datalist id="scene-names"></datalist
+            ></label>
+            <div class="actions" id="scene-actions">
+              <button data-scene="new">Nuovo</button
+              ><button data-scene="load">Carica</button
+              ><button data-scene="save">Salva</button
+              ><button data-scene="delete">Elimina</button>
+            </div>
+          </div>
+          <div class="panel-bottom">
+            <div class="transport" id="master-transport"></div>
+            <label class="fade"
+              >Fade (s)<input
+                id="fade"
+                type="number"
+                min="0"
+                max="30"
+                step="0.1"
+            /></label>
+          </div>
+        </section>
+      </div>
+      <section class="panel effects" id="effects-panel">
+        <div class="panel-heading">
+          <button class="context-title" data-context="editor">
+            Effetti PRE</button
+          ><button
+            class="help"
+            data-help="effects"
+            aria-label="Informazioni effetti"
+          >
+            i</button
+          ><span class="spacer"></span><strong id="patch-name">—</strong>
+        </div>
+        <div class="effect-chain" id="effect-chain"></div>
+        <div class="effect-footer">
+          <label>Dispositivo<select id="device"></select></label
+          ><label class="patch-field">Patch<select id="patch"></select></label
+          ><button id="patch-prev">Patch precedente</button
+          ><button id="patch-next">Patch successiva</button
+          ><button id="native-editor">Apri editor desktop</button>
+        </div>
+      </section>
+      <div class="loops" id="loops"></div>
+      <p class="chocolate-guide" id="chocolate-guide">
+        Chocolate · seleziona il titolo di un pannello per cambiare contesto.
+      </p>
+    </main>
+    <footer class="status-bar">
+      <div class="status-tools">
+        <button id="routing-open">Routings</button
+        ><button id="tuner-open">Tuner</button
+        ><span id="drum-activity">Batteria · Ferma</span
+        ><strong id="beat">— / —</strong
+        ><span id="connections">FX · — &nbsp; Chocolate · —</span>
+      </div>
+      <div id="status" role="status" aria-live="polite" tabindex="0"></div>
+    </footer>
+    <dialog id="modal">
+      <div class="dialog-heading">
+        <h2 id="modal-title"></h2>
+        <button id="modal-close" aria-label="Chiudi finestra">Chiudi</button>
+      </div>
+      <div id="modal-body"></div>
+    </dialog>
+  </body>
+</html>

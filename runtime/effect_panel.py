@@ -39,7 +39,7 @@ class EffectPanel(Gtk.Box):
         self.socket=socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM)
         self.socket.bind(str(self.path));self.path.chmod(0o600);self.socket.setblocking(False)
         self.executor=ThreadPoolExecutor(max_workers=1,thread_name_prefix='FX-Kit effects')
-        self.pending=deque();self.future=None;self.next_refresh=0;self.state={};self.buttons={}
+        self.pending=deque();self.future=None;self.next_refresh=0;self.state={};self.buttons={};self.revision=0
         self.patch=Gtk.Label(label='Patch —',xalign=0);self.effect=Gtk.Label(label='Effetto —',xalign=0)
         for label in (self.patch,self.effect):
             label.set_ellipsize(Pango.EllipsizeMode.END);label.set_width_chars(28)
@@ -103,6 +103,7 @@ class EffectPanel(Gtk.Box):
                 if data.get('action')=='editor-control' and isinstance(data.get('command'),dict):self.pending.append(data['command'])
         if self.future and self.future.done():
             future=self.future;self.future=None
+            self.revision+=1
             try:
                 state=future.result()
                 if self.pending_device is None:self.render(state)

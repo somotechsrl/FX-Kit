@@ -53,10 +53,12 @@ digest=hashlib.file_digest(image.open('rb'),'sha256').hexdigest()
 apps=json.loads((ROOT/'apps.json').read_text())
 for icon_size in (48,64,128,256,512):
     install(f'assets/icons/fx-kit-{icon_size}.png',f'/usr/share/icons/hicolor/{icon_size}x{icon_size}/apps/fx-kit.png')
+install('assets/icons/fx-kit-web.svg','/usr/share/icons/hicolor/scalable/apps/fx-kit-web.svg')
 folder=STAGE/'usr/share/applications/fx-kit.desktop'
 folder.parent.mkdir(parents=True,exist_ok=True)
-folder.write_text('[Desktop Entry]\nType=Application\nName=FX-Kit\nComment=Zoom, Pocket Master, quattro loop, batteria e mixer\nExec=/usr/bin/fx-kit folder\nIcon=fx-kit\nTerminal=false\nCategories=AudioVideo;Audio;\nStartupWMClass=FX-Kit\n')
+folder.write_text('[Desktop Entry]\nType=Application\nName=FX-Kit\nNoDisplay=true\nExec=/usr/bin/fx-kit folder\nIcon=fx-kit\nTerminal=false\nCategories=AudioVideo;Audio;\nStartupWMClass=FX-Kit\n')
 install('README.md','/usr/share/doc/fx-kit/README.md')
+install('docs/images/fx-kit-gui-demo.png','/usr/share/doc/fx-kit/images/fx-kit-gui-demo.png')
 install('docs/manuale-fx-kit.pdf','/usr/share/doc/fx-kit/manuale-fx-kit.pdf')
 control=STAGE/'DEBIAN';control.mkdir()
 size=sum(p.stat().st_size for p in STAGE.rglob('*') if p.is_file())//1024
@@ -64,5 +66,23 @@ size=sum(p.stat().st_size for p in STAGE.rglob('*') if p.is_file())//1024
 for name in ('postinst','prerm'):install('packaging/'+name,'/DEBIAN/'+name,0o755)
 target=DIST/f'fx-kit_{VERSION}_amd64.deb'
 subprocess.run(['dpkg-deb','--root-owner-group','--threads-max=4','-Zzstd','-z9','--build',str(STAGE),str(target)],check=True)
-(DIST/'SHA256SUMS').write_text(hashlib.file_digest(target.open('rb'),'sha256').hexdigest()+'  '+target.name+'\n')
+packages=[target]
+for interface in ('gui','web'):
+    package='fx-kit-'+interface
+    stage=ROOT/'.cache-build'/('deb-'+interface);stage.mkdir(parents=True,exist_ok=True)
+    if stage.exists():shutil.rmtree(stage)
+    binary=stage/'usr/bin'/package;binary.parent.mkdir(parents=True)
+    shutil.copy2(ROOT/'bin'/package,binary);binary.chmod(0o755)
+    desktop=stage/'usr/share/applications'/(package+'.desktop');desktop.parent.mkdir(parents=True)
+    title='GUI' if interface=='gui' else 'Web'
+    icon='fx-kit-web' if interface=='web' else 'fx-kit'
+    desktop.write_text(f'[Desktop Entry]\nType=Application\nName=FX-Kit {title}\nComment=Quattro loop, batteria ed effetti · {title}\nExec=/usr/bin/{package}\nIcon={icon}\nTerminal=false\nCategories=AudioVideo;Audio;\nStartupWMClass=FX-Kit\n')
+    control=stage/'DEBIAN';control.mkdir()
+    depends=f'fx-kit (= {VERSION})'+(', xdg-utils' if interface=='web' else '')
+    size=sum(p.stat().st_size for p in stage.rglob('*') if p.is_file())//1024
+    (control/'control').write_text(f'Package: {package}\nVersion: {VERSION}\nArchitecture: amd64\nMaintainer: Somotech <noreply@github.com>\nSection: sound\nPriority: optional\nInstalled-Size: {size}\nDepends: {depends}\nDescription: FX-Kit {title} frontend for the shared local audio engine\n Desktop launcher for the {title} interface.\n Recordings, effects and settings use the shared FX-Kit runtime.\n')
+    output=DIST/f'{package}_{VERSION}_amd64.deb'
+    subprocess.run(['dpkg-deb','--root-owner-group','--build',str(stage),str(output)],check=True)
+    packages.append(output)
+(DIST/'SHA256SUMS').write_text(''.join(hashlib.file_digest(p.open('rb'),'sha256').hexdigest()+'  '+p.name+'\n' for p in packages))
 print(target)

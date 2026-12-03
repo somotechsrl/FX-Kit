@@ -148,7 +148,7 @@ def folder():
     finally:GLib.source_remove(timer)
 
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('app',choices=['folder','self-test','jack-probe','jack-server',*APPS]);parser.add_argument('--prepare',action='store_true')
+    parser=argparse.ArgumentParser();parser.add_argument('app',choices=['folder','web','self-test','jack-probe','jack-server',*APPS]);parser.add_argument('--prepare',action='store_true')
     args=parser.parse_args()
     if args.app in ('jack-probe','jack-server'):
         import dbus
@@ -173,6 +173,10 @@ def main():
             time.sleep(.1)
         raise SystemExit(child.wait())
     if args.app=='self-test':check();return
+    if args.app=='web':
+        os.environ['FX_KIT_INTERFACE']='web';os.environ['FX_KIT_HTTP']='1'
+        os.environ['FX_KIT_WEB_MANIFEST']=str(session_directory()/'web.json')
+        args.app=next(iter(APPS))
     if args.app=='folder':args.app=next(iter(APPS))
     app=args.app;os.environ['FX_KIT_APP']=app
     root=prepare(app)

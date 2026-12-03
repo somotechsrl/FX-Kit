@@ -94,11 +94,17 @@ class ScenePanel(Gtk.Box):
             def response(_,choice):
                 dialog.destroy()
                 if choice!=Gtk.ResponseType.OK:return
-                def done(result):
-                    self.loaded_scene=None;self.refresh();self.name.set_text('');self.notice('Loop eliminato' if not result['cleanup_error'] else 'Voce eliminata · '+result['cleanup_error'])
-                self.submit(lambda:self.store.delete_scene(entry['scene']),done)
+                try:self.delete_selected(entry)
+                except (OSError,ValueError) as exc:self.notice(str(exc))
             dialog.connect('response',response);dialog.show_all()
         except (OSError,ValueError) as exc:self.notice(str(exc))
+    def delete_selected(self,entry=None):
+        """One deletion path after confirmation in either native or browser UI."""
+        self.require_idle();entry=entry or self.store.find_name(self.name.get_text())
+        if not entry:raise ValueError('Seleziona un loop salvato')
+        def done(result):
+            self.loaded_scene=None;self.refresh();self.name.set_text('');self.notice('Loop eliminato' if not result['cleanup_error'] else 'Voce eliminata · '+result['cleanup_error'])
+        self.submit(lambda:self.store.delete_scene(entry['scene']),done)
     def poll(self):
         if self.closed:return False
         if self.future and self.future.done():

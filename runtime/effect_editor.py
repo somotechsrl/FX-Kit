@@ -100,6 +100,7 @@ class EffectEditor(EffectPanel):
         if self.native_host:self.native_host.close()
         super().close()
     def open_effect(self,slot):
+        self.web_parameters=False
         profile=self.profiles.get(self.device_id,{})
         self.operation('select-effect' if profile.get('parameter_mode')=='native' else 'parameters',patch=self.state['patch_number'],slot=slot)
         if profile.get('parameter_mode')=='native':self.open_native()
@@ -180,7 +181,7 @@ class EffectEditor(EffectPanel):
                 toggle.get_style_context().add_class('transport-play' if effect['enabled'] else 'transport-stop')
         finally:self.rendering=False
         definition=state.get('parameter_editor')
-        if definition and definition['slot'] in self.cards:
+        if definition and definition['slot'] in self.cards and not getattr(self,'web_parameters',False):
             from parameter_popup import ParameterPopup
             if self.parameter_popup:self.parameter_popup.destroy()
             self.parameter_popup=ParameterPopup(self.cards[definition['slot']][0],definition,lambda context,values:self.operation('set-parameters',patch=context['patch'],slot=context['slot'],effect_id=context['effect_id'],values=values),self.status.notify)

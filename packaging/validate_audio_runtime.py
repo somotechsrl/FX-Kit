@@ -8,6 +8,7 @@ ENGINE=shlex.split(os.environ.get('FX_KIT_BUILD_ENGINE','sudo -n docker'))
 image='fx-kit-runtime:'+(ROOT/'VERSION').read_text().strip()
 parser=argparse.ArgumentParser()
 mode=parser.add_mutually_exclusive_group()
+mode.add_argument('--web',action='store_true',help='Test loopback HTTP against real isolated loop engines, effects and scenes.')
 mode.add_argument('--record-in-place',action='store_true',
                     help='Test live quantized recording with a private JACK server and ALSA sequencer.')
 mode.add_argument('--gui-paint',action='store_true',help='Verify GUI drawing survives missing X11 frame acknowledgements.')
@@ -21,7 +22,12 @@ mode.add_argument('--ratatouille',type=Path,metavar='LV2_BUNDLE',
 args=parser.parse_args()
 container=[*ENGINE,'run','--rm','--network','none','--ipc','private',
            '--mount',f'type=bind,src={ROOT},dst=/work','--workdir','/work']
-if args.ratatouille:
+if args.web:
+    subprocess.run([*container,'--init','--user','0','--device','/dev/snd/seq',
+                    '--entrypoint','/usr/bin/dbus-run-session',image,'--','xvfb-run','-a',
+                    '-s','-screen 0 1600x1000x24 -nolisten tcp',
+                    'python3','tests/web_audio_smoke.py'],check=True,timeout=180)
+elif args.ratatouille:
     bundle=args.ratatouille.resolve()
     if not (bundle/'manifest.ttl').is_file():
         parser.error('Expected a Ratatouille LV2 bundle with manifest.ttl.')

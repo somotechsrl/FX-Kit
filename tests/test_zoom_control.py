@@ -30,7 +30,7 @@ def patch_reply(enabled=True,identities=(2,1,0,5),values=None):
 
 
 class FakeMidi:
-    def __init__(self,name):self.queue=[];self.writes=[];self.programs=[];self.number=3;self.enabled=True;self.closed=False;self.identities=(2,1,0,5);self.values=[70,1,57,67]+[0]*8
+    def __init__(self,name):self.queue=[];self.writes=[];self.programs=[];self.number=3;self.enabled=True;self.closed=False;self.identities=(2,1,0,5);self.values=[70,1,57,67]+[0]*8;self.editor_mode=False
     def connect(self,target):pass
     def close(self):self.closed=True
     def discard_pending(self):self.queue=[]
@@ -40,8 +40,9 @@ class FakeMidi:
         self.queue.extend(raw[i:i+17] for i in range(0,len(raw),17))
     def send(self,target,raw):
         self.writes.append(raw);body=raw[4:-1]
-        if body==b'\x44':self.reply(PREFIX+b'\x43\x08\0\x60\x05\0\0\x04\0\xf7')
-        elif body==b'\x33':
+        if body==b'\x50':self.editor_mode=True
+        elif body==b'\x44':self.reply(PREFIX+b'\x43\x08\0\x60\x05\0\0\x04\0\xf7')
+        elif body==b'\x33' and self.editor_mode:
             bank,index=divmod(self.number,4);self.queue.extend((bytes((0xb0,32,bank)),bytes((0xc0,index))))
         elif body==b'\x64\x13':self.reply(patch_reply(self.enabled,self.identities,self.values))
         elif body[:1]==b'\x46':
@@ -61,6 +62,15 @@ class ZoomTests(unittest.TestCase):
         self.driver=ZoomControl(dict(midi_names=['ZOOM G Series'],device_id=110,max_effect_slots=9,timeout_seconds=.02),
                                 sequencer=lambda _:self.midi,discover=lambda **_: [TARGET])
         self.addCleanup(self.driver.close)
+    def test_patch_reads_initialize_editor_session_without_changing_patches(self):
+        self.driver.config['page_size']=4
+        state=self.driver.execute()
+        self.assertTrue(state['connected'])
+        self.assertEqual(state['patch_number'],4)
+        self.assertTrue(all(p['name'] for p in state['patches'][:4]))
+        self.assertEqual(self.midi.writes[0],PREFIX+b'\x50\xf7')
+        self.assertEqual(self.midi.programs,[])
+        self.assertFalse(any(raw[4] in (0x45,0x28,0x60) or raw[4:6]==b'\x64\x03' for raw in self.midi.writes))
     def test_all_live_parameters_and_value_readback(self):
         self.midi.identities=(16777280,1,0,5)  # ZNR, four actual parameter fields.
         state=self.driver.execute({'op':'parameters','slot':0})

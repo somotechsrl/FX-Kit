@@ -64,6 +64,9 @@ class ZoomControl:
         target=ports[0]
         if self.target==target and self.seq:return
         self.close();self.seq=self.create('FX-Kit Effetti');self.target=target;self.seq.connect(target)
+        # Current-program queries require an editor session, even though patch
+        # storage information and edit-buffer reads also work outside it.
+        self.send(b'\x50')
         reply=self.request(b'\x44',lambda raw:raw.startswith(self.prefix+b'\x43'))
         if len(reply)<13:raise ValueError('Informazioni patch Zoom incomplete')
         self.patch_count=reply[5]+128*reply[6];self.bank_size=reply[11]+128*reply[12]
