@@ -1,6 +1,7 @@
 """Shared JACK capture discovery, exclusive source selection and kit return policy."""
 import re
 import device_settings
+from desktop_audio import bridge_label
 from app_resources import routing_clients,PC_CAPTURE_CLIENT,PC_PLAYBACK_CLIENT,DEVICE_CAPTURE_CLIENT
 
 ARDOUR_TRACK='FX-Kit'
@@ -65,11 +66,11 @@ def available_inputs(ports,selected=()):
     prefs=device_settings.load()
     if selected:prefs['direct_input']=selected
     pairs=[pair for pair in input_pairs(prefs) if all(port in sources for port in pair)]
-    labels={PC_CAPTURE_CLIENT:'PC'}
+    labels={PC_CAPTURE_CLIENT:bridge_label()}
     if any(port.startswith(DEVICE_CAPTURE_CLIENT+':') for port in sources):labels[DEVICE_CAPTURE_CLIENT]=device_settings.capture_label()
     def label(port):
         client,_,name=port.partition(':')
-        if client==PC_CAPTURE_CLIENT:return 'PC · '+port.rsplit('_',1)[-1]
+        if client==PC_CAPTURE_CLIENT:return labels[client]+' · '+port.rsplit('_',1)[-1]
         title=labels.get(client,client)+' · '+name
         return re.sub(r' · capture_([0-9]+)$',r' · \1',title)
     members={port for pair in pairs for port in pair}
@@ -122,9 +123,9 @@ def available_outputs(ports,config=None):
             pairs={}
             for name,match in zip(names,suffixes):
                 pairs.setdefault((int(match[1])-1)//2,[]).append(name)
-            result.extend((group[0],pair) for pair in pairs.values())
+            result.extend((bridge_label() if group[0]==PC_PLAYBACK_CLIENT else group[0],pair) for pair in pairs.values())
         else:
-            result.extend((group[0],names[start:start+2]) for start in range(0,len(names),2))
+            result.extend((bridge_label() if group[0]==PC_PLAYBACK_CLIENT else group[0],names[start:start+2]) for start in range(0,len(names),2))
     if pipewire_available:
         result.append(('PipeWire',list(PIPEWIRE_OUTPUTS)))
     return result

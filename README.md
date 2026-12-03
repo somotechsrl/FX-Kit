@@ -14,6 +14,9 @@ usa ancora il coordinatore GTK e richiede una sessione grafica locale.
 Il trasporto HTTP e l’interfaccia sono riutilizzabili su Windows; il motore
 Windows e l’installer MSI non sono ancora disponibili.
 
+Routings identifica esplicitamente il ponte desktop **PipeWire**, anche
+quando usa il servizio compatibile PulseAudio, sia in ingresso sia in uscita.
+
 Le release Linux contengono `fx-kit` (runtime condiviso), `fx-kit-gui` e
 `fx-kit-web` (avvii e icone). Installa i tre pacchetti della stessa versione:
 

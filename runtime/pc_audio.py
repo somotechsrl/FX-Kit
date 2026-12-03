@@ -2,15 +2,10 @@
 import os,signal,time
 from pathlib import Path
 from app_resources import PC_CAPTURE_CLIENT,PC_PLAYBACK_CLIENT
+from desktop_audio import backend
 import gi
 gi.require_version('Gst','1.0')
 from gi.repository import Gst
-
-
-def backend(runtime):
-    if (runtime/'pulse/native').exists():return 'pulse'
-    if (runtime/'pipewire-0').exists():return 'pipewire'
-    return 'alsa'
 
 
 def pipeline_description(direction,driver,rate):
