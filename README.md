@@ -31,13 +31,13 @@ Su Linux, il pacchetto unico include il motore, la GUI desktop e il
 lanciatore Web:
 
 ```bash
-sudo apt install ./fx-kit-bundle_0.1.122_amd64.deb
+sudo apt install ./fx-kit-bundle_0.1.123_amd64.deb
 ```
 
 Le release offrono anche i tre pacchetti separati della stessa versione:
 
 ```bash
-sudo apt install ./fx-kit_0.1.122_amd64.deb ./fx-kit-gui_0.1.122_amd64.deb ./fx-kit-web_0.1.122_amd64.deb
+sudo apt install ./fx-kit_0.1.123_amd64.deb ./fx-kit-gui_0.1.123_amd64.deb ./fx-kit-web_0.1.123_amd64.deb
 ```
 
 Un'unica applicazione GTK per una performance con quattro loop indipendenti,
@@ -159,9 +159,20 @@ o Guitar Lab. I binari dei produttori non entrano nel repository.
 
 ```bash
 python3 packaging/prepare.py
-docker build --network host -t fx-kit-runtime:$(cat VERSION) .cache-build/context
+docker build --network host -t "$(python3 packaging/versioning.py image)" .cache-build/context
 python3 packaging/build_deb.py
 ```
+
+Per preparare una release stabile usa `python3 packaging/versioning.py next --write`.
+Il comando alloca la prossima patch da `VERSION` e dai tag locali e aggiorna
+gli esempi di installazione. Usa `next minor --write` o `next major --write`
+per cambiare il livello dell’incremento. Esegui `git fetch --tags` prima di
+allocare una release se i tag locali potrebbero essere indietro.
+
+Per una build di sviluppo, esegui `export FX_KIT_VERSION="$(python3 packaging/versioning.py snapshot)"`
+prima della build, dei test e del confezionamento. Debian ordina la snapshot
+dopo la precedente release stabile e prima di quella a cui la snapshot è
+destinata. La versione del motore attivo appare nel titolo della finestra.
 
 Il builder usa `FX_KIT_BUILD_ENGINE` per selezionare il daemon di build.
 La documentazione PDF viene generata con `packaging/build_manual.py`.

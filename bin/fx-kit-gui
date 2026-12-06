@@ -45,6 +45,7 @@ def main():
 
     view = WebKit2.WebView.new_with_context(WebKit2.WebContext.new_ephemeral())
     view.connect('decide-policy', restrict_navigation)
+    view.connect('notify::title', lambda browser, _: window.set_title(browser.get_title() or 'FX-Kit'))
     window.add(view)
     view.load_uri(url)
     window.show_all()

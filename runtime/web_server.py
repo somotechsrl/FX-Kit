@@ -2,6 +2,7 @@
 from concurrent.futures import Future, TimeoutError
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 import re
 import secrets
 import threading
@@ -16,6 +17,9 @@ def localized_index(code):
     from html import escape
     messages = catalog(code)
     template = (ASSETS / 'index.html').read_text()
+    version = os.environ.get('FX_KIT_RUNTIME_VERSION')
+    if version:
+        template = template.replace('<title>FX-Kit Web</title>', f'<title>FX-Kit {escape(version)}</title>')
     template = template.replace('lang="it"', f'lang="{code}"').replace('/locale.js"', f'/locale.js?lang={code}"')
     template = re.sub(r'(aria-label|title|placeholder)="([^"]+)"',
                       lambda match: f'{match[1]}="{escape(messages.get(match[2], match[2]), quote=True)}"', template)

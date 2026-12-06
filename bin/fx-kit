@@ -90,6 +90,9 @@ while IFS= read -r -d '' plugin_path; do
 done < <(python3 "$base/host_plugins.py")
 fi
 image=$(cat "$base/image-name")
+version=${image#*:}
+if [[ -r $base/version ]]; then version=$(<"$base/version"); fi
+args+=(-e "FX_KIT_RUNTIME_VERSION=$version")
 args+=(--label "org.fx-kit.bundle=$image")
 if [[ $app == server-isolated ]]; then
     isolated="$runtime/fx-kit/isolated"

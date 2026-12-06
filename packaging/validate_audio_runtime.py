@@ -2,10 +2,11 @@
 """Run JACK audio checks in a private IPC namespace, away from live desktop audio."""
 import argparse,os,shlex,subprocess
 from pathlib import Path
+from versioning import package_version,runtime_image
 
 ROOT=Path(__file__).resolve().parents[1]
 ENGINE=shlex.split(os.environ.get('FX_KIT_BUILD_ENGINE','sudo -n docker'))
-image='fx-kit-runtime:'+(ROOT/'VERSION').read_text().strip()
+image=runtime_image()
 parser=argparse.ArgumentParser()
 mode=parser.add_mutually_exclusive_group()
 mode.add_argument('--web',action='store_true',help='Test loopback HTTP against real isolated loop engines, effects and scenes.')
@@ -23,7 +24,7 @@ mode.add_argument('--post-fx',action='store_true',help='Test the Carla Post FX r
 mode.add_argument('--ratatouille',type=Path,metavar='LV2_BUNDLE',
                   help='Test Ratatouille bypass with a private JACK server.')
 args=parser.parse_args()
-container=[*ENGINE,'run','--rm','--network','none','--ipc','private',
+container=[*ENGINE,'run','--rm','--network','none','--ipc','private','--env','FX_KIT_RUNTIME_VERSION='+package_version(),
            '--mount',f'type=bind,src={ROOT},dst=/work','--workdir','/work']
 if args.web or args.web_desktop:
     test=['python3','tests/web_audio_smoke.py']

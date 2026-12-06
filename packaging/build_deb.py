@@ -2,7 +2,8 @@
 """Build one offline Debian installer from the tested OCI image."""
 import hashlib,json,os,shlex,shutil,subprocess,tarfile
 from pathlib import Path
-ROOT=Path(__file__).resolve().parents[1];VERSION=(ROOT/'VERSION').read_text().strip()
+from versioning import package_version,runtime_image
+ROOT=Path(__file__).resolve().parents[1];VERSION=package_version();IMAGE=runtime_image(VERSION)
 DIST=ROOT/'dist';STAGE=ROOT/'.cache-build/deb-root'
 ENGINE=shlex.split(os.environ.get('FX_KIT_BUILD_ENGINE','sudo -n docker'))
 if STAGE.exists():shutil.rmtree(STAGE)
@@ -29,23 +30,24 @@ install('packaging/engine-start','/usr/lib/fx-kit/engine-start',0o755)
 install('packaging/fx-kit.apparmor','/usr/lib/fx-kit/fx-kit.apparmor')
 install('packaging/fx-kit-engine.service','/usr/lib/systemd/system/fx-kit-engine.service')
 (base/'daemon.json').write_text('{}\n')
-(base/'image-name').write_text('fx-kit-runtime:'+VERSION+'\n')
+(base/'image-name').write_text(IMAGE+'\n')
+(base/'version').write_text(VERSION+'\n')
 (base/'containerd.toml').write_text('version = 3\ndisabled_plugins = ["io.containerd.cri.v1.images", "io.containerd.cri.v1.runtime"]\n')
 subprocess.run(['cc','-O2','-Wall','-Wextra','-static',str(ROOT/'packaging/create-bridge.c'),'-o',str(base/'create-bridge')],check=True)
 image=ROOT/'.cache-build/images.tar'
-image_id=subprocess.check_output([*ENGINE,'image','inspect','--format={{.Id}}','fx-kit-runtime:'+VERSION],text=True).strip()
+image_id=subprocess.check_output([*ENGINE,'image','inspect','--format={{.Id}}',IMAGE],text=True).strip()
 info={'version':VERSION,'image':image_id,'docker_static_version':'29.9.3','docker_archive_sha256':hashlib.file_digest(archive.open('rb'),'sha256').hexdigest(),'applications':{app:(ROOT/'apps'/app/'VERSION').read_text().strip() for app in json.loads((ROOT/'apps.json').read_text())},'source_origins':json.loads((ROOT/'source-origins.json').read_text()),'validation':'Dependency and GUI checks; native USB MIDI effect controllers.'}
 stamp=ROOT/'.cache-build/image-id.txt'
 if not image.exists() or not stamp.exists() or stamp.read_text().strip()!=image_id:
     temporary=image.with_suffix('.tar.tmp')
     with temporary.open('wb') as output:
-        subprocess.run([*ENGINE,'image','save','fx-kit-runtime:'+VERSION],stdout=output,check=True)
+        subprocess.run([*ENGINE,'image','save',IMAGE],stdout=output,check=True)
     temporary.replace(image);stamp.write_text(image_id+'\n')
 # The build engine may report an OCI index digest as .Id; the private
 # classic image store identifies the same image by its config digest.
 with tarfile.open(image) as tar:
     manifests=json.load(tar.extractfile('manifest.json'))
-    manifest=next(m for m in manifests if 'fx-kit-runtime:'+VERSION in (m.get('RepoTags') or []))
+    manifest=next(m for m in manifests if IMAGE in (m.get('RepoTags') or []))
     runtime_id='sha256:'+hashlib.sha256(tar.extractfile(manifest['Config']).read()).hexdigest()
 (base/'image-id').write_text(runtime_id+'\n')
 info['runtime_image']=runtime_id

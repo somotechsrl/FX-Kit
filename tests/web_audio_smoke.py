@@ -59,6 +59,9 @@ def verify():
         manifest=Path('/tmp/fx-kit-web-probe.json');deadline=time.monotonic()+30
         while not manifest.exists() and time.monotonic()<deadline:time.sleep(.1)
         session=json.loads(manifest.read_text())
+        with urlopen(session['origin']+'/',timeout=8) as response:
+            title=f"<title>FX-Kit {os.environ['FX_KIT_RUNTIME_VERSION']}</title>".encode()
+            assert title in response.read()
         wait(lambda s:s.get('ready') and s['effects']['state'].get('connected'))
         wait(lambda s:s['output_levels'].get('jack')=={'buffer_frames':256,'sample_rate':48000})
         catalog=api('catalog');assert catalog['instances']==4 and catalog['kits']
