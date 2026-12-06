@@ -1,6 +1,10 @@
 "use strict";
 const { language, messages } = window.fxKitLocale;
 const t = (text) => messages[text] ?? text;
+const deviceOrder = new Intl.Collator(language, { sensitivity: "base" });
+const deviceOptions = (devices) => [...devices]
+  .sort((a, b) => deviceOrder.compare(a.label, b.label))
+  .map(({ id, label }) => [id, label]);
 const translateStatus = (text) => {
   if (!text) return "";
   const prefix = ["Ingresso audio: ", "Audio della scena mancante: "].find((item) => text.startsWith(item));
@@ -618,7 +622,7 @@ function postDialog(target) {
   select.id = "post-device";
   options(
     select,
-    owner.devices.map((d) => [d.id, d.label]),
+    deviceOptions(owner.devices),
     owner.device,
   );
   select.onchange = () =>
@@ -1139,7 +1143,7 @@ async function loadCatalog() {
   const data = await api("catalog");
   options(
     $("device"),
-    data.devices.map((d) => [d.id, d.label]),
+    deviceOptions(data.devices),
   );
   options(
     $("fills"),
