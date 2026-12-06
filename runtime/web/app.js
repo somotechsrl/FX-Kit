@@ -293,6 +293,12 @@ function renderEngine(phase, error) {
   if (!running) renderJackTiming();
   if (!running && changed) {
     if (modalKind) closeDialog();
+    const masterRing = $("master-cycle");
+    const drumRing = $("drum-cycle");
+    cycle(masterRing, {});
+    renderCycleState(masterRing, "", t("Ciclo Master"));
+    drumRing.style.setProperty("--progress", "0");
+    renderCycleState(drumRing, "", t("Batteria"));
     if (phase === "stopped") {
       $("drum-activity").textContent = t("Batteria · Ferma");
       $("beat").textContent = "— / —";
@@ -747,9 +753,21 @@ function update(data) {
         "%",
     );
   });
-  cycle($("master-cycle"), data.master);
+  const masterRing = $("master-cycle");
+  cycle(masterRing, data.master);
+  const masterPlaying = data.drums.activity === "playing" ||
+    data.loops.some((loop) => loop.ready && [2, 3, 4, 5].includes(loop.state));
+  const masterKind = masterPlaying ? "play" :
+    data.master.paused ? "pause" : data.master.loop_seconds > 0 ? "stop" : "empty";
+  renderCycleState(masterRing, data.master.ready ? masterKind : "", t("Ciclo Master"));
   pressed($("post-drums"), data.post_fx.drums?.enabled);
   const clock = data.drums.clock;
+  const drumRing = $("drum-cycle");
+  const drumActivity = data.drums.activity;
+  const drumKind = { playing: "play", paused: "pause", stopped: data.drums.settings.kit ? "stop" : "empty" }[drumActivity] || "";
+  const drumNotice = { starting: t("Avvio"), error: t("Errore") }[drumActivity];
+  drumRing.style.setProperty("--progress", String(["play", "pause"].includes(drumKind) ? (clock.fraction || 0) : 0));
+  renderCycleState(drumRing, drumKind, t("Batteria"), drumNotice);
   $("beat").textContent =
     (clock.bar ?? "—") +
     "/" +
@@ -758,15 +776,8 @@ function update(data) {
     (clock.beat ?? "—") +
     "/" +
     clock.meter;
-  $("drum-activity").textContent =
-    t("Batteria · ") +
-    ({
-      playing: "Play",
-      paused: t("Pausa"),
-      starting: t("Avvio"),
-      error: t("Errore"),
-      stopped: t("Ferma"),
-    }[data.drums.activity] || t("Ferma"));
+  $("drum-activity").hidden = !drumNotice;
+  $("drum-activity").textContent = drumNotice ? t("Batteria · ") + drumNotice : "";
   $("connections").textContent =
     "FX · " +
     (fx.state.connected ? t("Collegato") : t("In attesa")) +
@@ -802,26 +813,27 @@ function update(data) {
   }
 }
 
-function renderLoopState(view, loop, number) {
-  const states = {
-    0: ["empty", t("Vuoto")],
-    2: ["rec", "REC"],
-    3: ["rec", "REC"],
-    4: ["play", "Play"],
-    5: ["dub", "DUB"],
-    14: !loop.loop_seconds ? ["empty", t("Vuoto")] :
-      loop.paused ? ["pause", t("Pausa")] : ["stop", "Stop"],
+function renderCycleState(ring, kind, label, fallback) {
+  const descriptions = {
+    empty: t("Vuoto"), rec: "REC", play: "Play",
+    dub: "DUB", pause: t("Pausa"), stop: "Stop",
   };
-  const state = loop.ready ? states[loop.state] : null;
-  const description = state?.[1] ||
-    (loop.ready ? t(loop.state === 1 ? "Attesa REC" : "Attesa") : t("Non pronto"));
-  const icon = view.ring.firstChild;
-  icon.dataset.kind = state?.[0] || "";
-  icon.textContent = ["rec", "dub"].includes(icon.dataset.kind) ? description : "";
-  view.status.hidden = !!state;
-  view.status.textContent = state ? "" : description;
-  view.ring.setAttribute("aria-label", t("Ciclo loop ") + number + " · " + description);
-  view.ring.title = description;
+  const description = descriptions[kind] || fallback || t("Non pronto");
+  const icon = ring.firstChild;
+  icon.dataset.kind = kind;
+  icon.textContent = ["rec", "dub"].includes(kind) ? description : "";
+  ring.setAttribute("aria-label", label + " · " + description);
+  ring.title = description;
+}
+
+function renderLoopState(view, loop, number) {
+  const stopped = !loop.loop_seconds ? "empty" : loop.paused ? "pause" : "stop";
+  const states = { 0: "empty", 2: "rec", 3: "rec", 4: "play", 5: "dub", 14: stopped };
+  const kind = loop.ready ? states[loop.state] || "" : "";
+  const notice = loop.ready ? t(loop.state === 1 ? "Attesa REC" : "Attesa") : t("Non pronto");
+  view.status.hidden = !!kind;
+  view.status.textContent = kind ? "" : notice;
+  renderCycleState(view.ring, kind, t("Ciclo loop ") + number, notice);
 }
 
 const centsFormat = new Intl.NumberFormat(language, {

@@ -71,9 +71,9 @@ def verify():
         saved=wait(lambda s:s['loops'][0]['state']==4 and s['loops'][0]['loop_seconds']>.35)
         length=saved['loops'][0]['loop_seconds']
         command('master',action='pause')
-        wait(lambda s:s['loops'][0]['state']==14 and s['loops'][0].get('paused'))
+        wait(lambda s:s['loops'][0]['state']==14 and s['loops'][0].get('paused') and s['master'].get('paused'))
         command('master',action='pause')
-        wait(lambda s:s['loops'][0]['state']==4 and not s['loops'][0].get('paused'))
+        wait(lambda s:s['loops'][0]['state']==4 and not s['loops'][0].get('paused') and not s['master'].get('paused'))
         command('loop-volume',loop=1,db=-12.3456)
         expected=10**(-12.3456/20)
         wait(lambda s:abs(s['loops'][0].get('wet',1)-expected)<1e-5)

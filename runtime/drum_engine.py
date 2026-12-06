@@ -141,7 +141,7 @@ class DrumEngine:
         from multi_loop import master_state
         position,duration=self.player.progress()
         fallback=dict(state=14 if self.master_paused else 4,loop_pos=position,loop_seconds=duration) if self.player.player is not None else None
-        return master_state(loops,fallback)
+        return dict(master_state(loops,fallback),paused=self.master_paused)
 
     def toggle_drums(self,*_):
         self.send_engine('select:drums')
