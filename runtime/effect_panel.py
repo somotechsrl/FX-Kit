@@ -18,7 +18,7 @@ class EffectPanel(Gtk.Box, EffectEngine):
         row=Gtk.Box(spacing=4);row.set_halign(Gtk.Align.END);row.get_style_context().add_class('effect-controls');self.control_row=row
         for label,action,role in (('A · Patch ↓','record_play','transport-play'),
                                   ('A lungo · ↑','patch_previous','context-switch'),
-                                  ('B · Effetto','overdub','transport-pause'),('C · On/Off','pause','transport-stop')):
+                                  ('B · Effetto','overdub','transport-pause'),('B lungo · ↑','effect_previous','context-switch'),('C · On/Off','pause','transport-stop')):
             button=ContextButton(label=label);button.get_style_context().add_class(role)
             button.connect('clicked',lambda _,a=action:command_for('editor',a))
             row.pack_start(button,False,False,0);self.buttons[action]=button
@@ -33,7 +33,8 @@ class EffectPanel(Gtk.Box, EffectEngine):
         for button in self.buttons.values():button.set_sensitive(bool(state))
         if state:
             for action in ('record_play','patch_previous'):self.buttons[action].set_sensitive(state['patch_count']>1)
-            for action in ('overdub','pause'):self.buttons[action].set_sensitive(state['effect_count']>0)
+            for action in ('overdub','effect_previous'):self.buttons[action].set_sensitive(state['effect_count']>1)
+            self.buttons['pause'].set_sensitive(state['effect_count']>0)
             selected=next((e for e in state.get('effects',[]) if e['slot']==state.get('effect_slot')),None)
             if selected and not selected.get('toggle_available',True):self.buttons['pause'].set_sensitive(False)
 

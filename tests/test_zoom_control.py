@@ -107,6 +107,8 @@ class ZoomTests(unittest.TestCase):
         edits=[raw for raw in self.midi.writes if raw[4:7]==b'\x64\x03\0']
         self.assertEqual(edits,[PREFIX+b'\x64\x03\0\x03\0\0\0\0\0\0\xf7'])
         self.assertEqual(self.driver.execute('effect-next')['effect_slot'],0)
+        self.assertEqual(self.driver.execute('effect-previous')['effect_slot'],3)
+        self.assertEqual(self.driver.execute({'op':'effect-previous'})['effect_slot'],0)
         self.assertFalse(any(raw[4] in (0x45,0x28,0x60) for raw in self.midi.writes))
     def test_external_patch_change_blocks_toggle_until_selection_is_refreshed(self):
         self.driver.execute();self.midi.number+=1

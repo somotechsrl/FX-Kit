@@ -134,7 +134,7 @@ class GuitarixControl:
             if (bank,preset) not in self.presets:return self.snapshot()
             if not (bank+preset).isascii():raise ValueError('Questo motore Guitarix richiede nomi preset ASCII')
             self.send('setpreset',[bank,preset]);time.sleep(.08)
-        elif op=='effect-next':self.selected=(self.selected+1)%max(1,state['effect_count'])
+        elif op in ('effect-next','effect-previous'):self.selected=(self.selected+(1 if op=='effect-next' else -1))%max(1,state['effect_count'])
         elif op=='select-effect':pass
         elif op=='toggle':
             slot=state['effect_slot']

@@ -11,7 +11,7 @@ COMMAND_LABELS={
     'routing:input-next':'Ingresso successivo','routing:input-previous':'Ingresso precedente',
     'routing:input-toggle':'PLAY On/Off',
     'editor:patch-next':'Patch successiva','editor:patch-previous':'Patch precedente',
-    'editor:effect-next':'Effetto successivo','editor:toggle':'On/Off',
+    'editor:effect-next':'Effetto successivo','editor:effect-previous':'Effetto precedente','editor:toggle':'On/Off',
 }
 
 

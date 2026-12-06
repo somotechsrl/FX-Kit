@@ -166,8 +166,8 @@ class ZoomControl:
             page=request.get('page');maximum=(self.patch_count-1)//self.config.get('page_size',12)
             if type(page) is not int or not 0<=page<=maximum:raise ValueError('Pagina patch non valida')
             self.page=page
-        elif op=='effect-next':
-            if self.effects:self.selected=(self.selected+1)%len(self.effects)
+        elif op in ('effect-next','effect-previous'):
+            if self.effects:self.selected=(self.selected+(1 if op=='effect-next' else -1))%len(self.effects)
         elif op in ('parameters','set-parameters'):
             parameters=self.parameters()
             if op=='set-parameters':

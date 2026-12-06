@@ -82,7 +82,7 @@ class GfxControl:
             result=self.snapshot(required=True,keys=keys)
             if result['patch_number']!=number:raise ValueError('Selezione preset ToneLib GFX non confermata')
             return result
-        elif op=='effect-next':self.selected=(self.selected+1)%max(1,state['effect_count'])
+        elif op in ('effect-next','effect-previous'):self.selected=(self.selected+(1 if op=='effect-next' else -1))%max(1,state['effect_count'])
         elif op=='select-effect':pass
         elif op=='toggle':
             if self.selected>=CONTROLLER_COUNT:raise ValueError('Questo effetto richiede l’editor nativo')

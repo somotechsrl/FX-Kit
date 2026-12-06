@@ -33,6 +33,7 @@
       "record_play": "editor:patch-next",
       "patch_previous": "editor:patch-previous",
       "overdub": "editor:effect-next",
+      "effect_previous": "editor:effect-previous",
       "pause": "editor:toggle"
     }
   },
@@ -41,7 +42,8 @@
       "record_play": "undo"
     },
     "editor": {
-      "record_play": "patch_previous"
+      "record_play": "patch_previous",
+      "overdub": "effect_previous"
     }
   },
   "effect_control": {

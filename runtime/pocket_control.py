@@ -63,7 +63,7 @@ class PocketControl:
             target=request.get('number',0)-1 if op=='patch-select' else self.number+(1 if op=='patch-next' else -1)
             if type(target) is not int:raise ValueError('Patch non valida')
             target=max(0,min(self.protocol.PRESET_COUNT-1,target));self.client.select(target)
-        elif op=='effect-next':self.selected=(self.selected+1)%max(1,state['effect_count'])
+        elif op in ('effect-next','effect-previous'):self.selected=(self.selected+(1 if op=='effect-next' else -1))%max(1,state['effect_count'])
         elif op in ('parameters','set-parameters'):
             parameters=self.parameters()
             if op=='set-parameters':

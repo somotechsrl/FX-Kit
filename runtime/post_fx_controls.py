@@ -28,7 +28,7 @@ class PostFxEditor(EffectEditor):
     def command(self,_,action):
         import json
         shorthand={'record_play':'patch-next','patch_previous':'patch-previous',
-                   'overdub':'effect-next','pause':'toggle'}
+                   'overdub':'effect-next','effect_previous':'effect-previous','pause':'toggle'}
         if not self.owner.power.get_active() or len(self.pending)>=16:return
         self.pending.append(json.loads(action)['command'] if action.startswith('{') else shorthand[action])
 

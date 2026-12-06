@@ -104,7 +104,12 @@ def verify():
         wait(lambda _:not any(name.startswith('FXKit_PostFX_1:') for name in api('routing')['ports']))
         command('device',device='gfx')
         gfx=wait(lambda s:s['effects']['device']=='gfx' and s['effects']['state'].get('connected'))
-        assert gfx['effects']['state']['patch_count']==128
+        gfx_state=gfx['effects']['state']
+        assert gfx_state['patch_count']==128 and len(gfx_state['effects'])>1
+        slots=[item['slot'] for item in gfx_state['effects']]
+        previous=slots[slots.index(gfx_state['effect_slot'])-1]
+        command('effect',command={'op':'effect-previous'})
+        gfx=wait(lambda s:s['effects']['state'].get('effect_slot')==previous)
         effect=next(item for item in gfx['effects']['state']['effects'] if item['toggle_available'])
         request=dict(op='toggle', patch=gfx['effects']['state']['patch_number'],
                      slot=effect['slot'], effect_id=effect['id'])

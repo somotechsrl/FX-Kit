@@ -158,7 +158,7 @@ class EngineController:
             elif kind == 'effect':
                 panel = self.effect_panel(value)
                 action = value.get('command')
-                if not isinstance(action, dict) or action.get('op') not in ('patch-next', 'patch-previous', 'patch-select', 'patch-page', 'effect-next', 'toggle', 'parameters', 'set-parameters', 'select-effect'):
+                if not isinstance(action, dict) or action.get('op') not in ('patch-next', 'patch-previous', 'patch-select', 'patch-page', 'effect-next', 'effect-previous', 'toggle', 'parameters', 'set-parameters', 'select-effect'):
                     raise ValueError('Comando effetto non valido')
                 if panel.pending_device is not None or len(panel.pending) >= 16:
                     raise ValueError('Attendi il completamento del comando effetti')

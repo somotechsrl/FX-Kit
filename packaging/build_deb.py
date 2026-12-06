@@ -68,6 +68,10 @@ for name in ('postinst','prerm'):install('packaging/'+name,'/DEBIAN/'+name,0o755
 target=DIST/f'fx-kit_{VERSION}_amd64.deb'
 subprocess.run(['dpkg-deb','--root-owner-group','--threads-max=4','-Zzstd','-z9','--build',str(STAGE),str(target)],check=True)
 packages=[target]
+frontend_dependencies={
+    'gui': 'python3-gi, gir1.2-gtk-3.0, gir1.2-webkit2-4.1',
+    'web': 'xdg-utils',
+}
 for interface in ('gui','web'):
     package='fx-kit-'+interface
     stage=ROOT/'.cache-build'/('deb-'+interface);stage.mkdir(parents=True,exist_ok=True)
@@ -79,11 +83,36 @@ for interface in ('gui','web'):
     icon='fx-kit-web' if interface=='web' else 'fx-kit'
     desktop.write_text(f'[Desktop Entry]\nType=Application\nName=FX-Kit {title}\nComment=Quattro loop, batteria ed effetti · {title}\nExec=/usr/bin/{package}\nIcon={icon}\nTerminal=false\nCategories=AudioVideo;Audio;\nStartupWMClass=FX-Kit\n')
     control=stage/'DEBIAN';control.mkdir()
-    depends=f'fx-kit (= {VERSION})'+(', xdg-utils' if interface=='web' else ', python3-gi, gir1.2-gtk-3.0, gir1.2-webkit2-4.1')
+    depends=f'fx-kit (= {VERSION}), {frontend_dependencies[interface]}'
     size=sum(p.stat().st_size for p in stage.rglob('*') if p.is_file())//1024
     (control/'control').write_text(f'Package: {package}\nVersion: {VERSION}\nArchitecture: amd64\nMaintainer: Somotech <noreply@github.com>\nSection: sound\nPriority: optional\nInstalled-Size: {size}\nDepends: {depends}\nDescription: FX-Kit {title} frontend for the shared local audio engine\n Desktop launcher for the {title} interface.\n Recordings, effects and settings use the shared FX-Kit runtime.\n')
     output=DIST/f'{package}_{VERSION}_amd64.deb'
     subprocess.run(['dpkg-deb','--root-owner-group','--build',str(stage),str(output)],check=True)
     packages.append(output)
+    for path in (binary,desktop):
+        destination=STAGE/path.relative_to(stage)
+        destination.parent.mkdir(parents=True,exist_ok=True)
+        shutil.copy2(path,destination)
+
+# Reuse the exact runtime payload and maintainer scripts from the split package.
+# Build it first so the two formats remain independently installable.
+control_file=STAGE/'DEBIAN/control'
+fields=control_file.read_text().split('Description:',1)[0].splitlines()
+for index,field in enumerate(fields):
+    key,value=field.split(': ',1)
+    if key=='Package':value='fx-kit-bundle'
+    elif key=='Installed-Size':value=str(sum(p.stat().st_size for p in STAGE.rglob('*') if p.is_file())//1024)
+    elif key=='Depends':value+=', '+', '.join(frontend_dependencies.values())
+    elif key in ('Conflicts','Replaces'):value+=', fx-kit, fx-kit-gui, fx-kit-web'
+    fields[index]=f'{key}: {value}'
+fields.append('Provides: '+', '.join(f'{name} (= {VERSION})' for name in ('fx-kit','fx-kit-gui','fx-kit-web')))
+fields.extend([
+    'Description: Complete FX-Kit bundle with local engine, desktop GUI and Web launcher',
+    ' Includes the shared offline audio runtime and both desktop launchers.',
+])
+control_file.write_text('\n'.join(fields)+'\n')
+bundle=DIST/f'fx-kit-bundle_{VERSION}_amd64.deb'
+subprocess.run(['dpkg-deb','--root-owner-group','--threads-max=4','-Zzstd','-z9','--build',str(STAGE),str(bundle)],check=True)
+packages.append(bundle)
 (DIST/'SHA256SUMS').write_text(''.join(hashlib.file_digest(p.open('rb'),'sha256').hexdigest()+'  '+p.name+'\n' for p in packages))
-print(target)
+for package in packages:print(package)

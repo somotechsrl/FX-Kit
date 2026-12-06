@@ -81,7 +81,7 @@ class Controller:
                 if not self.host.load_project(str(path)):raise ValueError('Caricamento progetto Carla non riuscito')
                 self.selected=0;self.save()
             return self.snapshot()
-        if op=='effect-next':self.selected=(self.selected+1)%max(1,len(state['effects']))
+        if op in ('effect-next','effect-previous'):self.selected=(self.selected+(1 if op=='effect-next' else -1))%max(1,len(state['effects']))
         elif op=='select-effect':pass
         elif op=='toggle':
             if not state['effects']:raise ValueError('Aggiungi un plugin nell’editor Carla')

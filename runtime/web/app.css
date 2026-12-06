@@ -354,13 +354,14 @@ button[aria-pressed="true"] {
   flex-wrap: wrap;
 }
 .effect-footer label {
-  width: 9.5rem;
+  width: 8rem;
 }
 .effect-footer .patch-field {
-  width: min(100%, 15rem);
+  width: min(100%, 12rem);
 }
 .effect-footer > button {
-  font-size: 0.875rem;
+  font-size: 0.8rem;
+  padding-inline: 0.35rem;
 }
 .loops {
   display: grid;
@@ -530,16 +531,68 @@ dialog::backdrop {
   background: var(--green);
 }
 .tuner-reading {
+  --pitch-color: #efc477;
   text-align: center;
-  padding: 1.5rem;
+  width: min(100%, 31rem);
+  margin-inline: auto;
+  padding: 0.65rem 1rem 1rem;
   font-variant-numeric: tabular-nums;
 }
+.tuner-reading[data-pitch="center"] { --pitch-color: #6bdbc6; }
+.tuner-reading[data-pitch="idle"] { --pitch-color: #9eb8bf; }
+.tuner-face {
+  display: flex;
+  justify-content: center;
+  align-items: baseline;
+  gap: 0.2em;
+  color: var(--pitch-color);
+  font-weight: 700;
+  line-height: 1;
+}
 .tuner-note {
-  font-size: 4rem;
-  color: #6bdbc6;
+  font-size: clamp(4.5rem, 14vw, 7rem);
+}
+.tuner-octave {
+  font-size: 1.8rem;
+}
+.tuner-scale {
+  margin: 1.3rem 0.65rem 0.55rem;
+}
+.tuner-track {
+  position: relative;
+  height: 0.65rem;
+  border-radius: 0.25rem;
+  background: linear-gradient(to right, #36464b 45%, #23685c 45% 55%, #36464b 55%);
+}
+.tuner-needle {
+  position: absolute;
+  top: -0.5rem;
+  bottom: -0.25rem;
+  left: var(--needle, 50%);
+  width: 0.25rem;
+  border-radius: 0.15rem;
+  transform: translateX(-50%);
+  background: var(--pitch-color);
+  transition: left 100ms ease-out;
+}
+.tuner-reading[data-pitch="idle"] .tuner-needle { visibility: hidden; }
+.tuner-reading.held .tuner-needle { opacity: 0.55; }
+.tuner-ticks {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 0.45rem;
+  color: #a9bec5;
+  font-size: 0.8rem;
+}
+.tuner-ticks span { width: 0; display: flex; justify-content: center; }
+.tuner-status {
+  color: var(--pitch-color);
+  font-weight: 600;
+  margin-top: 0.7rem;
 }
 .tuner-cents {
-  font-size: 1.2rem;
+  min-height: 1.5em;
+  color: #a9bec5;
 }
 .routing-top {
   display: flex;
@@ -580,14 +633,10 @@ dialog::backdrop {
     flex-basis: 6.7rem;
   }
   .effect-footer label {
-    width: 8.5rem;
+    width: 7rem;
   }
   .effect-footer .patch-field {
-    width: 12rem;
-  }
-  .effect-footer > button {
-    font-size: 0.8rem;
-    padding-inline: 0.35rem;
+    width: 10rem;
   }
 }
 @media (max-width: 980px) {
@@ -721,15 +770,10 @@ dialog::backdrop {
   align-items: center;
 }
 
-dialog > .status-bar {
-  position: sticky;
-  bottom: -1rem;
-  left: auto;
-  right: auto;
-  margin: 1rem -1rem -1rem;
-  padding: 0.5rem 0.75rem;
-  width: auto;
-  z-index: 3;
+#modal-message:not(:empty) {
+  margin-top: 0.6rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
 dialog:has(.routing-frame) {
   width: min(1030px, calc(100% - 1rem));
@@ -740,10 +784,6 @@ dialog:has(.routing-frame) > .dialog-heading {
   margin-bottom: 0.45rem;
   padding: 0.3rem 0;
 }
-dialog:has(.routing-frame) > .status-bar {
-  margin: 0.4rem 0 0;
-  bottom: 0;
-}
 .routing-frame {
   overflow: auto;
   border: 1px solid var(--line);
@@ -751,36 +791,34 @@ dialog:has(.routing-frame) > .status-bar {
   margin-bottom: 0.75rem;
   background: #142026;
 }
+.routing-canvas {
+  position: relative;
+  min-width: 47rem;
+}
+.routing-control {
+  position: absolute;
+}
 .routing-diagram {
   display: block;
   width: 100%;
-  min-width: 47rem;
   height: auto;
 }
 .routing-node-controls {
   display: flex;
   gap: 5px;
 }
-.routing-diagram .rack-bypass {
-  stroke-dasharray: 6 4;
-}
-.routing-diagram .routing-node-toggle {
+.routing-canvas .routing-node-toggle {
   width: 100%;
   min-height: 0;
   height: 22px;
   padding: 0 3px;
   font-size: 13px;
 }
-.routing-diagram .routing-node-toggle[aria-pressed="true"] {
+.routing-canvas .routing-node-toggle[aria-pressed="true"] {
   background: #165544;
 }
 .routing-diagram .selected {
   fill: #20413c;
-}
-.routing-diagram .bypass-wire {
-  stroke: #659f98;
-  opacity: 0.8;
-  stroke-linejoin: round;
 }
 .routing-diagram text {
   font: 13px system-ui;

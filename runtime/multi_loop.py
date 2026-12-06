@@ -78,7 +78,7 @@ class Selection:
             return [(0,text)] if text in ('master:start','master:stop','master:pause','master:toggle') else []
         if text in ('master-hold','master-pause','master-resume'):
             return [(i,text) for i in range(1,self.count+1)]
-        if self.selected in self.bindings and text in ('record','record_play','overdub','pause','undo','clear','save','patch_previous'):
+        if self.selected in self.bindings and text in ('record','record_play','overdub','pause','undo','clear','save','patch_previous','effect_previous'):
             action=self.bindings[self.selected].get(text)
             if not action:return []
             target=action.partition(':')[0]

@@ -53,6 +53,7 @@ const helpers = {
 };
 function notice(text) {
   $("status").textContent = text;
+  if (modalKind && modalKind !== "help") $("modal-message").textContent = text;
   localNoticeUntil = Date.now() + 5000;
 }
 async function api(path, payload) {
@@ -79,17 +80,16 @@ async function command(payload) {
 }
 function showDialog(title, kind) {
   modalKind = kind;
-  const footer = document.querySelector(".status-bar");
-  (kind === "help" ? document.body : $("modal")).append(footer);
   $("modal-title").textContent = title;
   $("modal-body").replaceChildren();
+  $("modal-message").textContent = "";
   if (!$("modal").open) $("modal").showModal();
 }
 function closeDialog() {
   if (modalKind === "tuner") command({ kind: "tuner", client: tunerClient, enabled: false });
   modalKind = null;
   $("modal").close();
-  document.body.append(document.querySelector(".status-bar"));
+  $("modal-message").textContent = "";
 }
 $("modal-close").onclick = closeDialog;
 $("modal").addEventListener("cancel", (event) => {
@@ -219,6 +219,8 @@ $("patch-prev").onclick = () =>
   command({ kind: "effect", command: { op: "patch-previous" } });
 $("patch-next").onclick = () =>
   command({ kind: "effect", command: { op: "patch-next" } });
+$("effect-prev").onclick = () =>
+  command({ kind: "effect", command: { op: "effect-previous" } });
 $("effect-next").onclick = () =>
   command({ kind: "effect", command: { op: "effect-next" } });
 $("native-editor").onclick = () => command({ kind: "native-editor" });
@@ -679,8 +681,8 @@ function update(data) {
   for (const id of ["patch-prev", "patch-next"])
     $(id).disabled =
       active !== "editor" || !fx.state.patch_count || fx.state.patch_count < 2;
-  $("effect-next").disabled =
-    active !== "editor" || !fx.state.effect_count || fx.state.effect_count < 2;
+  for (const id of ["effect-prev", "effect-next"])
+    $(id).disabled = active !== "editor" || !fx.state.effect_count || fx.state.effect_count < 2;
   const sceneList = JSON.stringify(data.scenes);
   if (sceneKey !== sceneList) {
     sceneKey = sceneList;
@@ -773,16 +775,11 @@ function update(data) {
     " · D breve: avanti · D lungo: indietro";
   if (Date.now() > localNoticeUntil)
     $("status").textContent = data.status || "";
-  const current =
-    effectTarget === "pre" ? fx.state : data.post_fx[effectTarget]?.effects;
-  if (
-    modalKind === "parameters-wait" &&
-    current?.parameter_editor &&
-    (effectTarget === "pre"
-      ? fx.revision
-      : data.post_fx[effectTarget]?.revision) > parameterBaseline
-  ) {
-    parameterDialog(current.parameter_editor);
+  const panel = effectTarget === "pre" ? fx : data.post_fx[effectTarget];
+  const current = effectTarget === "pre" ? panel.state : panel?.effects;
+  if (modalKind === "parameters-wait" && panel?.revision > parameterBaseline) {
+    if (panel.error) $("modal-message").textContent = panel.error;
+    else if (current?.parameter_editor) parameterDialog(current.parameter_editor);
   }
   if (modalKind === "post") {
     const owner = data.post_fx[effectTarget];
@@ -797,27 +794,55 @@ function update(data) {
     }
   }
   if (modalKind === "tuner") {
-    const pitch = data.tuner.pitch;
-    $("tuner-note").textContent = pitch ? pitch.note + pitch.octave : "—";
-    $("tuner-value").textContent = pitch
-      ? fixed(pitch.frequency) + " Hz · " + fixed(pitch.cents) + " cent"
-      : "— Hz · — cent";
+    renderTuner(data.tuner);
   }
 }
 
+const centsFormat = new Intl.NumberFormat("it-IT", {
+  maximumFractionDigits: 1, minimumFractionDigits: 1, signDisplay: "exceptZero",
+});
+function renderTuner(tuner = {}) {
+  const { pitch } = tuner;
+  const cents = pitch?.cents ?? 0;
+  const direction = cents < -5 ? "low" : cents > 5 ? "high" : "center";
+  $("tuner-reading").dataset.pitch = pitch ? direction : "idle";
+  $("tuner-reading").classList.toggle("held", Boolean(pitch?.held));
+  $("tuner-note").textContent = pitch?.note ?? "—";
+  $("tuner-octave").textContent = pitch?.octave ?? "";
+  $("tuner-scale").style.setProperty("--needle", `${50 + Math.max(-50, Math.min(50, cents))}%`);
+  $("tuner-value").textContent = pitch ? `${fixed(pitch.frequency)} Hz · ${centsFormat.format(cents)} cent` : "";
+  const status = pitch
+    ? { low: "Alza l’intonazione", center: "Accordata", high: "Abbassa l’intonazione" }[direction]
+    : tuner.error || (tuner.selected === false ? "Attiva PLAY su un ingresso" : "Suona una corda");
+  if ($("tuner-status").textContent !== status) $("tuner-status").textContent = status;
+}
+
 $("tuner-open").onclick = async () => {
-  showDialog("Tuner · A4 440 Hz", "tuner");
+  showDialog("Accordatore · A4 440 Hz", "tuner");
   const box = make("div", undefined, "tuner-reading");
-  const note = make("div", "—", "tuner-note");
+  box.id = "tuner-reading";
+  const note = make("span", "—", "tuner-note");
   note.id = "tuner-note";
-  const value = make("div", "— Hz · — cent", "tuner-cents");
+  const octave = make("span", undefined, "tuner-octave");
+  octave.id = "tuner-octave";
+  const face = make("div", undefined, "tuner-face");
+  face.append(note, octave);
+  const scale = make("div", undefined, "tuner-scale");
+  scale.id = "tuner-scale";
+  scale.setAttribute("aria-hidden", "true");
+  const track = make("div", undefined, "tuner-track");
+  track.append(make("span", undefined, "tuner-needle"));
+  const ticks = make("div", undefined, "tuner-ticks");
+  for (const label of ["−50", "−25", "0", "+25", "+50"]) ticks.append(make("span", label));
+  scale.append(track, ticks);
+  const status = make("div", undefined, "tuner-status");
+  status.id = "tuner-status";
+  status.setAttribute("role", "status");
+  const value = make("div", undefined, "tuner-cents");
   value.id = "tuner-value";
-  box.append(
-    note,
-    value,
-    make("p", "Usa PLAY su un ingresso pulito, prima degli effetti.", "muted"),
-  );
+  box.append(face, scale, status, value);
   $("modal-body").append(box);
+  renderTuner();
   await command({ kind: "tuner", client: tunerClient, enabled: true });
 };
 let routes,
@@ -945,6 +970,7 @@ function routingNodeControls(node) {
 }
 function routingDiagram(layout) {
   const ns = "http://www.w3.org/2000/svg";
+  const canvas = make("div", undefined, "routing-canvas");
   const svg = document.createElementNS(ns, "svg");
   svg.classList.add("routing-diagram");
   svg.setAttribute("viewBox", `0 0 ${layout.width} ${layout.height}`);
@@ -953,38 +979,60 @@ function routingDiagram(layout) {
     "aria-label",
     "Flussi audio: ingressi, effetti, loop, batteria e uscite",
   );
+  canvas.append(svg);
+  function placeControl(control, x, y, width) {
+    const position = make("div", undefined, "routing-control");
+    position.style.left = `${100 * x / layout.width}%`;
+    position.style.top = `${100 * y / layout.height}%`;
+    position.style.width = `${100 * width / layout.width}%`;
+    position.append(control);
+    canvas.append(position);
+  }
   const nodes = new Map(layout.nodes.map((n) => [JSON.stringify(n.id), n]));
   const racks = new Map(layout.nodes.filter((node) => node.post_fx)
     .map((node) => [node.post_fx.source, node]));
-  const bypassed = new Set();
-  function drawWire(from, to, lane, bypass = false) {
+  const outputSources = new Set();
+  const outputTargets = new Set();
+  const middle = (node) => node.y + node.height / 2;
+  function wire(d) {
     const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
+  function drawWire(from, to, lane) {
     const x = from.x + from.width;
-    const y = from.y + from.height / 2;
+    const y = middle(from);
     const tx = to.x;
-    const ty = to.y + to.height / 2;
+    const ty = middle(to);
     const mid = (x + tx) / 2;
-    path.setAttribute("d", lane == null
+    wire(lane == null
       ? `M${x} ${y}H${mid}V${ty}H${tx}`
       : `M${x} ${y}h12V${lane}H${tx - 12}V${ty}H${tx}`);
-    if (lane != null || bypass) path.classList.add("bypass-wire");
-    if (bypass) path.classList.add("rack-bypass");
-    svg.append(path);
   }
   for (const [a, b, , lane] of layout.edges) {
     const from = nodes.get(JSON.stringify(a));
     const to = nodes.get(JSON.stringify(b));
     if (!from || !to) continue;
-    const rack = to.role === "output" && racks.get(from.client);
-    if (!rack) {
+    if (to.role !== "output") {
       drawWire(from, to, lane);
       continue;
     }
-    if (!bypassed.has(rack)) {
-      bypassed.add(rack);
-      drawWire(from, rack, null, true);
+    const rack = racks.get(from.client);
+    if (rack && !outputSources.has(rack)) {
+      drawWire(from, rack, null);
     }
-    drawWire(rack, to, null, true);
+    outputSources.add(rack || from);
+    outputTargets.add(to);
+  }
+  if (outputTargets.size) {
+    const entries = [...outputSources];
+    const exits = [...outputTargets];
+    const busX = (Math.max(...entries.map((node) => node.x + node.width)) +
+      Math.min(...exits.map((node) => node.x))) / 2;
+    const levels = [...entries, ...exits].map(middle);
+    wire(`M${busX} ${Math.min(...levels)}V${Math.max(...levels)}`);
+    for (const node of entries) wire(`M${node.x + node.width} ${middle(node)}H${busX}`);
+    for (const node of outputTargets) wire(`M${busX} ${middle(node)}H${node.x}`);
   }
   for (const [column, title] of Object.entries(layout.headings)) {
     const text = document.createElementNS(ns, "text");
@@ -1014,13 +1062,7 @@ function routingDiagram(layout) {
     rect.append(title);
     svg.append(rect, text);
     if (output) {
-      const object = document.createElementNS(ns, "foreignObject");
-      object.setAttribute("x", node.x + 8);
-      object.setAttribute("y", node.y + 25);
-      object.setAttribute("width", node.width - 16);
-      object.setAttribute("height", node.height - 27);
-      object.append(output);
-      svg.append(object);
+      placeControl(output, node.x + 8, node.y + 25, node.width - 16);
     }
     if (controls.length) {
       // Clip long names before the control, retaining the full name in its tooltip.
@@ -1035,18 +1077,14 @@ function routingDiagram(layout) {
       clip.append(area);
       svg.append(clip);
       text.setAttribute("clip-path", `url(#${clipId})`);
-      const object = document.createElementNS(ns, "foreignObject");
-      object.setAttribute("x", input ? node.x + 8 : node.x + node.width - 53);
-      object.setAttribute("y", node.y + (input ? 22 : output ? 3 : (node.height - 22) / 2));
-      object.setAttribute("width", input ? node.width - 16 : 47);
-      object.setAttribute("height", 22);
       const group = make("div", undefined, "routing-node-controls");
       group.append(...controls);
-      object.append(group);
-      svg.append(object);
+      placeControl(group, input ? node.x + 8 : node.x + node.width - 53,
+        node.y + (input ? 22 : output ? 3 : (node.height - 22) / 2),
+        input ? node.width - 16 : 47);
     }
   }
-  return svg;
+  return canvas;
 }
 function renderRouting() {
   if (!routes || modalKind !== "routing") return;
