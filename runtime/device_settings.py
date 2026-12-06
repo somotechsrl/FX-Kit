@@ -1,10 +1,31 @@
 """Shared device/audio selection and USB capture discovery."""
 import json,os,re,tempfile
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from hardware import ASOUND_ROOT
 
+_override=ContextVar('device_settings_path',default=None)
 
-def settings_path():return Path(os.environ.get('XDG_CONFIG_HOME') or Path.home()/'.config')/'fx-kit/device.json'
+
+@contextmanager
+def using(path):
+    token=_override.set(path)
+    try:yield
+    finally:_override.reset(token)
+
+
+def isolated_jack():return bool(os.environ.get('FX_KIT_ISOLATED_JACK'))
+
+
+def settings_path():
+    if path:=_override.get():return path
+    if path:=os.environ.get('FX_KIT_DEVICE_SETTINGS'):return Path(path)
+    return Path(os.environ.get('XDG_CONFIG_HOME') or Path.home()/'.config')/'fx-kit/device.json'
+
+
+def desktop_routing_path():
+    return Path(os.environ.get('XDG_CONFIG_HOME') or Path.home()/'.config')/'fx-kit/device-desktop-routing.json'
 
 
 def load():

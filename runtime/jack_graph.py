@@ -4,6 +4,7 @@ import os
 
 
 def default_driver_is_dummy():
+    if os.environ.get('FX_KIT_ISOLATED_JACK'):return True
     if os.environ.get('JACK_DEFAULT_SERVER', 'default') != 'default':
         return False
     try:
@@ -29,6 +30,8 @@ class JackGraph:
         signatures = {
             'jack_client_open': ([C.c_char_p, C.c_int, C.POINTER(C.c_int)], ptr),
             'jack_client_close': ([ptr], C.c_int),
+            'jack_get_buffer_size': ([ptr], C.c_uint),
+            'jack_get_sample_rate': ([ptr], C.c_uint),
             'jack_get_ports': ([ptr, C.c_char_p, C.c_char_p, C.c_ulong], array),
             'jack_port_by_name': ([ptr, C.c_char_p], ptr),
             'jack_port_flags': ([ptr], C.c_int),
@@ -61,6 +64,10 @@ class JackGraph:
             finally:
                 self.lib.jack_free(C.cast(pointer, C.c_void_p))
         return result
+
+    def timing(self):
+        return dict(buffer_frames=self.lib.jack_get_buffer_size(self.client),
+                    sample_rate=self.lib.jack_get_sample_rate(self.client))
 
     def read(self):
         result = {}

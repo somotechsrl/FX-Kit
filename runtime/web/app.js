@@ -1,4 +1,18 @@
 "use strict";
+const { language, messages } = window.fxKitLocale;
+const t = (text) => messages[text] ?? text;
+const translateStatus = (text) => {
+  if (!text) return "";
+  const prefix = ["Ingresso audio: ", "Audio della scena mancante: "].find((item) => text.startsWith(item));
+  return prefix ? t(prefix) + t(text.slice(prefix.length)) : t(text);
+};
+const languagePicker = document.getElementById("language");
+languagePicker.value = language;
+languagePicker.addEventListener("change", () => {
+  const url = new URL(location.href);
+  url.searchParams.set("lang", languagePicker.value);
+  location.assign(url);
+});
 const $ = (id) => document.getElementById(id);
 const make = (tag, text, cls) => {
   const node = document.createElement(tag);
@@ -13,10 +27,19 @@ const button = (text, fn, cls) => {
   return node;
 };
 const fixed = (value) => Number(value || 0).toFixed(2);
+const periodFormat = new Intl.NumberFormat(language, { maximumFractionDigits: 2 });
+function renderJackTiming(timing) {
+  const output = $("jack-timing");
+  const frames = timing?.buffer_frames;
+  const rate = timing?.sample_rate;
+  output.hidden = !(frames > 0 && rate > 0);
+  output.textContent = output.hidden ? "" :
+    `JACK · ${frames} frame · ${periodFormat.format(1000 * frames / rate)} ${t("ms/periodo")} · ${periodFormat.format(rate / 1000)} kHz`;
+}
 let token =
   location.hash.slice(1) || sessionStorage.getItem("fx-kit-token") || "";
 if (token) sessionStorage.setItem("fx-kit-token", token);
-history.replaceState(null, "", location.pathname);
+history.replaceState(null, "", location.pathname + location.search);
 let catalog,
   state,
   connected = false,
@@ -31,24 +54,24 @@ const loopViews = [],
   cycles = [];
 const helpers = {
   drums: [
-    "Batteria",
-    "Il suono è generato dal motore locale. Sync usa il clock audio per allineare batteria e loop. Kit, genere e groove cambiano la selezione; il nuovo groove si avvia con Start. Il volume agisce anche durante la riproduzione.",
+    t("Batteria"),
+    t("Il suono è generato dal motore locale. Sync usa il clock audio per allineare batteria e loop. Kit, genere e groove cambiano la selezione; il nuovo groove si avvia con Start. Il volume agisce anche durante la riproduzione."),
   ],
   master: [
     "Master Loop Control",
-    "Play avvia o riprende la performance. Pausa sospende batteria e loop; Stop applica la sfumatura. I salvataggi conservano quattro tracce WAV, batteria, routings e impostazioni degli effetti supportati. Ferma il Master prima di caricare. Nuovo conserva l’audio e prepara un altro nome.",
+    t("Play avvia o riprende la performance. Pausa sospende batteria e loop; Stop applica la sfumatura. I salvataggi conservano quattro tracce WAV, batteria, routings e impostazioni degli effetti supportati. Ferma il Master prima di caricare. Nuovo conserva l’audio e prepara un altro nome."),
   ],
   effects: [
-    "Effetti PRE",
-    "Seleziona un dispositivo e una patch. Premi il nome di un effetto per i parametri, oppure On/Off per attivarlo. Le modifiche vengono validate e rilette dal dispositivo. Gli editor originali si aprono sul desktop del PC che esegue FX-Kit. Non vengono inviati comandi di salvataggio dei preset alle pedaliere.",
+    t("Effetti PRE"),
+    t("Seleziona un dispositivo e una patch. Premi il nome di un effetto per i parametri, oppure On/Off per attivarlo. Le modifiche vengono validate e rilette dal dispositivo. Gli editor originali si aprono sul desktop del PC che esegue FX-Kit. Non vengono inviati comandi di salvataggio dei preset alle pedaliere."),
   ],
   loop: [
     "Loop",
-    "REC/PLAY registra un loop vuoto, chiude REC oppure riavvia una registrazione esistente. DUB aggiunge una sovraincisione; Undo annulla l’ultimo DUB. Stop/Restart ferma o riavvia. Clear cancella. A · Loop sceglie se attendere il prossimo giro per REC Sync, mantenendo la base. Chocolate: A REC/PLAY, B DUB, B lungo Undo, C Stop/Restart, C lungo Clear; D cambia contesto.",
+    t("REC/PLAY registra un loop vuoto, chiude REC oppure riavvia una registrazione esistente. DUB aggiunge una sovraincisione; Undo annulla l’ultimo DUB. Stop/Restart ferma o riavvia. Clear cancella. A · Loop sceglie se attendere il prossimo giro per REC Sync, mantenendo la base. Chocolate: A REC/PLAY, B DUB, B lungo Undo, C Stop/Restart, C lungo Clear; D cambia contesto."),
   ],
   routing: [
     "Routings",
-    "Scegli un ingresso e un’uscita; premi la selezione attiva per disattivarla. Monitor collega il segnale live al mix. Il volume è conservato per ogni destinazione. Le altre applicazioni audio mantengono i propri collegamenti.",
+    t("Scegli un ingresso e un’uscita; premi la selezione attiva per disattivarla. Monitor collega il segnale live al mix. Il volume è conservato per ogni destinazione. Le altre applicazioni audio mantengono i propri collegamenti."),
   ],
 };
 function notice(text) {
@@ -66,7 +89,7 @@ async function api(path, payload) {
     ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
   });
   const data = await response.json();
-  if (!response.ok) throw Error(data.error || "Il motore non risponde");
+  if (!response.ok) throw Error(translateStatus(data.error) || t("Il motore non risponde"));
   return data;
 }
 async function command(payload) {
@@ -165,7 +188,7 @@ requestAnimationFrame(animate);
 function transport(container, kind) {
   for (const [text, action, cls] of [
     ["A · Play", "start", "play"],
-    ["B · Pausa", "pause", ""],
+    [t("B · Pausa"), "pause", ""],
     ["C · Stop", "stop", "stop"],
   ])
     container.append(button(text, () => command({ kind, action }), cls));
@@ -234,7 +257,7 @@ $("scene-actions").addEventListener("click", (event) => {
   }
   const name = $("scene-name").value.trim();
   if (action === "delete") {
-    confirmDialog("Eliminare il loop salvato?", name, async () => {
+    confirmDialog(t("Eliminare il loop salvato?"), name, async () => {
       if (await command({ kind: "scene", action, name, confirmed: true })) {
         $("scene-name").value = "";
         closeDialog();
@@ -246,7 +269,7 @@ function confirmDialog(title, text, yes) {
   showDialog(title, "confirm");
   $("modal-body").append(make("p", text, "confirm-text"));
   const row = make("div", undefined, "actions");
-  row.append(button("Annulla", closeDialog), button("Conferma", yes, "stop"));
+  row.append(button(t("Annulla"), closeDialog), button(t("Conferma"), yes, "stop"));
   $("modal-body").append(row);
 }
 function renderEngine(phase, error) {
@@ -257,24 +280,25 @@ function renderEngine(phase, error) {
   power.dataset.phase = phase;
   power.disabled = phase !== "running" && phase !== "stopped";
   power.textContent = {
-    running: "Motore · Attivo",
-    stopped: "Motore · Spento",
-    starting: "Motore · Avvio…",
-    stopping: "Motore · Arresto…",
-    disconnected: "Motore · Connessione…",
+    running: t("Motore · Attivo"),
+    stopped: t("Motore · Spento"),
+    starting: t("Motore · Avvio…"),
+    stopping: t("Motore · Arresto…"),
+    disconnected: t("Motore · Connessione…"),
   }[phase];
-  power.title = running ? "Spegni il motore audio" : "Avvia il motore audio";
+  power.title = running ? t("Spegni il motore audio") : t("Avvia il motore audio");
   $("engine-controls").disabled = !running;
   $("routing-open").disabled = !running;
   $("tuner-open").disabled = !running;
+  if (!running) renderJackTiming();
   if (!running && changed) {
     if (modalKind) closeDialog();
     if (phase === "stopped") {
-      $("drum-activity").textContent = "Batteria · Ferma";
+      $("drum-activity").textContent = t("Batteria · Ferma");
       $("beat").textContent = "— / —";
       $("connections").textContent = "FX · —   Chocolate · —";
     }
-    $("status").textContent = error || "";
+    $("status").textContent = translateStatus(error);
   }
 }
 async function setEnginePower(starting) {
@@ -290,8 +314,8 @@ $("engine-power").onclick = () => {
   if (enginePhase === "stopped") return setEnginePower(true);
   if (enginePhase !== "running") return;
   confirmDialog(
-    "Spegnere il motore audio?",
-    "L’audio si fermerà per entrambi i client. I loop non salvati andranno persi.",
+    t("Spegnere il motore audio?"),
+    t("L’audio si fermerà per entrambi i client. I loop non salvati andranno persi."),
     () => setEnginePower(false),
   );
 };
@@ -305,15 +329,15 @@ function buildLoops() {
       "context-title",
     );
     const help = button("i", () => info("loop"), "help");
-    help.setAttribute("aria-label", "Informazioni loop " + i);
+    help.setAttribute("aria-label", t("Informazioni loop ") + i);
     const time = make("span", "0.00 / 0.00 s", "time");
     heading.append(title, help, time);
     const readings = make("div", undefined, "readings");
     const ring = make("span", undefined, "cycle");
     ring.append(make("span"));
-    ring.setAttribute("aria-label", "Ciclo loop " + i);
+    ring.setAttribute("aria-label", t("Ciclo loop ") + i);
     cycles.push(ring);
-    const status = make("span", "Non pronto", "loop-state");
+    const status = make("span", t("Non pronto"), "loop-state");
     const volume = make("label", undefined, "volume");
     const slider = make("input");
     slider.type = "range";
@@ -321,7 +345,7 @@ function buildLoops() {
     slider.max = 0;
     slider.step = 0.1;
     slider.value = 0;
-    slider.setAttribute("aria-label", "Volume loop " + i);
+    slider.setAttribute("aria-label", t("Volume loop ") + i);
     const db = make("output", "0.00 dB");
     slider.oninput = () =>
       (db.textContent =
@@ -341,7 +365,7 @@ function buildLoops() {
         enabled: !loopViews[i - 1].data.wait_loop,
       }),
     );
-    wait.setAttribute("aria-label", "Attendi giro loop " + i);
+    wait.setAttribute("aria-label", t("Attendi giro loop ") + i);
     const undo = button("B · Undo", () =>
       command({ kind: "loop", loop: i, action: "undo" }),
     );
@@ -349,8 +373,8 @@ function buildLoops() {
       "C · Clear",
       () =>
         confirmDialog(
-          "Cancellare il loop " + i + "?",
-          "La registrazione corrente verrà cancellata.",
+          t("Cancellare il loop ") + i + "?",
+          t("La registrazione corrente verrà cancellata."),
           async () => {
             if (await command({ kind: "loop", loop: i, action: "clear" }))
               closeDialog();
@@ -358,9 +382,9 @@ function buildLoops() {
         ),
       "stop",
     );
-    wait.title = "Chocolate A lungo · cambia la modalità REC Sync";
-    undo.title = "Chocolate B lungo · annulla l’ultima sovraincisione";
-    clear.title = "Chocolate C lungo · cancella il loop";
+    wait.title = t("Chocolate A lungo · cambia la modalità REC Sync");
+    undo.title = t("Chocolate B lungo · annulla l’ultima sovraincisione");
+    clear.title = t("Chocolate C lungo · cancella il loop");
     const post = button("POST FX", () => postDialog(i), "post");
     actions.append(wait, undo, clear, post);
     const controls = make("div", undefined, "transport");
@@ -436,7 +460,7 @@ function renderEffects(container, data, target = "pre", error = null) {
     container.append(
       make(
         "p",
-        error || (data.connected ? "Nessun effetto nel preset." : "Nessun effetto disponibile. Collega il dispositivo oppure apri l’editor desktop."),
+        translateStatus(error) || (data.connected ? t("Nessun effetto nel preset.") : t("Nessun effetto disponibile. Collega il dispositivo oppure apri l’editor desktop.")),
         "muted",
       ),
     );
@@ -470,7 +494,7 @@ function renderEffects(container, data, target = "pre", error = null) {
       "toggle",
     );
     toggle.disabled = effect.toggle_available === false;
-    if (target === "pre" && effect.slot === data.effect_slot) toggle.title = "Chocolate C breve · On/Off";
+    if (target === "pre" && effect.slot === data.effect_slot) toggle.title = t("Chocolate C breve · On/Off");
     pressed(toggle, effect.enabled);
     card.append(name, toggle);
     container.append(card);
@@ -537,8 +561,8 @@ function parameterDialog(definition) {
   }
   const row = make("div", undefined, "actions");
   row.append(
-    button("Annulla", closeDialog),
-    button("Applica", async () => {
+    button(t("Annulla"), closeDialog),
+    button(t("Applica"), async () => {
       const values = {};
       for (const [p, input] of controls) {
         const val = Number(input.value);
@@ -570,7 +594,7 @@ let parameterBaseline = null;
 function postDialog(target) {
   effectTarget = target;
   showDialog(
-    (target === "drums" ? "Batteria" : "Loop " + target) + " · POST FX",
+    (target === "drums" ? t("Batteria") : "Loop " + target) + " · POST FX",
     "post",
   );
   const owner = state.post_fx[target];
@@ -583,7 +607,7 @@ function postDialog(target) {
     }),
   );
   power.id = "post-power";
-  const label = make("label", "Dispositivo");
+  const label = make("label", t("Dispositivo"));
   const select = make("select");
   select.id = "post-device";
   options(
@@ -594,13 +618,8 @@ function postDialog(target) {
   select.onchange = () =>
     command({ kind: "device", target, device: select.value });
   label.append(select);
-  controls.append(
-    power,
-    label,
-    button("Apri editor desktop", () =>
-      command({ kind: "native-editor", target }),
-    ),
-  );
+  controls.append(power, label);
+  controls.append(button(t("Apri editor desktop"), () => command({ kind: "native-editor", target })));
   const chain = make("div", undefined, "effect-chain");
   chain.id = "post-chain";
   $("modal-body").append(controls, chain);
@@ -657,13 +676,13 @@ function update(data) {
     $("patch"),
     (fx.state.patches || []).map((p) => [
       p.number,
-      String(p.number).padStart(3, "0") + " · " + p.name,
+      String(p.number).padStart(3, "0") + " · " + (fx.device === "carla" ? t(p.name) : p.name),
     ]),
     fx.state.patch_number,
   );
   $("patch").disabled = !fx.state.connected || !!fx.pending;
   $("patch-name").textContent =
-    fx.state.patch_name ||
+    (fx.device === "carla" ? t(fx.state.patch_name) : fx.state.patch_name) ||
     catalog.devices.find((d) => d.id === fx.device)?.label ||
     "—";
   const key = JSON.stringify([
@@ -697,8 +716,8 @@ function update(data) {
   for (const node of $("scene-actions").children)
     node.disabled = data.scenes_busy;
   const names = {
-    0: "Vuoto",
-    1: "Attesa REC",
+    0: t("Vuoto"),
+    1: t("Attesa REC"),
     2: "REC",
     3: "REC",
     4: "Play",
@@ -713,8 +732,8 @@ function update(data) {
     view.time.textContent =
       fixed(loop.loop_pos) + " / " + fixed(loop.loop_seconds) + " s";
     view.status.textContent = loop.ready
-      ? names[loop.state] || "Attesa"
-      : "Non pronto";
+      ? names[loop.state] || t("Attesa")
+      : t("Non pronto");
     cycle(view.ring, loop);
     view.ring.firstChild.textContent = [2, 3].includes(loop.state)
       ? "REC"
@@ -725,7 +744,7 @@ function update(data) {
     view.wait.disabled = !loop.ready || loop.transport_busy;
     view.slider.disabled = !loop.ready || !("wet" in loop);
     view.level.parentElement.setAttribute("role", "meter");
-    view.level.parentElement.setAttribute("aria-label", "Uscita audio · " + (loop.output_label || "—"));
+    view.level.parentElement.setAttribute("aria-label", t("Uscita audio · ") + (loop.output_label || "—"));
     pressed(view.post, data.post_fx[index + 1]?.enabled);
     syncValue(view.slider, loop.volume_db ?? 0);
     if (document.activeElement !== view.slider)
@@ -756,29 +775,30 @@ function update(data) {
     "/" +
     clock.meter;
   $("drum-activity").textContent =
-    "Batteria · " +
+    t("Batteria · ") +
     ({
       playing: "Play",
-      paused: "Pausa",
-      starting: "Avvio",
-      error: "Errore",
-      stopped: "Ferma",
-    }[data.drums.activity] || "Ferma");
+      paused: t("Pausa"),
+      starting: t("Avvio"),
+      error: t("Errore"),
+      stopped: t("Ferma"),
+    }[data.drums.activity] || t("Ferma"));
   $("connections").textContent =
     "FX · " +
-    (fx.state.connected ? "Collegato" : "In attesa") +
+    (fx.state.connected ? t("Collegato") : t("In attesa")) +
     "   Chocolate · " +
-    (data.connections.chocolate_connected ? "Collegata" : "Non collegata");
+    (data.connections.chocolate_connected ? t("Collegata") : t("Non collegata"));
+  const activeContext = catalog.contexts.find((item) => item.id === active);
   $("chocolate-guide").textContent =
     "Chocolate · " +
-    (catalog.contexts.find((c) => c.id === active)?.label || "Loop") +
-    " · D breve: avanti · D lungo: indietro";
+    t(activeContext?.label || "Loop") +
+    t(" · D breve: avanti · D lungo: indietro");
   if (Date.now() > localNoticeUntil)
-    $("status").textContent = data.status || "";
+    $("status").textContent = translateStatus(data.status);
   const panel = effectTarget === "pre" ? fx : data.post_fx[effectTarget];
   const current = effectTarget === "pre" ? panel.state : panel?.effects;
   if (modalKind === "parameters-wait" && panel?.revision > parameterBaseline) {
-    if (panel.error) $("modal-message").textContent = panel.error;
+    if (panel.error) $("modal-message").textContent = translateStatus(panel.error);
     else if (current?.parameter_editor) parameterDialog(current.parameter_editor);
   }
   if (modalKind === "post") {
@@ -798,7 +818,7 @@ function update(data) {
   }
 }
 
-const centsFormat = new Intl.NumberFormat("it-IT", {
+const centsFormat = new Intl.NumberFormat(language, {
   maximumFractionDigits: 1, minimumFractionDigits: 1, signDisplay: "exceptZero",
 });
 function renderTuner(tuner = {}) {
@@ -812,13 +832,13 @@ function renderTuner(tuner = {}) {
   $("tuner-scale").style.setProperty("--needle", `${50 + Math.max(-50, Math.min(50, cents))}%`);
   $("tuner-value").textContent = pitch ? `${fixed(pitch.frequency)} Hz · ${centsFormat.format(cents)} cent` : "";
   const status = pitch
-    ? { low: "Alza l’intonazione", center: "Accordata", high: "Abbassa l’intonazione" }[direction]
-    : tuner.error || (tuner.selected === false ? "Attiva PLAY su un ingresso" : "Suona una corda");
+    ? { low: t("Alza l’intonazione"), center: t("Accordata"), high: t("Abbassa l’intonazione") }[direction]
+    : translateStatus(tuner.error) || (tuner.selected === false ? t("Attiva PLAY su un ingresso") : t("Suona una corda"));
   if ($("tuner-status").textContent !== status) $("tuner-status").textContent = status;
 }
 
 $("tuner-open").onclick = async () => {
-  showDialog("Accordatore · A4 440 Hz", "tuner");
+  showDialog(t("Accordatore · A4 440 Hz"), "tuner");
   const box = make("div", undefined, "tuner-reading");
   box.id = "tuner-reading";
   const note = make("span", "—", "tuner-note");
@@ -896,12 +916,12 @@ function routingOutput(node) {
   const panel = make("div", undefined, "routing-output");
   panel.dataset.ports = JSON.stringify(endpoint.ports);
   const meters = make("div", undefined, "routing-vu");
-  for (const channel of ["sinistro", "destro"]) {
+  for (const channel of [t("sinistro"), t("destro")]) {
     const meter = make("meter");
     meter.min = -60;
     meter.max = 0;
     meter.value = -60;
-    meter.setAttribute("aria-label", `Canale ${channel} · ${endpoint.label}`);
+    meter.setAttribute("aria-label", t("Canale ") + channel + " · " + endpoint.label);
     meters.append(meter);
   }
   panel.append(meters, routingVolume(endpoint));
@@ -943,7 +963,7 @@ function routingNodeControls(node) {
       { kind: "routing", role: node.role, ...selection }, node.selected));
     if (node.role === "input" && node.input_pair?.length) {
       const joined = node.ports.length !== 2;
-      const label = joined ? "Stereo" : "Separa";
+      const label = joined ? "Stereo" : t("Separa");
       controls.push(routingToggle(label, node.label + " · " + label, {
         kind: "input-pair", ports: node.input_pair, joined,
       }));
@@ -952,11 +972,6 @@ function routingNodeControls(node) {
     const { target, enabled } = node.post_fx;
     controls.push(routingToggle(enabled ? "On" : "Off", node.label, {
       kind: "post-fx", target, enabled: !enabled,
-    }, enabled));
-  } else if (node.effect && node.effect.toggle_available !== false) {
-    const { slot, id, patch, enabled, name } = node.effect;
-    controls.push(routingToggle(enabled ? "On" : "Off", name, {
-      kind: "effect", command: { op: "toggle", slot, effect_id: id, patch },
     }, enabled));
   } else if (node.client === "FXKit_Monitor") {
     controls.push(routingToggle(routes.monitor ? "On" : "Off", node.label, {
@@ -1041,7 +1056,7 @@ function routingDiagram(layout) {
     text.setAttribute("x", layout.column_x[column]);
     text.setAttribute("y", 18);
     text.classList.add("heading");
-    text.textContent = title;
+    text.textContent = t(title);
     svg.append(text);
   }
   for (const node of layout.nodes) {
@@ -1057,10 +1072,10 @@ function routingDiagram(layout) {
     const controls = routingNodeControls(node);
     const input = node.role === "input" && controls.length > 0;
     text.setAttribute("y", output || input ? node.y + 17 : node.y + node.height / 2 + 4);
-    text.textContent = node.effect && controls.length ? node.effect.name : node.label;
+    text.textContent = t(node.label);
     const title = document.createElementNS(ns, "title");
     title.textContent =
-      node.label + (node.connected ? " · collegato" : " · scollegato");
+      t(node.label) + (node.connected ? t(" · collegato") : t(" · scollegato"));
     rect.append(title);
     svg.append(rect, text);
     if (output) {
@@ -1110,7 +1125,7 @@ async function loadCatalog() {
   );
   options(
     $("fills"),
-    data.fills.map((n) => [n, n === 0 ? "No" : n + " batt."]),
+    data.fills.map((n) => [n, n === 0 ? t("No") : n + t(" batt.")]),
   );
   catalog = data;
   buildLoops();
@@ -1122,6 +1137,7 @@ async function poll() {
     if (phase === "running" && !catalog) await loadCatalog();
     renderEngine(phase, data.engine?.error);
     if (phase !== "running") return;
+    renderJackTiming(data.output_levels?.jack);
     update(data);
     updateRoutingMeters(data.output_levels);
     const now = Date.now();

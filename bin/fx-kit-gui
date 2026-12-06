@@ -10,6 +10,7 @@ gi.require_version('WebKit2', '4.1')
 from gi.repository import GLib, Gtk, WebKit2
 
 sys.path.insert(0, '/usr/lib/fx-kit')
+from i18n import translate
 from local_client import server_url
 
 
@@ -24,9 +25,9 @@ def main():
     except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
         dialog = Gtk.MessageDialog(
             transient_for=window, message_type=Gtk.MessageType.ERROR,
-            buttons=Gtk.ButtonsType.CLOSE, text='Impossibile aprire FX-Kit',
+            buttons=Gtk.ButtonsType.CLOSE, text=translate('Impossibile aprire FX-Kit'),
         )
-        dialog.format_secondary_text(str(exc))
+        dialog.format_secondary_text(translate(str(exc)))
         dialog.run()
         return 1
 

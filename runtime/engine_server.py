@@ -121,16 +121,11 @@ class AudioEngine:
     def routing_layout(self, ports):
         layout, modules = performance_layout(ports, self.config, self.internal, self.modules, self.sources, self.racks,
                                                compact=True)
-        effects = self.effects.state
-        selected = next((item for item in effects.get('effects', ())
-                         if item['slot'] == effects.get('effect_slot')), None)
         for node in layout['nodes']:
             module = modules.get(node.get('client'), {})
             owner = self.racks.get(module.get('align_with'))
             if owner is not None:
                 node['post_fx'] = dict(target=owner.rack.number, enabled=owner.enabled, source=module['align_with'])
-            if selected and module.get('heading') == 'EFFETTI PRE':
-                node['effect'] = dict(selected, patch=effects['patch_number'])
         eligible = set(self.sources) - {client for client, module in self.modules.items() if 'loop_number' in module}
         bypass = [dict(client=node['client'], label=node['label']) for node in layout['nodes']
                   if node.get('client') in eligible]

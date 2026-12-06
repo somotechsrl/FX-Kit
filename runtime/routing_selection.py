@@ -33,7 +33,12 @@ class RoutingSelection:
             try:command=self.socket.recv(2048).decode()
             except BlockingIOError:break
             if command.startswith('routing:'):
-                self.input_action(command.partition(':')[2],graph());changed=True
+                from device_settings import isolated_jack
+                from isolated_routing import read_desktop_graph, routing_settings
+                ports=read_desktop_graph().get('ports',{}) if isolated_jack() else graph()
+                with routing_settings():
+                    self.input_action(command.partition(':')[2],ports)
+                changed=True
         return changed
 
     def close(self):

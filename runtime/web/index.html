@@ -6,12 +6,14 @@
     <title>FX-Kit Web</title>
     <link rel="icon" href="/icon.png" />
     <link rel="stylesheet" href="/app.css" />
+    <script src="/locale.js" defer></script>
     <script src="/app.js" defer></script>
   </head>
   <body>
     <header class="app-header">
       <img src="/icon.png" width="32" height="32" alt="" />
       <h1>FX-Kit</h1>
+      <output id="jack-timing" title="Durata di un periodo JACK. La latenza audio totale richiede una misura separata." hidden></output>
     </header>
     <main>
       <fieldset id="engine-controls" disabled aria-label="Controlli audio">
@@ -144,6 +146,10 @@
         <button id="engine-power" type="button" disabled>Motore · Connessione…</button>
         <button id="routing-open" disabled>Routings</button
         ><button id="tuner-open" disabled>Tuner</button
+        ><select id="language" aria-label="Lingua">
+          <option value="it">Italiano</option>
+          <option value="en">English</option>
+        </select
         ><span id="drum-activity">Batteria · Ferma</span
         ><strong id="beat">— / —</strong
         ><span id="connections">FX · — &nbsp; Chocolate · —</span>

@@ -2,12 +2,26 @@
 from concurrent.futures import Future, TimeoutError
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import re
 import secrets
 import threading
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
+from i18n import catalog, language
 
 ASSETS = Path(__file__).with_name('web')
+
+
+def localized_index(code):
+    from html import escape
+    messages = catalog(code)
+    template = (ASSETS / 'index.html').read_text()
+    template = template.replace('lang="it"', f'lang="{code}"').replace('/locale.js"', f'/locale.js?lang={code}"')
+    template = re.sub(r'(aria-label|title|placeholder)="([^"]+)"',
+                      lambda match: f'{match[1]}="{escape(messages.get(match[2], match[2]), quote=True)}"', template)
+    return re.sub(r'>(\s*)([^<>]*?)(\s*)<',
+                  lambda match: f'>{match[1]}{escape(messages[match[2]])}{match[3]}<'
+                  if match[2] in messages else match[0], template)
 
 
 class MainThreadController:
@@ -105,15 +119,24 @@ class Handler(BaseHTTPRequestHandler):
         return True
 
     def do_GET(self):
-        path = urlsplit(self.path).path
+        request = urlsplit(self.path)
+        path = request.path
         if not self.permitted(path.startswith('/api/')):
             return
         operations = {'/api/state': 'snapshot', '/api/catalog': 'catalog', '/api/routing': 'routing'}
         if path in operations:
             self.invoke(operations[path])
             return
-        files = {'/': ('index.html', 'text/html; charset=utf-8'),
-                 '/app.js': ('app.js', 'text/javascript; charset=utf-8'),
+        if path in ('/', '/locale.js'):
+            code = language(parse_qs(request.query).get('lang', [''])[0],
+                            self.headers.get('Accept-Language', ''))
+            if path == '/':
+                self.reply(200, localized_index(code).encode(), 'text/html; charset=utf-8')
+            else:
+                locale = json.dumps(dict(language=code, messages=catalog(code)))
+                self.reply(200, f'window.fxKitLocale = {locale};'.encode(), 'text/javascript; charset=utf-8')
+            return
+        files = {'/app.js': ('app.js', 'text/javascript; charset=utf-8'),
                  '/app.css': ('app.css', 'text/css; charset=utf-8'),
                  '/icon.png': ('../fx-kit.png', 'image/png')}
         if path not in files:

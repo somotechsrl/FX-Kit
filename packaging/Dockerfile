@@ -25,6 +25,7 @@ COPY native /opt/fx-kit/native
 COPY legacy /opt/fx-kit/legacy
 COPY apps /opt/fx-kit/apps
 COPY runtime /opt/fx-kit/runtime
+RUN cc -std=c11 -O2 -Wall -Wextra /opt/fx-kit/runtime/jack_isolated_bridge.c -ljack -lm -o /opt/fx-kit/runtime/jack-isolated-bridge
 RUN cc -shared -fPIC -std=c11 -O2 -Wall -Wextra /opt/fx-kit/runtime/output_gain.c -ljack -lm -o /opt/fx-kit/runtime/output_gain.so
 RUN cc -shared -fPIC -std=c11 -O2 -Wall -Wextra /opt/fx-kit/runtime/jack_client_name.c -ldl -o /opt/fx-kit/runtime/jack-client-name.so
 COPY apps.json /opt/fx-kit/apps.json

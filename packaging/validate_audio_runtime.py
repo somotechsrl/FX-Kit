@@ -14,6 +14,8 @@ mode.add_argument('--record-in-place',action='store_true',
                     help='Test live quantized recording with a private JACK server and ALSA sequencer.')
 mode.add_argument('--gui-paint',action='store_true',help='Verify GUI drawing survives missing X11 frame acknowledgements.')
 mode.add_argument('--device-switch',action='store_true',help='Verify real Carla shutdown preserves JACK peer processing.')
+mode.add_argument('--isolated-jack',action='store_true',help='Test the private JACK audio bridge.')
+mode.add_argument('--carla',action='store_true',help='Verify Carla bypass and project restore with private JACK and X11.')
 mode.add_argument('--wait-loop',action='store_true',help='Test queued REC on the next live loop boundary, without restarting audio.')
 mode.add_argument('--rec-play',action='store_true',help='Test REC/PLAY restarting recorded loops with and without Sync.')
 mode.add_argument('--native-windows',action='store_true',help='Verify standalone native editor window controls and embedded editor regression.')
@@ -49,6 +51,12 @@ elif args.native_windows:
 elif args.gui_paint:
     subprocess.run([*container,'--entrypoint','/usr/bin/python3',image,
                     'tests/gui_paint_clock_smoke.py'],check=True,timeout=30)
+elif args.isolated_jack:
+    subprocess.run([*container,'--init','--shm-size','256m','--entrypoint','/usr/bin/python3',image,
+                    'tests/jack_isolated_smoke.py'],check=True,timeout=30)
+elif args.carla:
+    subprocess.run([*container,'--init','--entrypoint','/usr/bin/xvfb-run',image,
+                    '-a','python3','tests/carla_live_smoke.py'],check=True,timeout=45)
 elif args.device_switch:
     sequencer=Path('/dev/snd/seq')
     subprocess.run([*container,'--init','--device',str(sequencer),'--group-add',str(sequencer.stat().st_gid),'--entrypoint','/bin/bash',image,

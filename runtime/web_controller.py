@@ -75,6 +75,18 @@ class EngineController:
                                   devices=[dict(id=k, label=p['label']) for k,p in owner.profiles.items()],
                                   effects=owner.panel.state if owner.panel else {}, error=owner.panel.error if owner.panel else None, revision=owner.panel.revision if owner.panel else 0,
                                   parameter_mode=owner.profiles[owner.device].get('parameter_mode', 'api'))
+        from isolated_routing import desktop_levels, read_desktop_graph, routing_settings
+        from device_settings import isolated_jack
+        connections = self.host.device_status
+        levels = read_state()
+        if isolated_jack():
+            from tonelib_inputs import selected_direct_input
+            desktop = read_desktop_graph()
+            with routing_settings():
+                levels = desktop_levels(levels, desktop)
+                selected = selected_direct_input(desktop.get('ports', {}))
+            connections = dict(connections, selected_input=selected,
+                               audio_ready=bool(connections.get('audio_ready') and any(desktop.get('inputs', ()))))
         return dict(ready=bool(status.get('ready')), selected=status.get('selected', 1), loops=loops,
                     master=self.drums.transport_state(loops), drums=dict(
                         settings=self.drums.scene_settings(), clock=self.drums.status.clock,
@@ -83,8 +95,8 @@ class EngineController:
                                  state=panel.state, revision=panel.revision, busy=bool(panel.future or panel.pending), error=panel.error,
                                  parameter_mode=panel.profiles.get(panel.device_id, {}).get('parameter_mode', 'api')),
                     scenes=self.host.scenes.store.entries(), scenes_busy=self.host.scenes.busy,
-                    status=self.drums.status.text, connections=self.host.device_status,
-                    post_fx=post, tuner=self.pitch, output_levels=read_state())
+                    status=self.drums.status.text, connections=connections,
+                    post_fx=post, tuner=self.pitch, output_levels=levels)
 
     def routing(self, _=None):
         from jack_graph import JackGraph
@@ -96,12 +108,20 @@ class EngineController:
             self.graph = None
         if self.graph is None:
             self.graph = JackGraph('FXKit_Web_Routings')
+        from isolated_routing import desktop_levels, project_ports, read_desktop_graph, routing_settings
+        from device_settings import isolated_jack
         ports = self.graph.read()
-        endpoints = routing_endpoints(ports, self.config)
-        for item in endpoints:
-            if item['role'] == 'output':
-                item['db'] = level_db(item['ports'])
-        layout, bypass = self.host.routing_layout(ports)
+        levels = read_state()
+        with routing_settings():
+            if isolated_jack():
+                desktop = read_desktop_graph()
+                ports = project_ports(ports, desktop)
+                levels = desktop_levels(levels, desktop)
+            endpoints = routing_endpoints(ports, self.config)
+            for item in endpoints:
+                if item['role'] == 'output':
+                    item['db'] = level_db(item['ports'])
+            layout, bypass = self.host.routing_layout(ports)
         # Encode each bypass lane alongside its edge instead of using tuple
         # keys in the API response.
         lanes = layout['bypasses']
@@ -109,7 +129,7 @@ class EngineController:
         layout = {key: layout[key] for key in ('nodes', 'width', 'height', 'headings', 'column_x')}
         layout['edges'] = edges
         return dict(ports=ports, endpoints=endpoints, monitor=monitor_enabled(),
-                    bypassed=sorted(bypassed_sources()), levels=read_state(), layout=layout,
+                    bypassed=sorted(bypassed_sources()), levels=levels, layout=layout,
                     bypass_sources=bypass)
 
     def effect_panel(self, value):
@@ -203,26 +223,28 @@ class EngineController:
                 names = value.get('ports')
                 if not isinstance(names, list) or not 0 <= len(names) <= 2 or not all(isinstance(n, str) for n in names):
                     raise ValueError('Porte audio non valide')
-                if kind == 'routing':
-                    from tonelib_inputs import select_endpoint
-                    role = value.get('role')
-                    active = None
-                    if role == 'output' and 'enabled' in value:
-                        if not names:
-                            raise ValueError('Porta audio non valida')
-                        active = boolean(value['enabled'])
-                    select_endpoint(ports, role, names, self.config, active=active)
-                    if role == 'input':
-                        self.host.selection.candidate = tuple(names)
-                elif kind == 'input-pair':
-                    from tonelib_inputs import set_input_pair
-                    set_input_pair(ports, names, boolean(value.get('joined')))
-                else:
-                    from output_level import set_level, MIN_DB
-                    from tonelib_inputs import available_outputs
-                    if names not in [pair for _, pair in available_outputs(ports, self.config)]:
-                        raise ValueError('Uscita audio non disponibile')
-                    set_level(names, number(value.get('db'), MIN_DB, 0))
+                from isolated_routing import routing_settings
+                with routing_settings():
+                    if kind == 'routing':
+                        from tonelib_inputs import select_endpoint
+                        role = value.get('role')
+                        active = None
+                        if role == 'output' and 'enabled' in value:
+                            if not names:
+                                raise ValueError('Porta audio non valida')
+                            active = boolean(value['enabled'])
+                        select_endpoint(ports, role, names, self.config, active=active)
+                        if role == 'input':
+                            self.host.selection.candidate = tuple(names)
+                    elif kind == 'input-pair':
+                        from tonelib_inputs import set_input_pair
+                        set_input_pair(ports, names, boolean(value.get('joined')))
+                    else:
+                        from output_level import set_level, MIN_DB
+                        from tonelib_inputs import available_outputs
+                        if names not in [pair for _, pair in available_outputs(ports, self.config)]:
+                            raise ValueError('Uscita audio non disponibile')
+                        set_level(names, number(value.get('db'), MIN_DB, 0))
             elif kind == 'monitor':
                 import device_settings
                 device_settings.save(monitor_enabled=boolean(value.get('enabled')))

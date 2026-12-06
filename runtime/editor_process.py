@@ -144,8 +144,8 @@ class EditorProcess:
                     remove_decorations(self.window, self.env)
                 elif not self.private:
                     self.present()
-        if self.window and self.private:
-            if self.desktop.get('DISPLAY') and (self.want_visible or self.screen_size is None):
+        if self.window and (self.private or self.profile.get('native_engine')):
+            if self.private and self.desktop.get('DISPLAY') and (self.want_visible or self.screen_size is None):
                 self.fit_private_window()
             self.session.parent.mkdir(parents=True, exist_ok=True)
             temporary = self.session.with_suffix('.tmp')

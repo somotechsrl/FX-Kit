@@ -40,6 +40,8 @@ def routing_modules():
     from multi_loop import instance
     profile=APPS[application_id()]
     modules={name:dict(label='Effetti PRE',column=1,order=0,heading='EFFETTI PRE') for name in profile.get('editor_clients',[])}
+    for client,label in (('FXKit_Guitarix','Guitarix'),('JUCEJack','ToneLib GFX'),('FXKit_Carla','Carla')):
+        if client in modules:modules[client]['label']=label
     modules[profile['drums_client']]=dict(label='Batteria',column=2,order=20,heading='LOOP / BATTERIA')
     modules['FXKit_Tuner']=dict(label='Tuner',column=1,order=30,heading='EFFETTI')
     from output_level import OUTPUT_CLIENT

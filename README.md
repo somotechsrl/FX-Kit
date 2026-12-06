@@ -31,13 +31,13 @@ Su Linux, il pacchetto unico include il motore, la GUI desktop e il
 lanciatore Web:
 
 ```bash
-sudo apt install ./fx-kit-bundle_0.1.110_amd64.deb
+sudo apt install ./fx-kit-bundle_0.1.120_amd64.deb
 ```
 
 Le release offrono anche i tre pacchetti separati della stessa versione:
 
 ```bash
-sudo apt install ./fx-kit_0.1.110_amd64.deb ./fx-kit-gui_0.1.110_amd64.deb ./fx-kit-web_0.1.110_amd64.deb
+sudo apt install ./fx-kit_0.1.120_amd64.deb ./fx-kit-gui_0.1.120_amd64.deb ./fx-kit-web_0.1.120_amd64.deb
 ```
 
 Un'unica applicazione GTK per una performance con quattro loop indipendenti,
@@ -167,6 +167,25 @@ Il builder usa `FX_KIT_BUILD_ENGINE` per selezionare il daemon di build.
 La documentazione PDF viene generata con `packaging/build_manual.py`.
 Test unitari: `PYTHONPATH=runtime /usr/bin/python3 -m unittest discover -s tests`.
 I test GTK e audio in `tests/` usano display e motori isolati.
+
+## Prova JACK isolato
+
+Con il JACK del desktop già attivo a 48 kHz, ferma prima la riproduzione,
+poi esegui `fx-kit stop-server` e `fx-kit server-isolated`. Riapri FX-Kit.
+In QjackCtl o Ardour vedrai un solo client `FX-Kit`, con due ingressi e
+una coppia di uscite per ogni destinazione attivata. **Routings** mostra
+gli ingressi e le uscite del JACK desktop insieme al percorso interno.
+Puoi selezionare le porte e regolare il volume di ogni uscita da FX-Kit.
+Il ponte sperimentale richiede un buffer JACK di massimo 1024 frame e aggiunge
+buffering tra i due grafi.
+
+Per tornare al grafo condiviso esegui `fx-kit stop-server` seguito da
+`fx-kit server` e riapri FX-Kit. Le due modalità usano preferenze di routing
+separate e condividono registrazioni, preset e scene.
+
+La tendina nella barra inferiore cambia fra **Italiano** e
+**English** nel client desktop e in quello Web. I cataloghi condivisi dal
+pacchetto sono in `runtime/locales`.
 
 ## Icona
 

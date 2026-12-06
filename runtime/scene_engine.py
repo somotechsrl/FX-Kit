@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from gi.repository import GLib
 from performance_scenes import SceneStore,EngineScenes,write_json,capture_effects,restore_effects
 import device_settings
+from isolated_routing import routing_settings
 
 
 class SceneEngine:
@@ -32,7 +33,9 @@ class SceneEngine:
         if self.effects and self.effects.pending_device is not None:raise ValueError('Attendi il cambio del dispositivo effetti')
 
     def settings(self):
-        return dict(version=1,instances=self.config['instances'],drums=self.drums.scene_settings(),device=device_settings.load())
+        with routing_settings():
+            return dict(version=1,instances=self.config['instances'],drums=self.drums.scene_settings(),
+                        device=device_settings.load())
 
     def backend_job(self,fn,*args):
         if self.effects:return self.effects.executor.submit(fn,self.effects.backend,*args).result(timeout=60)
@@ -48,7 +51,9 @@ class SceneEngine:
         if self.effects and data.get('effect_device',self.effects.device_id)==self.effects.device_id:self.backend_job(restore_effects,folder,data.get('effects'))
         prefs=data.get('device',{})
         routing={key:prefs[key] for key in ('direct_input','direct_output','output_levels') if key in prefs}
-        if routing:device_settings.save(**routing)
+        if routing and not data.get('isolated_jack'):
+            with routing_settings():
+                device_settings.save(**routing)
 
     def submit(self,worker,complete):
         self.require_idle();self.busy=True;self.busy_changed()

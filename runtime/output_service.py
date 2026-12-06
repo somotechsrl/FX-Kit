@@ -47,6 +47,8 @@ def main():
                                                      for peak in stage.peaks()])
                          for names,stage in sorted(destinations.items())]
                 data=dict(ready=engine is not None,outputs=outputs,error=issue,updated=time.time())
+                if graph is not None and graph.alive:
+                    data['jack']=graph.timing()
                 temporary=target.with_suffix('.tmp');temporary.write_text(json.dumps(data));temporary.replace(target);publish=now
             time.sleep(.03)
     finally:

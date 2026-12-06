@@ -4,9 +4,12 @@ import json,os,signal,socket,sys,time
 from pathlib import Path
 sys.path.insert(0,'/usr/share/carla')
 os.environ.setdefault('CARLA_CLIENT_NAME','FXKit_Carla')
+# On the desktop X11 display, libdbus can warn while releasing a private
+# connection during Qt startup. Keep that warning from aborting the rack.
+os.environ.setdefault('DBUS_FATAL_WARNINGS','0')
 from carla_host import CarlaApplication,setUpSignals,initHost,HostWindow,loadHostSettings,QApplication
 from carla_backend import ENGINE_PROCESS_MODE_CONTINUOUS_RACK
-from carla_backend import PARAMETER_ACTIVE
+from carla_backend import PARAMETER_ACTIVE,PARAMETER_DRYWET,PLUGIN_CAN_DRYWET
 from PyQt5.QtCore import QTimer
 
 
@@ -14,6 +17,7 @@ class Controller:
     def __init__(self,host,gui):
         self.host=host;self.gui=gui;self.selected=0;self.loaded=False;self.saved=0;self.stopping=False;self.closed=False
         self.root=Path.home();self.project=self.root/'session.carxp'
+        self.wet_mix={}
         self.post_fx=bool(os.environ.get('FX_KIT_POST_FX'))
         if self.post_fx:
             from post_fx import remove_ready_file
@@ -24,7 +28,26 @@ class Controller:
     def save(self):
         if self.loaded and self.host.is_engine_running():
             temporary=self.project.with_name('session.tmp.carxp')
-            if self.host.save_project(str(temporary)):temporary.replace(self.project)
+            if self.host.save_project(str(temporary)):
+                temporary.replace(self.project)
+                self.save_wet_mix(self.project)
+    def save_wet_mix(self,project):
+        path=project.with_suffix('.wet-mix.json')
+        data={effect['id']:self.wet_mix[effect['id']] for effect in self.snapshot()['effects']
+              if effect['id'] in self.wet_mix and self.host.get_internal_parameter_value(effect['slot'],PARAMETER_DRYWET)==0}
+        if not data:
+            path.unlink(missing_ok=True)
+            return
+        contents=json.dumps(data)
+        if path.is_file() and path.read_text()==contents:return
+        temporary=path.with_suffix('.tmp')
+        temporary.write_text(contents);temporary.replace(path)
+    def load_wet_mix(self,project):
+        try:
+            data=json.loads(project.with_suffix('.wet-mix.json').read_text())
+            self.wet_mix={key:value for key,value in data.items() if type(value) in (float,int) and 0<value<=1} if isinstance(data,dict) else {}
+        except (OSError,ValueError):
+            self.wet_mix={}
     def request_stop(self):
         if self.stopping:return
         self.stopping=True
@@ -54,9 +77,13 @@ class Controller:
             info=self.host.get_plugin_info(slot)
             enabled=bool(self.host.get_internal_parameter_value(slot,PARAMETER_ACTIVE))
             parameter=self.ratatouille_enable_parameter(slot,info)
+            dry_wet=bool(info['hints'] & PLUGIN_CAN_DRYWET)
             if enabled and parameter is not None:
                 enabled=self.host.get_current_parameter_value(slot,parameter)>=.5
-            effects.append(dict(slot=slot,id=info['label']+'|'+info['name'],name=info['name'],enabled=enabled))
+            elif enabled and dry_wet:
+                enabled=self.host.get_internal_parameter_value(slot,PARAMETER_DRYWET)>0
+            effects.append(dict(slot=slot,id=info['label']+'|'+info['name'],name=info['name'],enabled=enabled,
+                                toggle_available=parameter is not None or dry_wet))
         self.selected=min(self.selected,max(0,len(effects)-1));effect=effects[self.selected] if effects else None
         return dict(connected=True,patch_number=1,patch_count=1,patch_name='Sessione Carla',patches=[dict(number=1,name='Sessione Carla')],effects=effects,effect_count=len(effects),effect_number=self.selected+1 if effect else 0,effect_slot=effect['slot'] if effect else None,effect_name=effect['name'] if effect else 'Nessun plugin',enabled=effect['enabled'] if effect else False)
     def execute(self,action):
@@ -75,20 +102,31 @@ class Controller:
             if not path.is_relative_to(self.root.parents[1]/'performances'):raise ValueError('Percorso scena non valido')
             if op=='scene-save':
                 if not self.host.save_project(str(path)):raise ValueError('Salvataggio progetto Carla non riuscito')
+                self.save_wet_mix(path)
             else:
                 if not path.is_file():raise ValueError('Progetto Carla mancante')
                 if not self.host.remove_all_plugins():raise ValueError('Carla non ha liberato il rack')
                 if not self.host.load_project(str(path)):raise ValueError('Caricamento progetto Carla non riuscito')
+                self.load_wet_mix(path)
                 self.selected=0;self.save()
             return self.snapshot()
         if op in ('effect-next','effect-previous'):self.selected=(self.selected+(1 if op=='effect-next' else -1))%max(1,len(state['effects']))
         elif op=='select-effect':pass
         elif op=='toggle':
             if not state['effects']:raise ValueError('Aggiungi un plugin nell’editor Carla')
+            effect=state['effects'][self.selected]
+            if not effect['toggle_available']:raise ValueError('Carla non offre un bypass Dry/Wet per questo plugin')
             enabled=not state['enabled']
             parameter=self.ratatouille_enable_parameter(self.selected,self.host.get_plugin_info(self.selected))
             if parameter is None:
-                self.host.set_active(self.selected,enabled)
+                wet=self.host.get_internal_parameter_value(self.selected,PARAMETER_DRYWET)
+                if enabled:
+                    if wet==0:self.host.set_drywet(self.selected,self.wet_mix.get(effect['id'],1.))
+                    if not self.host.get_internal_parameter_value(self.selected,PARAMETER_ACTIVE):
+                        self.host.set_active(self.selected,True)
+                else:
+                    self.wet_mix[effect['id']]=wet
+                    self.host.set_drywet(self.selected,0.)
             else:
                 # Keep the LV2 instance active so its audio workers survive bypass.
                 self.host.set_parameter_value(self.selected,parameter,float(enabled))
@@ -102,6 +140,7 @@ class Controller:
     def tick(self):
         if self.host.is_engine_running() and not self.loaded:
             if self.project.is_file() and not self.host.load_project(str(self.project)):return
+            self.load_wet_mix(self.project)
             self.loaded=True
             if self.post_fx:
                 from post_fx import mark_ready

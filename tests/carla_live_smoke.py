@@ -1,6 +1,7 @@
 """Exercise Carla rack, native UI, shared controls and saved project in private JACK."""
 import json,os,sys,tempfile,time,subprocess
 from pathlib import Path
+from xml.etree import ElementTree
 sys.path[:0]=['/opt/fx-kit/runtime','/usr/share/carla']
 import gi
 gi.require_version('Gtk','3.0');gi.require_version('GdkX11','3.0')
@@ -32,6 +33,7 @@ with tempfile.TemporaryDirectory(prefix='fx-carla-') as directory:
             host.set_engine_option(ENGINE_OPTION_PROCESS_MODE,ENGINE_PROCESS_MODE_CONTINUOUS_RACK,'')
             assert host.engine_init('JACK','CarlaSeed'),host.get_last_error()
             assert host.add_plugin(BINARY_POSIX64,PLUGIN_INTERNAL,None,'Test Gain','audiogain_s',0,None,0),host.get_last_error()
+            host.set_drywet(0,.37)
             assert host.save_project(str(root/'state/native/carla/session.carxp'))
             host.engine_close()
             manager.select('carla',profile);manager.open();pump(5)
@@ -43,11 +45,17 @@ with tempfile.TemporaryDirectory(prefix='fx-carla-') as directory:
             assert state['enabled']!=old,state
             saved=root/'state/performances/scene';saved.mkdir(parents=True)
             backend.execute(dict(op='scene-save',path=str(saved/'effects.carxp')))
+            scene=ElementTree.parse(saved/'effects.carxp')
+            assert scene.findtext('.//Active')=='Yes'
+            assert float(scene.findtext('.//DryWet'))==0
             scene_enabled=state['enabled'];backend.execute('toggle')
             state=backend.execute(dict(op='scene-load',path=str(saved/'effects.carxp')))
             assert state['effect_count']==1 and state['enabled']==scene_enabled,state
             manager.hide();pump(.3)
             state=backend.execute('toggle');assert state['enabled']==old
+            backend.execute(dict(op='scene-save',path=str(saved/'effects.carxp')))
+            scene=ElementTree.parse(saved/'effects.carxp')
+            assert abs(float(scene.findtext('.//DryWet'))-.37)<1e-5
             graph=JackGraph('CarlaTest');ports=graph.read();graph.close()
             assert all(port in ports for port in profile['audio_editor']['inputs']+profile['audio_editor']['outputs']),list(ports)
             manager.close();pump(.2)

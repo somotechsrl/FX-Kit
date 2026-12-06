@@ -210,7 +210,13 @@ def main():
             finally:stop_all()
 
 if __name__=='__main__':
-    try:main()
+    try:
+        if directory:=os.environ.get('FX_KIT_ISOLATED_JACK'):
+            from jack_isolated import private
+            with private(Path(directory)):
+                main()
+        else:
+            main()
     except KeyboardInterrupt:pass
     except Exception as exc:
         print(str(exc),file=sys.stderr)

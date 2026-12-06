@@ -60,6 +60,7 @@ def verify():
         while not manifest.exists() and time.monotonic()<deadline:time.sleep(.1)
         session=json.loads(manifest.read_text())
         wait(lambda s:s.get('ready') and s['effects']['state'].get('connected'))
+        wait(lambda s:s['output_levels'].get('jack')=={'buffer_frames':256,'sample_rate':48000})
         catalog=api('catalog');assert catalog['instances']==4 and catalog['kits']
         settings=dict(tempo=132,db=-19.25,stop_fade_seconds=0,intro=0,bars=1,quantized=False)
         command('drum-settings',settings=settings)
@@ -95,7 +96,8 @@ def verify():
         wait(lambda s:not s['scenes_busy'] and not s['scenes'])
         routes=api('routing');assert routes['layout']['nodes'] and isinstance(routes['bypass_sources'],list)
         assert any(node.get('post_fx',{}).get('target')==1 and not node['post_fx']['enabled'] for node in routes['layout']['nodes'])
-        assert any(node.get('effect',{}).get('id') for node in routes['layout']['nodes'])
+        assert any(node.get('label')=='Guitarix' for node in routes['layout']['nodes'])
+        assert not any('effect' in node for node in routes['layout']['nodes'])
         command('post-fx',target=1,enabled=True)
         wait(lambda s:s['post_fx']['1']['effects'].get('connected'))
         wait(lambda _:any(name.startswith('FXKit_PostFX_1:') for name in api('routing')['ports']))
