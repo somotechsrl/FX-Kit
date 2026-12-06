@@ -31,7 +31,7 @@ Le release Linux contengono `fx-kit` (runtime condiviso), `fx-kit-gui` e
 `fx-kit-web` (avvii e icone). Installa i tre pacchetti della stessa versione:
 
 ```bash
-sudo apt install ./fx-kit_0.1.106_amd64.deb ./fx-kit-gui_0.1.106_amd64.deb ./fx-kit-web_0.1.106_amd64.deb
+sudo apt install ./fx-kit_0.1.107_amd64.deb ./fx-kit-gui_0.1.107_amd64.deb ./fx-kit-web_0.1.107_amd64.deb
 ```
 
 Un'unica applicazione GTK per una performance con quattro loop indipendenti,
