@@ -13,7 +13,7 @@ from native_process import close_process
 class GuitarixControl:
     def __init__(self,config):
         self.config=config;self.process=None;self.socket=None;self.buffer=b'';self.counter=0
-        self.selected=0;self.identity=None;self.state={};self.schemas={};self.plugins={};self.presets=[];self.log=None;self.ui_ids={}
+        self.selected=0;self.identity=None;self.controlled_slots=set();self.state={};self.schemas={};self.plugins={};self.presets=[];self.log=None;self.ui_ids={}
     def close(self):
         if self.socket:self.socket.close()
         self.socket=None;self.buffer=b''
@@ -73,13 +73,17 @@ class GuitarixControl:
     def snapshot(self):
         self.connect();data=self.rpc('get',['system.current_bank','system.current_preset','sys.visible_mono_plugins','sys.visible_stereo_plugins'])
         identity=(data['system.current_bank'],data['system.current_preset'])
-        if identity!=self.identity:self.selected=0;self.identity=identity
+        if identity!=self.identity:
+            self.selected=0;self.identity=identity;self.controlled_slots.clear()
         presets=list(self.presets)
         if identity not in presets:presets.insert(0,identity)
         self.current_presets=presets;number=presets.index(identity)+1
         units=data['sys.visible_mono_plugins']+data['sys.visible_stereo_plugins']
+        # Guitarix still reports bypassed units but can clear their box visibility.
+        selectable=set(self.config.get('core_units',())) | self.controlled_slots
         effects=[dict(slot=u['id'],id=u['id'],name=u.get('name') or self.plugins[u['id']].get('name',u['id']),enabled=bool(u['on_off']))
-                 for u in units if u['id'] in self.plugins and (u.get('box_visible') or u['on_off'] or u['id'] in self.config.get('core_units',[])) and u['id']+'.on_off' in self.schemas]
+                 for u in units if u['id'] in self.plugins and (u.get('box_visible') or u['on_off'] or u['id'] in selectable)
+                 and u['id']+'.on_off' in self.schemas]
         self.selected=min(self.selected,max(0,len(effects)-1));effect=effects[self.selected] if effects else None
         self.state=dict(connected=True,patch_number=number,patch_count=len(presets),patch_name=identity[1] or 'Modifiche correnti',
                         patches=[dict(number=i+1,name=(bank+' · ' if bank else '')+(preset or 'Modifiche correnti')) for i,(bank,preset) in enumerate(presets)],
@@ -133,9 +137,15 @@ class GuitarixControl:
         elif op=='effect-next':self.selected=(self.selected+1)%max(1,state['effect_count'])
         elif op=='select-effect':pass
         elif op=='toggle':
-            ident=state['effect_slot']+'.on_off';self.send('set',[ident,int(not state['enabled'])])
+            slot=state['effect_slot']
+            if slot is None:raise ValueError('Nessun modulo selezionato')
+            enabled=not state['enabled']
+            self.send('set',[slot+'.on_off',int(enabled)])
+            self.controlled_slots.add(slot)
             result=self.snapshot()
-            if result['enabled']==state['enabled']:raise OSError('Guitarix non ha confermato On/Off')
+            effect=next((item for item in result['effects'] if item['slot']==slot),None)
+            if effect is None or effect['enabled']!=enabled:
+                raise ValueError('Guitarix non ha confermato On/Off')
             return result
         elif op in ('parameters','set-parameters'):
             if state['effect_slot'] is None:raise ValueError('Nessun modulo selezionato')

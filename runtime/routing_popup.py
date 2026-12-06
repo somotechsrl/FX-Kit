@@ -8,7 +8,6 @@ from routing_model import MONITOR_CLIENT,monitor_graph,routing_layout
 from button_size import STATUS_CONTROL_HEIGHT
 from looper_panel import LooperCycle
 
-POST_ROW_HEIGHT=34
 
 
 class RoutingMap(Gtk.Overlay):
@@ -47,29 +46,10 @@ class RoutingMap(Gtk.Overlay):
             self.actions.move(cycle,int(node['x']+6),int(node['y']+(node['height']-24)/2))
         self.update_cycles(self.loop_states,self.drums_cycle)
     def update(self,ports):
-        from tonelib_inputs import routing_endpoints
-        from output_control import OutputControl
-        from post_fx import Rack
         self.ports=ports
-        modules=dict(self.modules);sources=self.sources
-        for client,module in self.modules.items():
-            owner=self.post_owners.get(client)
-            number=module.get('loop_number')
-            if owner is None and number is None:continue
-            rack=owner.rack if owner is not None else Rack(number)
-            route=owner.route if owner else None
-            target=route[2][0].partition(':')[0] if route else rack.client
-            if owner or any(port in ports for port in rack.inputs+rack.outputs):
-                modules[client]={**module,'height':POST_ROW_HEIGHT}
-                modules[target]=dict(label=rack.label,column=3,order=module.get('order',number),heading='POST FX',
-                                     height=POST_ROW_HEIGHT,align_with=client)
-                sources=(*sources,client,target)
-        display=ports
-        if self.config.get('direct_pre_monitor'):
-            modules[MONITOR_CLIENT]=dict(label='Monitor',column=2,order=0,height=POST_ROW_HEIGHT,heading='LOOP / BATTERIA')
-            sources=(*sources,MONITOR_CLIENT)
-            display=monitor_graph(ports,self.config)
-        self.layout=routing_layout(display,self.internal,sources,endpoints=routing_endpoints(ports,self.config),modules=modules,node_heights={'input':32,'output':OutputControl.HEIGHT},height_budget=self.height_budget)
+        from performance_routing import performance_layout
+        self.layout, modules = performance_layout(
+            ports, self.config, self.internal, self.modules, self.sources, self.post_owners, self.height_budget)
         ids={node.get('client'):node['id'] for node in self.layout['nodes'] if node.get('client')}
         linked={(source,target) for source,target,_ in self.layout['edges']}
         paired={}

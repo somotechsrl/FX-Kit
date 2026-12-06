@@ -117,7 +117,7 @@ class DrumClock:
         with self.lock:self.bar_actions.append(action)
 
     def at_next_loop(self, action, seconds=None):
-        """Arm REC shortly before the next full musical cycle, on the audio clock."""
+        """Arm a quantized command before the next full cycle, on the audio clock."""
         from gi.repository import Gst
         ok,position=self.pipeline.query_position(Gst.Format.TIME)
         if not ok:return False
@@ -351,6 +351,10 @@ class LooperSync:
         live=[state for state in loops if state.get('state') in (4,5)]
         reference=master_state(live)
         return self.clock.at_next_loop(action,reference.get('loop_seconds'))
+
+    def at_next_cycle(self, action):
+        if self.closed or self.preparing or self.clock is None or self.clock.error:return False
+        return self.clock.at_next_loop(action)
 
     def at_next_bar(self, action):
         if self.closed or self.clock is None or self.clock.error:return False

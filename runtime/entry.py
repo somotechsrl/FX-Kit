@@ -173,8 +173,9 @@ def main():
             time.sleep(.1)
         raise SystemExit(child.wait())
     if args.app=='self-test':check();return
-    if args.app=='web':
-        os.environ['FX_KIT_INTERFACE']='web';os.environ['FX_KIT_HTTP']='1'
+    api_server=args.app=='web'
+    if api_server:
+        os.environ['FX_KIT_HTTP']='1'
         os.environ['FX_KIT_WEB_MANIFEST']=str(session_directory()/'web.json')
         args.app=next(iter(APPS))
     if args.app=='folder':args.app=next(iter(APPS))
@@ -194,12 +195,19 @@ def main():
         os.environ.update(FX_KIT_UNITS=str(runtime/'units'),TSMA_PYTHON=sys.executable,SMASTER_PYTHON=sys.executable)
         def interrupted(*_):raise KeyboardInterrupt
         signal.signal(signal.SIGTERM,interrupted);signal.signal(signal.SIGINT,interrupted)
-        try:
+        def start_units():
             from units import start
             start(['--unit=fx-kit-output',sys.executable,str(BASE/'runtime/output_service.py')])
             subprocess.run([sys.executable,str(root/'bin/launch.py')],check=True)
-            while active(APPS[app]['gui_state'].removesuffix('.json')):time.sleep(.5)
-        finally:stop_all()
+
+        if api_server:
+            from engine_server import main as serve
+            serve(start_units, stop_all)
+        else:
+            try:
+                start_units()
+                while active(APPS[app]['gui_state'].removesuffix('.json')):time.sleep(.5)
+            finally:stop_all()
 
 if __name__=='__main__':
     try:main()

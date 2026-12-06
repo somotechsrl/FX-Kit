@@ -19,6 +19,7 @@ with tarfile.open(archive) as tar:
             with tar.extractfile(member) as source,dest.open('wb') as output:shutil.copyfileobj(source,output)
             dest.chmod(0o755)
 install('bin/fx-kit','/usr/bin/fx-kit',0o755)
+install('runtime/local_client.py','/usr/lib/fx-kit/local_client.py')
 install('packaging/host_plugins.py','/usr/lib/fx-kit/host_plugins.py',0o755)
 install('packaging/load-image','/usr/lib/fx-kit/load-image',0o755)
 install('packaging/engine-start','/usr/lib/fx-kit/engine-start',0o755)
@@ -78,7 +79,7 @@ for interface in ('gui','web'):
     icon='fx-kit-web' if interface=='web' else 'fx-kit'
     desktop.write_text(f'[Desktop Entry]\nType=Application\nName=FX-Kit {title}\nComment=Quattro loop, batteria ed effetti · {title}\nExec=/usr/bin/{package}\nIcon={icon}\nTerminal=false\nCategories=AudioVideo;Audio;\nStartupWMClass=FX-Kit\n')
     control=stage/'DEBIAN';control.mkdir()
-    depends=f'fx-kit (= {VERSION})'+(', xdg-utils' if interface=='web' else '')
+    depends=f'fx-kit (= {VERSION})'+(', xdg-utils' if interface=='web' else ', python3-gi, gir1.2-gtk-3.0, gir1.2-webkit2-4.1')
     size=sum(p.stat().st_size for p in stage.rglob('*') if p.is_file())//1024
     (control/'control').write_text(f'Package: {package}\nVersion: {VERSION}\nArchitecture: amd64\nMaintainer: Somotech <noreply@github.com>\nSection: sound\nPriority: optional\nInstalled-Size: {size}\nDepends: {depends}\nDescription: FX-Kit {title} frontend for the shared local audio engine\n Desktop launcher for the {title} interface.\n Recordings, effects and settings use the shared FX-Kit runtime.\n')
     output=DIST/f'{package}_{VERSION}_amd64.deb'

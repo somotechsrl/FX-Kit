@@ -1,9 +1,12 @@
 #!/bin/bash
 set -euo pipefail
+if [[ $# == 0 && -x /usr/bin/fx-kit-gui && -z ${FX_KIT_BASE:-} ]]; then
+    exec /usr/bin/fx-kit-gui
+fi
 app=${1:-tlzoom-kit}
 [[ $app != folder ]] || app=tlzoom-kit
 [[ $app != quad-looper-kit ]] || app=triple-looper-kit
-case "$app" in folder|web|self-test|tsmega-kit|tonelib-kit|tlzoom-kit|sonicmaster-kit|triple-looper-kit|guitarix-kit) ;; *) echo 'Applicazione FX-Kit sconosciuta' >&2; exit 2;; esac
+case "$app" in folder|server|stop-server|web|self-test|tsmega-kit|tonelib-kit|tlzoom-kit|sonicmaster-kit|triple-looper-kit|guitarix-kit) ;; *) echo 'Applicazione FX-Kit sconosciuta' >&2; exit 2;; esac
 base=${FX_KIT_BASE:-/usr/lib/fx-kit}
 engine_run=${FX_KIT_ENGINE_RUN:-/run/fx-kit}
 launcher=${FX_KIT_LAUNCHER:-/usr/bin/fx-kit}
@@ -20,13 +23,29 @@ docker=("$base/engine/docker" --host "unix://$engine_run/docker.sock")
 runtime=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
 mkdir -p "$runtime/fx-kit"
 uid=$(id -u); gid=$(id -g)
+if [[ $app == stop-server ]]; then
+    server_container="fx-kit-server-$uid"
+    if "${docker[@]}" container inspect "$server_container" >/dev/null 2>&1; then
+        exec "${docker[@]}" stop --timeout 45 "$server_container"
+    fi
+    exit 0
+fi
+if [[ $app == server ]]; then
+    server_container="fx-kit-server-$uid"
+    if [[ $("${docker[@]}" container inspect --format '{{.State.Running}}' "$server_container" 2>/dev/null) == true ]]; then
+        exit 0
+    fi
+fi
 args=(run --rm --pull never --init --user "$uid:$gid" --network host --ipc host --cap-drop ALL --security-opt no-new-privileges --hostname "$(hostname)" --ulimit memlock=-1:-1 --ulimit rtprio=95:95)
 if [[ -r /sys/module/apparmor/parameters/enabled ]] && [[ $(cat /sys/module/apparmor/parameters/enabled) == Y ]]; then
     args+=(--security-opt apparmor=fx-kit)
 fi
 for group in $(id -G); do args+=(--group-add "$group"); done
 # Only explicitly needed desktop, JACK and MIDI interfaces are shared.
-args+=(--mount "type=bind,src=$HOME,dst=$HOME" --mount "type=bind,src=$runtime,dst=$runtime" --mount type=bind,src=/tmp/.X11-unix,dst=/tmp/.X11-unix)
+args+=(--mount "type=bind,src=$HOME,dst=$HOME" --mount "type=bind,src=$runtime,dst=$runtime")
+if [[ -d /tmp/.X11-unix ]]; then
+    args+=(--mount type=bind,src=/tmp/.X11-unix,dst=/tmp/.X11-unix)
+fi
 # GTK receives the session's theme name through XSettings. Make the matching
 # desktop assets available; bundled GTK keeps its fallback if none are present.
 for directory in /usr/share/themes /usr/share/icons /usr/share/fonts /usr/local/share/themes /usr/local/share/icons /usr/local/share/fonts; do
@@ -37,12 +56,14 @@ if [[ -d /proc/asound ]]; then
     args+=(--mount type=bind,src=/proc/asound,dst=/run/fx-kit-asound,readonly -e FX_KIT_ASOUND_ROOT=/run/fx-kit-asound)
 fi
 case "$app" in
-    web|tsmega-kit|tonelib-kit|sonicmaster-kit|tlzoom-kit)
+    server|web|tsmega-kit|tonelib-kit|sonicmaster-kit|tlzoom-kit)
         if [[ -d /dev/snd ]]; then args+=(--mount type=bind,src=/dev/snd,dst=/dev/snd --device-cgroup-rule "c 116:* rwm"); fi;;
     guitarix-kit|triple-looper-kit)
         if [[ -c /dev/snd/seq ]]; then args+=(--device /dev/snd/seq); fi;;
 esac
-args+=(-e "HOME=$HOME" -e "USER=${USER:-localuser}" -e "XDG_RUNTIME_DIR=$runtime" -e "DISPLAY=${DISPLAY:-:0}" -e "DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-unix:path=$runtime/bus}")
+display=${DISPLAY:-}
+if [[ $app != server && $app != web ]]; then display=${display:-:0}; fi
+args+=(-e "HOME=$HOME" -e "USER=${USER:-localuser}" -e "XDG_RUNTIME_DIR=$runtime" -e "DISPLAY=$display" -e "DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-unix:path=$runtime/bus}")
 if [[ -n ${XAUTHORITY:-} && -f $XAUTHORITY ]]; then
     args+=(--mount "type=bind,src=$XAUTHORITY,dst=$XAUTHORITY,readonly" -e "XAUTHORITY=$XAUTHORITY")
 fi
@@ -57,7 +78,7 @@ done < <(python3 "$base/host_plugins.py")
 fi
 image=$(cat "$base/image-name")
 args+=(--label "org.fx-kit.bundle=$image")
-case "$app" in web|tsmega-kit|tonelib-kit|tlzoom-kit|sonicmaster-kit|guitarix-kit|triple-looper-kit)
+case "$app" in server|web|tsmega-kit|tonelib-kit|tlzoom-kit|sonicmaster-kit|guitarix-kit|triple-looper-kit)
     if ! "${docker[@]}" "${args[@]}" "$image" jack-probe; then
         server="fx-kit-jack-$uid"
         if "${docker[@]}" container inspect "$server" >/dev/null 2>&1; then
@@ -75,7 +96,9 @@ case "$app" in web|tsmega-kit|tonelib-kit|tlzoom-kit|sonicmaster-kit|guitarix-ki
         if [[ $ready != true ]]; then echo 'JACK non disponibile: controllare il runtime FX-Kit.' >&2;exit 1;fi
     fi;;
 esac
-if [[ $app == folder ]]; then
+if [[ $app == server ]]; then
+    "${docker[@]}" "${args[@]}" --detach --name "$server_container" "$image" web >/dev/null
+elif [[ $app == folder ]]; then
     request="$runtime/fx-kit/launch-request"
     rm -f "$request"
     "${docker[@]}" "${args[@]}" "$image" folder &

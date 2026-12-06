@@ -129,6 +129,7 @@ with tempfile.TemporaryDirectory(prefix='quad-sync-') as directory:
         drums.controls['intro'].set_active_id('1')
         drums.fade_duration.set_value(0)
         for i,seconds in (((1,2),) if DUAL else ((1,2),(3,4)) if '--three' in sys.argv else ((1,2),(3,4),(4,3))):
+            if '--rec-play' in sys.argv and i==1:seconds=4
             if '--record-in-place' in sys.argv or '--wait-loop' in sys.argv:seconds=seconds*3//2
             audio=root/f'loop-{i}.wav'
             with wave.open(str(audio),'wb') as stream:
@@ -152,22 +153,26 @@ with tempfile.TemporaryDirectory(prefix='quad-sync-') as directory:
                 for stopped in (True,False):
                     send(1,'/sl/0/set','mute_quantized',0.)
                     send(1,'/sl/0/hit','pause_on');wait(lambda:value(1,'state')==14)
+                    if sync:wait(lambda:.10<drums.player.progress()[0]<.20)
                     if not stopped:
                         send(1,'/sl/0/hit','trigger');wait(lambda:value(1,'state')==4);pump(.35)
-                    if sync:wait(lambda:.30<drums.player.progress()[0]%1.<.40)
+                    if sync:wait(lambda:1.30<drums.player.progress()[0]<1.40)
                     start=time.monotonic()
                     window.compact_panels[0].buttons['record_play'].clicked()
                     if sync:
-                        pump(.12)
+                        wait(lambda:3.60<drums.player.progress()[0]<3.75)
                         assert value(1,'state')==(14 if stopped else 4),'REC/PLAY changed transport before boundary'
+                        if not stopped:assert value(1,'loop_pos')>2.4,'REC/PLAY reset at an intermediate bar'
                     wait(lambda:value(1,'state')==4 and value(1,'loop_pos')<.12)
                     elapsed=time.monotonic()-start
-                    assert elapsed>(.4 if sync else 0) and elapsed<(1.2 if sync else .3),(sync,stopped,elapsed)
+                    assert elapsed>(2.4 if sync else 0) and elapsed<(3.0 if sync else .3),(sync,stopped,elapsed)
                     assert abs(value(1,'loop_len')-original)<.001,'REC/PLAY replaced the recorded take'
                     assert drums.player.player is pipeline,'REC/PLAY restarted the drum pipeline'
                     if sync:
-                        phase=drums.player.progress()[0]%1.
-                        assert min(phase,1.-phase)<.15,('PLAY missed the bar',phase)
+                        loop_position=value(1,'loop_pos')
+                        phase,cycle=drums.player.progress()
+                        start_phase=(phase-loop_position)%cycle
+                        assert min(start_phase,cycle-start_phase)<.04,('PLAY missed the cycle',start_phase)
                     print(f'PASS REC/PLAY sync={sync} stopped={stopped}: restart after {elapsed:.3f}s, take preserved',flush=True)
             raise SystemExit(0)
         if '--record-in-place' in sys.argv or '--wait-loop' in sys.argv:

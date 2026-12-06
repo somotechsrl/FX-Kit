@@ -193,22 +193,11 @@ class Container(GfxHeader):
   self.window.connect('configure-event',self.remember_geometry)
   self.window.connect('size-allocate',lambda *_:self.schedule_height_fit())
   self.window.connect('destroy',lambda *_:Gtk.main_quit())
-  if os.environ.get('FX_KIT_INTERFACE')!='web':self.window.show_all()
+  self.window.show_all()
   if not INFO.get('device_indicator',True):self.bank_display.hide()
   GLib.idle_add(self.start)
   self.schedule_height_fit()
   GLib.timeout_add(100,self.tick)
-  self.web_server=None;self.web_controller=None;self.web_manifest=None;self.web_tuner_timer=None
-  if os.environ.get('FX_KIT_HTTP')=='1':
-   from web_controller import EngineController
-   from web_server import start
-   self.web_controller=EngineController(self,CONFIG,RUNTIME,STATUS)
-   self.web_controller.shutdown=lambda:GLib.timeout_add(200,lambda:(self.close(),self.window.destroy(),False)[-1])
-   self.web_manifest=Path(os.environ['FX_KIT_WEB_MANIFEST'])
-   try:self.web_server=start(self.web_controller,GLib.idle_add,self.web_manifest,int(os.environ.get('FX_KIT_WEB_PORT','17890')))
-   except OSError as exc:
-    self.close();raise RuntimeError('FX-Kit Web: porta locale non disponibile') from exc
-   self.web_tuner_timer=GLib.timeout_add(1000,lambda:(self.web_controller.poll_tuner(),True)[-1])
  def looper_command(self,number,action):
   self.drums_bar.send_engine(f'select:{number}');self.drums_bar.send_engine(action)
   self.looper_bank.render_selection(number)
@@ -304,12 +293,7 @@ class Container(GfxHeader):
   return True
  def close(self,*_):
   if self.closed:return False
-  if os.environ.get('FX_KIT_INTERFACE')!='web':self.remember_geometry()
-  if getattr(self,'web_server',None):
-   self.web_server.shutdown();self.web_server.server_close();self.web_server=None
-  if getattr(self,'web_manifest',None):self.web_manifest.unlink(missing_ok=True)
-  if getattr(self,'web_tuner_timer',None):GLib.source_remove(self.web_tuner_timer);self.web_tuner_timer=None
-  if getattr(self,'web_controller',None):self.web_controller.close();self.web_controller=None
+  self.remember_geometry()
   self.scenes.close()
   for controls in self.post_fx.values():controls.close()
   if self.effect_panel:self.effect_panel.close()
@@ -317,7 +301,7 @@ class Container(GfxHeader):
   self.drums_bar.close()
   if self.bank_monitor is not None:self.bank_monitor.close();self.effect_names.close()
   try:
-   if os.environ.get('FX_KIT_INTERFACE')!='web':save_geometry(WINDOW_SETTINGS,self.geometry)
+   save_geometry(WINDOW_SETTINGS,self.geometry)
   except OSError as exc:print('Salvataggio finestra:',exc,file=self.log,flush=True)
   self.closed=True;STATE.unlink(missing_ok=True)
   if self.ready:

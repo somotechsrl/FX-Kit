@@ -1,8 +1,4 @@
-"""Linux engine adapter for the browser UI; transport and assets are OS independent.
-
-All mutations run on the existing engine event loop and use the same commands,
-validation, scene store and device adapters as the GUI.
-"""
+"""Validate HTTP requests and dispatch them to the Linux audio engine."""
 import json
 import math
 import os
@@ -38,19 +34,18 @@ class EngineController:
         self.tuner = None
         self.tuner_buffer = b''
         self.pitch = {}
-        self.tuner_until = 0
+        self.tuner_leases = {}
         self.catalog_value = None
-        self.shutdown = lambda: None
 
     @property
     def drums(self):
-        return self.host.drums_bar
+        return self.host.drums
 
     def catalog(self, _=None):
         if self.catalog_value is None:
             from drum_patterns import FILL_INTERVALS
             player = self.drums.player
-            profiles = self.host.effect_panel.profiles
+            profiles = self.host.effects.profiles
             self.catalog_value = dict(
                 kits=player.kits, patterns=player.patterns, fills=list(FILL_INTERVALS),
                 devices=[dict(id=key, label=profile['label']) for key, profile in profiles.items()],
@@ -67,26 +62,29 @@ class EngineController:
             status = {}
         loops = status.get('loops', [{} for _ in range(self.config['instances'])])
         from controls import loop_db
+        from output_level import read_state
         from audio_format import peak_db, meter_fraction, db_text
         loops=[dict(loop,volume_db=loop_db(loop['wet']) if loop.get('ready') and 'wet' in loop else None,
                     output_meter=meter_fraction(peak_db(loop.get('out_peak_meter'))),
                     output_label=db_text(peak_db(loop.get('out_peak_meter')))) for loop in loops]
-        panel = self.host.effect_panel
+        panel = self.host.effects
         self.poll_tuner()
         post = {}
         for key, owner in self.host.post_fx.items():
-            post[str(key)] = dict(enabled=owner.power.get_active(), device=owner.device,
+            post[str(key)] = dict(enabled=owner.enabled, device=owner.device,
                                   devices=[dict(id=k, label=p['label']) for k,p in owner.profiles.items()],
-                                  effects=owner.panel.state if owner.panel else {}, revision=owner.panel.revision if owner.panel else 0)
+                                  effects=owner.panel.state if owner.panel else {}, error=owner.panel.error if owner.panel else None, revision=owner.panel.revision if owner.panel else 0,
+                                  parameter_mode=owner.profiles[owner.device].get('parameter_mode', 'api'))
         return dict(ready=bool(status.get('ready')), selected=status.get('selected', 1), loops=loops,
                     master=self.drums.transport_state(loops), drums=dict(
-                        settings=self.drums.scene_settings(), clock=self.drums.status.beats.clock,
-                        activity=self.drums.status.activity.state),
+                        settings=self.drums.scene_settings(), clock=self.drums.status.clock,
+                        activity=self.drums.status.activity),
                     effects=dict(device=panel.device_id, pending=panel.pending_device,
-                                 state=panel.state, revision=panel.revision, busy=bool(panel.future or panel.pending)),
+                                 state=panel.state, revision=panel.revision, busy=bool(panel.future or panel.pending), error=panel.error,
+                                 parameter_mode=panel.profiles.get(panel.device_id, {}).get('parameter_mode', 'api')),
                     scenes=self.host.scenes.store.entries(), scenes_busy=self.host.scenes.busy,
-                    status=self.drums.status.get_text(), connections=self.host.device_status,
-                    post_fx=post, tuner=self.pitch)
+                    status=self.drums.status.text, connections=self.host.device_status,
+                    post_fx=post, tuner=self.pitch, output_levels=read_state())
 
     def routing(self, _=None):
         from jack_graph import JackGraph
@@ -103,21 +101,23 @@ class EngineController:
         for item in endpoints:
             if item['role'] == 'output':
                 item['db'] = level_db(item['ports'])
-        routing_map = self.drums.status.routings.map
-        routing_map.update(ports)
-        # Reuse the GUI's shared stage geometry; tuple-keyed drawing caches are
-        # internal implementation details and are not part of the HTTP model.
-        layout = {key: routing_map.layout[key] for key in ('nodes', 'edges', 'width', 'height', 'headings', 'column_x')}
+        layout, bypass = self.host.routing_layout(ports)
+        # Encode each bypass lane alongside its edge instead of using tuple
+        # keys in the API response.
+        lanes = layout['bypasses']
+        edges = [(*edge, lanes.get(edge[:2])) for edge in layout['edges']]
+        layout = {key: layout[key] for key in ('nodes', 'width', 'height', 'headings', 'column_x')}
+        layout['edges'] = edges
         return dict(ports=ports, endpoints=endpoints, monitor=monitor_enabled(),
                     bypassed=sorted(bypassed_sources()), levels=read_state(), layout=layout,
-                    bypass_sources=[dict(client=key, label=next((node['label'] for node in layout['nodes'] if node.get('client')==key),key)) for key in routing_map.bypass_buttons])
+                    bypass_sources=bypass)
 
     def effect_panel(self, value):
         target = value.get('target', 'pre')
         if target == 'pre':
-            return self.host.effect_panel
+            return self.host.effects
         owner = self.host.post_fx.get(target)
-        if owner is None or not owner.power.get_active():
+        if owner is None or not owner.enabled:
             raise ValueError('Attiva prima POST FX')
         return owner.panel
 
@@ -162,26 +162,25 @@ class EngineController:
                     raise ValueError('Comando effetto non valido')
                 if panel.pending_device is not None or len(panel.pending) >= 16:
                     raise ValueError('Attendi il completamento del comando effetti')
-                panel.web_parameters = True
                 payload=json.dumps(dict(action='editor-control',command=action))
                 if value.get('target','pre')=='pre':
                     self.host.looper_command('editor',payload)
                 else:
-                    panel.command(None,payload)
+                    panel.enqueue(action)
             elif kind == 'native-editor':
                 target = value.get('target', 'pre')
                 if target == 'pre':
-                    self.host.effect_panel.open_native()
+                    self.host.effects.open_native()
                 else:
                     owner = self.host.post_fx.get(target)
-                    if owner is None or not owner.power.get_active():
+                    if owner is None or not owner.enabled:
                         raise ValueError('Attiva prima POST FX')
-                    owner.editor.open()
+                    owner.editors.open()
             elif kind == 'post-fx':
                 owner = self.host.post_fx.get(value.get('target'))
                 if owner is None:
                     raise ValueError('POST FX non disponibile')
-                owner.power.set_active(boolean(value.get('enabled')))
+                owner.set_enabled(boolean(value.get('enabled')))
             elif kind == 'scene':
                 scenes = self.host.scenes
                 scenes.require_idle()
@@ -189,15 +188,14 @@ class EngineController:
                 name = value.get('name', '')
                 if not isinstance(name, str) or len(name) > 128:
                     raise ValueError('Nome loop non valido')
-                scenes.name.set_text(name)
                 if action == 'new':
                     scenes.new()
                 elif action == 'save':
-                    scenes.save()
+                    scenes.save(name)
                 elif action == 'load':
-                    scenes.load()
+                    scenes.load(name)
                 elif action == 'delete' and value.get('confirmed') is True:
-                    scenes.delete_selected()
+                    scenes.delete_selected(name)
                 else:
                     raise ValueError('Comando salvataggio non valido')
             elif kind in ('routing', 'output-volume', 'input-pair'):
@@ -209,7 +207,7 @@ class EngineController:
                     from tonelib_inputs import select_endpoint
                     select_endpoint(ports, value.get('role'), names, self.config)
                     if value.get('role')=='input':
-                        self.drums.status.routings.endpoint_selected(dict(role='input',ports=names))
+                        self.host.selection.candidate = tuple(names)
                 elif kind == 'input-pair':
                     from tonelib_inputs import set_input_pair
                     set_input_pair(ports, names, boolean(value.get('joined')))
@@ -229,19 +227,21 @@ class EngineController:
                     raise ValueError('Modulo audio non valido')
                 device_settings.set_source_bypass(value['client'], boolean(value.get('enabled')))
             elif kind == 'tuner':
+                client = value.get('client', 'legacy')
+                if not isinstance(client, str) or not 1 <= len(client) <= 64:
+                    raise ValueError('Client tuner non valido')
                 if boolean(value.get('enabled')):
-                    self.tuner_until = time.monotonic() + 10
+                    self.tuner_leases[client] = time.monotonic() + 10
                     if self.tuner is None:
                         self.tuner = subprocess.Popen([sys.executable, str(Path(__file__).with_name('tuner_service.py'))],
                                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
                         os.set_blocking(self.tuner.stdout.fileno(), False)
                 else:
-                    self.stop_tuner()
-            elif kind == 'shutdown':
-                self.shutdown()
+                    self.tuner_leases.pop(client, None)
+                    self.poll_tuner()
             else:
                 raise ValueError('Comando non disponibile')
-            if kind not in ('tuner', 'shutdown', 'effect', 'scene'):
+            if kind not in ('tuner', 'effect', 'scene'):
                 self.drums.status.notify('Comando inviato')
             return {'ok': True}
         except (OSError, ValueError, TypeError, KeyError) as exc:
@@ -283,7 +283,11 @@ class EngineController:
     def poll_tuner(self):
         if self.tuner is None:
             return
-        if time.monotonic() > self.tuner_until or self.tuner.poll() is not None:
+        now = time.monotonic()
+        self.tuner_leases = {
+            client: expiry for client, expiry in self.tuner_leases.items() if expiry > now
+        }
+        if not self.tuner_leases or self.tuner.poll() is not None:
             self.stop_tuner()
             return
         try:

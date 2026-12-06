@@ -25,8 +25,8 @@ let catalog,
   effectKey = "",
   sceneKey = "",
   localNoticeUntil = 0,
-  polling = true,
-  routingPage = 0;
+  enginePhase = null;
+const tunerClient = crypto.randomUUID();
 const loopViews = [],
   cycles = [];
 const helpers = {
@@ -79,13 +79,14 @@ async function command(payload) {
 }
 function showDialog(title, kind) {
   modalKind = kind;
-  $("modal").append(document.querySelector(".status-bar"));
+  const footer = document.querySelector(".status-bar");
+  (kind === "help" ? document.body : $("modal")).append(footer);
   $("modal-title").textContent = title;
   $("modal-body").replaceChildren();
   if (!$("modal").open) $("modal").showModal();
 }
 function closeDialog() {
-  if (modalKind === "tuner") command({ kind: "tuner", enabled: false });
+  if (modalKind === "tuner") command({ kind: "tuner", client: tunerClient, enabled: false });
   modalKind = null;
   $("modal").close();
   document.body.append(document.querySelector(".status-bar"));
@@ -218,6 +219,8 @@ $("patch-prev").onclick = () =>
   command({ kind: "effect", command: { op: "patch-previous" } });
 $("patch-next").onclick = () =>
   command({ kind: "effect", command: { op: "patch-next" } });
+$("effect-next").onclick = () =>
+  command({ kind: "effect", command: { op: "effect-next" } });
 $("native-editor").onclick = () => command({ kind: "native-editor" });
 $("scene-actions").addEventListener("click", (event) => {
   const action = event.target.dataset.scene;
@@ -244,21 +247,52 @@ function confirmDialog(title, text, yes) {
   row.append(button("Annulla", closeDialog), button("Conferma", yes, "stop"));
   $("modal-body").append(row);
 }
-$("exit").onclick = () =>
+function renderEngine(phase, error) {
+  const running = phase === "running";
+  const power = $("engine-power");
+  const changed = enginePhase !== phase;
+  enginePhase = phase;
+  power.dataset.phase = phase;
+  power.disabled = phase !== "running" && phase !== "stopped";
+  power.textContent = {
+    running: "Motore · Attivo",
+    stopped: "Motore · Spento",
+    starting: "Motore · Avvio…",
+    stopping: "Motore · Arresto…",
+    disconnected: "Motore · Connessione…",
+  }[phase];
+  power.title = running ? "Spegni il motore audio" : "Avvia il motore audio";
+  $("engine-controls").disabled = !running;
+  $("routing-open").disabled = !running;
+  $("tuner-open").disabled = !running;
+  if (!running && changed) {
+    if (modalKind) closeDialog();
+    if (phase === "stopped") {
+      $("drum-activity").textContent = "Batteria · Ferma";
+      $("beat").textContent = "— / —";
+      $("connections").textContent = "FX · —   Chocolate · —";
+    }
+    $("status").textContent = error || "";
+  }
+}
+async function setEnginePower(starting) {
+  $("engine-power").disabled = true;
+  if (await command({ kind: starting ? "engine-start" : "engine-stop" })) {
+    closeDialog();
+    renderEngine(starting ? "starting" : "stopping");
+  } else {
+    $("engine-power").disabled = false;
+  }
+}
+$("engine-power").onclick = () => {
+  if (enginePhase === "stopped") return setEnginePower(true);
+  if (enginePhase !== "running") return;
   confirmDialog(
-    "Chiudere FX-Kit?",
-    "Il motore audio verrà fermato. Chiudendo soltanto la scheda del browser la performance continua.",
-    async () => {
-      if (await command({ kind: "shutdown" })) {
-        polling = false;
-        notice("FX-Kit chiuso");
-        closeDialog();
-        document
-          .querySelectorAll("main button,main input,main select")
-          .forEach((n) => (n.disabled = true));
-      }
-    },
+    "Spegnere il motore audio?",
+    "L’audio si fermerà per entrambi i client. I loop non salvati andranno persi.",
+    () => setEnginePower(false),
   );
+};
 function buildLoops() {
   for (let i = 1; i <= catalog.instances; i++) {
     const card = make("section", undefined, "panel loop");
@@ -306,11 +340,11 @@ function buildLoops() {
       }),
     );
     wait.setAttribute("aria-label", "Attendi giro loop " + i);
-    const undo = button("Undo", () =>
+    const undo = button("B · Undo", () =>
       command({ kind: "loop", loop: i, action: "undo" }),
     );
     const clear = button(
-      "Clear",
+      "C · Clear",
       () =>
         confirmDialog(
           "Cancellare il loop " + i + "?",
@@ -322,6 +356,9 @@ function buildLoops() {
         ),
       "stop",
     );
+    wait.title = "Chocolate A lungo · cambia la modalità REC Sync";
+    undo.title = "Chocolate B lungo · annulla l’ultima sovraincisione";
+    clear.title = "Chocolate C lungo · cancella il loop";
     const post = button("POST FX", () => postDialog(i), "post");
     actions.append(wait, undo, clear, post);
     const controls = make("div", undefined, "transport");
@@ -359,13 +396,45 @@ function buildLoops() {
     });
   }
 }
-function renderEffects(container, data, target = "pre") {
+function drawEffectLinks(container) {
+  const links = container.querySelector(".effect-links");
+  if (!links) return;
+  const cards = [...container.querySelectorAll(".effect-card")];
+  const ns = links.namespaceURI;
+  links.replaceChildren();
+  for (let i = 1; i < cards.length; i++) {
+    const from = cards[i - 1];
+    const to = cards[i];
+    let points;
+    if (from.offsetTop === to.offsetTop) {
+      const y = from.offsetTop + from.offsetHeight / 2;
+      points = [[from.offsetLeft + from.offsetWidth, y], [to.offsetLeft, y]];
+    } else {
+      const x1 = from.offsetLeft + from.offsetWidth / 2;
+      const x2 = to.offsetLeft + to.offsetWidth / 2;
+      const y1 = from.offsetTop + from.offsetHeight;
+      const y2 = to.offsetTop;
+      const middle = (y1 + y2) / 2;
+      points = [[x1, y1], [x1, middle], [x2, middle], [x2, y2]];
+    }
+    const line = document.createElementNS(ns, "polyline");
+    line.setAttribute("points", points.map((point) => point.join(",")).join(" "));
+    links.append(line);
+  }
+}
+const effectResize = new ResizeObserver(() =>
+  document.querySelectorAll(".effect-chain").forEach(drawEffectLinks)
+);
+effectResize.observe(document.querySelector("main"));
+effectResize.observe($("modal"));
+
+function renderEffects(container, data, target = "pre", error = null) {
   container.replaceChildren();
   if (!data.effects?.length) {
     container.append(
       make(
         "p",
-        "Nessun effetto disponibile. Collega il dispositivo oppure apri l’editor desktop.",
+        error || (data.connected ? "Nessun effetto nel preset." : "Nessun effetto disponibile. Collega il dispositivo oppure apri l’editor desktop."),
         "muted",
       ),
     );
@@ -383,7 +452,8 @@ function renderEffects(container, data, target = "pre") {
       "effect-name",
     );
     const toggle = button(
-      effect.enabled ? "On" : "Off",
+      (target === "pre" && effect.slot === data.effect_slot ? "C · " : "") +
+        (effect.enabled ? "On" : "Off"),
       () =>
         command({
           kind: "effect",
@@ -398,12 +468,25 @@ function renderEffects(container, data, target = "pre") {
       "toggle",
     );
     toggle.disabled = effect.toggle_available === false;
+    if (target === "pre" && effect.slot === data.effect_slot) toggle.title = "Chocolate C breve · On/Off";
     pressed(toggle, effect.enabled);
     card.append(name, toggle);
     container.append(card);
   }
+  if (data.effects.length > 1) {
+    const links = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    links.classList.add("effect-links");
+    links.setAttribute("aria-hidden", "true");
+    container.append(links);
+    drawEffectLinks(container);
+  }
 }
 async function requestParameters(target, data, effect) {
+  const panel = target === "pre" ? state.effects : state.post_fx[target];
+  if (panel?.parameter_mode === "native") {
+    await command({ kind: "native-editor", target });
+    return;
+  }
   parameterBaseline =
     (target === "pre"
       ? state.effects.revision
@@ -519,7 +602,7 @@ function postDialog(target) {
   const chain = make("div", undefined, "effect-chain");
   chain.id = "post-chain";
   $("modal-body").append(controls, chain);
-  renderEffects(chain, owner.effects, target);
+  renderEffects(chain, owner.effects, target, owner.error);
 }
 $("post-drums").onclick = () => postDialog("drums");
 function update(data) {
@@ -585,14 +668,19 @@ function update(data) {
     fx.device,
     fx.state.effects,
     fx.state.effect_slot,
+    fx.state.patch_number,
+    fx.state.connected,
+    fx.error,
   ]);
   if (key !== effectKey) {
     effectKey = key;
-    renderEffects($("effect-chain"), fx.state);
+    renderEffects($("effect-chain"), fx.state, "pre", fx.error);
   }
   for (const id of ["patch-prev", "patch-next"])
     $(id).disabled =
       active !== "editor" || !fx.state.patch_count || fx.state.patch_count < 2;
+  $("effect-next").disabled =
+    active !== "editor" || !fx.state.effect_count || fx.state.effect_count < 2;
   const sceneList = JSON.stringify(data.scenes);
   if (sceneKey !== sceneList) {
     sceneKey = sceneList;
@@ -702,9 +790,9 @@ function update(data) {
     pressed($("post-power"), owner.enabled);
     syncValue($("post-device"), owner.device);
     $("post-device").disabled = !owner.enabled;
-    const next = JSON.stringify(owner.effects);
+    const next = JSON.stringify([owner.effects, owner.error]);
     if ($("post-chain").dataset.state !== next) {
-      renderEffects($("post-chain"), owner.effects, effectTarget);
+      renderEffects($("post-chain"), owner.effects, effectTarget, owner.error);
       $("post-chain").dataset.state = next;
     }
   }
@@ -730,89 +818,178 @@ $("tuner-open").onclick = async () => {
     make("p", "Usa PLAY su un ingresso pulito, prima degli effetti.", "muted"),
   );
   $("modal-body").append(box);
-  await command({ kind: "tuner", enabled: true });
+  await command({ kind: "tuner", client: tunerClient, enabled: true });
 };
 let routes,
   routeLast = 0,
   leaseLast = 0;
 $("routing-open").onclick = async () => {
   showDialog("Routings", "routing");
-  routingPage = 0;
   await refreshRouting();
 };
-function table(container, headers, rows, page, onPage) {
-  container.replaceChildren();
-  const count = Math.max(1, Math.ceil(rows.length / 8));
-  page = Math.min(page, count - 1);
-  const pagination = make("div", undefined, "pagination");
-  const prev = button("Precedente", () => onPage(page - 1));
-  prev.disabled = page === 0;
-  const next = button("Successiva", () => onPage(page + 1));
-  next.disabled = page >= count - 1;
-  pagination.append(prev, make("span", `${page + 1} / ${count}`), next);
-  const wrap = make("div", undefined, "table-wrap"),
-    grid = make("table"),
-    head = make("thead"),
-    line = make("tr");
-  headers.forEach((h) => line.append(make("th", h)));
-  head.append(line);
-  grid.append(head);
-  const body = make("tbody");
-  rows.slice(page * 8, (page + 1) * 8).forEach((items) => {
-    const row = make("tr");
-    items.forEach((item) => {
-      const cell = make("td");
-      cell.append(
-        typeof item === "string" ? document.createTextNode(item) : item,
-      );
-      row.append(cell);
-    });
-    body.append(row);
-  });
-  grid.append(body);
-  wrap.append(grid);
-  container.append(pagination, wrap);
-  return page;
-}
-async function refreshRouting() {
+let routingRenderKey = "";
+async function refreshRouting(force = false) {
   try {
     const data = await api("routing");
     if (modalKind !== "routing") return;
     routes = data;
-    if (!document.activeElement?.classList.contains("routing-level"))
+    const key = JSON.stringify([data.layout, data.endpoints, data.monitor, data.bypass_sources, data.bypassed]);
+    if (force || (!$("modal-body").querySelector(".routing-frame") || routingRenderKey !== key) &&
+        !document.activeElement?.matches(".routing-level, .routing-node-toggle")) {
+      routingRenderKey = key;
       renderRouting();
+    }
   } catch (error) {
     notice(error.message);
   }
+}
+function routingVolume(item) {
+  const box = make("div", undefined, "routing-volume");
+  const input = make("input");
+  input.type = "range";
+  input.min = -60;
+  input.max = 0;
+  input.step = 0.1;
+  input.value = item.db ?? 0;
+  input.className = "routing-level";
+  input.setAttribute("aria-label", "Volume " + item.label);
+  const output = make("output", fixed(input.value) + " dB");
+  input.oninput = () => {
+    output.textContent = Number(input.value) <= -60 ? "−∞ dB" : fixed(input.value) + " dB";
+  };
+  input.oninput();
+  input.onchange = () => command({
+    kind: "output-volume", ports: item.ports, db: Number(input.value),
+  });
+  box.append(input, output);
+  return box;
+}
+function routingOutput(node) {
+  const endpoint = routes.endpoints.find((item) =>
+    item.role === "output" && JSON.stringify(item.ports) === JSON.stringify(node.ports));
+  if (!endpoint) return null;
+  const panel = make("div", undefined, "routing-output");
+  panel.dataset.ports = JSON.stringify(endpoint.ports);
+  const meters = make("div", undefined, "routing-vu");
+  for (const channel of ["sinistro", "destro"]) {
+    const meter = make("meter");
+    meter.min = -60;
+    meter.max = 0;
+    meter.value = -60;
+    meter.setAttribute("aria-label", `Canale ${channel} · ${endpoint.label}`);
+    meters.append(meter);
+  }
+  panel.append(meters, routingVolume(endpoint));
+  return panel;
+}
+function updateRoutingMeters(levels) {
+  if (modalKind !== "routing") return;
+  const peaks = new Map((levels?.outputs || []).map((item) =>
+    [JSON.stringify(item.ports), item.peaks]));
+  for (const node of document.querySelectorAll(".routing-output")) {
+    const values = peaks.get(node.dataset.ports) || [];
+    node.querySelectorAll("meter").forEach((meter, index) => {
+      meter.value = values[index] ?? -60;
+    });
+  }
+}
+function routingToggle(label, name, payload, active) {
+  const control = button(label, async () => {
+    control.disabled = true;
+    try {
+      if (await command(payload)) await refreshRouting(true);
+    } finally {
+      control.disabled = false;
+    }
+  }, "routing-node-toggle");
+  control.setAttribute("aria-label", name);
+  control.title = name;
+  if (active !== undefined) pressed(control, active);
+  return control;
+}
+function routingNodeControls(node) {
+  const controls = [];
+  if (node.role === "input" || node.role === "output") {
+    if (!node.ports?.length) return controls;
+    controls.push(routingToggle(node.selected ? "On" : "Off", node.label + " · PLAY", {
+      kind: "routing", role: node.role, ports: node.selected ? [] : node.ports,
+    }, node.selected));
+    if (node.role === "input" && node.input_pair?.length) {
+      const joined = node.ports.length !== 2;
+      const label = joined ? "Stereo" : "Separa";
+      controls.push(routingToggle(label, node.label + " · " + label, {
+        kind: "input-pair", ports: node.input_pair, joined,
+      }));
+    }
+  } else if (node.post_fx) {
+    const { target, enabled } = node.post_fx;
+    controls.push(routingToggle(enabled ? "On" : "Off", node.label, {
+      kind: "post-fx", target, enabled: !enabled,
+    }, enabled));
+  } else if (node.effect && node.effect.toggle_available !== false) {
+    const { slot, id, patch, enabled, name } = node.effect;
+    controls.push(routingToggle(enabled ? "On" : "Off", name, {
+      kind: "effect", command: { op: "toggle", slot, effect_id: id, patch },
+    }, enabled));
+  } else if (node.client === "FXKit_Monitor") {
+    controls.push(routingToggle(routes.monitor ? "On" : "Off", node.label, {
+      kind: "monitor", enabled: !routes.monitor,
+    }, routes.monitor));
+  } else if (routes.bypass_sources.some((source) => source.client === node.client)) {
+    const active = routes.bypassed.includes(node.client);
+    controls.push(routingToggle(active ? "Bypass" : "On", node.label + " · Bypass", {
+      kind: "bypass", client: node.client, enabled: !active,
+    }, !active));
+  }
+  return controls;
 }
 function routingDiagram(layout) {
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
   svg.classList.add("routing-diagram");
   svg.setAttribute("viewBox", `0 0 ${layout.width} ${layout.height}`);
-  svg.setAttribute("role", "img");
+  svg.setAttribute("role", "group");
   svg.setAttribute(
     "aria-label",
     "Flussi audio: ingressi, effetti, loop, batteria e uscite",
   );
   const nodes = new Map(layout.nodes.map((n) => [JSON.stringify(n.id), n]));
-  for (const [a, b] of layout.edges) {
-    const from = nodes.get(JSON.stringify(a)),
-      to = nodes.get(JSON.stringify(b));
-    if (!from || !to) continue;
+  const racks = new Map(layout.nodes.filter((node) => node.post_fx)
+    .map((node) => [node.post_fx.source, node]));
+  const bypassed = new Set();
+  function drawWire(from, to, lane, bypass = false) {
     const path = document.createElementNS(ns, "path");
-    const x = from.x + from.width,
-      y = from.y + from.height / 2,
-      tx = to.x,
-      ty = to.y + to.height / 2,
-      mid = (x + tx) / 2;
-    path.setAttribute("d", `M${x} ${y}H${mid}V${ty}H${tx}`);
+    const x = from.x + from.width;
+    const y = from.y + from.height / 2;
+    const tx = to.x;
+    const ty = to.y + to.height / 2;
+    const mid = (x + tx) / 2;
+    path.setAttribute("d", lane == null
+      ? `M${x} ${y}H${mid}V${ty}H${tx}`
+      : `M${x} ${y}h12V${lane}H${tx - 12}V${ty}H${tx}`);
+    if (lane != null || bypass) path.classList.add("bypass-wire");
+    if (bypass) path.classList.add("rack-bypass");
     svg.append(path);
+  }
+  for (const [a, b, , lane] of layout.edges) {
+    const from = nodes.get(JSON.stringify(a));
+    const to = nodes.get(JSON.stringify(b));
+    if (!from || !to) continue;
+    const rack = to.role === "output" && racks.get(from.client);
+    if (!rack) {
+      drawWire(from, to, lane);
+      continue;
+    }
+    if (!bypassed.has(rack)) {
+      bypassed.add(rack);
+      drawWire(from, rack, null, true);
+    }
+    drawWire(rack, to, null, true);
   }
   for (const [column, title] of Object.entries(layout.headings)) {
     const text = document.createElementNS(ns, "text");
     text.setAttribute("x", layout.column_x[column]);
-    text.setAttribute("y", 22);
+    text.setAttribute("y", 18);
     text.classList.add("heading");
     text.textContent = title;
     svg.append(text);
@@ -821,156 +998,92 @@ function routingDiagram(layout) {
     const rect = document.createElementNS(ns, "rect");
     for (const key of ["x", "y", "width", "height"])
       rect.setAttribute(key, node[key]);
-    rect.setAttribute("rx", 5);
+    rect.setAttribute("rx", 8);
     rect.classList.add(node.connected ? "connected" : "idle");
+    if (node.selected) rect.classList.add("selected");
     const text = document.createElementNS(ns, "text");
     text.setAttribute("x", node.x + 8);
-    text.setAttribute("y", node.y + node.height / 2 + 4);
-    text.textContent = node.label;
+    const output = node.role === "output" ? routingOutput(node) : null;
+    const controls = routingNodeControls(node);
+    const input = node.role === "input" && controls.length > 0;
+    text.setAttribute("y", output || input ? node.y + 17 : node.y + node.height / 2 + 4);
+    text.textContent = node.effect && controls.length ? node.effect.name : node.label;
     const title = document.createElementNS(ns, "title");
     title.textContent =
       node.label + (node.connected ? " · collegato" : " · scollegato");
     rect.append(title);
     svg.append(rect, text);
+    if (output) {
+      const object = document.createElementNS(ns, "foreignObject");
+      object.setAttribute("x", node.x + 8);
+      object.setAttribute("y", node.y + 25);
+      object.setAttribute("width", node.width - 16);
+      object.setAttribute("height", node.height - 27);
+      object.append(output);
+      svg.append(object);
+    }
+    if (controls.length) {
+      // Clip long names before the control, retaining the full name in its tooltip.
+      const clip = document.createElementNS(ns, "clipPath");
+      const clipId = "routing-label-" + svg.childElementCount;
+      clip.id = clipId;
+      const area = document.createElementNS(ns, "rect");
+      area.setAttribute("x", node.x + 8);
+      area.setAttribute("y", node.y);
+      area.setAttribute("width", node.width - (input ? 16 : 73));
+      area.setAttribute("height", node.height);
+      clip.append(area);
+      svg.append(clip);
+      text.setAttribute("clip-path", `url(#${clipId})`);
+      const object = document.createElementNS(ns, "foreignObject");
+      object.setAttribute("x", input ? node.x + 8 : node.x + node.width - 53);
+      object.setAttribute("y", node.y + (input ? 22 : output ? 3 : (node.height - 22) / 2));
+      object.setAttribute("width", input ? node.width - 16 : 47);
+      object.setAttribute("height", 22);
+      const group = make("div", undefined, "routing-node-controls");
+      group.append(...controls);
+      object.append(group);
+      svg.append(object);
+    }
   }
   return svg;
 }
 function renderRouting() {
   if (!routes || modalKind !== "routing") return;
   const body = $("modal-body");
+  const previousScroll = body.querySelector(".routing-frame")?.scrollLeft || 0;
   body.replaceChildren();
-  const top = make("div", undefined, "routing-top");
-  const monitor = button(
-    routes.monitor ? "Monitor On" : "Monitor Off",
-    async () => {
-      await command({ kind: "monitor", enabled: !routes.monitor });
-      await refreshRouting();
-    },
-  );
-  pressed(monitor, routes.monitor);
-  top.append(
-    monitor,
-    button("i", () => info("routing"), "help"),
-  );
-  const content = make("div");
-  body.append(top);
-  if (routes.layout) body.append(routingDiagram(routes.layout));
-  body.append(content);
-  const rows = routes.endpoints.map((item) => {
-    const select = button(item.selected ? "✓ Attivo" : "Attiva", async () => {
-      await command({
-        kind: "routing",
-        role: item.role,
-        ports: item.selected ? [] : item.ports,
-      });
-      await refreshRouting();
-    });
-    pressed(select, item.selected);
-    const dot = make("span", undefined, "dot" + (item.selected ? " on" : ""));
-    const title = make("span");
-    title.append(dot, document.createTextNode(item.label));
-    const details = button(
-      "i",
-      () => {
-        showDialog(item.label, "endpoint");
-        $("modal-body").append(
-          make("p", item.ports.join("\n")),
-          button("Torna a Routings", () => {
-            showDialog("Routings", "routing");
-            renderRouting();
-          }),
-        );
-      },
-      "help",
-    );
-    details.setAttribute("aria-label", "Dettagli " + item.label);
-    const level = make("div");
-    if (item.role === "output") {
-      const input = make("input");
-      input.type = "range";
-      input.min = -60;
-      input.max = 0;
-      input.step = 0.1;
-      input.value = item.db;
-      input.className = "routing-level";
-      input.setAttribute("aria-label", "Volume " + item.label);
-      input.onchange = () =>
-        command({
-          kind: "output-volume",
-          ports: item.ports,
-          db: Number(input.value),
-        });
-      const output = make("output", fixed(item.db) + " dB");
-      input.oninput = () =>
-        (output.textContent =
-          Number(input.value) <= -60 ? "−∞ dB" : fixed(input.value) + " dB");
-      level.append(input, output);
-    } else if (item.input_pair?.length) {
-      level.append(
-        button(item.ports.length === 2 ? "Separa" : "Stereo", async () => {
-          await command({
-            kind: "input-pair",
-            ports: item.input_pair,
-            joined: item.ports.length !== 2,
-          });
-          await refreshRouting();
-        }),
-      );
-    }
-    return [
-      item.role === "input" ? "IN" : "OUT",
-      title,
-      select,
-      level,
-      details,
-    ];
-  });
-  routingPage = table(
-    content,
-    ["Tipo", "Porta", "PLAY", "Livello / Stereo", "Info"],
-    rows,
-    routingPage,
-    (page) => {
-      routingPage = page;
-      renderRouting();
-    },
-  );
-  const legend = make("div", undefined, "table-legend");
-  for (const [cls, text] of [
-    ["on", "✓ Attivo: collegato al kit"],
-    ["", "Inattivo: nessun collegamento selezionato"],
-  ]) {
-    const item = make("span");
-    item.append(
-      make("span", undefined, "dot " + cls),
-      document.createTextNode(text),
-    );
-    legend.append(item);
+  if (routes.layout) {
+    const frame = make("div", undefined, "routing-frame");
+    frame.append(routingDiagram(routes.layout));
+    body.append(frame);
+    frame.scrollLeft = previousScroll;
+    updateRoutingMeters(state?.output_levels || routes.levels);
   }
-  body.append(legend);
-  const sources = make("div", undefined, "routing-module-controls");
-  for (const source of routes.bypass_sources || []) {
-    const active = routes.bypassed.includes(source.client);
-    const control = button(
-      source.label + " · Bypass " + (active ? "On" : "Off"),
-      async () => {
-        await command({
-          kind: "bypass",
-          client: source.client,
-          enabled: !active,
-        });
-        await refreshRouting();
-      },
-    );
-    pressed(control, active);
-    sources.append(control);
-  }
-  body.append(sources);
+}
+
+async function loadCatalog() {
+  const data = await api("catalog");
+  options(
+    $("device"),
+    data.devices.map((d) => [d.id, d.label]),
+  );
+  options(
+    $("fills"),
+    data.fills.map((n) => [n, n === 0 ? "No" : n + " batt."]),
+  );
+  catalog = data;
+  buildLoops();
 }
 async function poll() {
-  if (!polling) return;
   try {
-    update(await api("state"));
+    const data = await api("state");
+    const phase = data.engine?.phase || "running";
+    if (phase === "running" && !catalog) await loadCatalog();
+    renderEngine(phase, data.engine?.error);
+    if (phase !== "running") return;
+    update(data);
+    updateRoutingMeters(data.output_levels);
     const now = Date.now();
     if (modalKind === "routing" && now - routeLast > 1500) {
       routeLast = now;
@@ -978,33 +1091,14 @@ async function poll() {
     }
     if (modalKind === "tuner" && now - leaseLast > 4000) {
       leaseLast = now;
-      await command({ kind: "tuner", enabled: true });
+      await command({ kind: "tuner", client: tunerClient, enabled: true });
     }
   } catch (error) {
     connected = false;
+    renderEngine("disconnected");
     notice(error.message);
-    document
-      .querySelectorAll(".transport button")
-      .forEach((node) => (node.disabled = true));
   } finally {
-    if (polling) setTimeout(poll, 150);
+    setTimeout(poll, 150);
   }
 }
-async function start() {
-  try {
-    catalog = await api("catalog");
-    options(
-      $("device"),
-      catalog.devices.map((d) => [d.id, d.label]),
-    );
-    options(
-      $("fills"),
-      catalog.fills.map((n) => [n, n === 0 ? "No" : n + " batt."]),
-    );
-    buildLoops();
-    await poll();
-  } catch (error) {
-    notice(error.message);
-  }
-}
-start();
+poll();

@@ -5,7 +5,6 @@ Run inside the audio validation container. This never mounts the user's HOME.
 import json
 import os
 from pathlib import Path
-import signal
 import subprocess
 import sys
 import tempfile
@@ -20,7 +19,7 @@ with tempfile.TemporaryDirectory(prefix='fx-web-') as temporary:
     stub=binaries/'jack_control';stub.write_text('#!/bin/sh\nexit 0\n');stub.chmod(0o755)
     os.environ.update(HOME=str(home),XDG_RUNTIME_DIR=str(run),XDG_CONFIG_HOME=str(base/'settings'),
         FX_KIT_APP='tlzoom-kit',FX_KIT_MULTI_LOOP='1',FX_KIT_UNITS=str(run/'units'),
-        FX_KIT_INTERFACE='web',FX_KIT_HTTP='1',FX_KIT_WEB_PORT='0',
+        FX_KIT_WEB_PORT='0',
         FX_KIT_WEB_MANIFEST='/tmp/fx-kit-web-probe.json',
         JACK_DEFAULT_SERVER='fx-web-qa',PATH=str(binaries)+':'+os.environ['PATH'])
     root=prepare('tlzoom-kit');os.environ['FX_KIT_ROOT']=str(root)
@@ -37,14 +36,15 @@ with tempfile.TemporaryDirectory(prefix='fx-web-') as temporary:
     from units import start,stop_all
     try:
         time.sleep(1)
-        start(['--unit=tlzoom-kit',sys.executable,'/opt/fx-kit/runtime/looper_service.py'])
-        start(['--unit=fx-kit-output',sys.executable,'/opt/fx-kit/runtime/output_service.py'])
-        from kit_gui import Container
-        from gi.repository import Gtk,GLib
-        window=Container()
-        def finish(*_):GLib.idle_add(lambda:(window.close(),window.window.destroy(),False)[-1])
-        signal.signal(signal.SIGTERM,finish);signal.signal(signal.SIGINT,finish)
-        print('Web runtime ready on loopback; session metadata in /tmp/fx-kit-web-probe.json',flush=True)
-        Gtk.main()
+        def start_units():
+            start(['--unit=tlzoom-kit',sys.executable,'/opt/fx-kit/runtime/looper_service.py'])
+            start(['--unit=fx-kit-output',sys.executable,'/opt/fx-kit/runtime/output_service.py'])
+
+        if not os.environ.get('FX_KIT_TEST_DESKTOP'):
+            os.environ.pop('DISPLAY', None)
+            os.environ.pop('WAYLAND_DISPLAY', None)
+        from engine_server import main
+        main(start_units,stop_all)
+        assert 'gi.repository.Gtk' not in sys.modules
     finally:
         stop_all();jack.terminate();jack.wait(timeout=5)

@@ -1,12 +1,43 @@
 """Verify HTTP -> shared controllers -> real audio engines and scene readback."""
 import json
+import os
+import re
+import subprocess
 from pathlib import Path
 import runpy
 import threading
 import time
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 errors=[]
+
+
+def check_gfx_window(wait, command):
+    from app_resources import application_root
+
+    session = json.loads((application_root()/'state/native/gfx.json').read_text())
+    display = dict(os.environ, DISPLAY=session['display'], XAUTHORITY=session['xauthority'])
+    window = hex(session['window'])
+
+    def size(target):
+        result = subprocess.check_output(['xwininfo', target, *([] if target == '-root' else [window])],
+                                         env=display, text=True)
+        return tuple(int(re.search(rf'{field}: (\d+)', result)[1]) for field in ('Width','Height'))
+
+    command('native-editor')
+    wait(lambda _: '0, 0, 0, 0' in subprocess.check_output(
+        ['xprop','-id',window,'_NET_FRAME_EXTENTS'],env=display,text=True)
+        and size('-id')==size('-root'))
+    outer = next(row.split()[0] for row in subprocess.check_output(['wmctrl','-l'],text=True).splitlines()
+                 if 'FX-Kit · ToneLib GFX' in row)
+    initial = size('-root')
+    subprocess.run(['wmctrl','-ir',outer,'-e','0,-1,-1,1250,800'],check=True)
+    try:
+        wait(lambda _: size('-root')!=initial and size('-id')==size('-root'), 5)
+    except AssertionError as exc:
+        outer_info=subprocess.check_output(['xwininfo','-id',outer],text=True)
+        raise AssertionError(f'GFX resize: initial={initial}, root={size("-root")}, inner={size("-id")}\n{outer_info}') from exc
 
 
 def verify():
@@ -22,13 +53,13 @@ def verify():
             state=api('state')
             if check(state):return state
             time.sleep(.08)
-        raise AssertionError('Engine state did not converge: '+str(state.get('status')))
+        raise AssertionError('Engine state did not converge: '+str(state.get('engine',{}).get('error') or state.get('effects',{}).get('error') or state.get('status')))
     def command(kind,**values):return api('command',dict(kind=kind,**values))
     try:
         manifest=Path('/tmp/fx-kit-web-probe.json');deadline=time.monotonic()+30
         while not manifest.exists() and time.monotonic()<deadline:time.sleep(.1)
         session=json.loads(manifest.read_text())
-        wait(lambda s:s['ready'] and s['effects']['state'].get('connected'))
+        wait(lambda s:s.get('ready') and s['effects']['state'].get('connected'))
         catalog=api('catalog');assert catalog['instances']==4 and catalog['kits']
         settings=dict(tempo=132,db=-19.25,stop_fade_seconds=0,intro=0,bars=1,quantized=False)
         command('drum-settings',settings=settings)
@@ -63,9 +94,53 @@ def verify():
         command('scene',action='delete',name='Web QA',confirmed=True)
         wait(lambda s:not s['scenes_busy'] and not s['scenes'])
         routes=api('routing');assert routes['layout']['nodes'] and isinstance(routes['bypass_sources'],list)
-        command('tuner',enabled=True);time.sleep(.4);assert isinstance(api('state')['tuner'],dict)
-        command('tuner',enabled=False)
-        print('PASS: web HTTP, four live engines, REC/PLAY/DUB, gain precision, Guitarix parameter readback, scene save/load/delete, shared routings and tuner.',flush=True)
+        assert any(node.get('post_fx',{}).get('target')==1 and not node['post_fx']['enabled'] for node in routes['layout']['nodes'])
+        assert any(node.get('effect',{}).get('id') for node in routes['layout']['nodes'])
+        command('post-fx',target=1,enabled=True)
+        wait(lambda s:s['post_fx']['1']['effects'].get('connected'))
+        wait(lambda _:any(name.startswith('FXKit_PostFX_1:') for name in api('routing')['ports']))
+        command('post-fx',target=1,enabled=False)
+        wait(lambda s:not s['post_fx']['1']['enabled'])
+        wait(lambda _:not any(name.startswith('FXKit_PostFX_1:') for name in api('routing')['ports']))
+        command('device',device='gfx')
+        gfx=wait(lambda s:s['effects']['device']=='gfx' and s['effects']['state'].get('connected'))
+        assert gfx['effects']['state']['patch_count']==128
+        effect=next(item for item in gfx['effects']['state']['effects'] if item['toggle_available'])
+        request=dict(op='toggle', patch=gfx['effects']['state']['patch_number'],
+                     slot=effect['slot'], effect_id=effect['id'])
+        command('effect',command=request)
+        wait(lambda s:any(item['slot']==effect['slot'] and item['enabled']!=effect['enabled']
+                          for item in s['effects']['state'].get('effects', ())))
+        if os.environ.get('FX_KIT_TEST_DESKTOP'):
+            check_gfx_window(wait, command)
+        command('device',device='guitarix')
+        guitarix=wait(lambda s:s['effects']['device']=='guitarix' and s['effects']['state'].get('connected'))
+        patch=guitarix['effects']['state']
+        effect=patch['effects'][0]
+        request=dict(op='toggle', patch=patch['patch_number'],
+                     slot=effect['slot'], effect_id=effect['id'])
+        for enabled in (not effect['enabled'], effect['enabled']):
+            command('effect',command=request)
+            wait(lambda s:any(item['slot']==effect['slot'] and item['enabled']==enabled
+                              for item in s['effects']['state'].get('effects', ())))
+        command('tuner',client='desktop',enabled=True)
+        command('tuner',client='browser',enabled=True)
+        command('tuner',client='desktop',enabled=False)
+        assert isinstance(api('state')['tuner'],dict)
+        command('tuner',client='browser',enabled=False)
+        command('engine-stop')
+        wait(lambda s:s.get('engine',{}).get('phase')=='stopped')
+        for path,body in [('routing',None),('command',{'kind':'master','action':'start'})]:
+            try:
+                api(path,body)
+            except HTTPError as exc:
+                assert exc.code==409
+            else:
+                raise AssertionError('Audio control accepted while stopped: '+path)
+        command('engine-start')
+        wait(lambda s:s.get('ready') and s['effects']['state'].get('connected'))
+        assert api('state')['engine']['phase']=='running'
+        print('PASS: web HTTP, four live engines, REC/PLAY/DUB, gain precision, Guitarix parameter readback, ToneLib GFX and Guitarix On/Off, scene save/load/delete, shared routings, Carla POST FX, tuner and audio restart on the same connection.',flush=True)
     except Exception as exc:
         errors.append(exc)
     finally:

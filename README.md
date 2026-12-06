@@ -2,17 +2,27 @@
 
 ![FX-Kit GUI: quattro loop, batteria ed effetti Pocket Master con parametri modificabili](docs/images/fx-kit-gui-demo.png)
 
-**FX-Kit GUI** conserva l’interfaccia Linux originale (`fx-kit-gui`).
-**FX-Kit Web** usa il browser locale (`fx-kit-web`), con server solo su
-`127.0.0.1:17890`. Le due interfacce usano gli stessi motori, dispositivi e
-salvataggi; avviane una alla volta. Il comando `fx-kit` rimane compatibile.
+**FX-Kit GUI** apre l’interfaccia in una finestra desktop (`fx-kit-gui`).
+**FX-Kit Web** apre la stessa interfaccia nel browser (`fx-kit-web`).
+Entrambi i client possono restare aperti e controllano lo stesso motore
+containerizzato via HTTP locale su `127.0.0.1:17890`. Il primo client avvia
+il motore se necessario. Anche `fx-kit server` può avviarlo direttamente.
 
-Il browser controlla audio e MIDI locali: non genera audio Web Audio.
-Chiudere la scheda lascia suonare il motore; **Esci** chiude FX-Kit.
-Gli editor dei produttori si aprono sul desktop. La versione Web Linux
-usa ancora il coordinatore GTK e richiede una sessione grafica locale.
+Il motore gestisce audio, MIDI e salvataggi. Chiudere la finestra o la scheda
+lascia continuare la performance. Il pulsante **Motore**, prima di **Routings**,
+arresta o riavvia l’audio per entrambi i client. I controlli audio sono
+disabilitati a motore fermo. Per chiudere anche il server locale usa
+`fx-kit stop-server`.
+Il server audio non crea finestre GTK e funziona anche senza una sessione
+grafica. Gli editor dei produttori si aprono sul desktop se il motore è stato
+avviato da una sessione grafica. La GUI GTK originale si avvia con
+`fx-kit tlzoom-kit` a motore fermo.
 Il trasporto HTTP e l’interfaccia sono riutilizzabili su Windows; il motore
 Windows e l’installer MSI non sono ancora disponibili.
+
+Nelle interfacce desktop e Web, i nodi di **Routings** permettono di attivare
+il PLAY degli ingressi, commutare l’effetto PRE selezionato e accendere o
+spegnere ogni rack POST FX. I nodi delle uscite includono volume e VU stereo.
 
 Routings identifica esplicitamente il ponte desktop **PipeWire**, anche
 quando usa il servizio compatibile PulseAudio, sia in ingresso sia in uscita.
@@ -21,7 +31,7 @@ Le release Linux contengono `fx-kit` (runtime condiviso), `fx-kit-gui` e
 `fx-kit-web` (avvii e icone). Installa i tre pacchetti della stessa versione:
 
 ```bash
-sudo apt install ./fx-kit_0.1.98_amd64.deb ./fx-kit-gui_0.1.98_amd64.deb ./fx-kit-web_0.1.98_amd64.deb
+sudo apt install ./fx-kit_0.1.106_amd64.deb ./fx-kit-gui_0.1.106_amd64.deb ./fx-kit-web_0.1.106_amd64.deb
 ```
 
 Un'unica applicazione GTK per una performance con quattro loop indipendenti,
@@ -93,7 +103,7 @@ B attiva o disattiva il suo PLAY. La navigazione include tutti gli ingressi fisi
 
 SonicMaster si apre nella propria finestra nativa, con una sola serie di pulsanti per minimizzare, massimizzare e chiudere. «Apri editor» riporta in primo piano la stessa finestra; cambiando dispositivo viene minimizzata.
 
-**REC/PLAY** registra se il loop è vuoto e chiude la registrazione se REC è già attivo. Se esiste già una registrazione, riavvia PLAY dall’inizio: alla prossima battuta con Sync attivo, immediatamente con Sync disattivato. Per incidere una nuova base, cancella prima il loop con Clear. Nei contesti dei looper, **A lungo** commuta **Loop Restart On/Off** tramite la stessa opzione del pulsante **A · Loop**, prima di **B · ↶** e **C · ×**. La scelta riguarda l’avvio di REC Sync: Loop On attende il prossimo giro senza riavviare la base, Loop Off ripete l’intro. I controlli degli effetti sono etichettati **POST FX**.
+**REC/PLAY** registra se il loop è vuoto e chiude la registrazione se REC è già attivo. Se esiste già una registrazione, riavvia PLAY dall’inizio: alla prossima battuta con Sync attivo, immediatamente con Sync disattivato. Per incidere una nuova base, cancella prima il loop con Clear. Nei contesti dei looper, **A lungo** commuta **Loop Restart On/Off** tramite la stessa opzione del pulsante **A · Loop**, prima di **B · Undo** e **C · Clear** nella finestra desktop e nel browser. La scelta riguarda l’avvio di REC Sync: Loop On attende il prossimo giro senza riavviare la base, Loop Off ripete l’intro. I controlli degli effetti sono etichettati **POST FX**.
 
 La riga superiore contiene **Batteria** e **Master Loop Control**, con altezze uniformi. Allargando o restringendo la finestra i pannelli si ridispongono mantenendo questo ordine. Batteria mostra Kit, Genere e Groove sulla prima riga; BPM, Battute, Intro, Fill e Sync sulla seconda. Il volume è in alto a destra. Il circolo di avanzamento è al centro a destra, Fade e comandi di trasporto in basso a destra.
 

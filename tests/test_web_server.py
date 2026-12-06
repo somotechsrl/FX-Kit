@@ -4,6 +4,7 @@ import json
 import sys
 import threading
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'runtime'))
 from web_server import LocalServer
@@ -66,7 +67,7 @@ class AdapterTests(unittest.TestCase):
     def setUp(self):
         self.messages=[];self.actions=[]
         status=SimpleNamespace(notify=self.messages.append)
-        self.host=SimpleNamespace(drums_bar=SimpleNamespace(status=status),looper_command=lambda *v:self.actions.append(v))
+        self.host=SimpleNamespace(drums=SimpleNamespace(status=status),looper_command=lambda *v:self.actions.append(v))
         self.controller=EngineController(self.host,{'instances':4},Path('/unused'),Path('/unused'))
     def test_loop_uses_shared_dispatch_and_preserves_values(self):
         self.controller.command({'kind':'loop','loop':3,'action':'overdub'})
@@ -83,14 +84,31 @@ class AdapterTests(unittest.TestCase):
                         {'kind':'shell','command':'anything'}):
             with self.assertRaises((ValueError,TypeError)):self.controller.command(command)
         self.assertEqual(self.actions,[])
-    def test_effects_use_the_same_context_and_ipc_as_the_gui(self):
-        self.host.effect_panel=SimpleNamespace(pending_device=None,pending=[],web_parameters=False)
+    def test_routing_serializes_connected_graph_with_bypass_edges(self):
+        from routing_model import routing_layout
+
+        ports = {
+            'Input:out': {'audio': True, 'output': True, 'connections': ['Output:in']},
+            'Output:in': {'audio': True, 'output': False, 'connections': ['Input:out']},
+        }
+        layout = routing_layout(ports, modules={'Output': {'label': 'Loop', 'column': 2}})
+        self.assertTrue(layout['bypasses'])
+        self.host.routing_layout = lambda ports: (layout, [])
+        self.controller.graph = SimpleNamespace(alive=True, read=lambda: ports)
+        with patch('tonelib_inputs.routing_endpoints', return_value=[]), \
+             patch('device_settings.load', return_value={}), \
+             patch('output_level.read_state', return_value={}):
+            payload = json.loads(json.dumps(self.controller.routing()))
+        self.assertTrue(payload['layout']['edges'])
+        self.assertIsInstance(payload['layout']['edges'][0][3], (int, float))
+
+    def test_effects_use_the_looper_context_ipc(self):
+        self.host.effects=SimpleNamespace(pending_device=None,pending=[])
         self.controller.command({'kind':'effect','command':{'op':'toggle'}})
         target,payload=self.actions[-1]
         self.assertEqual(target,'editor')
         self.assertEqual(json.loads(payload),{'action':'editor-control','command':{'op':'toggle'}})
-        self.assertTrue(self.host.effect_panel.web_parameters)
-        self.assertEqual(self.host.effect_panel.pending,[])
+        self.assertEqual(self.host.effects.pending,[])
 
 
 if __name__=='__main__':unittest.main()

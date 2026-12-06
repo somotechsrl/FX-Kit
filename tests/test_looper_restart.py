@@ -232,7 +232,7 @@ class RestartRequests(unittest.TestCase):
     self.assertIsNone(self.kit.pending_intro)
     self.assertEqual(self.hits,[])
     action,token=self.messages[-1]
-    self.assertEqual(action,'restart-at-bar')
+    self.assertEqual(action,'restart-at-cycle')
     self.kit.command(json.dumps(dict(action='restart-ready',token='stale')))
     self.assertEqual(self.hits,[])
     self.kit.command(json.dumps(dict(action='restart-ready',token=token)))

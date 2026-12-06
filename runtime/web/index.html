@@ -10,17 +10,11 @@
   </head>
   <body>
     <header class="app-header">
-      <img src="/icon.png" width="44" height="44" alt="" />
-      <div>
-        <h1>FX-Kit <span>Web</span></h1>
-        <p>Quattro loop. Una performance.</p>
-      </div>
-      <div class="header-actions">
-        <span class="local-badge">Locale · 127.0.0.1</span
-        ><button id="exit">Esci</button>
-      </div>
+      <img src="/icon.png" width="32" height="32" alt="" />
+      <h1>FX-Kit</h1>
     </header>
     <main>
+      <fieldset id="engine-controls" disabled aria-label="Controlli audio">
       <div class="performance">
         <section class="panel drums" id="drums-panel">
           <div class="panel-heading">
@@ -132,8 +126,9 @@
         <div class="effect-footer">
           <label>Dispositivo<select id="device"></select></label
           ><label class="patch-field">Patch<select id="patch"></select></label
-          ><button id="patch-prev">Patch precedente</button
-          ><button id="patch-next">Patch successiva</button
+          ><button id="patch-prev" title="Chocolate A lungo">A lungo · Patch precedente</button
+          ><button id="patch-next" title="Chocolate A breve">A · Patch successiva</button
+          ><button id="effect-next" title="Chocolate B breve">B · Effetto successivo</button
           ><button id="native-editor">Apri editor desktop</button>
         </div>
       </section>
@@ -141,11 +136,13 @@
       <p class="chocolate-guide" id="chocolate-guide">
         Chocolate · seleziona il titolo di un pannello per cambiare contesto.
       </p>
+      </fieldset>
     </main>
     <footer class="status-bar">
       <div class="status-tools">
-        <button id="routing-open">Routings</button
-        ><button id="tuner-open">Tuner</button
+        <button id="engine-power" type="button" disabled>Motore · Connessione…</button>
+        <button id="routing-open" disabled>Routings</button
+        ><button id="tuner-open" disabled>Tuner</button
         ><span id="drum-activity">Batteria · Ferma</span
         ><strong id="beat">— / —</strong
         ><span id="connections">FX · — &nbsp; Chocolate · —</span>

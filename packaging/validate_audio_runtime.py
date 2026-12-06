@@ -9,6 +9,7 @@ image='fx-kit-runtime:'+(ROOT/'VERSION').read_text().strip()
 parser=argparse.ArgumentParser()
 mode=parser.add_mutually_exclusive_group()
 mode.add_argument('--web',action='store_true',help='Test loopback HTTP against real isolated loop engines, effects and scenes.')
+mode.add_argument('--web-desktop',action='store_true',help='Test ToneLib GFX readback through a nested X11 editor and the local API.')
 mode.add_argument('--record-in-place',action='store_true',
                     help='Test live quantized recording with a private JACK server and ALSA sequencer.')
 mode.add_argument('--gui-paint',action='store_true',help='Verify GUI drawing survives missing X11 frame acknowledgements.')
@@ -22,11 +23,14 @@ mode.add_argument('--ratatouille',type=Path,metavar='LV2_BUNDLE',
 args=parser.parse_args()
 container=[*ENGINE,'run','--rm','--network','none','--ipc','private',
            '--mount',f'type=bind,src={ROOT},dst=/work','--workdir','/work']
-if args.web:
+if args.web or args.web_desktop:
+    test=['python3','tests/web_audio_smoke.py']
+    if args.web_desktop:
+        test=['xvfb-run','-a','-s','-screen 0 1600x1000x24 -nolisten tcp','bash','-c',
+              'openbox --sm-disable >/tmp/openbox.log 2>&1 & exec ' + shlex.join(test)]
+        container+=['--env','FX_KIT_TEST_DESKTOP=1']
     subprocess.run([*container,'--init','--user','0','--device','/dev/snd/seq',
-                    '--entrypoint','/usr/bin/dbus-run-session',image,'--','xvfb-run','-a',
-                    '-s','-screen 0 1600x1000x24 -nolisten tcp',
-                    'python3','tests/web_audio_smoke.py'],check=True,timeout=180)
+                    '--entrypoint','/usr/bin/dbus-run-session',image,'--',*test],check=True,timeout=180)
 elif args.ratatouille:
     bundle=args.ratatouille.resolve()
     if not (bundle/'manifest.ttl').is_file():

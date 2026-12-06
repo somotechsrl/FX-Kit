@@ -131,7 +131,7 @@ class Kit:
    return
   playback=action in ('record_play','record_play_overdub') and self.state not in (0,1,2,3) and self.length>0
   if playback or action in ('pause','stop') and self.state==14 and self.length>0:
-   self.restart_playback()
+   self.restart_playback(at_cycle=playback)
    return
   fresh_record=action in ('record','record_play','record_play_overdub')
   action={'record_play_overdub':'record_play','stop':'pause'}.get(action,action)
@@ -145,12 +145,12 @@ class Kit:
   if action=='clear' or (action=='pause' and self.state!=14):
    self.begin_stop_fade(action);return
   self.apply_action(action)
- def restart_playback(self):
+ def restart_playback(self,at_cycle=False):
   if not self.quantized():self.apply_action('restart');return
   token=secrets.token_hex(12)
-  try:self.notify_drums('restart-at-bar',token)
+  try:self.notify_drums('restart-at-cycle' if at_cycle else 'restart-at-bar',token)
   except OSError as exc:print('Restart sincronizzato non disponibile:',exc,flush=True);return
-  self.pending_restart=token;self.restart_deadline=time.monotonic()+60
+  self.pending_restart=token;self.restart_deadline=time.monotonic()+(600 if at_cycle else 60)
  def master_transport(self,action,seconds=None,started=None):
   """Global transport never takes the per-loop Stop/Restart toggle path."""
   if action!='master-resume' and getattr(self,'direct_record_pending',False):self.cancel_direct_record()

@@ -118,7 +118,8 @@
         "rpc_port": 19873,
         "client_name": "FXKit_Guitarix",
         "core_units": [
-          "amp"
+          "amp",
+          "ampstack"
         ],
         "audio_editor": {
           "inputs": [

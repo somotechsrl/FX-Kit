@@ -1,26 +1,14 @@
 """Per-loop power controls and the shared effects panel in a separate window."""
 import socket
 import time
+from pathlib import Path
 from gi.repository import Gtk, GObject
 from button_size import compact_button
 from effect_editor import EffectEditor
 from effect_panel import EffectPanel
 from multi_loop import context_socket
 from native_editors import NativeEditors
-from post_fx import DRUMS,drum_sources
-from pathlib import Path
-
-
-class DeferredBackend:
-    def __init__(self,factory):
-        self.factory=factory;self.engine=None
-    def prepare(self):
-        if self.engine is None:self.engine=self.factory()
-        return self.engine
-    def execute(self,action):
-        return self.prepare().execute(action)
-    def close(self):
-        if self.engine is not None:self.engine.close();self.engine=None
+from post_fx_engine import DeferredBackend, PostFxRouting
 
 
 class PostFxEditor(EffectEditor):
@@ -57,7 +45,7 @@ class PostFxEditor(EffectEditor):
         EffectPanel.poll(self,selected)
 
 
-class PostFxControls(Gtk.Box):
+class PostFxControls(Gtk.Box, PostFxRouting):
     def __init__(self,host,root,runtime,log,status,config,rack):
         super().__init__(spacing=3)
         self.host=host;self.root=root;self.runtime=runtime;self.log=log;self.status=status;self.rack=rack
@@ -81,38 +69,6 @@ class PostFxControls(Gtk.Box):
         self.socket=socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM)
         self.socket.bind(str(self.path));self.socket.setblocking(False);self.path.chmod(0o600)
 
-    def engine_profiles(self,profiles):
-        result={}
-        rack=self.rack
-        if 'carla' in profiles:
-            result['carla']={**profiles['carla'],**rack.profile(profiles['carla']),
-                             'control_socket':self.home/'control.sock'}
-        if 'gfx' in profiles:
-            profile=profiles['gfx'];device=rack.device+'-gfx';home=self.home/'gfx'
-            client=f'FXKit_PostGfx_{rack.number}'
-            template=profile['audio_editor']
-            spec={key:[client+':'+name.partition(':')[2] for name in value] for key,value in template.items()}
-            native=profile['native_editor']
-            library=profile.get('jack_name_library',str(Path(__file__).with_name('jack-client-name.so')))
-            result['gfx']={**profile,'settings_home':home,'engine_home':home,'parallel_native':True,
-                           'audio_editor':spec,'midi_port':f'FXKit Post FX {rack.number}',
-                           'session_file':self.home.parent/(device+'.json'),
-                           'native_editor':{**native,'title':f'{rack.title} · Post FX · ToneLib GFX',
-                                            'window_title':'ToneLib GFX','pane_kind':device,'allow_untitled':True,
-                                            'separate_process_group':True,
-                                            'env':{**native.get('env',{}),'LD_PRELOAD':library,'FX_KIT_JACK_NAME':client}}}
-        if 'guitarix' in profiles:
-            profile=profiles['guitarix'];client=f'FXKit_PostGx_{rack.number}';port=19940+(0 if rack.number==DRUMS else rack.number)
-            native={**profile['native_editor'],'command':['guitarix','-G','-H','127.0.0.1','-p',str(port)],
-                    'title':f'{rack.title} · Post FX · Guitarix','pane_kind':rack.device+'-guitarix',
-                    'separate_process_group':True}
-            template=profile['audio_editor']
-            spec={key:[client+':'+name.partition(':')[2] for name in value] for key,value in template.items()}
-            result['guitarix']={**profile,'rpc_port':port,'client_name':client,'settings_root':self.home/'guitarix',
-                                'audio_editor':spec,'native_editor':native}
-        if 'carla' in result:
-            result['carla']['audio_editor']={'inputs':rack.inputs,'input_channels':rack.inputs,'outputs':rack.outputs}
-        return result
 
     def add_buttons(self,box):
         power=compact_button(Gtk.ToggleButton(label='POST FX'))
@@ -152,9 +108,6 @@ class PostFxControls(Gtk.Box):
         self.popup.hide()
         return True
 
-    def clear_route(self):
-        self.rack.state_path(self.root).unlink(missing_ok=True);self.route=None
-        if self.graph:self.graph.close();self.graph=None
 
     def stop_engine(self):
         self.bypass_deadline=None
@@ -180,23 +133,6 @@ class PostFxControls(Gtk.Box):
     def power_tooltip(self,active):
         return 'Post FX '+('On' if active else 'Off')
 
-    def direct_ready(self):
-        from drums_config import AUDIO_CLIENT
-        from device_settings import bypassed_sources
-        from multi_loop import instance
-        from output_level import OUTPUT_CLIENT,bus_ports
-        drums=self.rack.number==DRUMS
-        client=AUDIO_CLIENT if drums else instance(self.config,self.rack.number)['config']['jack_client']
-        if drums and client in bypassed_sources():return True
-        if not self.graph or not self.graph.alive:return False
-        ports=self.graph.read();outputs=bus_ports(ports,OUTPUT_CLIENT,False)
-        if drums:
-            sources=drum_sources(ports,client)
-            return not sources or len(outputs)==2 and all(
-                outputs[channel-1] in ports[source]['connections'] for source,channel in sources)
-        return len(outputs)==2 and all(
-            output in ports.get(f'{client}:common_out_{channel}',{}).get('connections',[])
-            for channel,output in enumerate(outputs,1))
 
     def select_device(self,device):
         self.clear_route();self.editor.park()
@@ -244,24 +180,6 @@ class PostFxControls(Gtk.Box):
         except (OSError,RuntimeError,ValueError) as exc:
             self.status.notify(str(exc));self.power.set_active(False)
 
-    def publish_route(self):
-        from jack_graph import JackGraph
-        profile=self.profiles[self.device]
-        if self.device=='carla' and not (self.home/'jack-ready').is_file():return
-        backend=self.panel.backend.engine
-        process=self.editor.process if profile.get('native_engine') else getattr(backend,'process',None)
-        if not process or process.poll() is not None:return
-        if self.graph is None:self.graph=JackGraph(f'FXKit_PostInspect_{self.rack.number}')
-        if not self.graph.alive:
-            self.clear_route();return
-        ports=self.graph.read()
-        spec=profile['audio_editor']
-        audio=(spec['input_channels'],spec['outputs']) if all(port in ports for port in
-               (*spec['inputs'],*spec['outputs'])) else None
-        if audio is not None:
-            route=(process.pid,*audio)
-            if route!=self.route:
-                self.rack.publish(self.root,*route);self.route=route
 
     def close(self):
         self.stop_engine();self.socket.close();self.path.unlink(missing_ok=True)

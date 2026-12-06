@@ -1,3 +1,55 @@
-#!/bin/sh
-# Compatibility launcher and the explicit name of the original Linux interface.
-exec /usr/bin/fx-kit "$@"
+#!/usr/bin/python3
+import subprocess
+import sys
+from urllib.parse import urlsplit
+
+import gi
+
+gi.require_version('Gtk', '3.0')
+gi.require_version('WebKit2', '4.1')
+from gi.repository import GLib, Gtk, WebKit2
+
+sys.path.insert(0, '/usr/lib/fx-kit')
+from local_client import server_url
+
+
+def main():
+    GLib.set_prgname('FX-Kit')
+    window = Gtk.Window(title='FX-Kit')
+    window.set_default_size(1200, 860)
+    window.set_icon_name('fx-kit')
+    window.connect('destroy', Gtk.main_quit)
+    try:
+        url = server_url()
+    except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+        dialog = Gtk.MessageDialog(
+            transient_for=window, message_type=Gtk.MessageType.ERROR,
+            buttons=Gtk.ButtonsType.CLOSE, text='Impossibile aprire FX-Kit',
+        )
+        dialog.format_secondary_text(str(exc))
+        dialog.run()
+        return 1
+
+    origin = urlsplit(url).netloc
+
+    def restrict_navigation(_view, decision, kind):
+        if kind == WebKit2.PolicyDecisionType.NAVIGATION_ACTION:
+            target = urlsplit(decision.get_navigation_action().get_request().get_uri())
+            if target.scheme == 'http' and target.netloc == origin:
+                return False
+        elif kind != WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION:
+            return False
+        decision.ignore()
+        return True
+
+    view = WebKit2.WebView.new_with_context(WebKit2.WebContext.new_ephemeral())
+    view.connect('decide-policy', restrict_navigation)
+    window.add(view)
+    view.load_uri(url)
+    window.show_all()
+    Gtk.main()
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

@@ -37,7 +37,9 @@ def on_display(name,display):
  return False
 
 def main():
- required=['jack_control','sooperlooper','systemd-run','jack_lsp','jack_samplerate','zita-a2j','zita-j2a','Xephyr','openbox','xauth','xprop','wmctrl']
+ api_server=os.environ.get('FX_KIT_HTTP')=='1'
+ required=['jack_control','sooperlooper','systemd-run','jack_lsp','jack_samplerate','zita-a2j','zita-j2a']
+ if not api_server:required+=['Xephyr','openbox','xauth','xprop','wmctrl']
  missing=[x for x in required if not shutil.which(x)]
  if missing:raise RuntimeError('Esegui prima install-tonelib. Programmi mancanti: '+', '.join(missing))
  ports=run('jack_lsp',check=False).stdout
@@ -61,6 +63,7 @@ def main():
   try:return json.loads((RUNTIME/'tlzoom-kit.status.json').read_text()).get('ready',False)
   except (OSError,ValueError):return False
  wait_for(looper_ready,15,'SooperLooper non è pronto: controlla log/engine.log.')
+ if api_server:return
  unit('tlzoom-gui',[PYTHON,str(ROOT/'bin/gui.py')])
  gui={}
  def gui_ready():
