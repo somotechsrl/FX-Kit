@@ -205,8 +205,14 @@ class EngineController:
                     raise ValueError('Porte audio non valide')
                 if kind == 'routing':
                     from tonelib_inputs import select_endpoint
-                    select_endpoint(ports, value.get('role'), names, self.config)
-                    if value.get('role')=='input':
+                    role = value.get('role')
+                    active = None
+                    if role == 'output' and 'enabled' in value:
+                        if not names:
+                            raise ValueError('Porta audio non valida')
+                        active = boolean(value['enabled'])
+                    select_endpoint(ports, role, names, self.config, active=active)
+                    if role == 'input':
                         self.host.selection.candidate = tuple(names)
                 elif kind == 'input-pair':
                     from tonelib_inputs import set_input_pair

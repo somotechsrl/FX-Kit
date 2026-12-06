@@ -936,9 +936,11 @@ function routingNodeControls(node) {
   const controls = [];
   if (node.role === "input" || node.role === "output") {
     if (!node.ports?.length) return controls;
-    controls.push(routingToggle(node.selected ? "On" : "Off", node.label + " · PLAY", {
-      kind: "routing", role: node.role, ports: node.selected ? [] : node.ports,
-    }, node.selected));
+    const selection = node.role === "output"
+      ? { ports: node.ports, enabled: !node.selected }
+      : { ports: node.selected ? [] : node.ports };
+    controls.push(routingToggle(node.selected ? "On" : "Off", node.label + " · PLAY",
+      { kind: "routing", role: node.role, ...selection }, node.selected));
     if (node.role === "input" && node.input_pair?.length) {
       const joined = node.ports.length !== 2;
       const label = joined ? "Stereo" : "Separa";

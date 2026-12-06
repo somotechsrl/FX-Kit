@@ -1,7 +1,7 @@
 """Exclusive endpoints persist and change only the kit's audio connections."""
 import json,os,socket,sys,tempfile,unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT/'runtime'))
 import device_settings
 from tonelib_inputs import available_outputs,selected_outputs,select_endpoint,routing_endpoints
@@ -74,6 +74,21 @@ class EndpointSelection(unittest.TestCase):
         self.graph[a[1]]=unplugged
         self.assertEqual(selected_outputs(self.graph),[a])
         self.assertEqual(device_settings.load()['direct_input'],['USB:capture_1'])
+
+    def test_web_output_toggles_are_independent(self):
+        from web_controller import EngineController
+
+        a = ['USB:playback_1', 'USB:playback_2']
+        b = ['USB:playback_3', 'USB:playback_4']
+        device_settings.save(direct_output=a, direct_input=['USB:capture_1'])
+        controller = EngineController(Mock(), self.config, self.temp.name,
+                                      Path(self.temp.name) / 'status.json')
+        with patch.object(controller, 'routing', return_value={'ports': self.graph}):
+            controller.command(dict(kind='routing', role='output', ports=b, enabled=True))
+            self.assertEqual(selected_outputs(self.graph), [a, b])
+            controller.command(dict(kind='routing', role='output', ports=a, enabled=False))
+            self.assertEqual(selected_outputs(self.graph), [b])
+        self.assertEqual(device_settings.load()['direct_input'], ['USB:capture_1'])
 
     def test_default_preserves_daw_return_but_explicit_choice_overrides_it(self):
         self.assertEqual(selected_outputs(self.graph),[['ardour:FX-Kit/audio_in 1','ardour:FX-Kit/audio_in 2']])
