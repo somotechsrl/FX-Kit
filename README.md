@@ -31,13 +31,13 @@ Su Linux, il pacchetto unico include il motore, la GUI desktop e il
 lanciatore Web:
 
 ```bash
-sudo apt install ./fx-kit-bundle_0.1.120_amd64.deb
+sudo apt install ./fx-kit-bundle_0.1.121_amd64.deb
 ```
 
 Le release offrono anche i tre pacchetti separati della stessa versione:
 
 ```bash
-sudo apt install ./fx-kit_0.1.120_amd64.deb ./fx-kit-gui_0.1.120_amd64.deb ./fx-kit-web_0.1.120_amd64.deb
+sudo apt install ./fx-kit_0.1.121_amd64.deb ./fx-kit-gui_0.1.121_amd64.deb ./fx-kit-web_0.1.121_amd64.deb
 ```
 
 Un'unica applicazione GTK per una performance con quattro loop indipendenti,

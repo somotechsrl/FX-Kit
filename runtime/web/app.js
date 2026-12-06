@@ -334,8 +334,8 @@ function buildLoops() {
     heading.append(title, help, time);
     const readings = make("div", undefined, "readings");
     const ring = make("span", undefined, "cycle");
-    ring.append(make("span"));
-    ring.setAttribute("aria-label", t("Ciclo loop ") + i);
+    ring.append(make("span", undefined, "cycle-icon"));
+    ring.setAttribute("role", "img");
     cycles.push(ring);
     const status = make("span", t("Non pronto"), "loop-state");
     const volume = make("label", undefined, "volume");
@@ -715,15 +715,6 @@ function update(data) {
   }
   for (const node of $("scene-actions").children)
     node.disabled = data.scenes_busy;
-  const names = {
-    0: t("Vuoto"),
-    1: t("Attesa REC"),
-    2: "REC",
-    3: "REC",
-    4: "Play",
-    5: "DUB",
-    14: "Stop",
-  };
   data.loops.forEach((loop, index) => {
     const view = loopViews[index];
     if (!view) return;
@@ -731,15 +722,8 @@ function update(data) {
     view.card.classList.toggle("selected", active === index + 1);
     view.time.textContent =
       fixed(loop.loop_pos) + " / " + fixed(loop.loop_seconds) + " s";
-    view.status.textContent = loop.ready
-      ? names[loop.state] || t("Attesa")
-      : t("Non pronto");
     cycle(view.ring, loop);
-    view.ring.firstChild.textContent = [2, 3].includes(loop.state)
-      ? "REC"
-      : loop.state === 5
-        ? "DUB"
-        : "";
+    renderLoopState(view, loop, index + 1);
     pressed(view.wait, loop.wait_loop !== false);
     view.wait.disabled = !loop.ready || loop.transport_busy;
     view.slider.disabled = !loop.ready || !("wet" in loop);
@@ -816,6 +800,28 @@ function update(data) {
   if (modalKind === "tuner") {
     renderTuner(data.tuner);
   }
+}
+
+function renderLoopState(view, loop, number) {
+  const states = {
+    0: ["empty", t("Vuoto")],
+    2: ["rec", "REC"],
+    3: ["rec", "REC"],
+    4: ["play", "Play"],
+    5: ["dub", "DUB"],
+    14: !loop.loop_seconds ? ["empty", t("Vuoto")] :
+      loop.paused ? ["pause", t("Pausa")] : ["stop", "Stop"],
+  };
+  const state = loop.ready ? states[loop.state] : null;
+  const description = state?.[1] ||
+    (loop.ready ? t(loop.state === 1 ? "Attesa REC" : "Attesa") : t("Non pronto"));
+  const icon = view.ring.firstChild;
+  icon.dataset.kind = state?.[0] || "";
+  icon.textContent = ["rec", "dub"].includes(icon.dataset.kind) ? description : "";
+  view.status.hidden = !!state;
+  view.status.textContent = state ? "" : description;
+  view.ring.setAttribute("aria-label", t("Ciclo loop ") + number + " · " + description);
+  view.ring.title = description;
 }
 
 const centsFormat = new Intl.NumberFormat(language, {

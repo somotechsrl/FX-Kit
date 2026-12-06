@@ -118,6 +118,8 @@ class Kit:
   if self.pending_restart:
    self.pending_restart=None
    if action in ('pause','stop'):return
+  if action in ('record','record_play','record_play_overdub','record_in_place','pause','stop','clear'):
+   self.master_was_playing=False
   if getattr(self,'direct_record_pending',False):
    if action in ('pause','stop','clear'):self.cancel_direct_record()
    if action!='clear':return
@@ -435,7 +437,7 @@ class Kit:
     if self.pending_restart and now>=self.restart_deadline:self.pending_restart=None
     if self.pending_intro and now>=self.intro_deadline:self.cancel_intro()
     if now-last_status>=.1:
-     tmp=STATUS.with_suffix('.tmp');tmp.write_text(json.dumps({**self.telemetry,'ready':self.ready,'state':self.state,'can_undo_dub':bool((self.dub_undo or self.state==5) and not self.pending_intro and self.stop_fade is None and self.fade_completion is None and self.undo_pause is None),'wait_loop':self.wait_loop,'intro_pending':bool(self.pending_intro),'transport_busy':self.direct_record_pending or self.scene_pending is not None or self.undo_pause is not None or self.stop_fade is not None or self.fade_completion is not None or self.pending_intro is not None,'loop_seconds':self.length,'engine_pid':self.engine.pid if self.engine else None,'kit':str(ROOT),'updated':time.time()}));tmp.replace(STATUS);last_status=now
+     tmp=STATUS.with_suffix('.tmp');tmp.write_text(json.dumps({**self.telemetry,'ready':self.ready,'state':self.state,'paused':self.state==14 and getattr(self,'master_was_playing',False),'can_undo_dub':bool((self.dub_undo or self.state==5) and not self.pending_intro and self.stop_fade is None and self.fade_completion is None and self.undo_pause is None),'wait_loop':self.wait_loop,'intro_pending':bool(self.pending_intro),'transport_busy':self.direct_record_pending or self.scene_pending is not None or self.undo_pause is not None or self.stop_fade is not None or self.fade_completion is not None or self.pending_intro is not None,'loop_seconds':self.length,'engine_pid':self.engine.pid if self.engine else None,'kit':str(ROOT),'updated':time.time()}));tmp.replace(STATUS);last_status=now
   finally:
    self.finish_stop_fade()
    deadline=time.monotonic()+.5

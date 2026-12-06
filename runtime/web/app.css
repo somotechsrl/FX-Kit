@@ -286,6 +286,29 @@ button[aria-pressed="true"] {
   font-size: 0.65rem;
   font-weight: bold;
 }
+.cycle-icon[data-kind="play"]::before,
+.cycle-icon[data-kind="pause"]::before,
+.cycle-icon[data-kind="stop"]::before,
+.cycle-icon[data-kind="empty"]::before {
+  content: "";
+  display: block;
+  width: 0.65rem;
+  height: 0.65rem;
+  background: currentColor;
+}
+.cycle-icon[data-kind="play"]::before {
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+  transform: translateX(1px);
+}
+.cycle-icon[data-kind="pause"]::before {
+  background: linear-gradient(90deg, currentColor 0 33%, transparent 33% 67%, currentColor 67%);
+}
+.cycle-icon[data-kind="empty"]::before {
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  color: var(--muted);
+}
 .effects {
   margin: 0.45rem 0;
 }
