@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Guida visuale a FX-Kit 1.0.0, dai loop al routing JACK.">
+  <title>FX-Kit 1.0.0 · Guida visuale</title>
+  <link rel="stylesheet" href="guida.css">
+  <script src="guida.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <strong>FX-Kit <span>1.0.0</span></strong>
+    <a href="https://github.com/somotechsrl/FX-Kit">Repository GitHub</a>
+  </header>
+  <main>
+    <h1>Guida visuale</h1>
+    <nav class="navigation" aria-label="Navigazione della guida" hidden>
+      <button id="previous" type="button">← Indietro</button>
+      <label for="topics">Schermata</label>
+      <select id="topics" aria-label="Schermata"></select>
+      <button id="next" type="button">Avanti →</button>
+      <span id="position" aria-live="polite"></span>
+    </nav>
+    <section id="slides" aria-label="Schermate di FX-Kit">
+      <article id="panoramica" class="slide">
+        <h2 tabindex="-1">Panoramica</h2>
+        <p>FX-Kit GUI e FX-Kit Web controllano lo stesso motore audio. In alto trovi il Master e la Batteria. Sotto ci sono gli effetti PRE e i quattro SooperLooper.</p>
+        <a class="screenshot" href="immagini/panoramica.jpg"><img src="immagini/panoramica.jpg" alt="Schermata principale con Batteria, Master Loop Control, Effetti PRE e quattro SooperLooper"></a>
+        <p>Da <strong>Routings</strong> apri lo schema e la Matrice JACK. Il pulsante <strong>Motore</strong> agisce sull’audio di entrambi i client.</p>
+      </article>
+      <article id="batteria" class="slide">
+        <h2 tabindex="-1">Batteria</h2>
+        <p>Scegli <strong>Kit</strong>, <strong>Genere</strong> e <strong>Groove</strong>. Regola BPM, battute, intro e fill, poi seleziona la Batteria e premi <strong>Start</strong>.</p>
+        <a class="screenshot" href="immagini/batteria.jpg"><img loading="lazy" src="immagini/batteria.jpg" alt="Pannello Batteria con selettori del groove, volume circolare e trasporto"></a>
+        <p><strong>Sync</strong> allinea batteria e loop. Trascina la manopola per cambiare il volume durante la riproduzione. L’anello mostra il livello dopo la regolazione.</p>
+      </article>
+      <article id="master" class="slide">
+        <h2 tabindex="-1">Master Loop Control</h2>
+        <p>Usa <strong>Play</strong>, <strong>Pausa</strong> e <strong>Stop</strong> per gestire la performance. <strong>Fade (s)</strong> imposta quanti secondi dura la sfumatura dello Stop. Con 0 lo Stop è immediato.</p>
+        <a class="screenshot" href="immagini/master.jpg"><img loading="lazy" src="immagini/master.jpg" alt="Master Loop Control con trasporto, campo Fade e comandi di salvataggio"></a>
+        <p>Assegna un nome e premi <strong>Salva</strong> per conservare i quattro loop e le impostazioni supportate. Ferma il Master prima di caricare un salvataggio.</p>
+      </article>
+      <article id="looper" class="slide">
+        <h2 tabindex="-1">SooperLooper</h2>
+        <p>Seleziona uno dei quattro looper. <strong>REC/PLAY</strong> inizia una registrazione o riavvia un loop esistente. <strong>DUB</strong> aggiunge una sovraincisione.</p>
+        <a class="screenshot" href="immagini/looper.jpg"><img loading="lazy" src="immagini/looper.jpg" alt="Quattro schede SooperLooper con trasporto, avanzamento, volume e POST FX"></a>
+        <p>Usa <strong>Undo</strong> per annullare l’ultima sovraincisione. L’avanzamento indica la posizione nel giro. La manopola accanto regola il volume fino a 0 dB e il suo anello mostra il livello audio.</p>
+      </article>
+      <article id="effetti" class="slide">
+        <h2 tabindex="-1">Effetti PRE</h2>
+        <p>Scegli <strong>Dispositivo</strong> e <strong>Patch</strong>. Da qui puoi selezionare un effetto, attivarlo e aprirne i parametri quando il dispositivo lo supporta.</p>
+        <a class="screenshot" href="immagini/effetti.jpg"><img loading="lazy" src="immagini/effetti.jpg" alt="Pannello Effetti PRE con schede della patch e selettori del dispositivo"></a>
+        <p><strong>Apri editor</strong> apre l’editor desktop per il dispositivo scelto. Gli effetti PRE elaborano il segnale prima che raggiunga i loop.</p>
+      </article>
+      <article id="schema" class="slide">
+        <h2 tabindex="-1">Routings · Schema</h2>
+        <p>Segui il segnale da sinistra a destra, dagli ingressi agli effetti, ai loop e alle uscite. Attiva l’ingresso con <strong>PLAY</strong> e scegli le destinazioni nella colonna <strong>Uscite</strong>.</p>
+        <a class="screenshot" href="immagini/schema.jpg"><img loading="lazy" src="immagini/schema.jpg" alt="Schema del percorso audio con ingressi, effetti, loop, batteria e uscite"></a>
+        <p>Ogni uscita ha una manopola e un VU circolare. Il volume può salire fino a +6 dB. Il rosso segnala un picco vicino alla saturazione.</p>
+      </article>
+      <article id="matrice" class="slide">
+        <h2 tabindex="-1">Routings · Matrice JACK</h2>
+        <p>Collega una sorgente sulla sinistra a una destinazione in alto spuntando la loro casella. Le coppie stereo si presentano come una sola voce e le porte esterne appaiono quando JACK le rileva.</p>
+        <a class="screenshot" href="immagini/matrice.jpg"><img loading="lazy" src="immagini/matrice.jpg" alt="Matrice JACK con sorgenti, destinazioni, caselle di collegamento e manopole"></a>
+        <p>La manopola agisce solo su quella rotta. Un trattino nella casella indica un collegamento parziale. Nella matrice puoi collegare direttamente anche due applicazioni o dispositivi esterni.</p>
+      </article>
+      <article id="post-fx" class="slide">
+        <h2 tabindex="-1">POST FX</h2>
+        <p>Apri <strong>POST FX</strong> dalla scheda di un loop o dalla Batteria. Attiva il rack e scegli il dispositivo di elaborazione.</p>
+        <a class="screenshot" href="immagini/post-fx.jpg"><img loading="lazy" src="immagini/post-fx.jpg" alt="Finestra POST FX con interruttore, scelta del dispositivo e accesso all’editor"></a>
+        <p>Il rack elabora l’uscita del solo loop o della Batteria da cui l’hai aperto.</p>
+      </article>
+      <article id="accordatore" class="slide">
+        <h2 tabindex="-1">Accordatore</h2>
+        <p>Attiva l’ingresso in <strong>Routings</strong>, apri l’accordatore e suona una corda singola. La scala mostra quanto la nota è alta o bassa rispetto all’intonazione di riferimento.</p>
+        <a class="screenshot" href="immagini/accordatore.jpg"><img loading="lazy" src="immagini/accordatore.jpg" alt="Accordatore centrato sulla nota E2 a 82,41 Hz"></a>
+        <p>Segui l’indicazione sullo schermo fino a leggere <strong>Accordata</strong>.</p>
+      </article>
+    </section>
+  </main>
+  <footer>Schermate di FX-Kit 1.0.0 con dati dimostrativi.</footer>
+</body>
+</html>

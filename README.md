@@ -1,5 +1,7 @@
 # FX-Kit
 
+[Guida visuale a slide](https://somotechsrl.github.io/FX-Kit/guida/)
+
 ![FX-Kit GUI: quattro loop, batteria ed effetti Pocket Master con parametri modificabili](docs/images/fx-kit-gui-demo.png)
 
 **FX-Kit GUI** apre l’interfaccia in una finestra desktop (`fx-kit-gui`).
