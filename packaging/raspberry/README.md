@@ -15,7 +15,7 @@ proprietari e il rack Carla non fanno parte di questa build.
 Copia il pacchetto sul Raspberry e installalo con:
 
 ```bash
-sudo apt install ./fx-kit-raspberry_0.1.110~pi1_arm64.deb
+sudo apt install ./fx-kit-raspberry_1.0.0~pi1_arm64.deb
 ```
 
 Collega e accendi il monitor HDMI e collega l'interfaccia audio USB. Avvia il
