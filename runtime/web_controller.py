@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 
+from audio_format import MAX_GAIN_DB
 from multi_loop import context_name
 
 
@@ -31,6 +32,7 @@ class EngineController:
         self.runtime = Path(runtime)
         self.status_path = Path(status_path)
         self.graph = None
+        self.matrix_audio = None
         self.tuner = None
         self.tuner_buffer = b''
         self.pitch = {}
@@ -50,7 +52,8 @@ class EngineController:
                 kits=player.kits, patterns=player.patterns, fills=list(FILL_INTERVALS),
                 devices=[dict(id=key, label=profile['label']) for key, profile in profiles.items()],
                 contexts=[dict(id=key, label=context_name(key)) for key in ('drums', 0, 'editor', *range(1, self.config['instances']+1), 'routing')],
-                instances=self.config['instances'])
+                instances=self.config['instances'],
+                desktop_editors=os.environ.get('FX_KIT_RASPBERRY') != '1')
         return self.catalog_value
 
     def snapshot(self, _=None):
@@ -65,6 +68,7 @@ class EngineController:
         from output_level import read_state
         from audio_format import peak_db, meter_fraction, db_text
         loops=[dict(loop,volume_db=loop_db(loop['wet']) if loop.get('ready') and 'wet' in loop else None,
+                    output_db=peak_db(loop.get('out_peak_meter')),
                     output_meter=meter_fraction(peak_db(loop.get('out_peak_meter'))),
                     output_label=db_text(peak_db(loop.get('out_peak_meter')))) for loop in loops]
         panel = self.host.effects
@@ -79,9 +83,11 @@ class EngineController:
         from device_settings import isolated_jack
         connections = self.host.device_status
         levels = read_state()
+        matrix_levels = self.matrix_audio.levels() if self.matrix_audio else {}
         if isolated_jack():
             from tonelib_inputs import selected_direct_input
             desktop = read_desktop_graph()
+            matrix_levels = desktop.get('matrix_levels', {})
             with routing_settings():
                 levels = desktop_levels(levels, desktop)
                 selected = selected_direct_input(desktop.get('ports', {}))
@@ -90,45 +96,65 @@ class EngineController:
         return dict(ready=bool(status.get('ready')), selected=status.get('selected', 1), loops=loops,
                     master=self.drums.transport_state(loops), drums=dict(
                         settings=self.drums.scene_settings(), clock=self.drums.status.clock,
-                        activity=self.drums.status.activity),
+                        activity=self.drums.status.activity, output_db=self.drums.player.output_db),
                     effects=dict(device=panel.device_id, pending=panel.pending_device,
                                  state=panel.state, revision=panel.revision, busy=bool(panel.future or panel.pending), error=panel.error,
                                  parameter_mode=panel.profiles.get(panel.device_id, {}).get('parameter_mode', 'api')),
                     scenes=self.host.scenes.store.entries(), scenes_busy=self.host.scenes.busy,
                     status=self.drums.status.text, connections=connections,
-                    post_fx=post, tuner=self.pitch, output_levels=levels)
+                    post_fx=post, tuner=self.pitch, output_levels=levels, matrix_levels=matrix_levels)
 
-    def routing(self, _=None):
+    def routing(self, watch_matrix=False):
         from jack_graph import JackGraph
+        from matrix_audio import MatrixAudio
         from tonelib_inputs import routing_endpoints
         from device_settings import monitor_enabled, bypassed_sources
         from output_level import level_db, read_state
+        from routing_labels import external_matrix
         if self.graph is not None and not self.graph.alive:
+            if self.matrix_audio:
+                self.matrix_audio.close()
+                self.matrix_audio = None
             self.graph.close()
             self.graph = None
         if self.graph is None:
             self.graph = JackGraph('FXKit_Web_Routings')
-        from isolated_routing import desktop_levels, project_ports, read_desktop_graph, routing_settings
+        from isolated_routing import (desktop_levels, desktop_matrix_request, project_ports,
+                                      read_desktop_graph, routing_settings)
         from device_settings import isolated_jack
         ports = self.graph.read()
+        matrix = ports
+        volumes = []
         levels = read_state()
         with routing_settings():
             if isolated_jack():
+                if watch_matrix:
+                    desktop_matrix_request('watch')
                 desktop = read_desktop_graph()
+                matrix = desktop.get('matrix', {})
+                volumes = desktop.get('matrix_volumes', [])
                 ports = project_ports(ports, desktop)
                 levels = desktop_levels(levels, desktop)
+            elif watch_matrix or self.matrix_audio:
+                if self.matrix_audio is None:
+                    self.matrix_audio = MatrixAudio(self.graph)
+                matrix = self.matrix_audio.view(ports)
+                volumes = self.matrix_audio.volumes()
+                if watch_matrix:
+                    self.matrix_audio.watch(matrix)
             endpoints = routing_endpoints(ports, self.config)
             for item in endpoints:
                 if item['role'] == 'output':
                     item['db'] = level_db(item['ports'])
             layout, bypass = self.host.routing_layout(ports)
+        matrix = external_matrix(matrix)
         # Encode each bypass lane alongside its edge instead of using tuple
         # keys in the API response.
         lanes = layout['bypasses']
         edges = [(*edge, lanes.get(edge[:2])) for edge in layout['edges']]
         layout = {key: layout[key] for key in ('nodes', 'width', 'height', 'headings', 'column_x')}
         layout['edges'] = edges
-        return dict(ports=ports, endpoints=endpoints, monitor=monitor_enabled(),
+        return dict(ports=ports, matrix=matrix, matrix_volumes=volumes, endpoints=endpoints, monitor=monitor_enabled(),
                     bypassed=sorted(bypassed_sources()), levels=levels, layout=layout,
                     bypass_sources=bypass)
 
@@ -188,6 +214,8 @@ class EngineController:
                 else:
                     panel.enqueue(action)
             elif kind == 'native-editor':
+                if os.environ.get('FX_KIT_RASPBERRY') == '1':
+                    raise ValueError('Usa i controlli effetti del client Web sul Raspberry Pi')
                 target = value.get('target', 'pre')
                 if target == 'pre':
                     self.host.effects.open_native()
@@ -218,6 +246,28 @@ class EngineController:
                     scenes.delete_selected(name)
                 else:
                     raise ValueError('Comando salvataggio non valido')
+            elif kind in ('jack-connection', 'matrix-volume'):
+                from app_resources import routing_modules
+                from routing_labels import is_external_port
+                from jack_graph import audio_connection_pairs
+                from device_settings import isolated_jack
+                from isolated_routing import desktop_matrix_request
+                from matrix_audio import MatrixAudio
+                pairs = audio_connection_pairs(value.get('pairs', [[value.get('source'), value.get('target')]]))
+                kit_clients = routing_modules()
+                if not all(is_external_port(name, kit_clients) for pair in pairs for name in pair):
+                    raise ValueError('Scegli due porte JACK esterne')
+                operation = 'gain' if kind == 'matrix-volume' else 'connection'
+                setting = (number(value.get('db'), -60, MAX_GAIN_DB) if operation == 'gain'
+                           else boolean(value.get('enabled')))
+                if isolated_jack():
+                    desktop_matrix_request(operation, pairs, setting)
+                else:
+                    if self.graph is None or not self.graph.alive:
+                        self.routing()
+                    if self.matrix_audio is None:
+                        self.matrix_audio = MatrixAudio(self.graph)
+                    self.matrix_audio.change(operation, pairs, setting)
             elif kind in ('routing', 'output-volume', 'input-pair'):
                 ports = self.routing()['ports']
                 names = value.get('ports')
@@ -244,7 +294,7 @@ class EngineController:
                         from tonelib_inputs import available_outputs
                         if names not in [pair for _, pair in available_outputs(ports, self.config)]:
                             raise ValueError('Uscita audio non disponibile')
-                        set_level(names, number(value.get('db'), MIN_DB, 0))
+                        set_level(names, number(value.get('db'), MIN_DB, MAX_GAIN_DB))
             elif kind == 'monitor':
                 import device_settings
                 device_settings.save(monitor_enabled=boolean(value.get('enabled')))
@@ -282,6 +332,9 @@ class EngineController:
         if not isinstance(settings, dict) or not settings:
             raise ValueError('Impostazioni batteria non valide')
         player = self.drums.player
+        if settings.keys() == {'db'}:
+            player.set_db(number(settings['db'], -40, MAX_GAIN_DB))
+            return
         limits = {'tempo': (30,240), 'bars': (1,32), 'intro': (0,2)}
         allowed = {*limits, 'pattern', 'kit', 'fills', 'db', 'quantized', 'stop_fade_seconds'}
         if settings.keys() - allowed:
@@ -299,7 +352,7 @@ class EngineController:
             elif key == 'quantized':
                 boolean(val)
             else:
-                number(val, -40 if key == 'db' else 0, 0 if key == 'db' else MAX_SECONDS)
+                number(val, -40 if key == 'db' else 0, MAX_GAIN_DB if key == 'db' else MAX_SECONDS)
         values = {**self.drums.scene_settings(), **settings}
         if 'pattern' in settings and 'tempo' not in settings:
             values['tempo'] = player.patterns[values['pattern']]['tempo']
@@ -352,6 +405,9 @@ class EngineController:
 
     def close(self):
         self.stop_tuner()
+        if self.matrix_audio:
+            self.matrix_audio.close()
+            self.matrix_audio = None
         if self.graph:
             self.graph.close()
             self.graph = None

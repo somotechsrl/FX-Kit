@@ -31,6 +31,7 @@ const button = (text, fn, cls) => {
   return node;
 };
 const fixed = (value) => Number(value || 0).toFixed(2);
+const maxGainDb = 6;
 const periodFormat = new Intl.NumberFormat(language, { maximumFractionDigits: 2 });
 function renderJackTiming(timing) {
   const output = $("jack-timing");
@@ -222,14 +223,11 @@ $("sync").onclick = () =>
     kind: "drum-settings",
     settings: { quantized: !state?.drums.settings.quantized },
   });
-$("drum-volume").oninput = () => {
-  $("drum-db").textContent = fixed($("drum-volume").value) + " dB";
-};
-$("drum-volume").onchange = () =>
-  command({
-    kind: "drum-settings",
-    settings: { db: Number($("drum-volume").value) },
-  });
+const drumVolume = volumeKnob({
+  db: -18, label: t("Batteria"), min: -40, mute: false,
+  payload: db => ({ kind: "drum-settings", settings: { db } }),
+});
+$("drum-volume").append(drumVolume.box);
 $("fade").onchange = () =>
   command({
     kind: "drum-settings",
@@ -348,25 +346,11 @@ function buildLoops() {
     ring.setAttribute("role", "img");
     cycles.push(ring);
     const status = make("span", t("Non pronto"), "loop-state");
-    const volume = make("label", undefined, "volume");
-    const slider = make("input");
-    slider.type = "range";
-    slider.min = -60;
-    slider.max = 0;
-    slider.step = 0.1;
-    slider.value = 0;
-    slider.setAttribute("aria-label", t("Volume loop ") + i);
-    const db = make("output", "0.00 dB");
-    slider.oninput = () =>
-      (db.textContent =
-        Number(slider.value) <= -60 ? "−∞ dB" : fixed(slider.value) + " dB");
-    slider.onchange = () =>
-      command({ kind: "loop-volume", loop: i, db: Number(slider.value) });
-    volume.append(slider, db);
-    readings.append(ring, status, volume);
-    const meter = make("div", undefined, "meter");
-    const level = make("span");
-    meter.append(level);
+    const volume = volumeKnob({
+      db: 0, label: "SooperLooper " + i, active: false, step: 0.1, max: 0,
+      payload: db => ({ kind: "loop-volume", loop: i, db }),
+    });
+    readings.append(ring, status, volume.box);
     const actions = make("div", undefined, "loop-options");
     const wait = button("A · Loop", () =>
       command({
@@ -412,7 +396,7 @@ function buildLoops() {
       commands.push(btn);
       controls.append(btn);
     }
-    card.append(heading, readings, meter, actions, controls);
+    card.append(heading, readings, actions, controls);
     $("loops").append(card);
     loopViews.push({
       card,
@@ -420,14 +404,12 @@ function buildLoops() {
       time,
       ring,
       status,
-      slider,
-      db,
+      volume,
       wait,
       undo,
       clear,
       post,
       commands,
-      level,
       data: {},
     });
   }
@@ -629,7 +611,8 @@ function postDialog(target) {
     command({ kind: "device", target, device: select.value });
   label.append(select);
   controls.append(power, label);
-  controls.append(button(t("Apri editor desktop"), () => command({ kind: "native-editor", target })));
+  if (catalog.desktop_editors !== false)
+    controls.append(button(t("Apri editor desktop"), () => command({ kind: "native-editor", target })));
   const chain = make("div", undefined, "effect-chain");
   chain.id = "post-chain";
   $("modal-body").append(controls, chain);
@@ -670,9 +653,8 @@ function update(data) {
   );
   for (const key of ["tempo", "bars", "intro", "fills"])
     syncValue($(key), settings[key]);
-  syncValue($("drum-volume"), settings.db);
-  if (document.activeElement !== $("drum-volume"))
-    $("drum-db").textContent = fixed(settings.db) + " dB";
+  drumVolume.sync(settings.db);
+  drumVolume.peak(data.drums.output_db);
   syncValue($("fade"), settings.stop_fade_seconds);
   pressed($("sync"), settings.quantized);
   $("sync").textContent = settings.quantized ? "On" : "Off";
@@ -736,26 +718,15 @@ function update(data) {
     renderLoopState(view, loop, index + 1);
     pressed(view.wait, loop.wait_loop !== false);
     view.wait.disabled = !loop.ready || loop.transport_busy;
-    view.slider.disabled = !loop.ready || !("wet" in loop);
-    view.level.parentElement.setAttribute("role", "meter");
-    view.level.parentElement.setAttribute("aria-label", t("Uscita audio · ") + (loop.output_label || "—"));
+    view.volume.knob.disabled = !loop.ready || !("wet" in loop);
+    view.volume.sync(loop.volume_db ?? 0);
+    view.volume.peak(loop.output_db);
     pressed(view.post, data.post_fx[index + 1]?.enabled);
-    syncValue(view.slider, loop.volume_db ?? 0);
-    if (document.activeElement !== view.slider)
-      view.db.textContent =
-        (loop.volume_db ?? 0) <= -60
-          ? "−∞ dB"
-          : fixed(loop.volume_db ?? 0) + " dB";
     for (const node of view.commands)
       node.disabled = !loop.ready || active !== index + 1;
     view.undo.disabled =
       !loop.ready || !loop.can_undo_dub || active !== index + 1;
     view.clear.disabled = !loop.ready || active !== index + 1;
-    view.level.style.setProperty(
-      "--level",
-      Math.max(0, Math.min(100, (Number(loop.output_meter) || 0) * 100)) +
-        "%",
-    );
   });
   const masterRing = $("master-cycle");
   cycle(masterRing, data.master);
@@ -891,18 +862,23 @@ let routes,
   routeLast = 0,
   leaseLast = 0;
 $("routing-open").onclick = async () => {
+  routingView = "diagram";
   showDialog("Routings", "routing");
   await refreshRouting();
 };
 let routingRenderKey = "";
+let routingView = "diagram";
 async function refreshRouting(force = false) {
   try {
-    const data = await api("routing");
+    const data = await api(routingView === "matrix" ? "routing?matrix=1" : "routing");
     if (modalKind !== "routing") return;
     routes = data;
-    const key = JSON.stringify([data.layout, data.endpoints, data.monitor, data.bypass_sources, data.bypassed]);
-    if (force || (!$("modal-body").querySelector(".routing-frame") || routingRenderKey !== key) &&
-        !document.activeElement?.matches(".routing-level, .routing-node-toggle")) {
+    const key = JSON.stringify([data.layout, data.endpoints, data.monitor, data.bypass_sources, data.bypassed,
+      routingView === "matrix" ? [data.matrix, data.matrix_volumes] : null]);
+    const body = $("modal-body");
+    const adjusting = body.querySelector("[data-adjusting], .dial-knob[aria-busy=true]");
+    if (!adjusting && (force || (!body.querySelector(".routing-views") || routingRenderKey !== key) &&
+        !document.activeElement?.matches(".routing-node-toggle"))) {
       routingRenderKey = key;
       renderRouting();
     }
@@ -910,43 +886,70 @@ async function refreshRouting(force = false) {
     notice(error.message);
   }
 }
-function routingVolume(item) {
-  const box = make("div", undefined, "routing-volume");
-  const input = make("input");
-  input.type = "range";
-  input.min = -60;
-  input.max = 0;
-  input.step = 0.1;
-  input.value = item.db ?? 0;
-  input.className = "routing-level";
-  input.setAttribute("aria-label", "Volume " + item.label);
-  const output = make("output", fixed(input.value) + " dB");
-  input.oninput = () => {
-    output.textContent = Number(input.value) <= -60 ? "−∞ dB" : fixed(input.value) + " dB";
+function liveVolume(control, initial, payload, restore) {
+  let latest = initial;
+  let applied = initial;
+  let pending = false;
+  let timer = null;
+  let lastSent = -Infinity;
+
+  function schedule(immediate = false) {
+    if (pending) return;
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+    if (latest === applied) {
+      control.removeAttribute("aria-busy");
+      return;
+    }
+    control.setAttribute("aria-busy", "true");
+    const delay = immediate ? 0 : Math.max(0, 50 - (performance.now() - lastSent));
+    if (delay) timer = setTimeout(send, delay);
+    else void send();
+  }
+
+  async function send() {
+    timer = null;
+    pending = true;
+    const db = latest;
+    lastSent = performance.now();
+    const accepted = await command(payload(db));
+    pending = false;
+    if (accepted) applied = db;
+    else if (latest === db) {
+      latest = applied;
+      restore(applied);
+    }
+    schedule();
+  }
+
+  return {
+    change(db) {
+      latest = db;
+      schedule();
+    },
+    flush() { schedule(true); },
+    sync(db) {
+      if (pending || timer !== null || control.hasAttribute("data-adjusting") ||
+          performance.now() - lastSent < 350) return;
+      latest = applied = db;
+      restore(db);
+    },
   };
-  input.oninput();
-  input.onchange = () => command({
-    kind: "output-volume", ports: item.ports, db: Number(input.value),
-  });
-  box.append(input, output);
-  return box;
 }
+
 function routingOutput(node) {
   const endpoint = routes.endpoints.find((item) =>
     item.role === "output" && JSON.stringify(item.ports) === JSON.stringify(node.ports));
   if (!endpoint) return null;
   const panel = make("div", undefined, "routing-output");
   panel.dataset.ports = JSON.stringify(endpoint.ports);
-  const meters = make("div", undefined, "routing-vu");
-  for (const channel of [t("sinistro"), t("destro")]) {
-    const meter = make("meter");
-    meter.min = -60;
-    meter.max = 0;
-    meter.value = -60;
-    meter.setAttribute("aria-label", t("Canale ") + channel + " · " + endpoint.label);
-    meters.append(meter);
-  }
-  panel.append(meters, routingVolume(endpoint));
+  const volume = volumeKnob({
+    db: endpoint.db ?? 0, label: t(endpoint.label), step: 0.1,
+    payload: db => ({ kind: "output-volume", ports: endpoint.ports, db }),
+  });
+  volume.knob.dataset.route = "output:" + panel.dataset.ports;
+  panel.volume = volume;
+  panel.append(volume.box);
   return panel;
 }
 function updateRoutingMeters(levels) {
@@ -954,10 +957,7 @@ function updateRoutingMeters(levels) {
   const peaks = new Map((levels?.outputs || []).map((item) =>
     [JSON.stringify(item.ports), item.peaks]));
   for (const node of document.querySelectorAll(".routing-output")) {
-    const values = peaks.get(node.dataset.ports) || [];
-    node.querySelectorAll("meter").forEach((meter, index) => {
-      meter.value = values[index] ?? -60;
-    });
+    node.volume.peak(Math.max(-60, ...(peaks.get(node.dataset.ports) || [])));
   }
 }
 function routingToggle(label, name, payload, active) {
@@ -1100,10 +1100,7 @@ function routingDiagram(layout) {
       t(node.label) + (node.connected ? t(" · collegato") : t(" · scollegato"));
     rect.append(title);
     svg.append(rect, text);
-    if (output) {
-      placeControl(output, node.x + 8, node.y + 25, node.width - 16);
-    }
-    if (controls.length) {
+    if (controls.length || output) {
       // Clip long names before the control, retaining the full name in its tooltip.
       const clip = document.createElementNS(ns, "clipPath");
       const clipId = "routing-label-" + svg.childElementCount;
@@ -1111,36 +1108,258 @@ function routingDiagram(layout) {
       const area = document.createElementNS(ns, "rect");
       area.setAttribute("x", node.x + 8);
       area.setAttribute("y", node.y);
-      area.setAttribute("width", node.width - (input ? 16 : 73));
+      area.setAttribute("width", node.width - (input || output ? 16 : 73));
       area.setAttribute("height", node.height);
       clip.append(area);
       svg.append(clip);
       text.setAttribute("clip-path", `url(#${clipId})`);
       const group = make("div", undefined, "routing-node-controls");
       group.append(...controls);
-      placeControl(group, input ? node.x + 8 : node.x + node.width - 53,
-        node.y + (input ? 22 : output ? 3 : (node.height - 22) / 2),
-        input ? node.width - 16 : 47);
+      if (output) {
+        output.append(group);
+        placeControl(output, node.x + 8, node.y + 25, node.width - 16);
+      } else {
+        placeControl(group, input ? node.x + 8 : node.x + node.width - 53,
+          node.y + (input ? 22 : (node.height - 22) / 2), input ? node.width - 16 : 47);
+      }
     }
   }
   return canvas;
 }
+function matrixPortLabel(name, port) {
+  const { client, track, detail } = port.label || {};
+  const nameParts = (client || name).split(" · ").map(t);
+  const channel = detail ? t(detail[0]) + detail[1] : "";
+  return [nameParts.join(" · "), [track, channel].filter(Boolean).join(" · ")];
+}
+
+function matrixEndpoints(entries) {
+  const candidates = new Map();
+  for (const entry of entries) {
+    const stereo = entry.port.label?.stereo;
+    if (!stereo) continue;
+    const key = JSON.stringify(stereo[0]);
+    if (!candidates.has(key)) candidates.set(key, []);
+    candidates.get(key).push(entry);
+  }
+
+  return entries.flatMap(entry => {
+    const stereo = entry.port.label?.stereo;
+    const pair = stereo && candidates.get(JSON.stringify(stereo[0]));
+    if (pair?.length === 2 && pair[0].port.label.stereo[1] !== pair[1].port.label.stereo[1]) {
+      if (stereo[1] !== 0) return [];
+      const track = entry.port.label.track;
+      return [{ names: [entry.name, pair.find(member => member !== entry).name],
+        label: [entry.label[0], [track, t("Stereo")].filter(Boolean).join(" · ")] }];
+    }
+    return [{ names: [entry.name], label: entry.label }];
+  });
+}
+
+function matrixPortHeading(endpoint, scope) {
+  const cell = make("th", undefined, scope === "row" ? "routing-port" : "routing-destination");
+  cell.scope = scope;
+  cell.title = endpoint.names.join("\n");
+  cell.append(make("span", endpoint.label[0]));
+  if (endpoint.label[1]) cell.append(make("small", endpoint.label[1]));
+  return cell;
+}
+
+function volumeKnob({ db, label, payload, active = true, min = -60, max = maxGainDb, mute = true, step = 1 }) {
+  const box = make("div", undefined, "volume-dial");
+  const meter = make("div", undefined, "dial-meter");
+  meter.setAttribute("role", "meter");
+  meter.setAttribute("aria-label", t("Livello audio") + " · " + label);
+  meter.setAttribute("aria-valuemin", "-60");
+  meter.setAttribute("aria-valuemax", "0");
+  meter.setAttribute("aria-valuenow", "-60");
+  const knob = make("button", undefined, "dial-knob");
+  knob.type = "button";
+  knob.disabled = !active;
+  knob.setAttribute("role", "slider");
+  knob.setAttribute("aria-label", t("Volume") + " · " + label);
+  knob.setAttribute("aria-valuemin", String(min));
+  knob.setAttribute("aria-valuemax", String(max));
+  let current = db;
+  let startY, startDb;
+  function paint(next) {
+    current = Math.min(max, Math.max(min, next));
+    const text = mute && current <= min ? "−∞ dB" : (current > 0 ? "+" : "") + Number(current.toFixed(1)) + " dB";
+    knob.style.setProperty("--needle", (current - min) / (max - min) * 270 - 135 + "deg");
+    knob.setAttribute("aria-valuenow", String(current));
+    knob.setAttribute("aria-valuetext", text);
+    knob.title = t("Volume") + " · " + label;
+  }
+  const live = liveVolume(knob, db, payload, paint);
+  const change = db => {
+    paint(Number(db.toFixed(1)));
+    live.change(current);
+  };
+  knob.onpointerdown = event => {
+    if (event.button !== 0 || knob.disabled) return;
+    knob.setPointerCapture(event.pointerId);
+    knob.dataset.adjusting = "";
+    startY = event.clientY;
+    startDb = current;
+  };
+  knob.onpointermove = event => {
+    if (knob.hasPointerCapture(event.pointerId)) change(Math.round(startDb + (startY - event.clientY) / 2));
+  };
+  knob.onpointerup = event => {
+    if (knob.hasPointerCapture(event.pointerId)) knob.releasePointerCapture(event.pointerId);
+  };
+  knob.onlostpointercapture = () => {
+    delete knob.dataset.adjusting;
+    live.flush();
+  };
+  knob.onkeydown = event => {
+    const next = { ArrowUp: current + step, ArrowRight: current + step, ArrowDown: current - step,
+      ArrowLeft: current - step, PageUp: current + 6, PageDown: current - 6, Home: min, End: max };
+    if (!Object.hasOwn(next, event.key)) return;
+    event.preventDefault();
+    change(next[event.key]);
+  };
+  paint(db);
+  box.append(meter, knob);
+  return { box, knob, sync: live.sync, peak: db => paintDialMeter(meter, db) };
+}
+
+function paintDialMeter(meter, db) {
+  const peak = Math.min(0, Math.max(-60, db ?? -60));
+  meter.style.setProperty("--peak", (peak + 60) * 4.5 + "deg");
+  meter.style.setProperty("--signal", peak >= -1 ? "#ff6871" : peak >= -9 ? "#edd56b" : "var(--green)");
+  meter.setAttribute("aria-valuenow", String(peak));
+}
+
+function updateMatrixMeters(levels) {
+  if (modalKind !== "routing" || routingView !== "matrix") return;
+  const processed = new Map((levels?.routes || []).map(({ pair, peak }) => [JSON.stringify(pair), peak]));
+  for (const box of document.querySelectorAll(".routing-matrix .volume-dial")) {
+    const cell = box.closest("td");
+    const connected = JSON.parse(cell.dataset.connected);
+    const peak = Math.max(-60, ...connected.map(pair =>
+      processed.get(JSON.stringify(pair)) ?? levels?.sources?.[pair[0]] ?? -60));
+    paintDialMeter(box.querySelector(".dial-meter"), peak);
+  }
+}
+
+function routingMatrix(ports, volumes = []) {
+  const frame = make("div", undefined, "routing-frame routing-matrix");
+  const entries = Object.entries(ports || {}).map(([name, port]) => ({
+    name, port, label: matrixPortLabel(name, port),
+  })).sort((a, b) => a.label[0].localeCompare(b.label[0], language) ||
+    a.name.localeCompare(b.name, language, { numeric: true }));
+  const sources = matrixEndpoints(entries.filter(({ port }) => port.output));
+  const targets = matrixEndpoints(entries.filter(({ port }) => !port.output));
+  if (!sources.length || !targets.length) {
+    frame.append(make("p", t("Porte audio JACK esterne non disponibili")));
+    return frame;
+  }
+  const routeVolumes = new Map(volumes.map(({ pair, db }) => [JSON.stringify(pair), db]));
+  const table = make("table");
+  const heading = table.createTHead().insertRow();
+  const corner = make("th", undefined, "routing-port");
+  corner.append(make("span", t("Sorgenti → Destinazioni")),
+    make("small", sources.length + t(" sorgenti · ") + targets.length + t(" destinazioni")));
+  heading.append(corner);
+  for (const target of targets) heading.append(matrixPortHeading(target, "col"));
+  const rows = table.createTBody();
+  for (const source of sources) {
+    const row = rows.insertRow();
+    row.append(matrixPortHeading(source, "row"));
+    for (const target of targets) {
+      const pairs = Array.from({ length: Math.max(source.names.length, target.names.length) },
+        (_, index) => [source.names[index] ?? source.names[0], target.names[index] ?? target.names[0]]);
+      const connected = pairs.filter(([send, receive]) => ports[send].connections.includes(receive));
+      const active = connected.length === pairs.length;
+      const partial = connected.length > 0 && !active;
+      const label = source.label.filter(Boolean).join(" · ") +
+        " → " + target.label.filter(Boolean).join(" · ");
+      const control = make("input");
+      control.type = "checkbox";
+      control.checked = active;
+      control.indeterminate = partial;
+      control.dataset.route = JSON.stringify(pairs);
+      control.setAttribute("aria-label", label);
+      control.title = pairs.map(pair => pair.join(" → ")).join("\n");
+      control.onclick = event => {
+        if (control.getAttribute("aria-disabled") === "true") event.preventDefault();
+      };
+      control.onchange = async () => {
+        control.setAttribute("aria-disabled", "true");
+        const enabled = control.checked;
+        if (await command({ kind: "jack-connection", pairs, enabled })) {
+          await refreshRouting(true);
+        } else {
+          control.checked = active;
+          control.indeterminate = partial;
+        }
+        control.removeAttribute("aria-disabled");
+      };
+      const levelPair = (connected.length ? connected : pairs)[0];
+      const db = routeVolumes.get(JSON.stringify(levelPair)) ?? 0;
+      const cell = row.insertCell();
+      cell.dataset.connected = JSON.stringify(connected);
+      cell.dataset.link = active ? "on" : partial ? "partial" : "off";
+      const controls = make("div", undefined, "matrix-controls");
+      const volume = volumeKnob({
+        db, label, active: connected.length > 0,
+        payload: db => ({ kind: "matrix-volume", pairs, db }),
+      });
+      volume.knob.dataset.route = "gain:" + control.dataset.route;
+      controls.append(control, volume.box);
+      cell.append(controls);
+    }
+  }
+  frame.append(table);
+  return frame;
+}
+
 function renderRouting() {
   if (!routes || modalKind !== "routing") return;
   const body = $("modal-body");
-  const previousScroll = body.querySelector(".routing-frame")?.scrollLeft || 0;
+  const previousFrame = body.querySelector(".routing-frame");
+  const previousScroll = previousFrame?.scrollLeft || 0;
+  const previousTop = previousFrame?.scrollTop || 0;
+  const previousRoute = document.activeElement?.dataset.route;
   body.replaceChildren();
-  if (routes.layout) {
+  const views = make("div", undefined, "routing-views");
+  for (const [view, label] of [["diagram", t("Schema")], ["matrix", t("Matrice JACK")]]) {
+    const tab = button(label, () => {
+      if (routingView === view) return;
+      routingView = view;
+      renderRouting();
+      $("modal-body").querySelector('.routing-views [aria-pressed="true"]')?.focus();
+      void refreshRouting();
+    });
+    pressed(tab, routingView === view);
+    views.append(tab);
+  }
+  body.append(views);
+  if (routingView === "matrix") {
+    const frame = routingMatrix(routes.matrix, routes.matrix_volumes);
+    body.append(frame);
+    updateMatrixMeters(state?.matrix_levels);
+    if (previousFrame?.classList.contains("routing-matrix")) {
+      frame.scrollLeft = previousScroll;
+      frame.scrollTop = previousTop;
+    }
+  } else if (routes.layout) {
     const frame = make("div", undefined, "routing-frame");
     frame.append(routingDiagram(routes.layout));
     body.append(frame);
     frame.scrollLeft = previousScroll;
     updateRoutingMeters(state?.output_levels || routes.levels);
   }
+  if (previousRoute) {
+    Array.from(body.querySelectorAll("[data-route]")).find(control => control.dataset.route === previousRoute)
+      ?.focus({ preventScroll: true });
+  }
 }
 
 async function loadCatalog() {
   const data = await api("catalog");
+  $("native-editor").hidden = data.desktop_editors === false;
   options(
     $("device"),
     deviceOptions(data.devices),
@@ -1162,6 +1381,7 @@ async function poll() {
     renderJackTiming(data.output_levels?.jack);
     update(data);
     updateRoutingMeters(data.output_levels);
+    updateMatrixMeters(data.matrix_levels);
     const now = Date.now();
     if (modalKind === "routing" && now - routeLast > 1500) {
       routeLast = now;

@@ -7,10 +7,13 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 import time
 
 from jack_graph import JackGraph
-from jack_isolated import bridge_process, private, replace_text, wait_for_ports
+from jack_isolated import (DesktopRoutes, apply_matrix_request, bridge_process,
+                           matrix_listener, private, replace_text, wait_for_ports)
+from isolated_routing import desktop_matrix_request
 from native_process import close_process
 
 
@@ -98,6 +101,34 @@ with tempfile.TemporaryDirectory(prefix='fx-kit-jack-') as temp, ExitStack() as 
     stack.callback(close_process, bridge)
     wait_for_ports(bridge, 'FX-Kit:')
     (directory / 'ready').touch()
+    # Verify a desktop connection can be changed through the bridge control path.
+    graph = JackGraph('MatrixTest')
+    try:
+        desktop = DesktopRoutes(directory, graph)
+        pairs = [[f'system:capture_{channel}', f'system:playback_{channel}']
+                 for channel in (1, 2)]
+        os.environ['FX_KIT_ISOLATED_JACK'] = str(directory)
+        try:
+            with matrix_listener(directory) as listener, ThreadPoolExecutor() as worker:
+                for operation, value in (('connection', True), ('gain', -12), ('gain', 6), ('gain', 0), ('connection', False)):
+                    request = worker.submit(desktop_matrix_request, operation, pairs, value)
+                    while not request.done():
+                        apply_matrix_request(listener, desktop)
+                        time.sleep(.01)
+                    request.result()
+                    snapshot = json.loads((directory / 'desktop-ports.json').read_text())
+                    assert all((target in snapshot['matrix'][source]['connections']) == (value is not False)
+                               for source, target in pairs)
+                    if operation == 'gain' and value != 0:
+                        assert sorted(item['db'] for item in snapshot['matrix_volumes']) == [value, value]
+                        assert all(target not in graph.read()[source]['connections'] for source, target in pairs)
+        finally:
+            del os.environ['FX_KIT_ISOLATED_JACK']
+    finally:
+        desktop.matrix.close()
+        graph.close()
+    print('JACK isolato: collegamento diretto e volume sulla matrice desktop verificato.')
+
     outer_file = root / 'outer.json'
     outer = start_probe(stack, 'ExternalProbe', .125, outer_file,
                         [('ExternalProbe:out', 'FX-Kit:input_1'),

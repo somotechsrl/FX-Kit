@@ -101,17 +101,23 @@ def default_outputs(ports):
 
 
 def available_outputs(ports,config=None):
-    """Physical/desktop playback pairs and the configured DAW return only."""
+    """Physical and software playback pairs, with a dedicated Ardour return."""
+    from app_resources import routing_modules
+    from routing_labels import is_external_port
+
+    kit_clients = routing_modules()
     track=(config or {}).get('ardour_track',ARDOUR_TRACK)
     pipewire_available=pipewire_pair_available(ports,PIPEWIRE_OUTPUTS,False)
     groups={}
     for name,data in ports.items():
         client,_,label=name.partition(':')
-        daw=bool(re.fullmatch(ARDOUR_NAME,client,re.I) and re.fullmatch(re.escape(track)+r'/audio_in [1-9][0-9]*',label))
+        ardour = re.fullmatch(ARDOUR_NAME, client, re.I)
+        daw = ardour and re.fullmatch(re.escape(track)+r'/audio_in [1-9][0-9]*', label)
         if data.get('output') or not data.get('audio',True) or data.get('dummy'):continue
         if name in PIPEWIRE_OUTPUTS:continue
         if pipewire_available and client==PC_PLAYBACK_CLIENT:continue
-        if not (data.get('physical') or client==PC_PLAYBACK_CLIENT or daw):continue
+        if client != PC_PLAYBACK_CLIENT and not is_external_port(name, kit_clients):continue
+        if ardour and not daw:continue
         key=(client,label.rpartition('/')[0])
         groups.setdefault(key,[]).append(name)
     def natural(name):return [int(part) if part.isdigit() else part for part in re.split(r'(\d+)',name)]
@@ -143,7 +149,9 @@ def configured_outputs(ports,config=None):
                     else group for group in groups]
         return groups
     track=(config or {}).get('ardour_track',ARDOUR_TRACK)
-    daw=[names for _,names in available_outputs(ports,config) if names[0].endswith(':'+track+'/audio_in 1')]
+    daw=[names for _,names in available_outputs(ports,config)
+         if re.fullmatch(ARDOUR_NAME, names[0].partition(':')[0], re.I)
+         and names[0].endswith(':'+track+'/audio_in 1')]
     default=daw[0] if daw else default_outputs(ports)
     return [default] if default else []
 

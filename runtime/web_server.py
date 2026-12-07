@@ -129,7 +129,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         operations = {'/api/state': 'snapshot', '/api/catalog': 'catalog', '/api/routing': 'routing'}
         if path in operations:
-            self.invoke(operations[path])
+            self.invoke(operations[path], path == '/api/routing' and
+                        parse_qs(request.query).get('matrix') == ['1'])
             return
         if path in ('/', '/locale.js'):
             code = language(parse_qs(request.query).get('lang', [''])[0],

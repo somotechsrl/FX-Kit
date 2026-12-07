@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+runtime=/opt/fx-kit/runtime
+export PATH="$runtime:/opt/fx-kit/bin:$PATH"
+export PYTHONPATH="$runtime"
+exec /usr/bin/python3 "$runtime/raspberry_server.py" "$@"

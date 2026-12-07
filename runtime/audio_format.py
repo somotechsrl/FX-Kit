@@ -1,6 +1,8 @@
 """Shared presentation of audio levels, independent of panels and routing."""
 import math
 
+MAX_GAIN_DB = 6.0
+
 
 def peak_db(peak):
     return 20*math.log10(peak) if peak and peak>0 else -121. if peak is not None else None

@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -41,10 +42,56 @@ def replace_text(path, contents):
     temporary.replace(path)
 
 
+@contextmanager
+def matrix_listener(directory):
+    path = directory / 'routing.sock'
+    path.unlink(missing_ok=True)
+    with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as listener:
+        listener.bind(str(path))
+        listener.listen()
+        listener.setblocking(False)
+        try:
+            yield listener
+        finally:
+            path.unlink(missing_ok=True)
+
+
+def apply_matrix_request(listener, desktop):
+    from audio_format import MAX_GAIN_DB
+    from jack_graph import audio_connection_pairs
+
+    try:
+        connection, _ = listener.accept()
+    except BlockingIOError:
+        return
+    with connection:
+        connection.settimeout(.1)
+        try:
+            operation, pairs, value = json.loads(connection.recv(4096))
+            if operation == 'watch':
+                desktop.matrix.watch(desktop.matrix.view(desktop.graph.read()))
+            elif (operation == 'connection' and type(value) is bool or
+                  operation == 'gain' and type(value) in (int, float) and -60 <= value <= MAX_GAIN_DB):
+                desktop.matrix.change(operation, audio_connection_pairs(pairs), value)
+            else:
+                raise ValueError('Collegamento JACK non valido')
+            desktop.poll()
+            response = {}
+        except (OSError, ValueError, TypeError) as error:
+            response = {'error': str(error)}
+        try:
+            connection.sendall(json.dumps(response).encode())
+        except OSError:
+            pass
+
+
 class DesktopRoutes:
     def __init__(self, directory, graph):
+        from matrix_audio import MatrixAudio
+
         self.directory = directory
         self.graph = graph
+        self.matrix = MatrixAudio(graph)
         self.managed = set()
         self.slots = {}
         self.gains = ''
@@ -90,8 +137,10 @@ class DesktopRoutes:
             if code in (0, errno.EEXIST):
                 self.managed.add((source, target))
 
-        # Carry only cross-boundary audio routes into the private graph view.
-        snapshot = dict(ports={name: dict(data, connections=[]) for name, data in outside.items()
+        # Keep the desktop matrix separate from the projected FX-Kit diagram.
+        snapshot = dict(matrix={name: data for name, data in self.matrix.view(ports).items() if data['audio']},
+                        matrix_levels=self.matrix.levels(), matrix_volumes=self.matrix.volumes(),
+                        ports={name: dict(data, connections=[]) for name, data in outside.items()
                                if data.get('audio') and not data.get('dummy')},
                         inputs=[list(ports.get(f'FX-Kit:input_{channel}', {}).get('connections', ()))
                                 for channel in (1, 2)],
@@ -121,12 +170,12 @@ def host(directory, prefs):
         with using(desktop_routing_path()):
             if not desktop_routing_path().is_file():
                 save(**{key:prefs[key] for key in ('direct_input','direct_output','input_groups','output_levels') if key in prefs})
+            desktop = DesktopRoutes(directory, graph)
             try:
-                desktop = DesktopRoutes(directory, graph)
                 desktop.poll()
-                (directory / 'ready').touch()
                 deadline = time.monotonic() + 30
-                with (directory / 'runtime.lock').open('a') as lock:
+                with (directory / 'runtime.lock').open('a') as lock, matrix_listener(directory) as listener:
+                    (directory / 'ready').touch()
                     while not stopping and process.poll() is None:
                         try:
                             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -136,9 +185,11 @@ def host(directory, prefs):
                             fcntl.flock(lock, fcntl.LOCK_UN)
                             if time.monotonic() >= deadline:
                                 return
+                        apply_matrix_request(listener, desktop)
                         desktop.poll()
                         time.sleep(.15)
             finally:
+                desktop.matrix.close()
                 graph.close()
         if not stopping:
             raise RuntimeError('Ponte JACK desktop terminato')

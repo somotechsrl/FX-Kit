@@ -1,5 +1,6 @@
 """Shared JACK graph access; never starts a JACK server."""
 import ctypes as C
+import errno
 import os
 
 
@@ -22,6 +23,19 @@ def default_driver_is_dummy():
         return driver == 'dummy'
     except dbus.DBusException:
         return False
+
+def audio_connection_pairs(value):
+    if not isinstance(value, list) or not 1 <= len(value) <= 2:
+        raise ValueError('Porte audio non valide')
+    pairs = []
+    for pair in value:
+        if not isinstance(pair, list) or len(pair) != 2 or not all(
+                isinstance(name, str) and name and '\0' not in name for name in pair):
+            raise ValueError('Porte audio non valide')
+        if pair not in pairs:
+            pairs.append(pair)
+    return pairs
+
 
 class JackGraph:
     def __init__(self, name="SonicMaster_Routing"):
@@ -79,6 +93,30 @@ class JackGraph:
                 if self.dummy and name.startswith('system:'):
                     result[name]['dummy'] = True
         return result
+
+    def set_audio_connections(self, pairs, enabled):
+        ports = self.read()
+        pending = []
+        for source, target in pairs:
+            send = ports.get(source, {})
+            receive = ports.get(target, {})
+            if not (send.get('audio') and send['output'] and
+                    receive.get('audio') and not receive['output']):
+                raise ValueError('Porte audio non disponibili')
+            if (target in send['connections']) != enabled:
+                pending.append((source.encode(), target.encode()))
+
+        connect, disconnect = self.lib.jack_connect, self.lib.jack_disconnect
+        operation, undo = (connect, disconnect) if enabled else (disconnect, connect)
+        completed = []
+        for source, target in pending:
+            result = operation(self.client, source, target)
+            if result == 0:
+                completed.append((source, target))
+            elif not (enabled and result == errno.EEXIST):
+                for send, receive in reversed(completed):
+                    undo(self.client, send, receive)
+                raise OSError('Impossibile modificare il collegamento JACK')
 
     def close(self):
         self.lib.jack_client_close(self.client)

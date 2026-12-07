@@ -3,6 +3,7 @@
 Only local packaged assets are read. A continuous appsrc timeline loops at
 sample boundaries; no file restarts, server calls or wall-clock MIDI scheduling.
 """
+from audio_format import MAX_GAIN_DB
 from drums_config import settings_path, AUDIO_CLIENT
 from drum_patterns import FILL_INTERVALS, notes_for_fill
 from stop_fade import StopFade, fade_seconds, DEFAULT_SECONDS
@@ -141,12 +142,14 @@ class SyntheticDrums:
         if not isinstance(saved, dict):saved = {}
         self.selection = self.validate(saved)
         self.quantized = saved.get('quantized',application_id()=='triple-looper-kit') is True
-        try:self.db = max(-40., min(0., float(saved.get('db', -18))))
+        try:self.db = max(-40., min(MAX_GAIN_DB, float(saved.get('db', -18))))
         except (ValueError, TypeError):self.db = -18.
         self.stop_fade_seconds = fade_seconds(saved.get('stop_fade_seconds', DEFAULT_SECONDS))
         self._stop_fade = None
         self._fade_source = None
         self.player = None
+        self._level_db = -121.
+        self._level_at = 0.
         self.pcm = None
         self.loading = False
         self.error = ''
@@ -176,7 +179,7 @@ class SyntheticDrums:
         temporary.replace(self.settings)
 
     def set_db(self, db):
-        self.db = max(-40., min(0., db))
+        self.db = max(-40., min(MAX_GAIN_DB, db))
         if self.player is not None:self.volume.set_property('volume',self.level_gain()*(self._stop_fade.gain() if self._stop_fade else 1.))
         self.save()
 
@@ -233,6 +236,7 @@ class SyntheticDrums:
         convert = Gst.ElementFactory.make('audioconvert', None)
         resample = Gst.ElementFactory.make('audioresample', None)
         self.volume = Gst.ElementFactory.make('volume', None)
+        meter = Gst.ElementFactory.make('level', 'drum-output-level')
         sink = Gst.ElementFactory.make('jackaudiosink', None)
         if any(element is None for element in (self.source, convert, resample, self.volume, sink)):
             raise RuntimeError('Plugin GStreamer per batteria non disponibili')
@@ -245,8 +249,15 @@ class SyntheticDrums:
         self.volume.set_property('volume', 10**(self.db/20))
         sink.set_property('client-name', AUDIO_CLIENT)
         sink.set_property('connect', 0)
-        for element in (self.source, convert, resample, self.volume, sink):self.player.add(element)
-        self.source.link(convert);convert.link(resample);resample.link(self.volume);self.volume.link(sink)
+        chain = [self.source, convert, resample, self.volume]
+        if meter is not None:
+            meter.set_property('interval', 120 * Gst.MSECOND)
+            chain.append(meter)
+        chain.append(sink)
+        for element in chain:
+            self.player.add(element)
+        for source, target in zip(chain, chain[1:]):
+            source.link(target)
         bus = self.player.get_bus();bus.add_signal_watch();bus.connect('message', self._message)
         self.loading=True;self._startup_pending=True;self._startup_complete=completed
         if self.player.set_state(Gst.State.PAUSED) == Gst.StateChangeReturn.FAILURE:
@@ -304,8 +315,18 @@ class SyntheticDrums:
         self._sent += count
         source.emit('push-buffer', buf)
 
+    @property
+    def output_db(self):
+        return self._level_db if self.player is not None and time.monotonic() - self._level_at < .35 else -121.
+
     def _message(self, bus, message):
-        if message.type == Gst.MessageType.ERROR:
+        if message.type == Gst.MessageType.ELEMENT:
+            info = message.get_structure()
+            if info is not None and info.has_name('level') and message.src.get_name() == 'drum-output-level':
+                peaks = info.get_value('peak')
+                self._level_db = max(-121., *peaks)
+                self._level_at = time.monotonic()
+        elif message.type == Gst.MessageType.ERROR:
             error=str(message.parse_error()[0])
             if self._startup_pending:self._startup_done(error)
             else:self.error=error;self.stop()
@@ -362,6 +383,7 @@ class SyntheticDrums:
         self._stop_fade = None
         self._generation += 1
         self.loading = False
+        self._level_at = 0.
         if self.player is not None:
             self.player.set_state(Gst.State.NULL)
             bus = self.player.get_bus()

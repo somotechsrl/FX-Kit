@@ -1,0 +1,13 @@
+[Unit]
+Description=FX-Kit Raspberry Pi (USB to HDMI)
+
+[Service]
+EnvironmentFile=-%h/.config/fx-kit/raspberry.env
+ExecStart=/usr/bin/fx-kit-pi
+KillMode=mixed
+TimeoutStopSec=55
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

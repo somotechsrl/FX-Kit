@@ -3,6 +3,7 @@ from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
+import socket
 
 import device_settings
 from jack_isolated import CAPTURE, PLAYBACK
@@ -15,6 +16,17 @@ def read_desktop_graph():
         return json.loads(path.read_text())
     except (OSError, KeyError, ValueError):
         return {}
+
+
+def desktop_matrix_request(operation, pairs=None, value=None):
+    path = Path(os.environ['FX_KIT_ISOLATED_JACK']) / 'routing.sock'
+    with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as connection:
+        connection.settimeout(1)
+        connection.connect(str(path))
+        connection.sendall(json.dumps([operation, pairs, value]).encode())
+        result = json.loads(connection.recv(4096))
+    if 'error' in result:
+        raise ValueError(result['error'])
 
 
 @contextmanager

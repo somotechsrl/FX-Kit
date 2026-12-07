@@ -5,6 +5,7 @@ from drum_engine import DrumEngine
 from status_message import StatusMessage
 from drum_patterns import FILL_INTERVALS
 from stop_fade import MAX_SECONDS
+from audio_format import MAX_GAIN_DB
 from context_controls import ContextButton,set_action_context
 from looper_panel import LooperCycle
 
@@ -107,7 +108,7 @@ class DrumsBar(Gtk.Box, DrumEngine):
         self.fade_duration.set_tooltip_text('Sfumatura Stop e Clear del pedale: batteria e looper. 0 = stop immediato.')
         self.fade_duration.connect('value-changed',self.change_fade)
         field('Fade (s)',self.fade_duration,6,3)
-        self.volume=Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL,-40,0,1)
+        self.volume=Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL,-40,MAX_GAIN_DB,1)
         self.volume.set_draw_value(False);self.volume.set_size_request(130,-1)
         self.volume.set_value(self.player.db)
         self.volume.set_tooltip_text('Volume batteria (dB)')

@@ -11,6 +11,7 @@ parser=argparse.ArgumentParser()
 mode=parser.add_mutually_exclusive_group()
 mode.add_argument('--web',action='store_true',help='Test loopback HTTP against real isolated loop engines, effects and scenes.')
 mode.add_argument('--web-desktop',action='store_true',help='Test ToneLib GFX readback through a nested X11 editor and the local API.')
+mode.add_argument('--raspberry',action='store_true',help='Test the headless Raspberry profile with private simulated audio hardware.')
 mode.add_argument('--record-in-place',action='store_true',
                     help='Test live quantized recording with a private JACK server and ALSA sequencer.')
 mode.add_argument('--gui-paint',action='store_true',help='Verify GUI drawing survives missing X11 frame acknowledgements.')
@@ -26,7 +27,11 @@ mode.add_argument('--ratatouille',type=Path,metavar='LV2_BUNDLE',
 args=parser.parse_args()
 container=[*ENGINE,'run','--rm','--network','none','--ipc','private','--env','FX_KIT_RUNTIME_VERSION='+package_version(),
            '--mount',f'type=bind,src={ROOT},dst=/work','--workdir','/work']
-if args.web or args.web_desktop:
+if args.raspberry:
+    subprocess.run([*container,'--init','--user','0','--device','/dev/snd/seq',
+                    '--entrypoint','/usr/bin/python3',image,'tests/raspberry_runtime_smoke.py'],
+                   check=True,timeout=100)
+elif args.web or args.web_desktop:
     test=['python3','tests/web_audio_smoke.py']
     if args.web_desktop:
         test=['xvfb-run','-a','-s','-screen 0 1600x1000x24 -nolisten tcp','bash','-c',

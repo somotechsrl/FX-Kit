@@ -68,15 +68,47 @@ def verify():
         settings=dict(tempo=132,db=-19.25,stop_fade_seconds=0,intro=0,bars=1,quantized=False)
         command('drum-settings',settings=settings)
         wait(lambda s:all(s['drums']['settings'][k]==v for k,v in settings.items()))
+        command('drums', action='start')
+        # The lightweight Web fixture starts the mixer without the desktop routing launcher.
+        def wire_drums(_):
+            ports = api('routing')['ports']
+            outputs = sorted(name for name, info in ports.items()
+                             if name.startswith('TLZoom_Drums:') and info['audio'] and info['output'])
+            if len(outputs) != 2:
+                return False
+            for channel, source in enumerate(outputs, 1):
+                target = f'FXKit_Output:input_{channel}'
+                if target not in ports[source]['connections']:
+                    subprocess.run(['jack_connect', source, target], check=True)
+            return True
+
+        wait(wire_drums, 4)
+        audible = wait(lambda s: s['drums']['activity']=='playing' and s['drums']['output_db'] > -45)
+        command('drum-settings', settings={'db': -36})
+        wait(lambda s: s['drums']['activity']=='playing' and s['drums']['settings']['db'] == -36
+             and -85 < s['drums']['output_db'] < audible['drums']['output_db'] - 9)
+        command('drum-settings', settings={'db': 6})
+        wait(lambda s: s['drums']['activity']=='playing' and s['drums']['settings']['db'] == 6
+             and s['drums']['output_db'] > audible['drums']['output_db'] + 12)
+        command('drums', action='stop')
+        wait(lambda s: s['drums']['activity']=='stopped' and s['drums']['output_db'] <= -120)
+        command('drum-settings', settings={'db': settings['db']})
         command('loop',loop=1,action='record_play');wait(lambda s:s['loops'][0]['state']==2)
         time.sleep(.45)
         command('loop',loop=1,action='record_play')
         saved=wait(lambda s:s['loops'][0]['state']==4 and s['loops'][0]['loop_seconds']>.35)
+        assert isinstance(saved['loops'][0]['output_db'], (int, float))
         length=saved['loops'][0]['loop_seconds']
         command('master',action='pause')
         wait(lambda s:s['loops'][0]['state']==14 and s['loops'][0].get('paused') and s['master'].get('paused'))
         command('master',action='pause')
         wait(lambda s:s['loops'][0]['state']==4 and not s['loops'][0].get('paused') and not s['master'].get('paused'))
+        try:
+            command('loop-volume', loop=1, db=6)
+        except HTTPError as error:
+            assert error.code == 400
+        else:
+            raise AssertionError('SooperLooper accepted boost beyond unity')
         command('loop-volume',loop=1,db=-12.3456)
         expected=10**(-12.3456/20)
         wait(lambda s:abs(s['loops'][0].get('wet',1)-expected)<1e-5)
@@ -102,12 +134,100 @@ def verify():
         command('scene',action='delete',name='Web QA',confirmed=True)
         wait(lambda s:not s['scenes_busy'] and not s['scenes'])
         routes=api('routing');assert routes['layout']['nodes'] and isinstance(routes['bypass_sources'],list)
+        from contextlib import closing
+        import ctypes as C
+        from jack_graph import JackGraph
+
+        source, target = 'JamulusProbe:send_1', 'system:playback_1'
+        other_source, other_target = 'JamulusProbe:send_2', 'system:playback_2'
+        pairs = [[source, target], [other_source, other_target]]
+        returns = ['JamulusProbe:input_1', 'JamulusProbe:input_2']
+        assert source not in routes['matrix']
+        with closing(JackGraph('JamulusProbe')) as probe:
+            assert set(routes['matrix']) == {name for name, port in probe.read().items()
+                                              if port['audio'] and name.startswith('system:')}
+            assert any(name.startswith('TLZoom_Looper:') for name in routes['ports'])
+            assert routes['matrix'][target]['label']['detail'] == ['Canale ', '1']
+            lib = probe.lib
+            lib.jack_port_register.argtypes = [C.c_void_p, C.c_char_p, C.c_char_p, C.c_ulong, C.c_ulong]
+            lib.jack_port_register.restype = C.c_void_p
+            lib.jack_activate.argtypes = [C.c_void_p]
+            buffers = []
+            for name, direction in ((b'send_1', 2), (b'send_2', 2), (b'input_1', 1), (b'input_2', 1)):
+                port = lib.jack_port_register(probe.client, name, b'32 bit float mono audio', direction, 0)
+                assert port
+                if direction == 2:
+                    buffers.append(port)
+            callback = C.CFUNCTYPE(C.c_int, C.c_uint, C.c_void_p)
+            lib.jack_set_process_callback.argtypes = [C.c_void_p, callback, C.c_void_p]
+            lib.jack_port_get_buffer.argtypes = [C.c_void_p, C.c_uint]
+            lib.jack_port_get_buffer.restype = C.POINTER(C.c_float)
+
+            @callback
+            def signal(frames, _):
+                for port in buffers:
+                    samples = lib.jack_port_get_buffer(port, frames)
+                    for index in range(frames):
+                        samples[index] = .25
+                return 0
+
+            assert lib.jack_set_process_callback(probe.client, signal, None) == 0
+            assert lib.jack_activate(probe.client) == 0
+            wait(lambda _: source in api('routing')['matrix'])
+            try:
+                command('jack-connection', source=source, target='FXKit_Output:input_1', enabled=True)
+            except HTTPError as error:
+                assert error.code == 400
+            else:
+                raise AssertionError('The matrix accepted an internal FX-Kit port')
+            wait(lambda _: any(node.get('ports') == returns and node['role'] == 'output'
+                               for node in api('routing')['layout']['nodes']))
+            command('routing', role='output', ports=returns, enabled=True)
+            wait(lambda _: all(any(peer.startswith('FXKit_Output_') for peer in
+                                   api('routing')['ports'][port]['connections']) for port in returns))
+            for channel, send in enumerate((source, other_source), 1):
+                subprocess.run(['jack_connect', send, f'FXKit_Output:input_{channel}'], check=True)
+            command('output-volume', ports=returns, db=6)
+            wait(lambda s: any(item['ports'] == returns and all(abs(peak + 6.04) < .4 for peak in item['peaks'])
+                               for item in s['output_levels']['outputs']))
+            command('output-volume', ports=returns, db=0)
+            for channel, send in enumerate((source, other_source), 1):
+                subprocess.run(['jack_disconnect', send, f'FXKit_Output:input_{channel}'], check=True)
+            command('routing', role='output', ports=returns, enabled=False)
+            try:
+                command('jack-connection', pairs=[[source, target], [other_source, 'Missing:input']], enabled=True)
+            except HTTPError as error:
+                assert error.code == 400
+            else:
+                raise AssertionError('The matrix accepted an unavailable JACK port')
+            assert target not in api('routing')['matrix'][source]['connections']
+            command('jack-connection', pairs=pairs, enabled=True)
+            wait(lambda _: all(receive in api('routing')['matrix'][send]['connections']
+                               for send, receive in pairs))
+            api('routing?matrix=1')
+            wait(lambda state: abs(state['matrix_levels']['sources'].get(source, -121) + 12) < .3)
+            command('matrix-volume', pairs=pairs, db=-12)
+            wait(lambda state: len([item for item in state['matrix_levels'].get('routes', [])
+                                    if item['pair'] in pairs and abs(item['peak'] + 24) < .3]) == 2)
+            assert all(receive not in probe.read()[send]['connections'] for send, receive in pairs)
+            assert all(receive in api('routing')['matrix'][send]['connections'] for send, receive in pairs)
+            command('matrix-volume', pairs=pairs, db=6)
+            wait(lambda state: len([item for item in state['matrix_levels'].get('routes', [])
+                                    if item['pair'] in pairs and abs(item['peak'] + 6.04) < .4]) == 2)
+            command('matrix-volume', pairs=pairs, db=0)
+            wait(lambda _: all(receive in probe.read()[send]['connections'] for send, receive in pairs))
+            command('jack-connection', pairs=pairs, enabled=False)
+            wait(lambda _: all(receive not in api('routing')['matrix'][send]['connections']
+                               for send, receive in pairs))
+        wait(lambda _: source not in api('routing')['matrix'])
+        wait(lambda _: not any(node.get('ports') == returns for node in api('routing')['layout']['nodes']))
         assert any(node.get('post_fx',{}).get('target')==1 and not node['post_fx']['enabled'] for node in routes['layout']['nodes'])
         assert any(node.get('label')=='Guitarix' for node in routes['layout']['nodes'])
         assert not any('effect' in node for node in routes['layout']['nodes'])
         command('post-fx',target=1,enabled=True)
         wait(lambda s:s['post_fx']['1']['effects'].get('connected'))
         wait(lambda _:any(name.startswith('FXKit_PostFX_1:') for name in api('routing')['ports']))
+        assert not any(name.startswith('FXKit_PostFX_1:') for name in api('routing')['matrix'])
         command('post-fx',target=1,enabled=False)
         wait(lambda s:not s['post_fx']['1']['enabled'])
         wait(lambda _:not any(name.startswith('FXKit_PostFX_1:') for name in api('routing')['ports']))

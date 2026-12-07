@@ -1,6 +1,7 @@
 """Per-destination output levels and telemetry shared by routing and audio."""
 import hashlib,json,math,time
 import device_settings
+from audio_format import MAX_GAIN_DB
 
 OUTPUT_CLIENT='FXKit_Output'
 MIN_DB=-60.
@@ -16,12 +17,12 @@ def level_db(names,prefs=None):
     for item in prefs.get('output_levels',[]):
         if item.get('ports')==list(names):
             value=item.get('db',0.)
-            if isinstance(value,(int,float)) and math.isfinite(value):return max(MIN_DB,min(0.,value))
+            if isinstance(value,(int,float)) and math.isfinite(value):return max(MIN_DB,min(MAX_GAIN_DB,value))
     return 0.
 
 
 def set_level(names,db):
-    if not names or not math.isfinite(db) or not MIN_DB<=db<=0:raise ValueError('Volume uscita non valido')
+    if not names or not math.isfinite(db) or not MIN_DB<=db<=MAX_GAIN_DB:raise ValueError('Volume uscita non valido')
     values=[item for item in device_settings.load().get('output_levels',[]) if item.get('ports')!=list(names)]
     values.append(dict(ports=list(names),db=float(db)));device_settings.save(output_levels=values)
 

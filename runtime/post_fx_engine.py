@@ -120,13 +120,14 @@ class RackEngine(PostFxRouting):
         self.root, self.runtime, self.status, self.rack = root, runtime, status, rack
         self.home = root / 'state/native' / rack.device
         self.profiles = self.engine_profiles(config['effect_control']['devices'])
-        self.config = {**config, 'effect_control': {'default_device': 'carla', 'devices': self.profiles, 'interface': 'panel'}}
+        default = 'carla' if 'carla' in self.profiles else next(iter(self.profiles))
+        self.config = {**config, 'effect_control': {'default_device': default, 'devices': self.profiles, 'interface': 'panel'}}
         try:
             self.device = (self.home / 'engine').read_text().strip()
         except OSError:
-            self.device = 'carla'
+            self.device = default
         if self.device not in self.profiles:
-            self.device = 'carla'
+            self.device = default
         self.enabled = False
         self.panel = self.graph = self.route = self.retiring = self.bypass_deadline = None
         self.editors = EditorProcesses(root, runtime, log)

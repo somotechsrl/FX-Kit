@@ -60,7 +60,7 @@ void *fx_output_open(const char *name) {
 
 int fx_output_alive(Output *state) {return atomic_load(&state->alive);}
 void fx_output_gain(Output *state,float value,int reset) {
-    if (isfinite(value)) atomic_store(&state->target,fmaxf(0,fminf(1,value)));
+    if (isfinite(value)) atomic_store(&state->target,fmaxf(0,fminf(1.9952623f,value)));
     if (reset) atomic_store(&state->reset,1);
 }
 void fx_output_peaks(Output *state,float *values) {

@@ -38,8 +38,10 @@ def on_display(name,display):
 
 def main():
  api_server=os.environ.get('FX_KIT_HTTP')=='1'
+ raspberry=os.environ.get('FX_KIT_RASPBERRY')=='1'
  isolated=bool(os.environ.get('FX_KIT_ISOLATED_JACK'))
- required=['jack_control','sooperlooper','systemd-run','jack_lsp','jack_samplerate','zita-a2j','zita-j2a']
+ required=['sooperlooper','systemd-run','jack_lsp','jack_samplerate','zita-a2j','zita-j2a']
+ if not raspberry:required.append('jack_control')
  if not api_server:required+=['Xephyr','openbox','xauth','xprop','wmctrl']
  missing=[x for x in required if not shutil.which(x)]
  if missing:raise RuntimeError('Esegui prima install-tonelib. Programmi mancanti: '+', '.join(missing))
@@ -47,19 +49,21 @@ def main():
  if any(name in ports for name in ('SonicMaster_Looper:common_out_1','TSMA_Looper:common_out_1')):
   raise RuntimeError('Chiudi l’altro kit prima di avviare TlZoom: condividono i controller fisici.')
  # Initial configurations are a recovery copy, never overwrite live presets.
- if not isolated:
+ if not raspberry and not isolated:
   install_profile(ROOT,HOME)
   fresh_qjackctl(HOME)
  # JACK and workstation bridges are shared; this kit owns only Zoom bridges.
  if not jack_ready():
+  if raspberry:raise RuntimeError('JACK HDMI non disponibile.')
   if isolated:raise RuntimeError('JACK privato non disponibile.')
   run('jack_control','ds','dummy','dps','rate',str(CONFIG['sample_rate']),'dps','period',str(CONFIG['buffer_size']),'start',timeout=20)
   wait_for(jack_ready,20,'JACK non è partito.')
  rate=run('jack_samplerate').stdout.strip().splitlines()[-1]
  if int(rate)!=CONFIG['sample_rate']:raise RuntimeError(f'Il kit richiede {CONFIG["sample_rate"]} Hz; JACK è a {rate} Hz.')
- if not isolated:
+ if not raspberry and not isolated:
   unit('fx-kit-pc-audio',[PYTHON,str(__import__('app_resources').BASE/'runtime/pc_audio.py')])
- unit('tlzoom-graph',[PYTHON,str(ROOT/'config/Jack/Drivers.d/Monitor'),'--graph-server'])
+ if not raspberry:
+  unit('tlzoom-graph',[PYTHON,str(ROOT/'config/Jack/Drivers.d/Monitor'),'--graph-server'])
  unit('tlzoom-device',[PYTHON,str(ROOT/'bin/zoom_device.py')])
  unit('tlzoom-pedals',[str(ROOT/'config/Jack/Drivers.d/tsmega-midi')])
  unit('tlzoom-kit',['--property=Restart=on-failure','--property=RestartSec=2',PYTHON,str(ROOT/'bin/service.py')])
@@ -86,5 +90,6 @@ if __name__=='__main__':
   try:main()
   except Exception as exc:
    print(str(exc),file=sys.stderr)
-   subprocess.run(['notify-send','-u','critical','TlZoom',str(exc)])
+   if os.environ.get('FX_KIT_RASPBERRY')!='1':
+    subprocess.run(['notify-send','-u','critical','TlZoom',str(exc)])
    raise SystemExit(1)
