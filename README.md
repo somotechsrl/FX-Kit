@@ -1,6 +1,6 @@
 # FX-Kit
 
-[Guida visuale a slide](https://somotechsrl.github.io/FX-Kit/guida/)
+[Guida visuale a slide](https://somotechsrl.github.io/FX-Kit-downloads/guida/)
 
 ![FX-Kit GUI: quattro loop, batteria ed effetti Pocket Master con parametri modificabili](docs/images/fx-kit-gui-demo.png)
 
