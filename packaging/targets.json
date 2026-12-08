@@ -26,7 +26,11 @@
         "x86_64"
       ],
       "package": "msi",
-      "preview": true
+      "preview": true,
+      "versions": [
+        "10",
+        "11"
+      ]
     }
   ]
 }

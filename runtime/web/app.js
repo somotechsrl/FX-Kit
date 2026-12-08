@@ -821,6 +821,7 @@ function update(data) {
     view.volume.sync(loop.volume_db ?? 0);
     view.volume.peak(loop.output_db);
     pressed(view.post, data.post_fx[index + 1]?.enabled);
+    view.post.disabled = !data.post_fx[index + 1];
 
   });
   const masterRing = $("master-cycle");
@@ -831,6 +832,7 @@ function update(data) {
     data.master.paused ? "pause" : data.master.loop_seconds > 0 ? "stop" : "empty";
   renderCycleState(masterRing, data.master.ready ? masterKind : "", t("Ciclo Master"));
   pressed($("post-drums"), data.post_fx.drums?.enabled);
+  $("post-drums").disabled = !data.post_fx.drums;
   const clock = data.drums.clock;
   const drumRing = $("drum-cycle");
   const drumActivity = data.drums.activity;

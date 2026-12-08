@@ -167,7 +167,7 @@ piattaforma. `main` conserva la versione stabile già distribuita. Le correzioni
 condivise vanno sviluppate in `common` e integrate nei tre branch di piattaforma.
 
 La matrice è in `packaging/targets.json`: Debian AMD64, macOS Intel **x86_64** e
-Apple Silicon **arm64**, Windows 11 x64. Per macOS entrambe le architetture sono
+Apple Silicon **arm64**, Windows 10 e 11 x64 (un unico MSI, collaudi separati). Per macOS entrambe le architetture sono
 obbligatorie: stesso codice, build e collaudi distinti. Un pacchetto Universal 2
 è ammesso solo quando tutte le dipendenze incluse supportano entrambe. Ogni
 piattaforma/architettura deve avere un unico pacchetto completo. I target macOS
