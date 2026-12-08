@@ -19,6 +19,9 @@ BACKENDS={'zoom-g-series':ZoomControl,'pocket-master':PocketControl,'guitarix':G
 class DirectInput:
     """Explicit absence of an effect processor; the routing engine owns audio."""
     def close(self):pass
+    def execute(self,action=None):
+        if action:raise ValueError('Nessun processore effetti selezionato')
+        return {}
 
 
 class EffectEngine:
