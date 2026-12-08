@@ -41,6 +41,17 @@ with tempfile.TemporaryDirectory(prefix='fx-carla-') as directory:
             assert manager.pane and manager.pane.window_id,(subprocess.check_output(['wmctrl','-lpG'],env=manager.pane.env,text=True),(root/'log/editors.log').read_text()[-5000:])
             backend=CarlaControl(profile);state=backend.execute()
             assert state['connected'] and state['effect_count']==1,state
+            context=dict(slot=0,effect_id=state['effects'][0]['id'],patch=1)
+            definition=backend.execute(dict(op='parameters',**context))['parameter_editor']
+            parameter=next(p for p in definition['parameters'] if not p.get('readonly') and not p.get('options') and p['max']>p['min'])
+            value=parameter['min']+(parameter['max']-parameter['min'])*.33
+            step=parameter.get('step',0)
+            if step:value=parameter['min']+round((value-parameter['min'])/step)*step
+            edited=backend.execute(dict(op='set-parameters',values={parameter['id']:value},**context))
+            actual=next(p['value'] for p in edited['parameter_editor']['parameters'] if p['id']==parameter['id'])
+            assert abs(actual-value)<.02,(parameter,value,actual)
+            backend.execute(dict(op='set-parameters',values={parameter['id']:parameter['value']},**context))
+            print('Carla: shared live parameters with actual plugin readback OK',flush=True)
             old=state['enabled'];state=backend.execute(dict(op='toggle',slot=0,effect_id=state['effects'][0]['id'],patch=1))
             assert state['enabled']!=old,state
             saved=root/'state/performances/scene';saved.mkdir(parents=True)
