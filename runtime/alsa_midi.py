@@ -23,6 +23,14 @@ def devices(text=None, names=('TSMEGA', 'SINCO')):
     return result
 
 
+def clients_present(names,text=None):
+    """Detect vendor sequencer clients before sharing their hardware protocol."""
+    if not names:return False
+    text=(ASOUND_ROOT/'seq/clients').read_text() if text is None else text
+    return any(match and match[1] in names for line in text.splitlines()
+               if (match:=re.match(r'Client\s+\d+\s+:\s+"([^"]+)" \[User',line)))
+
+
 class Sequencer:
     def __init__(self, name='TSMA Pedal Check',port_name='Pedal diagnostics'):
         self.lib = lib = C.CDLL('libasound.so.2')

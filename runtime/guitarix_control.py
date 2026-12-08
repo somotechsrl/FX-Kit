@@ -3,11 +3,26 @@
 Protocol: upstream guitarix trunk/src/gx_head/engine/jsonrpc.cpp.
 Only advertised parameter IDs, banks and presets are sent back to the engine.
 """
-import json,os,shutil,socket,subprocess,time
+import json,os,shutil,socket,subprocess,time,struct,math
 from pathlib import Path
 from app_resources import BASE,application_root
-from parameter_controls import parameter_state,validate_changes,verify_changes
+from parameter_controls import parameter_state,validate_changes,verify_changes,confirmed_parameters
 from native_process import close_process
+
+
+def wire_value(parameter,value):
+    if parameter.get('rpc_integer'):return int(value)
+    # Guitarix ignores changes smaller than its float32 step. An exact decimal
+    # step can round just below that threshold; move one float32 ULP outward.
+    current=parameter['value'];step=parameter.get('step',0)
+    rounded=struct.unpack('f',struct.pack('f',value))[0]
+    actual_step=struct.unpack('f',struct.pack('f',step))[0]
+    if step>0 and abs(rounded-current)<actual_step and math.isclose(abs(value-current),step,rel_tol=1e-5):
+        bits=struct.unpack('I',struct.pack('f',rounded))[0]
+        if rounded==0:bits=1 if value>current else 0x80000001
+        else:bits+=1 if (value>current)==(rounded>0) else -1
+        rounded=struct.unpack('f',struct.pack('I',bits))[0]
+    return rounded
 
 
 class GuitarixControl:
@@ -152,8 +167,8 @@ class GuitarixControl:
             parameters=self.parameters()
             if op=='set-parameters':
                 changes=request.get('values');validated=validate_changes(parameters,changes)
-                for parameter,value in validated:self.send('set',[parameter['id'],int(value) if parameter.get('rpc_integer') else value])
-                parameters=self.parameters();verify_changes(parameters,changes)
+                for parameter,value in validated:self.send('set',[parameter['id'],wire_value(parameter,value)])
+                parameters=confirmed_parameters(self.parameters,changes)
             return parameter_state(self.snapshot(),parameters)
         else:raise ValueError('Comando Guitarix non valido')
         return self.snapshot()

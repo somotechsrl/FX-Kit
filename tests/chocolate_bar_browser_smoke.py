@@ -27,6 +27,7 @@ with sync_playwright() as p:
         args=['--no-sandbox','--disable-dev-shm-usage'],env=env)
     page=browser.new_page(viewport=dict(width=1500,height=1000))
     errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
+    edits=[];page.on('request',lambda r: edits.append(r.post_data) if r.url.endswith('/api/command') else None)
     page.goto(session['origin']+'/?lang=it#'+session['token'])
     page.wait_for_selector('#chocolate-legend button');page.wait_for_timeout(300)
     bar=page.locator('#chocolate-legend')
@@ -82,6 +83,27 @@ with sync_playwright() as p:
     page.locator('#effect-chain .toggle').first.focus();page.keyboard.press('Enter')
     page.wait_for_function('(before)=>state.effects.state.effects.find(e=>e.slot===before.slot)?.enabled===before.enabled',arg=before)
     print('PASS: PRE On/Off mouse and keyboard commands with device readback from a loop context')
+    page.locator('#effect-chain .effect-name').first.click()
+    page.wait_for_selector('.parameter-grid .dial-knob')
+    assert page.locator('#modal').evaluate('n=>n.matches(":modal")')
+    knob=page.locator('.parameter-grid .dial-knob:not(:disabled)').first
+    ident=knob.locator('..').get_attribute('data-parameter')
+    before=float(knob.get_attribute('aria-valuenow'))
+    knob.focus();page.keyboard.press('ArrowDown' if before==float(knob.get_attribute('aria-valuemax')) else 'ArrowUp')
+    requested=float(knob.get_attribute('aria-valuenow'))
+    assert requested!=before
+    try:
+        page.wait_for_function("([id,value])=>state.effects.state.parameter_editor?.parameters.some(p=>String(p.id)===id&&Math.abs(p.value-value)<.0001)",arg=[ident,requested],timeout=8000)
+    except Exception:
+        print('PARAMETER FAILURE',ident,requested,page.evaluate('({effects:state.effects,status:state.status,notice:document.querySelector("#status").textContent})'),errors,edits[-6:])
+        raise
+    for width in (1500,390,320):
+        page.set_viewport_size(dict(width=width,height=1000))
+        assert page.locator('.parameter-grid').evaluate('n=>n.scrollWidth<=n.clientWidth')
+        page.screenshot(path=str(ROOT/f'.cache-build/live-parameters-{width}.png'))
+    page.locator('#modal [data-dialog-part="modal-close"]').click()
+    page.set_viewport_size(dict(width=1500,height=1000))
+    print('PASS: modal rotary controls, immediate device readback, desktop/mobile layout')
     colors=page.evaluate('''() => {
       const fixture=document.createElement('div');fixture.style.cssText='position:fixed;left:-10000px;width:320px';document.body.append(fixture);
       const effects=[{slot:0,id:'on',name:'Enabled',enabled:true},{slot:1,id:'off',name:'Disabled',enabled:false}];
@@ -92,6 +114,15 @@ with sync_playwright() as p:
     }''')
     assert colors['indicators']==colors['buttons'] and colors['indicators'][0]!=colors['indicators'][1],colors
     print('PASS: shared muted On/Off backgrounds on PRE and POST controls')
+    pan=page.locator('#loops .pan-dial .dial-knob').first
+    pan.focus();page.keyboard.press('End');wait('Math.abs(state.loops[0].pan-100)<.01')
+    page.keyboard.press('Home');wait('Math.abs(state.loops[0].pan+100)<.01')
+    box=pan.bounding_box()
+    page.mouse.move(box['x']+box['width']/2,box['y']+box['height']/2)
+    page.mouse.down();page.mouse.move(box['x']+box['width']/2,box['y']+box['height']/2-88)
+    page.mouse.up();wait('state.loops[0].pan===0')
+    pan.focus();page.keyboard.press('PageUp');wait('Math.abs(state.loops[0].pan-10)<.01')
+    print('PASS: live stereo pan left/right, magnetic centre and keyboard adjustment')
     api('command',dict(kind='scene',action='save',name='La mia scena'))
     wait('!state.scenes_busy && state.scenes.some(s => s.name === "La mia scena")')
     page.locator('#scene-name').fill('La mia scena')
@@ -99,6 +130,11 @@ with sync_playwright() as p:
     page.locator('[data-scene="export"]').click()
     page.wait_for_function('() => window.savedArchiveBytes > 0')
     assert page.evaluate('window.proposedFilename')=='La mia scena.fxloop'
+    api('command',dict(kind='loop-pan',loop=1,pan=-70))
+    wait('Math.abs(state.loops[0].pan+70)<.01')
+    api('command',dict(kind='scene',action='load',name='La mia scena'))
+    wait('!state.scenes_busy && Math.abs(state.loops[0].pan-10)<.01')
+    print('PASS: stereo pan restored from the native scene session')
     print('PASS: export asks for a destination and proposes the scene filename')
     for width,height in [(1500,1000),(1270,900),(1100,900),(720,1000),(600,900),(390,844),(320,780)]:
         page.set_viewport_size(dict(width=width,height=height));page.wait_for_timeout(150)
@@ -124,6 +160,9 @@ with sync_playwright() as p:
         for controls in page.locator('.module-controls:not(.master-controls)').all():
             circle,post,volume=(controls.locator(selector).bounding_box() for selector in ('.cycle','.post','.volume-dial'))
             assert circle['x']+circle['width']<=post['x'] and post['x']+post['width']<=volume['x'],(width,circle,post,volume)
+            if controls.locator('.pan-dial').count():
+                panbox=controls.locator('.pan-dial').bounding_box()
+                assert post['x']+post['width']<=panbox['x'] and panbox['x']+panbox['width']<=volume['x'],(width,post,panbox,volume)
             assert abs(circle['y']+circle['height']/2-(volume['y']+volume['height']/2))<1
         circle,fade=page.locator('#master-cycle').bounding_box(),page.locator('#fade').bounding_box()
         assert circle['x']+circle['width']<fade['x'] and abs(circle['y']+circle['height']/2-(fade['y']+fade['height']/2))<1,(width,circle,fade)
@@ -162,11 +201,10 @@ with sync_playwright() as p:
         assert all(r['geometry']==checks['baseline'] and r['fits'] and r['nameFits'] for r in checks['results']),(width,checks)
         page.screenshot(path=str(ROOT/f'.cache-build/chocolate-bar-{width}.png'),full_page=True)
         print('PASS viewport',width,'all eight gestures visible, stable status, complete first effect row and scrollable further rows')
-    with page.expect_popup() as popup:page.locator('[data-help="master"]').click()
-    help_window=popup.value;help_window.wait_for_selector('#modal[open]')
-    assert help_window.locator('.chocolate-bar').is_hidden()
-    assert help_window.locator('#status').evaluate('n=>n.getBoundingClientRect().bottom<=innerHeight')
-    help_window.close()
+    page.locator('[data-help="master"]').click()
+    page.wait_for_selector('#modal[open]')
+    assert page.locator('#modal').evaluate('n=>n.matches(":modal")')
+    page.locator('#modal [data-dialog-part="modal-close"]').click()
     assert page.locator('.chocolate-bar #chocolate-connection').count()==1
     print('PASS: framed header tools, titled Chocolate frame, bottom-right connection, no separator lines and complete popup status')
     assert not errors,errors

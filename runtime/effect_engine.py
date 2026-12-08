@@ -12,6 +12,7 @@ from guitarix_control import GuitarixControl
 from gfx_control import GfxControl
 from carla_control import CarlaControl
 from app_resources import editor_interface
+from parameter_controls import enqueue_effect
 
 BACKENDS={'zoom-g-series':ZoomControl,'pocket-master':PocketControl,'guitarix':GuitarixControl,'tonelib-gfx':GfxControl,'carla':CarlaControl}
 
@@ -61,6 +62,7 @@ class EffectEngine:
         device=self.pending_device;profile=self.profiles[device]
         backend=self.backends.get(device)
         if backend is None:backend=self.backends[device]=self.make_backend(profile)
+        if self.backend is not backend and self.profiles.get(self.device_id,{}).get('external_device'):self.backend.close()
         self.backend=backend
         self.device_id=device;self.label=profile.get('label',device);self.pending_device=None
         self.pending.clear()
@@ -84,12 +86,15 @@ class EffectEngine:
             except BlockingIOError:break
             except (ValueError,OSError):break
             if self.pending_device is not None or self.device_id=='none':continue
-            if len(self.pending)>=16:continue
-            if command.startswith('editor:'):self.pending.append(command.partition(':')[2])
+            if command.startswith('editor:'):
+                try:self.enqueue(command.partition(':')[2])
+                except ValueError as exc:self.status.notify(str(exc))
             elif command.startswith('{'):
                 try:data=json.loads(command)
                 except ValueError:continue
-                if data.get('action')=='editor-control' and isinstance(data.get('command'),dict):self.pending.append(data['command'])
+                if data.get('action')=='editor-control' and isinstance(data.get('command'),dict):
+                    try:self.enqueue(data['command'])
+                    except ValueError as exc:self.status.notify(str(exc))
         if self.future and self.future.done():
             future=self.future;self.future=None
             self.revision+=1
@@ -109,7 +114,7 @@ class EffectEngine:
         if self.pending_device is not None and self.future is None:
             self.apply_device()
         if self.device_id=='none' and self.profiles:return
-        if not self.future and not getattr(self,'suspended',False) and (self.pending or not getattr(self,'suspended',False) and (self.custom or selected=='editor') and time.monotonic()>=self.next_refresh):
+        if not self.future and not getattr(self,'suspended',False) and not getattr(self,'native_suspended',False) and (self.pending or not getattr(self,'suspended',False) and (self.custom or selected=='editor') and time.monotonic()>=self.next_refresh):
             self.running_action=self.pending.popleft() if self.pending else None
             self.future=self.executor.submit(self.execute,self.running_action)
             self.next_refresh=time.monotonic()+1
@@ -118,6 +123,12 @@ class EffectEngine:
         try:return self.backend.execute(action)
         except OSError:
             getattr(self.backend,'reset',self.backend.close)();raise
+
+    def enqueue(self,action):
+        if self.pending_device is not None:raise ValueError('Attendi il cambio del dispositivo effetti')
+        if isinstance(action,dict) and action.get('device',self.device_id)!=self.device_id:
+            raise ValueError('Dispositivo cambiato: riapri i parametri')
+        enqueue_effect(self.pending,action)
 
     def close(self, *, wait=False):
         self.closed=True;self.socket.close();self.path.unlink(missing_ok=True)

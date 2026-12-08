@@ -11,6 +11,8 @@ from carla_host import CarlaApplication,setUpSignals,initHost,HostWindow,loadHos
 from carla_backend import ENGINE_PROCESS_MODE_CONTINUOUS_RACK
 from carla_backend import PARAMETER_ACTIVE,PARAMETER_DRYWET,PLUGIN_CAN_DRYWET
 from PyQt5.QtCore import QTimer
+from carla_parameters import parameters as plugin_parameters
+from parameter_controls import parameter_state,validate_changes,verify_changes
 
 
 class Controller:
@@ -112,6 +114,14 @@ class Controller:
             return self.snapshot()
         if op in ('effect-next','effect-previous'):self.selected=(self.selected+(1 if op=='effect-next' else -1))%max(1,len(state['effects']))
         elif op=='select-effect':pass
+        elif op in ('parameters','set-parameters'):
+            if not state['effects']:raise ValueError('Aggiungi un plugin nell’editor Carla')
+            parameters=plugin_parameters(self.host,self.selected)
+            if op=='set-parameters':
+                changes=request.get('values');validated=validate_changes(parameters,changes)
+                for parameter,value in validated:self.host.set_parameter_value(self.selected,int(parameter['id']),float(value))
+                parameters=plugin_parameters(self.host,self.selected);verify_changes(parameters,changes)
+            return parameter_state(self.snapshot(),parameters)
         elif op=='toggle':
             if not state['effects']:raise ValueError('Aggiungi un plugin nell’editor Carla')
             effect=state['effects'][self.selected]

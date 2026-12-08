@@ -2,7 +2,7 @@
 import os
 import subprocess
 import sys
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, parse_qs
 
 # Keep Skia off the GPU by default: a graphics-driver crash must not take down
 # the controller while the independent audio engine continues performing.
@@ -120,7 +120,7 @@ def configure_view(view, window, url, *, allow_popups=True):
         child_window.set_default_size(1040, 760)
         child_window.set_icon_name('fx-kit')
         child_window.set_transient_for(window)
-        child_window.set_modal(False)
+        child_window.set_modal(parse_qs(target.query).get('panel') != ['routing'])
         child_window.set_destroy_with_parent(True)
         child_view = WebKit2.WebView.new_with_related_view(view)
         configure_view(child_view, child_window, popup_url, allow_popups=False)

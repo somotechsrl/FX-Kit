@@ -41,3 +41,14 @@ def loop_gain(db):
 def loop_db(gain):
  import math
  return max(LOOP_MIN_DB,min(0.,20*math.log10(gain))) if gain and gain>0 else LOOP_MIN_DB
+
+
+def loop_pan_positions(value):
+ """Stereo width stays intact at centre; either extreme folds to that side."""
+ import math
+ if type(value) not in (int,float) or not math.isfinite(value) or not -100<=value<=100:raise ValueError('Pan fuori intervallo')
+ return max(0.,value/100.),min(1.,1.+value/100.)
+
+
+def loop_pan_value(state):
+ return max(-100.,min(100.,(state.get('pan_1',0.)+state.get('pan_2',1.)-1.)*100.))

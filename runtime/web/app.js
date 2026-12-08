@@ -31,7 +31,7 @@ if (panelKind) document.querySelector(".status-bar").append($("status"));
 let panelInitialized = false;
 const panelWindows = new Map();
 function openPanel(kind, values = {}) {
-  if (panelKind) return false;
+  if (panelKind || kind !== "routing") return false;
   const url = new URL(location.href);
   url.searchParams.set("panel", kind);
   for (const [key, value] of Object.entries(values)) url.searchParams.set(key, value);
@@ -163,7 +163,7 @@ const helpers = {
   ],
   loop: [
     "Loop",
-    t("REC/PLAY registra un loop vuoto, chiude REC oppure riavvia una registrazione esistente. DUB aggiunge una sovraincisione; Undo annulla l’ultimo DUB. Stop/Restart ferma o riavvia. Clear cancella. A lungo nella barra Chocolate sceglie se attendere il prossimo giro per REC Sync, mantenendo la base. Chocolate: A REC/PLAY, B DUB, B lungo Undo, C Stop/Restart, C lungo Clear; D cambia contesto."),
+    t("Pan L/R sposta il loop a sinistra o destra; il centro C conserva lo stereo originale. Trascinando vicino al centro il knob scatta su C; doppio clic ripristina C. PFX apre gli effetti POST. REC/PLAY registra un loop vuoto, chiude REC oppure riavvia una registrazione esistente. DUB aggiunge una sovraincisione; Undo annulla l’ultimo DUB. Stop/Restart ferma o riavvia. Clear cancella. A lungo nella barra Chocolate sceglie se attendere il prossimo giro per REC Sync, mantenendo la base. Chocolate: A REC/PLAY, B DUB, B lungo Undo, C Stop/Restart, C lungo Clear; D cambia contesto."),
   ],
   routing: [
     "Routings",
@@ -177,6 +177,7 @@ function notice(text) {
 async function api(path, payload) {
   const response = await fetch("/api/" + path, {
     method: payload === undefined ? "GET" : "POST",
+    keepalive: payload !== undefined,
     headers: {
       Authorization: "Bearer " + token,
       ...(payload === undefined ? {} : { "Content-Type": "application/json" }),
@@ -204,6 +205,7 @@ function wireDialog(dialog) {
   });
 }
 function showDialog(title, kind, nested = false) {
+  if (parameterSession && kind !== "parameters") { parameterSession.close(); parameterSession = null; }
   if (nested) {
     dialogStack.push({ dialog: activeDialog, kind: modalKind, target: effectTarget, baseline: parameterBaseline });
     activeDialog = dialogTemplate.cloneNode(true);
@@ -217,12 +219,13 @@ function showDialog(title, kind, nested = false) {
   $("modal-title").textContent = title;
   $("modal-body").replaceChildren();
   if (!activeDialog.open) {
-    if (panelKind && !dialogStack.length) activeDialog.show();
+    if (panelKind === "routing" && kind === "routing" && !dialogStack.length) activeDialog.show();
     else activeDialog.showModal();
   }
   if (panelKind && !dialogStack.length) document.title = title + " · FX-Kit";
 }
 function closeDialog() {
+  if (parameterSession) { parameterSession.close(); parameterSession = null; }
   if (modalKind === "tuner") command({ kind: "tuner", client: tunerClient, enabled: false });
   activeDialog.close();
   if (dialogStack.length) {
@@ -506,8 +509,9 @@ function buildLoops() {
       db: 0, label: "Loop " + i, active: false, step: 0.1, max: 0,
       payload: db => ({ kind: "loop-volume", loop: i, db }),
     });
-    const post = button("POST FX", () => postDialog(i), "post");
-    readings.append(ring, status, post, volume.box);
+    const pan = panKnob(i);
+    const post = button("PFX", () => postDialog(i), "post");
+    readings.append(ring, status, post, pan.box, volume.box);
     card.append(heading, readings);
     $("loops").append(card);
     loopViews.push({
@@ -517,6 +521,7 @@ function buildLoops() {
       ring,
       status,
       volume,
+      pan,
       post,
       data: {},
     });
@@ -632,64 +637,111 @@ async function requestParameters(target, data, effect) {
     },
   });
 }
+let parameterSession = null;
 function parameterDialog(definition) {
+  parameterSession?.close();
   showDialog(definition.name, "parameters");
   const grid = make("div", undefined, "parameter-grid");
-  const controls = [];
-  for (const p of definition.parameters) {
-    const label = make("label", p.name);
-    let input;
-    if (p.options?.length) {
-      input = make("select");
-      options(
-        input,
-        p.options.map((o) => [o.value, o.label]),
-        p.value,
-      );
-    } else {
-      input = make("input");
-      input.type = "number";
-      input.min = p.min;
-      input.max = p.max;
-      input.step = p.step ?? 1;
-      input.value = p.value;
+  const target = effectTarget;
+  const panel = target === "pre" ? state.effects : state.post_fx[target];
+  const device = panel.device;
+  const controls = new Map();
+  let dirty = {}, sending = false, timer = null, closed = false;
+  let baseline = panel.revision;
+  const context = { op: "set-parameters", patch: definition.patch, slot: definition.slot,
+    effect_id: definition.effect_id, device };
+  async function send() {
+    if (sending || !Object.keys(dirty).length) return;
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+    const values = dirty; dirty = {}; sending = true;
+    baseline = (target === "pre" ? state.effects : state.post_fx[target])?.revision || 0;
+    const accepted = await command({ kind: "effect", target, command: { ...context, values } });
+    sending = false;
+    if (!accepted && !closed) for (const [id] of Object.entries(values)) {
+      if (!(id in dirty)) controls.get(String(id)).restore();
     }
-    input.disabled = !!p.readonly;
-    input.setAttribute("aria-label", p.name);
-    label.append(input);
-    grid.append(label);
-    controls.push([p, input]);
+    if (Object.keys(dirty).length) schedule();
   }
-  const row = make("div", undefined, "actions");
-  row.append(
-    button(t("Annulla"), closeDialog),
-    button(t("Applica"), async () => {
-      const values = {};
-      for (const [p, input] of controls) {
-        const val = Number(input.value);
-        if (!p.readonly && val !== p.value) values[p.id] = val;
-      }
-      if (!Object.keys(values).length) {
-        closeDialog();
-        return;
-      }
-      if (
-        await command({
-          kind: "effect",
-          target: effectTarget,
-          command: {
-            op: "set-parameters",
-            patch: definition.patch,
-            slot: definition.slot,
-            effect_id: definition.effect_id,
-            values,
-          },
-        })
-      )
-        closeDialog();
-    }),
-  );
-  $("modal-body").append(grid, row);
+  function schedule() {
+    if (sending || timer !== null) return;
+    timer = setTimeout(send, 60);
+  }
+  function changed(parameter, value) {
+    if (closed || parameter.readonly || !Number.isFinite(value)) return;
+    if (parameter.options?.length ? !parameter.options.some(option => option.value === value)
+        : value < parameter.min || value > parameter.max) return;
+    dirty[String(parameter.id)] = value;
+    schedule();
+  }
+  for (const parameter of definition.parameters) {
+    const field = make("div", undefined, "parameter-control");
+    field.dataset.parameter = String(parameter.id);
+    const name = make("div", parameter.name, "parameter-name");
+    let input, dial, confirmed = parameter.value;
+    const format = value => String(Number(Number(value).toFixed(6))) + (parameter.unit ? " " + parameter.unit : "");
+    const choices = parameter.options?.length ? parameter.options :
+      parameter.min === 0 && parameter.max === 1 && parameter.step === 1
+        ? [{ value: 0, label: "Off" }, { value: 1, label: "On" }] : null;
+    const readout = make("div", undefined, "parameter-readout");
+    function paint(value) {
+      if (dial) {
+        dial.paint(value);
+        if (document.activeElement !== input) input.value = String(Number(Number(value).toFixed(6)));
+      } else if (choices.length === 2) {
+        input.dataset.value = String(value);
+        input.setAttribute("aria-checked", String(value === choices[1].value));
+        readout.textContent = t(choices.find(option => option.value === value)?.label || String(value));
+      } else { syncValue(input, value); readout.textContent = parameter.unit || ""; }
+    }
+    if (choices?.length === 2) {
+      input = button("", () => {
+        const value = Number(input.dataset.value) === choices[1].value ? choices[0].value : choices[1].value;
+        paint(value); changed(parameter, value);
+      }, "parameter-switch");
+      input.setAttribute("role", "switch");
+      input.append(make("span", undefined, "parameter-switch-thumb"));
+      input.disabled = !!parameter.readonly;
+      field.append(name, input, readout);
+    } else if (choices?.length) {
+      input = make("select");
+      options(input, choices.map(option => [option.value, option.label]), parameter.value);
+      input.disabled = !!parameter.readonly;
+      input.onchange = () => changed(parameter, Number(input.value));
+      field.append(name, input, readout);
+    } else {
+      input = make("input", undefined, "parameter-value");
+      input.type = "number"; input.min = parameter.min; input.max = parameter.max;
+      input.step = parameter.step > 0 ? parameter.step : "any";
+      input.readOnly = !!parameter.readonly;
+      const step = parameter.step > 0 ? parameter.step : parameter.ui_step > 0 ? parameter.ui_step : (parameter.max - parameter.min) / 200 || 1;
+      dial = rotaryKnob({ value: parameter.value, label: parameter.name, min: parameter.min,
+        max: parameter.max, step, active: !parameter.readonly && parameter.max > parameter.min, format,
+        onChange: value => { input.value = String(value); changed(parameter, value); },
+        onCommit: () => { void send(); } });
+      input.onchange = () => {
+        if (!input.checkValidity() || !Number.isFinite(input.valueAsNumber)) { paint(confirmed); return; }
+        dial.paint(input.valueAsNumber); changed(parameter, input.valueAsNumber); void send();
+      };
+      readout.append(input);
+      field.append(name, dial.knob, readout);
+    }
+    input.setAttribute("aria-label", parameter.name + (parameter.unit ? " · " + parameter.unit : ""));
+    controls.set(String(parameter.id), { restore: () => paint(confirmed), sync(value) {
+      confirmed = value;
+      if (!dial?.knob.hasAttribute("data-adjusting") && document.activeElement !== input) paint(value);
+    } });
+    paint(parameter.value); grid.append(field);
+  }
+  parameterSession = { definition, target, device,
+    close() { if (timer !== null) clearTimeout(timer); timer = null; closed = true; void send(); },
+    sync(next, owner) {
+      if (closed || sending || timer !== null || Object.keys(dirty).length || owner.busy || owner.revision <= baseline) return;
+      baseline = owner.revision;
+      for (const parameter of next.parameters) controls.get(String(parameter.id))?.sync(parameter.value);
+    }
+  };
+  $("modal-body").append(grid);
 }
 let parameterBaseline = null;
 function postDialog(target) {
@@ -701,7 +753,7 @@ function postDialog(target) {
   );
   const owner = state.post_fx[target];
   const controls = make("div", undefined, "post-controls");
-  const power = button(owner.enabled ? "POST FX On" : "POST FX Off", () =>
+  const power = button(owner.enabled ? "PFX On" : "PFX Off", () =>
     command({
       kind: "post-fx",
       target,
@@ -821,6 +873,8 @@ function update(data) {
     renderLoopState(view, loop, index + 1);
     view.volume.knob.disabled = !loop.ready || !("wet" in loop);
     view.volume.sync(loop.volume_db ?? 0);
+    view.pan.knob.disabled = !loop.ready || !("pan_1" in loop && "pan_2" in loop);
+    view.pan.sync(loop.pan ?? 0);
     view.volume.peak(loop.output_db);
     pressed(view.post, data.post_fx[index + 1]?.enabled);
     view.post.disabled = !data.post_fx[index + 1];
@@ -866,13 +920,23 @@ function updateDialog(data) {
   const fx = data.effects;
   const panel = effectTarget === "pre" ? fx : data.post_fx[effectTarget];
   const current = effectTarget === "pre" ? panel.state : panel?.effects;
+  if (modalKind === "parameters" && parameterSession) {
+    const session = parameterSession;
+    if (panel?.device !== session.device || current?.patch_number !== session.definition.patch) {
+      closeDialog(); notice(t("Patch cambiata: riapri i parametri"));
+    } else {
+      const next = current?.parameter_editor;
+      if (next && next.patch === session.definition.patch && next.slot === session.definition.slot &&
+          next.effect_id === session.definition.effect_id) session.sync(next, panel);
+    }
+  }
   if (modalKind === "parameters-wait" && panel?.revision > parameterBaseline) {
     if (panel.error) notice(translateStatus(panel.error));
     else if (current?.parameter_editor) parameterDialog(current.parameter_editor);
   }
   if (modalKind === "post") {
     const owner = data.post_fx[effectTarget];
-    $("post-power").textContent = owner.enabled ? "POST FX On" : "POST FX Off";
+    $("post-power").textContent = owner.enabled ? "PFX On" : "PFX Off";
     pressed($("post-power"), owner.enabled);
     syncValue($("post-device"), owner.device);
     $("post-device").disabled = !owner.enabled;
@@ -988,7 +1052,7 @@ async function refreshRouting(force = false) {
     notice(error.message);
   }
 }
-function liveVolume(control, initial, payload, restore) {
+function liveValue(control, initial, payload, restore) {
   let latest = initial;
   let applied = initial;
   let pending = false;
@@ -1267,63 +1331,78 @@ function matrixPortHeading(endpoint, scope) {
   return cell;
 }
 
-function volumeKnob({ db, label, payload, active = true, min = -60, max = maxGainDb, mute = true, step = 1 }) {
-  const box = make("div", undefined, "volume-dial");
-  const meter = make("div", undefined, "dial-meter");
-  meter.setAttribute("role", "meter");
-  meter.setAttribute("aria-label", t("Livello audio") + " · " + label);
-  meter.setAttribute("aria-valuemin", "-60");
-  meter.setAttribute("aria-valuemax", "0");
-  meter.setAttribute("aria-valuenow", "-60");
+function rotaryKnob({ value, label, min, max, step = 1, active = true,
+    format = String, detent = null, onChange, onCommit = () => {}, dragScale = (max - min) / 180, pageStep = step * 10 }) {
   const knob = make("button", undefined, "dial-knob");
-  knob.type = "button";
-  knob.disabled = !active;
-  knob.setAttribute("role", "slider");
-  knob.setAttribute("aria-label", t("Volume") + " · " + label);
-  knob.setAttribute("aria-valuemin", String(min));
-  knob.setAttribute("aria-valuemax", String(max));
-  let current = db;
-  let startY, startDb;
+  knob.type = "button"; knob.disabled = !active;
+  knob.setAttribute("role", "slider"); knob.setAttribute("aria-label", label);
+  knob.setAttribute("aria-valuemin", String(min)); knob.setAttribute("aria-valuemax", String(max));
+  let current = value, startY, startValue;
   function paint(next) {
     current = Math.min(max, Math.max(min, next));
-    const text = mute && current <= min ? "−∞ dB" : (current > 0 ? "+" : "") + Number(current.toFixed(1)) + " dB";
-    knob.style.setProperty("--needle", (current - min) / (max - min) * 270 - 135 + "deg");
-    knob.setAttribute("aria-valuenow", String(current));
-    knob.setAttribute("aria-valuetext", text);
-    knob.title = t("Volume") + " · " + label;
+    knob.style.setProperty("--needle", (current - min) / (max - min || 1) * 270 - 135 + "deg");
+    knob.setAttribute("aria-valuenow", String(current)); knob.setAttribute("aria-valuetext", format(current));
+    knob.title = label + " · " + format(current);
   }
-  const live = liveVolume(knob, db, payload, paint);
-  const change = db => {
-    paint(Number(db.toFixed(1)));
-    live.change(current);
-  };
+  function change(next, magnetic = false) {
+    if (magnetic && detent && Math.abs(next - detent.value) <= detent.radius) next = detent.value;
+    const value = Math.min(max, Math.max(min, Number((min + Math.round((next - min) / step) * step).toFixed(9))));
+    if (value === current) return;
+    paint(value); onChange(value);
+  }
   knob.onpointerdown = event => {
     if (event.button !== 0 || knob.disabled) return;
-    knob.setPointerCapture(event.pointerId);
-    knob.dataset.adjusting = "";
-    startY = event.clientY;
-    startDb = current;
+    knob.setPointerCapture(event.pointerId); knob.dataset.adjusting = "";
+    startY = event.clientY; startValue = current;
   };
   knob.onpointermove = event => {
-    if (knob.hasPointerCapture(event.pointerId)) change(Math.round(startDb + (startY - event.clientY) / 2));
+    if (knob.hasPointerCapture(event.pointerId)) change(startValue + (startY - event.clientY) * dragScale * (event.shiftKey ? .1 : 1), true);
   };
   knob.onpointerup = event => {
     if (knob.hasPointerCapture(event.pointerId)) knob.releasePointerCapture(event.pointerId);
   };
-  knob.onlostpointercapture = () => {
-    delete knob.dataset.adjusting;
-    live.flush();
-  };
+  knob.onlostpointercapture = () => { delete knob.dataset.adjusting; onCommit(); };
   knob.onkeydown = event => {
     const next = { ArrowUp: current + step, ArrowRight: current + step, ArrowDown: current - step,
-      ArrowLeft: current - step, PageUp: current + 6, PageDown: current - 6, Home: min, End: max };
+      ArrowLeft: current - step, PageUp: current + pageStep, PageDown: current - pageStep, Home: min, End: max };
     if (!Object.hasOwn(next, event.key)) return;
-    event.preventDefault();
-    change(next[event.key]);
+    event.preventDefault(); change(next[event.key]);
   };
-  paint(db);
-  box.append(meter, knob);
-  return { box, knob, sync: live.sync, peak: db => paintDialMeter(meter, db) };
+  knob.addEventListener("wheel", event => {
+    if (document.activeElement !== knob || knob.disabled) return;
+    event.preventDefault(); change(current + (event.deltaY < 0 ? step : -step));
+  }, { passive: false });
+  paint(value);
+  return { knob, paint };
+}
+
+function panKnob(number) {
+  const box = make("div", undefined, "pan-dial");
+  const label = make("span", "C", "pan-label");
+  const format = value => value === 0 ? "C" : (value < 0 ? "L " : "R ") + Math.abs(value);
+  const dial = rotaryKnob({ value: 0, label: "Pan L/R · Loop " + number, min: -100, max: 100,
+    step: 1, active: false, detent: { value: 0, radius: 5 }, format,
+    onChange: value => { label.textContent = format(value); live.change(value); },
+    onCommit: () => live.flush() });
+  const paint = value => { dial.paint(value); label.textContent = format(value); };
+  const live = liveValue(dial.knob, 0, pan => ({ kind: "loop-pan", loop: number, pan }), paint);
+  dial.knob.ondblclick = () => { paint(0); live.change(0); live.flush(); };
+  box.append(dial.knob, label);
+  return { box, knob: dial.knob, sync: live.sync };
+}
+
+function volumeKnob({ db, label, payload, active = true, min = -60, max = maxGainDb, mute = true, step = 1 }) {
+  const box = make("div", undefined, "volume-dial");
+  const meter = make("div", undefined, "dial-meter");
+  meter.setAttribute("role", "meter"); meter.setAttribute("aria-label", t("Livello audio") + " · " + label);
+  meter.setAttribute("aria-valuemin", "-60"); meter.setAttribute("aria-valuemax", "0"); meter.setAttribute("aria-valuenow", "-60");
+  const dial = rotaryKnob({ value: db, label: t("Volume") + " · " + label, min, max, step, active,
+    dragScale: .5, pageStep: 6,
+    format: value => mute && value <= min ? "−∞ dB" : (value > 0 ? "+" : "") + Number(value.toFixed(1)) + " dB",
+    onChange: value => live.change(value), onCommit: () => live.flush() });
+  const live = liveValue(dial.knob, db, payload, dial.paint);
+  box.append(meter, dial.knob);
+  return { box, knob: dial.knob, sync: live.sync, peak: db => paintDialMeter(meter, db) };
 }
 
 function paintDialMeter(meter, db) {

@@ -9,6 +9,7 @@ import time
 
 from scene_archive import archive_filename
 from audio_format import MAX_GAIN_DB
+from controls import loop_pan_value
 from multi_loop import context_name
 from context_legend import configured_selection, gesture_bindings
 
@@ -85,7 +86,7 @@ class EngineController:
         from controls import loop_db
         from output_level import read_state
         from audio_format import peak_db, meter_fraction, db_text
-        loops=[dict(loop,volume_db=loop_db(loop['wet']) if loop.get('ready') and 'wet' in loop else None,
+        loops=[dict(loop,pan=loop_pan_value(loop),volume_db=loop_db(loop['wet']) if loop.get('ready') and 'wet' in loop else None,
                     output_db=peak_db(loop.get('out_peak_meter')),
                     output_meter=meter_fraction(peak_db(loop.get('out_peak_meter'))),
                     output_label=db_text(peak_db(loop.get('out_peak_meter')))) for loop in loops]
@@ -95,6 +96,7 @@ class EngineController:
         for key, owner in self.host.post_fx.items():
             post[str(key)] = dict(enabled=owner.enabled, device=owner.device,
                                   devices=[dict(id=k, label=p['label']) for k,p in owner.profiles.items()],
+                                  busy=bool(owner.panel and (owner.panel.future or owner.panel.pending)),
                                   effects=owner.panel.state if owner.panel else {}, error=owner.panel.error if owner.panel else None, revision=owner.panel.revision if owner.panel else 0,
                                   parameter_mode=owner.profiles[owner.device].get('parameter_mode', 'api'))
         from isolated_routing import desktop_levels, read_desktop_graph, routing_settings
@@ -196,10 +198,11 @@ class EngineController:
                 if action not in ('record_play', 'overdub', 'pause', 'undo', 'clear'):
                     raise ValueError('Comando loop non valido')
                 self.host.looper_command(ident, action)
-            elif kind in ('loop-volume', 'loop-record-mode'):
+            elif kind in ('loop-volume', 'loop-pan', 'loop-record-mode'):
                 ident = number(value.get('loop'), 1, self.config['instances'], integer=True)
                 from controls import LOOP_MIN_DB
-                data = (dict(action=kind, db=number(value.get('db'), LOOP_MIN_DB, 0)) if kind == 'loop-volume'
+                data = (dict(action=kind, pan=number(value.get('pan'), -100, 100)) if kind == 'loop-pan' else
+                        dict(action=kind, db=number(value.get('db'), LOOP_MIN_DB, 0)) if kind == 'loop-volume'
                         else dict(action=kind, enabled=boolean(value.get('enabled'))))
                 self.host.looper_command(ident, json.dumps(data))
             elif kind in ('master', 'drums'):
@@ -242,13 +245,7 @@ class EngineController:
                 action = value.get('command')
                 if not isinstance(action, dict) or action.get('op') not in ('patch-next', 'patch-previous', 'patch-select', 'patch-page', 'effect-next', 'effect-previous', 'toggle', 'parameters', 'set-parameters', 'select-effect'):
                     raise ValueError('Comando effetto non valido')
-                if panel.pending_device is not None or len(panel.pending) >= 16:
-                    raise ValueError('Attendi il completamento del comando effetti')
-                payload=json.dumps(dict(action='editor-control',command=action))
-                if value.get('target','pre')=='pre':
-                    self.host.looper_command('editor',payload)
-                else:
-                    panel.enqueue(action)
+                panel.enqueue(action)
             elif kind == 'native-editor':
                 if os.environ.get('FX_KIT_RASPBERRY') == '1':
                     raise ValueError('Usa i controlli effetti del client Web sul Raspberry Pi')
