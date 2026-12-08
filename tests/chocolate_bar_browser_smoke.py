@@ -47,6 +47,11 @@ with sync_playwright() as p:
         assert page.locator('main [data-pedal], main .transport, main .loop-options button:not(.post)').count()==0
     gesture('D').click();wait('state.selected === "drums"')
     gesture('D',True).focus();page.keyboard.press('Enter');wait('state.selected === 6')
+    endpoint=next(e for e in api('routing')['endpoints'] if e['role']=='output' and len(e['ports'])==2)
+    for reverse in (True,False):
+        api('command',dict(kind='output-order',ports=endpoint['ports'],reversed=reverse))
+        assert next(e for e in api('routing')['endpoints'] if e['ports']==endpoint['ports'])['channels_reversed']==reverse
+    print('PASS: per-output stereo channel order and restoration')
     print('PASS: context titles, destination names, D mouse/keyboard navigation; no duplicate main controls')
     select('drums');gesture('A').click()
     deadline=time.monotonic()+4

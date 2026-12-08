@@ -12,6 +12,25 @@ from routing_selection import RoutingSelection
 from audio_fixtures import add_output_stage
 
 class EndpointSelection(unittest.TestCase):
+    def test_channel_swap_changes_only_the_selected_destination_edges(self):
+        from output_level import destination_routes,destination_client,channels_reversed,set_channel_order
+        from unittest.mock import patch
+        a=['head:playback_1','head:playback_2'];b=['speakers:playback_1','speakers:playback_2']
+        prefs={}
+        def save(**values):prefs.update(values)
+        with patch('device_settings.load',side_effect=lambda:prefs),patch('device_settings.save',side_effect=save):
+            set_channel_order(a,True)
+            self.assertTrue(channels_reversed(a));self.assertFalse(channels_reversed(b))
+            ports={}
+            for client in ('FXKit_Output',destination_client(a),destination_client(b)):
+                for direction in ('input','output'):
+                    for number in (1,2):ports[f'{client}:{direction}_{number}']=dict(audio=True,output=direction=='output',connections=[])
+            add,_=destination_routes(ports,[a,b])
+            self.assertIn((destination_client(a)+':output_1',a[1]),add)
+            self.assertIn((destination_client(b)+':output_1',b[0]),add)
+            set_channel_order(a,False)
+            self.assertFalse(channels_reversed(a))
+
     def test_each_output_keeps_its_level_without_changing_selection(self):
         from output_level import level_db,set_level
         from audio_format import MAX_GAIN_DB

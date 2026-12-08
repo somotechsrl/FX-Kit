@@ -129,7 +129,7 @@ class EngineController:
         from matrix_audio import MatrixAudio
         from tonelib_inputs import routing_endpoints
         from device_settings import monitor_enabled, bypassed_sources
-        from output_level import level_db, read_state
+        from output_level import level_db, read_state, channels_reversed
         from routing_labels import external_matrix
         if self.graph is not None and not self.graph.alive:
             if self.matrix_audio:
@@ -166,6 +166,7 @@ class EngineController:
             for item in endpoints:
                 if item['role'] == 'output':
                     item['db'] = level_db(item['ports'])
+                    item['channels_reversed'] = channels_reversed(item['ports'])
             layout, bypass = self.host.routing_layout(ports)
         matrix = external_matrix(matrix)
         # Encode each bypass lane alongside its edge instead of using tuple
@@ -301,7 +302,7 @@ class EngineController:
                     if self.matrix_audio is None:
                         self.matrix_audio = MatrixAudio(self.graph)
                     self.matrix_audio.change(operation, pairs, setting)
-            elif kind in ('routing', 'output-volume', 'input-pair'):
+            elif kind in ('routing', 'output-volume', 'output-order', 'input-pair'):
                 ports = self.routing()['ports']
                 names = value.get('ports')
                 if not isinstance(names, list) or not 0 <= len(names) <= 2 or not all(isinstance(n, str) for n in names):
@@ -327,7 +328,10 @@ class EngineController:
                         from tonelib_inputs import available_outputs
                         if names not in [pair for _, pair in available_outputs(ports, self.config)]:
                             raise ValueError('Uscita audio non disponibile')
-                        set_level(names, number(value.get('db'), MIN_DB, MAX_GAIN_DB))
+                        if kind == 'output-order':
+                            from output_level import set_channel_order
+                            set_channel_order(names, boolean(value.get('reversed')))
+                        else:set_level(names, number(value.get('db'), MIN_DB, MAX_GAIN_DB))
             elif kind == 'monitor':
                 import device_settings
                 device_settings.save(monitor_enabled=boolean(value.get('enabled')))
