@@ -29,18 +29,16 @@ spegnere ogni rack POST FX. I nodi delle uscite includono volume e VU stereo.
 Routings identifica esplicitamente il ponte desktop **PipeWire**, anche
 quando usa il servizio compatibile PulseAudio, sia in ingresso sia in uscita.
 
-Su Linux, il pacchetto unico include il motore, la GUI desktop e il
-lanciatore Web:
+Su Linux AMD64, il bundle include il motore, la GUI desktop e il lanciatore
+Web. Scarica il pacchetto dalle [release di FX-Kit](https://github.com/somotechsrl/FX-Kit-downloads/releases)
+e installalo dalla cartella in cui lo hai salvato.
 
 ```bash
 sudo apt install ./fx-kit-bundle_1.0.0_amd64.deb
 ```
 
-Le release offrono anche i tre pacchetti separati della stessa versione:
-
-```bash
-sudo apt install ./fx-kit_1.0.0_amd64.deb ./fx-kit-gui_1.0.0_amd64.deb ./fx-kit-web_1.0.0_amd64.deb
-```
+Per Raspberry Pi 3 Model B+ con Raspberry Pi OS a 64 bit, consulta la
+[guida al pacchetto ARM64](packaging/raspberry/README.md).
 
 Un'unica applicazione GTK per una performance con quattro loop indipendenti,
 master, batteria, ingressi JACK e controller effetti. La tendina Dispositivo
