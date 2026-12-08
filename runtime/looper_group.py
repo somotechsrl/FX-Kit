@@ -32,7 +32,8 @@ def main():
                 try:command(transport.recv(4096).decode())
                 except BlockingIOError:break
                 except (ValueError,OSError):break
-            try:pedals.poll()
+            try:
+                if config.get('pedal_input',True):pedals.poll()
             except OSError as exc:print('Pedali:',exc,file=log,flush=True)
             states=[]
             for number in range(1,config['instances']+1):

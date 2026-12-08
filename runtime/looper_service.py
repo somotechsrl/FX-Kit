@@ -49,7 +49,7 @@ class Kit:
   self.raw_send(path,*args)
  def hit(self,name):self.send('/sl/0/hit',name)
  def start_engine(self):
-  probe=['jack_lsp'] if os.environ.get('FX_KIT_RASPBERRY')=='1' else ['jack_control','status']
+  probe=CONFIG.get('jack_probe') or (['jack_lsp'] if os.environ.get('FX_KIT_RASPBERRY')=='1' else ['jack_control','status'])
   if subprocess.run(probe,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=3).returncode:return
   # Saved sessions contain absolute audio paths. Rebase only audio files that
   # actually travel alongside this session when the kit folder is moved.

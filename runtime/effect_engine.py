@@ -16,6 +16,11 @@ from app_resources import editor_interface
 BACKENDS={'zoom-g-series':ZoomControl,'pocket-master':PocketControl,'guitarix':GuitarixControl,'tonelib-gfx':GfxControl,'carla':CarlaControl}
 
 
+class DirectInput:
+    """Explicit absence of an effect processor; the routing engine owns audio."""
+    def close(self):pass
+
+
 class EffectEngine:
     def __init__(self,config,runtime,command_for,status,*,context='editor',initial_device=None):
         control=config['effect_control']
@@ -41,6 +46,7 @@ class EffectEngine:
         self.state = state
 
     def make_backend(self,profile):
+        if profile.get('backend')=='none':return DirectInput()
         return BACKENDS[profile['backend']](profile)
 
     def choose_device(self,device):
