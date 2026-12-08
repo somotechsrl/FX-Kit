@@ -111,10 +111,6 @@ class RackEffects(EffectEngine):
     def save_device(self, device, profile):
         self.owner.select_device(device)
 
-    def enqueue(self, action):
-        self.pending.append(action)
-
-
 class RackEngine(PostFxRouting):
     def __init__(self, root, runtime, log, status, config, rack):
         self.root, self.runtime, self.status, self.rack = root, runtime, status, rack

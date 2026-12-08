@@ -62,6 +62,17 @@ class ZoomTests(unittest.TestCase):
         self.driver=ZoomControl(dict(midi_names=['ZOOM G Series'],device_id=110,max_effect_slots=9,timeout_seconds=.02),
                                 sequencer=lambda _:self.midi,discover=lambda **_: [TARGET])
         self.addCleanup(self.driver.close)
+    def test_vendor_editor_owns_midi_without_any_direct_queries(self):
+        from unittest.mock import patch
+        self.driver.config['exclusive_midi_clients']=['ToneLib Zoom']
+        self.driver.execute()
+        writes=len(self.midi.writes)
+        with patch('zoom_control.clients_present',return_value=True):
+            with self.assertRaisesRegex(RuntimeError,'editor desktop'):self.driver.execute()
+        self.assertTrue(self.midi.closed)
+        self.assertIsNone(self.driver.seq)
+        self.assertEqual(len(self.midi.writes),writes)
+
     def test_patch_reads_initialize_editor_session_without_changing_patches(self):
         self.driver.config['page_size']=4
         state=self.driver.execute()

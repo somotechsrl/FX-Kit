@@ -54,9 +54,11 @@ class PreEffects(EffectEngine):
         super().__init__(config, runtime, None, status)
         self.editors = editors
         self.next_editor_retry = 0
+        self.native_requested = False
         self.select_native()
 
     def select_native(self):
+        self.native_requested = False
         self.editors.select(self.device_id, self.profiles.get(self.device_id, {}))
         self.next_editor_retry = 0
 
@@ -65,7 +67,14 @@ class PreEffects(EffectEngine):
         self.select_native()
 
     def poll(self, selected):
+        editor=self.editors.current
+        self.native_suspended = self.native_requested or bool(editor and editor.alive and editor.profile.get('exclusive_midi_clients'))
         super().poll(selected)
+        if self.native_requested and self.future is None and not getattr(self,'suspended',False):
+            self.native_requested = False
+            self.backend.close()
+            try:self.editors.open()
+            except (OSError, RuntimeError, subprocess.SubprocessError) as exc:self.status.notify(str(exc))
         self.editors.poll()
         editor = self.editors.current
         now = time.monotonic()
@@ -76,8 +85,17 @@ class PreEffects(EffectEngine):
             except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
                 self.status.notify(str(exc))
 
+    def enqueue(self,action):
+        editor=self.editors.current
+        if self.native_requested or editor and editor.alive and editor.profile.get('exclusive_midi_clients'):
+            raise ValueError('Chiudi l’editor desktop per riprendere i controlli diretti')
+        super().enqueue(action)
+
     def open_native(self):
-        self.editors.open()
+        if self.profiles.get(self.device_id,{}).get('exclusive_midi_clients'):
+            self.pending.clear()
+            self.native_requested = True
+        else:self.editors.open()
 
 
 class AudioEngine:

@@ -71,7 +71,7 @@ class PostFxControls(Gtk.Box, PostFxRouting):
 
 
     def add_buttons(self,box):
-        power=compact_button(Gtk.ToggleButton(label='POST FX'))
+        power=compact_button(Gtk.ToggleButton(label='PFX'))
         power.get_style_context().add_class('post-fx-compact')
         power.get_accessible().set_name(f'{self.rack.title} · Post FX On/Off')
         edit=compact_button(Gtk.Button(label='⋯'))

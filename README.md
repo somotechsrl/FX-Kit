@@ -34,7 +34,7 @@ Web. Scarica il pacchetto dalle [release di FX-Kit](https://github.com/somotechs
 e installalo dalla cartella in cui lo hai salvato.
 
 ```bash
-sudo apt install ./fx-kit-bundle_1.0.15_amd64.deb
+sudo apt install ./fx-kit-bundle_1.0.16_amd64.deb
 ```
 
 Per Raspberry Pi 3 Model B+ con Raspberry Pi OS a 64 bit, consulta la
@@ -109,15 +109,15 @@ B attiva o disattiva il suo PLAY. La navigazione include tutti gli ingressi fisi
 
 ToneLib GFX usa le assegnazioni On/Off effettive del preset e i CC/canali MIDI configurati: inserire NAM, IR o altri effetti non sposta i controller degli effetti esistenti. I controller assenti o condivisi non vengono sostituiti con numeri dedotti dalla posizione.
 
-I controlli dei SooperLooper sono su una sola riga: ciclo, POST FX e volume. Anche Batteria usa questa disposizione; nel Master il cerchio è in basso a sinistra e Fade in basso a destra. La barra Chocolate segue subito i pannelli, con quattro gruppi incorniciati A–D: la lettera compare una sola volta in un badge circolare colorato; Breve è sopra e Lungo sotto. I messaggi della barra standard condividono la riga inferiore di Chocolate con la connessione: spazio stabile per due righe, scorrimento interno e nessuna sovrapposizione ai loop. La finestra desktop adatta la propria altezza iniziale al contenuto.
+I controlli dei SooperLooper sono su una sola riga: ciclo, PFX, Pan L/R e volume. Anche Batteria usa questa disposizione; nel Master il cerchio è in basso a sinistra e Fade in basso a destra. La barra Chocolate segue subito i pannelli, con quattro gruppi incorniciati A–D: la lettera compare una sola volta in un badge circolare colorato; Breve è sopra e Lungo sotto. I messaggi della barra standard condividono la riga inferiore di Chocolate con la connessione: spazio stabile per due righe, scorrimento interno e nessuna sovrapposizione ai loop. La finestra desktop adatta la propria altezza iniziale al contenuto.
 
 L’editor Xephyr usa la finestra protetta condivisa, con riduzione a icona e ingrandimento, senza pulsante di chiusura. Una richiesta di chiusura riduce la finestra a icona e conserva il processo audio. «Apri editor desktop» riapre lo stesso editor.
 
 SonicMaster si apre nella propria finestra nativa, con una sola serie di pulsanti per minimizzare, massimizzare e chiudere. «Apri editor» riporta in primo piano la stessa finestra; cambiando dispositivo viene minimizzata.
 
-**REC/PLAY** registra se il loop è vuoto e chiude la registrazione se REC è già attivo. Se esiste già una registrazione, riavvia PLAY dall’inizio: alla prossima battuta con Sync attivo, immediatamente con Sync disattivato. Per incidere una nuova base, cancella prima il loop con Clear. Nei contesti dei looper, **A lungo** commuta **Loop Restart On/Off** dalla barra Chocolate nella finestra desktop e nel browser. La scelta riguarda l’avvio di REC Sync: Loop On attende il prossimo giro senza riavviare la base, Loop Off ripete l’intro. I controlli degli effetti sono etichettati **POST FX**.
+**REC/PLAY** registra se il loop è vuoto e chiude la registrazione se REC è già attivo. Se esiste già una registrazione, riavvia PLAY dall’inizio: alla prossima battuta con Sync attivo, immediatamente con Sync disattivato. Per incidere una nuova base, cancella prima il loop con Clear. Nei contesti dei looper, **A lungo** commuta **Loop Restart On/Off** dalla barra Chocolate nella finestra desktop e nel browser. La scelta riguarda l’avvio di REC Sync: Loop On attende il prossimo giro senza riavviare la base, Loop Off ripete l’intro. I pulsanti degli effetti POST sono etichettati **PFX**. Prima del volume, ogni loop ha un knob **Pan L/R** con scatto magnetico sul centro **C**; un doppio clic lo ricentra. Il pan agisce in tempo reale e si conserva nelle sessioni e nelle scene.
 
-La riga superiore contiene **Batteria** e **Master Loop Control**, con altezze uniformi. Allargando o restringendo la finestra i pannelli si ridispongono mantenendo questo ordine. Batteria mostra Kit, Genere e Groove sulla prima riga; BPM, Battute, Intro, Fill e Sync sulla seconda. Batteria e SooperLooper mostrano il cerchio di esecuzione in basso a sinistra, POST FX al centro e volume a destra. Nel Master il cerchio è in basso a sinistra e Fade in basso a destra. I comandi di trasporto sono nella barra Chocolate.
+La riga superiore contiene **Batteria** e **Master Loop Control**, con altezze uniformi. Allargando o restringendo la finestra i pannelli si ridispongono mantenendo questo ordine. Batteria mostra Kit, Genere e Groove sulla prima riga; BPM, Battute, Intro, Fill e Sync sulla seconda. Batteria e SooperLooper mostrano il cerchio di esecuzione in basso a sinistra, PFX al centro e volume a destra. Nel Master il cerchio è in basso a sinistra e Fade in basso a destra. I comandi di trasporto sono nella barra Chocolate.
 
 Il blocco Ingressi è sostituito dai nodi selezionabili nell’albero di **Routings**, utilizzabili con clic, touch e tastiera. Le entrate sono porte di cattura JACK, senza uscite di Ardour o degli effetti. Le destinazioni sono uscite audio fisiche, il ponte audio del PC e la traccia di ritorno «FX-Kit» di Ardour. Cambiare scelta scollega la precedente soltanto dal kit; le connessioni delle altre applicazioni restano gestite dall’utente.
 
@@ -158,6 +158,20 @@ Le registrazioni, i preset personali e le configurazioni rimangono dell'utente.
 L'identificatore interno `tlzoom-kit` è conservato per riutilizzare i loop già
 presenti in `~/.local/share/fx-kit/tlzoom-kit/kit`. La scelta dispositivo è in
 `~/.config/fx-kit/device.json`.
+
+## Branch e piattaforme
+
+`common` contiene motore, protocolli e interfaccia condivisi. `debian`, `osx` e
+`win11` ricevono le modifiche comuni e contengono gli adattamenti della rispettiva
+piattaforma. `main` conserva la versione stabile già distribuita. Le correzioni
+condivise vanno sviluppate in `common` e integrate nei tre branch di piattaforma.
+
+La matrice è in `packaging/targets.json`: Debian AMD64, macOS Intel **x86_64** e
+Apple Silicon **arm64**, Windows 10 e 11 x64 (un unico MSI, collaudi separati). Per macOS entrambe le architetture sono
+obbligatorie: stesso codice, build e collaudi distinti. Un pacchetto Universal 2
+è ammesso solo quando tutte le dipendenze incluse supportano entrambe. Ogni
+piattaforma/architettura deve avere un unico pacchetto completo. I target macOS
+e Windows sono in sviluppo; questa matrice non indica disponibilità di release.
 
 ## Release per sistema operativo
 
@@ -248,3 +262,5 @@ Il cambio di Dispositivo modifica i collegamenti audio mantenendo aperti i motor
 Circoli, VU meter e tempi continuano ad aggiornarsi anche se il gestore grafico X11 perde una conferma di visualizzazione. Il disegno usa il clock locale di GTK senza attendere quella conferma. Questa impostazione riguarda soltanto le finestre dell’app: audio, JACK, bridge e registrazioni restano indipendenti.
 
 I popup di primo livello del client si aprono in finestre separate non modali: Routings può restare aperto mentre usi Main. I dettagli aperti dentro una finestra restano modali. La catena Effetti PRE mantiene un’altezza stabile durante i cambi di driver e mostra uno scorrimento interno quando necessario.
+
+I parametri degli effetti si aprono in un modale con manopole, interruttori e selettori in tempo reale, anche in Carla. ToneLib GFX mantiene il proprio editor. Routings e gli editor desktop sono indipendenti; le altre sottofinestre sono modali. Durante l’uso di ToneLib Zoom, FX-Kit lascia libero il protocollo MIDI del pedale; chiudi l’editor desktop per riprendere i controlli diretti.

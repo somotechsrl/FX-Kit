@@ -4,7 +4,7 @@ import fcntl,json,os,secrets,selectors,signal,socket,subprocess,time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from osc import encode,decode
-from controls import transition,loop_gain
+from controls import transition,loop_gain,loop_pan_positions
 from stop_fade import StopFade, fade_seconds, DEFAULT_SECONDS
 from drums_config import SETTINGS as DRUM_SETTINGS, DRUMS_SOCKET as DRUMS
 from app_resources import application_root, application_id
@@ -49,7 +49,7 @@ class Kit:
   self.raw_send(path,*args)
  def hit(self,name):self.send('/sl/0/hit',name)
  def start_engine(self):
-  probe=['jack_lsp'] if os.environ.get('FX_KIT_RASPBERRY')=='1' else ['jack_control','status']
+  probe=CONFIG.get('jack_probe') or (['jack_lsp'] if os.environ.get('FX_KIT_RASPBERRY')=='1' else ['jack_control','status'])
   if subprocess.run(probe,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=3).returncode:return
   # Saved sessions contain absolute audio paths. Rebase only audio files that
   # actually travel alongside this session when the kit folder is moved.
@@ -87,7 +87,7 @@ class Kit:
    legacy.unlink(missing_ok=True);legacy.symlink_to(FLAG.name)
   print('SooperLooper pronto',flush=True)
  def subscribe_loop(self):
-  controls=('state','loop_len','loop_pos','in_peak_meter','out_peak_meter','wet')
+  controls=('state','loop_len','loop_pos','in_peak_meter','out_peak_meter','wet','pan_1','pan_2')
   previous=getattr(self,'subscription',None)
   if previous:
    slot,path=previous
@@ -314,6 +314,12 @@ class Kit:
   if data.get('action')=='master-stop':
    if self.ready:self.master_transport('master-stop',data.get('seconds'),data.get('started'))
    return
+  if data.get('action')=='loop-pan':
+   positions=loop_pan_positions(data.get('pan'))
+   if self.ready:
+    for name,value in zip(('pan_1','pan_2'),positions):self.send('/sl/0/set',name,value)
+    self.save_at=time.monotonic()+.7
+   return
   if data.get('action')=='loop-volume':
    gain=loop_gain(data.get('db'))
    if self.ready:
@@ -414,7 +420,7 @@ class Kit:
     elif self.state==2 and previous not in (2,3) and not self.pending_intro and not self.canceling_intro and self.stop_fade is None and self.fade_completion is None and self.quantized():
      self.hit('undo');self.request_intro()
    elif args[1]=='loop_len':self.length=float(args[2])
-   elif args[1] in ('loop_pos','in_peak_meter','out_peak_meter','wet'):self.telemetry[args[1]]=float(args[2])
+   elif args[1] in ('loop_pos','in_peak_meter','out_peak_meter','wet','pan_1','pan_2'):self.telemetry[args[1]]=float(args[2])
   elif path=='/error':print('SooperLooper:',args,flush=True)
  def run(self):
   last_ping=last_status=0

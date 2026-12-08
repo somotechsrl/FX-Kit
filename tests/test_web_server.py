@@ -128,13 +128,12 @@ class AdapterTests(unittest.TestCase):
         self.assertTrue(payload['layout']['edges'])
         self.assertIsInstance(payload['layout']['edges'][0][3], (int, float))
 
-    def test_effects_use_the_looper_context_ipc(self):
-        self.host.effects=SimpleNamespace(pending_device=None,pending=[])
+    def test_mouse_effect_commands_use_the_shared_queue_without_changing_context(self):
+        pending=[]
+        self.host.effects=SimpleNamespace(enqueue=pending.append)
         self.controller.command({'kind':'effect','command':{'op':'toggle'}})
-        target,payload=self.actions[-1]
-        self.assertEqual(target,'editor')
-        self.assertEqual(json.loads(payload),{'action':'editor-control','command':{'op':'toggle'}})
-        self.assertEqual(self.host.effects.pending,[])
+        self.assertEqual(pending,[{'op':'toggle'}])
+        self.assertEqual(self.actions,[])
 
 
 if __name__=='__main__':unittest.main()

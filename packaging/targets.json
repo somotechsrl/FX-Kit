@@ -1,0 +1,39 @@
+{
+  "common_branch": "common",
+  "targets": [
+    {
+      "branch": "debian",
+      "system": "linux",
+      "architectures": [
+        "x86_64"
+      ],
+      "package": "deb",
+      "release_prefix": "debian/v"
+    },
+    {
+      "branch": "osx",
+      "system": "darwin",
+      "architectures": [
+        "x86_64",
+        "arm64"
+      ],
+      "package": "pkg",
+      "universal_requires_all_dependencies": true,
+      "release_prefix": "osx/v"
+    },
+    {
+      "branch": "win11",
+      "system": "windows",
+      "architectures": [
+        "x86_64"
+      ],
+      "package": "msi",
+      "preview": true,
+      "versions": [
+        "10",
+        "11"
+      ],
+      "release_prefix": "win11/v"
+    }
+  ]
+}

@@ -48,6 +48,7 @@
   },
   "effect_control": {
     "backend": "zoom-g-series",
+        "exclusive_midi_clients": ["ToneLib Zoom"],
     "midi_names": [
       "ZOOM G Series"
     ],
@@ -61,6 +62,7 @@
     "devices": {
       "zoom": {
         "backend": "zoom-g-series",
+        "exclusive_midi_clients": ["ToneLib Zoom"],
         "midi_names": [
           "ZOOM G Series"
         ],
@@ -186,7 +188,7 @@
         "backend": "carla",
         "audio_mode": "processor",
         "native_engine": true,
-        "parameter_mode": "native",
+        "parameter_mode": "api",
         "empty_text": "Carla \u00b7 Apri editor per aggiungere plugin",
         "native_editor": {
           "title": "Carla",

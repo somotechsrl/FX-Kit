@@ -16,6 +16,8 @@ import time
 from drums_config import STATUS, MIDI_CLIENT, RUNTIME
 from alsa_midi import Sequencer
 from osc import encode,decode
+from native_libraries import load
+from clock_transport import OscClock,osc_targets
 
 from app_resources import application_root
 ROOT=application_root()
@@ -23,7 +25,7 @@ CONFIG=json.loads((ROOT/'config/kit.json').read_text())
 
 # GI's transfer-full annotation for the void* ClockID unref emits a warning on
 # every tick. Release that opaque ID through the same native GStreamer function.
-_gst=C.CDLL('libgstreamer-1.0.so.0')
+_gst=load('gstreamer')
 _gst.gst_clock_id_unref.argtypes=[C.c_void_p]
 _gst.gst_clock_id_unref.restype=None
 
@@ -101,10 +103,16 @@ class DrumClock:
         self.pipeline=player.player
         self.grid=TickGrid(player,meter)
         names=target_name if isinstance(target_name,(list,tuple)) else [target_name]
-        clients=(ASOUND_ROOT/'seq/clients').read_text()
-        self.targets=[midi_target(clients,name) for name in names]
+        transport=CONFIG.get('clock_transport','alsa')
+        if transport=='osc':
+            self.targets=osc_targets(CONFIG,names)
+            self.seq=OscClock()
+        elif transport=='alsa':
+            clients=(ASOUND_ROOT/'seq/clients').read_text()
+            self.targets=[midi_target(clients,name) for name in names]
+            self.seq=Sequencer(MIDI_CLIENT)
+        else:raise ValueError('Trasporto clock non valido: '+str(transport))
         self.lead_ns=processing_lead_ns()
-        self.seq=Sequencer(MIDI_CLIENT)
         self.cancel=threading.Event()
         self.lock=threading.Lock()
         self.wait_id=None

@@ -14,7 +14,7 @@ from pathlib import Path
 from parameter_controls import parameter_state,validate_changes,verify_changes
 
 
-from alsa_midi import MidiFrames
+from alsa_midi import MidiFrames,clients_present
 
 
 def decode_patch(frame,max_slots):
@@ -59,6 +59,9 @@ class ZoomControl:
         if self.seq:self.seq.close()
         self.seq=None;self.target=None;self.patch_number=None;self.state={};self.frames=MidiFrames();self.names={};self.page=None;self.effect_names={}
     def connect(self):
+        if clients_present(self.config.get('exclusive_midi_clients',())):
+            self.close()
+            raise RuntimeError('Controllo Zoom affidato a ToneLib Zoom: chiudi l’editor desktop per riprendere i controlli diretti')
         ports=self.discover(names=tuple(self.config['midi_names']))
         if len(ports)!=1:self.close();raise OSError('Collega una sola pedaliera Zoom compatibile')
         target=ports[0]

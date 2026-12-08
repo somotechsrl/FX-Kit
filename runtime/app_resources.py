@@ -22,8 +22,12 @@ def application_id():
 def application_root():
     if os.environ.get('FX_KIT_ROOT'):return Path(os.environ['FX_KIT_ROOT'])
     app=application_id()
-    writable=Path.home()/'.local/share/fx-kit'/app/'kit'
+    writable=application_data_home()/app/'kit'
     return writable if writable.exists() else BASE/'apps'/app
+
+
+def application_data_home():
+    return Path(os.environ.get('XDG_DATA_HOME') or Path.home()/'.local/share')/'fx-kit'
 
 
 def app_icon(app=None):

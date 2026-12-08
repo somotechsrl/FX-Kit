@@ -3,12 +3,12 @@ import argparse, ctypes, fcntl, json, os, shutil, signal, subprocess, sys, time
 from pathlib import Path
 from units import active, stop_all
 from tonelib_inputs import ARDOUR_TRACK
-from app_resources import BASE, APPS
+from app_resources import BASE, APPS, application_data_home
 
 
 def prepare(app):
     source=BASE/'apps'/app
-    root=Path.home()/'.local/share/fx-kit'/app/'kit'
+    root=application_data_home()/app/'kit'
     first=not root.exists()
     root.mkdir(parents=True,exist_ok=True)
     if first:
@@ -43,7 +43,7 @@ def prepare(app):
     config.pop('show_setlists',None)
     # Keep the existing kit ID and recordings when upgrading Triple to Quad.
     defaults=json.loads((source/'config/kit.json').read_text())
-    for key in ('instances','looper_columns','primary_client','instance_prefix','stop_drums','ardour_return_only','chocolate_contexts','chocolate_bindings','chocolate_hold_bindings','effect_control','placeholder_editor','looper_post_fx','direct_pre_monitor'):
+    for key in ('instances','looper_columns','primary_client','instance_prefix','stop_drums','ardour_return_only','chocolate_contexts','chocolate_bindings','chocolate_hold_bindings','effect_control','placeholder_editor','looper_post_fx','direct_pre_monitor','jack_probe','clock_transport','pedal_input','midi_transport','desktop_editors'):
         if key in defaults:config[key]=defaults[key]
     if app=='tsmega-kit':config['audio_source']='tsmega'
     if app in ('tlzoom-kit','sonicmaster-kit'):

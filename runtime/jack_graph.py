@@ -2,6 +2,7 @@
 import ctypes as C
 import errno
 import os
+from native_libraries import load
 
 
 def default_driver_is_dummy():
@@ -39,7 +40,7 @@ def audio_connection_pairs(value):
 
 class JackGraph:
     def __init__(self, name="SonicMaster_Routing"):
-        self.lib = lib = C.CDLL('libjack.so.0')
+        self.lib = lib = load('jack')
         ptr, array = C.c_void_p, C.POINTER(C.c_char_p)
         signatures = {
             'jack_client_open': ([C.c_char_p, C.c_int, C.POINTER(C.c_int)], ptr),
