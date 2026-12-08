@@ -2,7 +2,7 @@
 
 [Guida visuale a slide](https://somotechsrl.github.io/FX-Kit-downloads/guida/)
 
-![Schermata di FX-Kit con batteria, Master Loop Control, effetti PRE ToneLib GFX e quattro SooperLooper](docs/guida/immagini/panoramica.jpg)
+![FX-Kit 1.0.9: batteria, Master, effetti PRE, quattro SooperLooper e barra Chocolate a gruppi A B C D](docs/guida/immagini/panoramica.jpg)
 
 **FX-Kit GUI** apre l’interfaccia in una finestra desktop (`fx-kit-gui`).
 **FX-Kit Web** apre la stessa interfaccia nel browser (`fx-kit-web`).
