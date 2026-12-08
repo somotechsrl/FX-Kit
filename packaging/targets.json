@@ -1,0 +1,32 @@
+{
+  "common_branch": "common",
+  "targets": [
+    {
+      "branch": "debian",
+      "system": "linux",
+      "architectures": [
+        "x86_64"
+      ],
+      "package": "deb"
+    },
+    {
+      "branch": "osx",
+      "system": "darwin",
+      "architectures": [
+        "x86_64",
+        "arm64"
+      ],
+      "package": "pkg",
+      "universal_requires_all_dependencies": true
+    },
+    {
+      "branch": "win11",
+      "system": "windows",
+      "architectures": [
+        "x86_64"
+      ],
+      "package": "msi",
+      "preview": true
+    }
+  ]
+}

@@ -159,6 +159,20 @@ L'identificatore interno `tlzoom-kit` è conservato per riutilizzare i loop già
 presenti in `~/.local/share/fx-kit/tlzoom-kit/kit`. La scelta dispositivo è in
 `~/.config/fx-kit/device.json`.
 
+## Branch e piattaforme
+
+`common` contiene motore, protocolli e interfaccia condivisi. `debian`, `osx` e
+`win11` ricevono le modifiche comuni e contengono gli adattamenti della rispettiva
+piattaforma. `main` conserva la versione stabile già distribuita. Le correzioni
+condivise vanno sviluppate in `common` e integrate nei tre branch di piattaforma.
+
+La matrice è in `packaging/targets.json`: Debian AMD64, macOS Intel **x86_64** e
+Apple Silicon **arm64**, Windows 11 x64. Per macOS entrambe le architetture sono
+obbligatorie: stesso codice, build e collaudi distinti. Un pacchetto Universal 2
+è ammesso solo quando tutte le dipendenze incluse supportano entrambe. Ogni
+piattaforma/architettura deve avere un unico pacchetto completo. I target macOS
+e Windows sono in sviluppo; questa matrice non indica disponibilità di release.
+
 ## Sviluppo
 
 Un solo motore comune in `runtime/`; le differenze fra dispositivi sono profili
