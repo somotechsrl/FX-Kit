@@ -214,6 +214,7 @@ class DrumsBar(Gtk.Box, DrumEngine):
         self.restoring = False
         self.changed(control)
 
+    @staticmethod
     def groove_title(item):
         return item['title'].removeprefix(item['genreLabel']+' · ')
 

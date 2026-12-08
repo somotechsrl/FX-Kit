@@ -6,6 +6,8 @@ import os
 import re
 import secrets
 import threading
+import tempfile
+import shutil
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from i18n import catalog, language
@@ -153,6 +155,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.permitted(True):
             return
+        if self.path in ('/api/scene/import', '/api/scene/export'):
+            self.scene_transfer()
+            return
         if self.path != '/api/command':
             self.reply(404, {'error': 'Comando non disponibile'})
             return
@@ -171,6 +176,55 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(400, {'error': str(exc)})
             return
         self.invoke('command', value)
+
+    def scene_transfer(self):
+        from scene_archive import MAX_ARCHIVE_BYTES
+        path=None
+        try:
+            if self.headers.get('Transfer-Encoding'):
+                raise ValueError('Trasferimento non supportato')
+            length=int(self.headers.get('Content-Length','0'))
+            importing=self.path.endswith('/import')
+            if not 0 < length <= (MAX_ARCHIVE_BYTES if importing else 65536):
+                raise ValueError('Dimensione archivio non valida')
+            expected='application/octet-stream' if importing else 'application/json'
+            if self.headers.get('Content-Type','').split(';')[0]!=expected:
+                raise ValueError('Formato trasferimento non valido')
+            if importing:
+                if shutil.disk_usage(tempfile.gettempdir()).free < length+64*1024**2:
+                    raise ValueError('Spazio insufficiente per importare')
+                with tempfile.NamedTemporaryFile(prefix='fx-kit-import-',suffix='.fxloop',delete=False) as upload:
+                    path=Path(upload.name)
+                    remaining=length
+                    while remaining:
+                        block=self.rfile.read(min(1024**2,remaining))
+                        if not block:raise ValueError('Trasferimento incompleto')
+                        upload.write(block);remaining-=len(block)
+                result=self.server.controller.call('scene_import',str(path))
+                path=None  # The shared scene worker now owns cleanup.
+                self.reply(200,result)
+            else:
+                value=json.loads(self.rfile.read(length))
+                if not isinstance(value,dict):raise ValueError('Comando non valido')
+                with tempfile.TemporaryDirectory(prefix='fx-kit-export-') as directory:
+                    value['path']=str(Path(directory)/'master-loop.fxloop')
+                    future=self.server.controller.call('scene_export',value)
+                    try:archive=future.result(timeout=120)
+                    except TimeoutError:
+                        # Do not remove the destination while its worker is writing.
+                        future.result()
+                        raise RuntimeError('Esportazione scaduta: riprova') from None
+                    self.send_response(200)
+                    self.send_header('Content-Type','application/octet-stream')
+                    self.send_header('Content-Disposition','attachment; filename="master-loop.fxloop"')
+                    self.send_header('Content-Length',str(archive.stat().st_size))
+                    self.send_header('Cache-Control','no-store')
+                    self.end_headers()
+                    with archive.open('rb') as source:shutil.copyfileobj(source,self.wfile)
+        except (ValueError,TypeError,KeyError) as exc:self.reply(400,{'error':str(exc)})
+        except (OSError,RuntimeError) as exc:self.reply(409,{'error':str(exc)})
+        finally:
+            if path is not None:path.unlink(missing_ok=True)
 
     def invoke(self, operation, value=None):
         try:

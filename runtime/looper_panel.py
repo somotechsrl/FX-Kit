@@ -55,11 +55,13 @@ class LooperCycle(Gtk.DrawingArea):
         cr.set_line_width(4)
         cr.set_source_rgba(.85,.9,.95,.18)
         cr.arc(x,y,radius,0,2*math.pi);cr.stroke()
-        recording=self.ready and self.state in (1,2,3)
+        recording=self.ready and self.state in (2,3)
         dubbing=self.ready and self.state==5
         color=(.95,.34,.38) if recording else (.95,.72,.25) if dubbing else (.25,.8,.68) if self.ready and self.state==4 else (.65,.7,.75)
         cr.set_source_rgb(*color)
         angle=-math.pi/2+self.progress.value*2*math.pi
+        if recording:
+            cr.arc(x,y,radius,0,2*math.pi);cr.stroke()
         if self.ready:
             cr.arc(x,y,radius,-math.pi/2,angle);cr.stroke()
             cr.arc(x+radius*math.cos(angle),y+radius*math.sin(angle),3,0,2*math.pi);cr.fill()
@@ -87,7 +89,7 @@ class LooperPanel(Gtk.Box):
         from compact_fields import CompactFields
         header=Gtk.Box(spacing=6) if self.is_master else CompactFields(spacing=6,row_spacing=3)
         header.set_halign(Gtk.Align.FILL);self.header=header
-        self.title=context_title('Master Loop Control' if self.is_master else f'SooperLooper {number}')
+        self.title=context_title('Master Loop Control' if self.is_master else f'Loop {number}')
         self.title.get_style_context().add_class('looper-select')
         self.title.set_tooltip_text('Chocolate D · seleziona questo contesto')
         self.title.connect('clicked',lambda _:command(f'select:{number}'))
@@ -303,7 +305,7 @@ class LooperBank(Gtk.Box):
         self.master_title.set_label('Master Loop Control')
         for context,frame in self.context_frames.items():highlight_context(frame,selected==context)
         for number,(frame,title,_) in enumerate(self.panels,1):
-            title.set_label(f'SooperLooper {number}')
+            title.set_label(f'Loop {number}')
             highlight_context(frame,number==selected)
 
     def update_master(self,state):self.master_panel.update(state)

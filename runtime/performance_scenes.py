@@ -4,6 +4,7 @@ from pathlib import Path
 import shutil
 import socket
 import time
+import tempfile
 import uuid
 import xml.etree.ElementTree as ET
 from multi_loop import instance
@@ -115,8 +116,8 @@ class SceneStore:
 
     def validate(self,ident,count):
         folder=self.folder(ident);data=json.loads((folder/'scene.json').read_text())
-        if data.get('version')!=1 or data.get('instances')!=count:raise ValueError('Scena incompatibile con questo kit')
-        for number in range(1,count+1):session_audio(folder/f'loop-{number}.slsess')
+        if data.get('version')!=1 or type(data.get('instances')) is not int or not 1<=data['instances']<=count:raise ValueError('Scena incompatibile con questo kit')
+        for number in range(1,data['instances']+1):session_audio(folder/f'loop-{number}.slsess')
         return folder,data
 
 
@@ -156,8 +157,15 @@ class EngineScenes:
         for n in range(1,self.config['instances']+1):self.operation(n,'scene-save',folder/f'loop-{n}.slsess')
     def load(self,folder):
         self.states(stopped=True)
-        for n in range(1,self.config['instances']+1):session_audio(folder/f'loop-{n}.slsess')
-        for n in range(1,self.config['instances']+1):self.operation(n,'scene-load',folder/f'loop-{n}.slsess')
+        data=json.loads((folder/'scene.json').read_text());count=data['instances']
+        if type(count) is not int or not 1<=count<=self.config['instances']:raise ValueError('Scena incompatibile con questo kit')
+        for n in range(1,count+1):session_audio(folder/f'loop-{n}.slsess')
+        with tempfile.TemporaryDirectory(prefix='.empty-scene-',dir=folder.parent) as temporary:
+            empty=Path(temporary)/'empty.slsess'
+            tree=ET.parse(folder/'loop-1.slsess')
+            for loop in tree.findall('.//Looper'):loop.attrib.pop('loop_audio',None)
+            tree.write(empty,encoding='utf-8',xml_declaration=True)
+            for n in range(1,self.config['instances']+1):self.operation(n,'scene-load',folder/f'loop-{n}.slsess' if n<=count else empty)
         deadline=time.monotonic()+2
         while True:
             try:self.states(stopped=True);break

@@ -50,4 +50,6 @@ with tempfile.TemporaryDirectory(prefix='fx-web-') as temporary:
         main(start_units,stop_all)
         assert 'gi.repository.Gtk' not in sys.modules
     finally:
-        stop_all();jack.terminate();jack.wait(timeout=5)
+        stop_all();jack.terminate()
+        try:jack.wait(timeout=5)
+        except subprocess.TimeoutExpired:jack.kill();jack.wait(timeout=5)

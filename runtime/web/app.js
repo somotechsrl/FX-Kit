@@ -155,7 +155,7 @@ const helpers = {
   ],
   master: [
     "Master Loop Control",
-    t("Play avvia o riprende la performance. Pausa sospende batteria e loop; Stop applica la sfumatura. I salvataggi conservano quattro tracce WAV, batteria e impostazioni degli effetti supportati. Ferma il Master prima di caricare. Nuovo conserva l’audio e prepara un altro nome. I routings correnti restano invariati durante salvataggio e caricamento."),
+    t("Play avvia o riprende la performance. Pausa sospende batteria e loop; Stop applica la sfumatura. I salvataggi conservano tracce WAV, batteria e impostazioni degli effetti supportati. Ferma il Master prima di caricare. Nuovo conserva l’audio e prepara un altro nome. I routings correnti restano invariati durante salvataggio e caricamento."),
   ],
   effects: [
     t("Effetti PRE"),
@@ -345,9 +345,65 @@ $("patch").onchange = () =>
     command: { op: "patch-select", number: Number($("patch").value) },
   });
 $("native-editor").onclick = () => command({ kind: "native-editor" });
+let sceneTransferBusy = false;
+async function transferScene(action, file) {
+  if (sceneTransferBusy) return;
+  const filename = state?.scenes.find(s => s.name === $("scene-name").value.trim())?.export_name || "master-loop.fxloop";
+  let destination;
+  if (action === "export" && window.showSaveFilePicker) {
+    try {
+      destination = await window.showSaveFilePicker({ suggestedName: filename,
+        types: [{ description: "FX-Kit Master Loop", accept: { "application/octet-stream": [".fxloop"] } }] });
+    } catch (error) {
+      if (error.name !== "AbortError") notice(error.message);
+      return;
+    }
+  }
+  sceneTransferBusy = true;
+  for (const node of $("scene-actions").children) node.disabled = true;
+  notice(t(action === "import" ? "Importazione loop…" : "Esportazione loop…"));
+  try {
+    const response = await fetch("/api/scene/" + action, {
+      method: "POST",
+      headers: { Authorization: "Bearer " + token,
+        "Content-Type": file ? "application/octet-stream" : "application/json" },
+      body: file || JSON.stringify({ name: $("scene-name").value.trim() }),
+    });
+    if (!response.ok) throw Error(translateStatus((await response.json()).error));
+    if (action === "export") {
+      const blob = await response.blob();
+      if (destination) {
+        const output = await destination.createWritable();
+        try { await output.write(blob); await output.close(); }
+        catch (error) { await output.abort().catch(() => {}); throw error; }
+        notice(t("Loop esportato"));
+      } else {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url; link.download = filename;
+        document.body.append(link); link.click(); link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+      }
+    } else {
+      // Let the shared engine status report validation and the import result.
+      localNoticeUntil = 0;
+    }
+  } catch (error) { notice(error.message); }
+  finally {
+    sceneTransferBusy = false;
+    for (const node of $("scene-actions").children) node.disabled = !!state?.scenes_busy;
+  }
+}
+$("scene-import").onchange = () => {
+  const file = $("scene-import").files[0];
+  $("scene-import").value = "";
+  if (file) transferScene("import", file);
+};
 $("scene-actions").addEventListener("click", (event) => {
   const action = event.target.dataset.scene;
   if (!action) return;
+  if (action === "import") { $("scene-import").click(); return; }
+  if (action === "export") { transferScene(action); return; }
   if (action === "new") {
     $("scene-name").value = "";
     command({ kind: "scene", action });
@@ -427,11 +483,12 @@ $("engine-power").onclick = () => {
   );
 };
 function buildLoops() {
+  $("loops").style.setProperty("--loop-columns", catalog.loop_columns || catalog.instances);
   for (let i = 1; i <= catalog.instances; i++) {
     const card = make("section", undefined, "panel loop");
     const heading = make("div", undefined, "panel-heading");
     const title = button(
-      "SooperLooper " + i,
+      "Loop " + i,
       () => command({ kind: "context", context: i }),
       "context-title",
     );
@@ -446,7 +503,7 @@ function buildLoops() {
     cycles.push(ring);
     const status = make("span", t("Non pronto"), "loop-state");
     const volume = volumeKnob({
-      db: 0, label: "SooperLooper " + i, active: false, step: 0.1, max: 0,
+      db: 0, label: "Loop " + i, active: false, step: 0.1, max: 0,
       payload: db => ({ kind: "loop-volume", loop: i, db }),
     });
     const post = button("POST FX", () => postDialog(i), "post");
@@ -754,7 +811,7 @@ function update(data) {
     );
   }
   for (const node of $("scene-actions").children)
-    node.disabled = data.scenes_busy;
+    node.disabled = data.scenes_busy || sceneTransferBusy;
   data.loops.forEach((loop, index) => {
     const view = loopViews[index];
     if (!view) return;
@@ -837,6 +894,7 @@ function renderCycleState(ring, kind, label, fallback) {
   };
   const description = descriptions[kind] || fallback || t("Non pronto");
   const icon = ring.firstChild;
+  ring.dataset.kind = kind;
   icon.dataset.kind = kind;
   icon.textContent = ["rec", "dub"].includes(kind) ? description : "";
   ring.setAttribute("aria-label", label + " · " + description);

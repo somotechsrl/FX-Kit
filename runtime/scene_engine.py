@@ -73,6 +73,27 @@ class SceneEngine:
             self.loaded_scene=ident;self.changed(ident);self.notice('Loop sovrascritto' if existing else 'Loop salvato')
         self.submit(lambda:self.store.create(name,lambda folder:self.capture(folder,settings)),done)
 
+    def export_archive(self, name, destination):
+        from scene_archive import export_scene
+        self.require_idle()
+        if not self.store.find_name(name):raise ValueError('Seleziona un loop salvato')
+        self.notice('Esportazione loop…')
+        self.submit(lambda:export_scene(self.store,name,destination,self.config['instances']),
+                    lambda _:self.notice('Loop esportato'))
+        return self.future
+
+    def import_archive(self, source, cleanup=False):
+        from pathlib import Path
+        from scene_archive import import_scene
+        self.require_idle();self.notice('Importazione loop…')
+        def work():
+            try:return import_scene(self.store,source,self.config['instances'])
+            finally:
+                if cleanup:Path(source).unlink(missing_ok=True)
+        def done(ident):
+            self.changed(ident);self.notice('Loop importato · premi Carica per usarlo')
+        self.submit(work,done)
+
     def load(self, name):
         self.require_idle();entry=self.store.find_name(name)
         if not entry:raise ValueError('Seleziona un loop salvato')

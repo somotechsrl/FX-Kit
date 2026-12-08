@@ -250,6 +250,12 @@ class EngineSession:
     def routing(self, value=None):
         return self.require_running().routing(value)
 
+    def scene_export(self, value):
+        return self.require_running().scene_export(value)
+
+    def scene_import(self, value):
+        return self.require_running().scene_import(value)
+
     def command(self, value):
         kind = value.get('kind')
         if kind == 'engine-start':

@@ -305,6 +305,10 @@ button[aria-pressed="true"] {
   border-radius: 50%;
   background: var(--panel);
 }
+.cycle[data-kind="rec"] {
+  background: var(--red);
+  color: var(--red);
+}
 .cycle span {
   position: relative;
   font-size: 0.65rem;
@@ -417,7 +421,7 @@ button[aria-pressed="true"] {
 }
 .loops {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--loop-columns, 6), minmax(0, 1fr));
   gap: 0.45rem;
 }
 .loop .panel-heading {

@@ -77,6 +77,83 @@ class Scenes(unittest.TestCase):
             self.assertEqual(session_audio(file)[1],[])
 
 
+class SceneArchives(unittest.TestCase):
+    def capture(self, folder):
+        (folder/'loop.wav').write_bytes(b'audio')
+        (folder/'loop-1.slsess').write_text(f'<SLSession><Loopers><Looper loop_audio="{folder / "loop.wav"}"/></Loopers></SLSession>')
+        write_json(folder/'scene.json',dict(version=1,instances=1,drums=dict(tempo=123),effects=None))
+
+    def test_roundtrip_across_installations_preserves_existing_names(self):
+        from scene_archive import export_scene,import_scene
+        import zipfile
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);source=SceneStore(root/'source');target=SceneStore(root/'target')
+            original=source.create('Prova',self.capture)
+            archive=root/'loop.fxloop';export_scene(source,'Prova',archive,1)
+            with zipfile.ZipFile(archive) as zipped:
+                self.assertNotIn(str(source.root).encode(),zipped.read('loop-1.slsess'))
+            import shutil
+            shutil.rmtree(source.root)
+            first=import_scene(target,archive,1);second=import_scene(target,archive,1)
+            self.assertNotEqual(first,original)
+            self.assertNotEqual(first,second)
+            self.assertEqual([r['name'] for r in target.entries()],['Prova','Prova (2)'])
+            for ident in (first,second):
+                folder,data=target.validate(ident,1)
+                self.assertEqual(data['drums']['tempo'],123)
+                self.assertEqual(session_audio(folder/'loop-1.slsess')[1],[folder/'loop.wav'])
+                self.assertEqual((folder/'loop.wav').read_bytes(),b'audio')
+
+    def test_smaller_archives_remain_loadable_and_names_are_portable(self):
+        from scene_archive import export_scene,import_scene,archive_filename
+        with tempfile.TemporaryDirectory() as directory:
+            store=SceneStore(directory);store.create('A',self.capture)
+            archive=Path(directory)/'loop.fxloop';export_scene(store,'A',archive,6)
+            ident=import_scene(store,archive,6)
+            self.assertEqual(store.validate(ident,6)[1]['instances'],1)
+            self.assertEqual(archive_filename(' A/B: take? '),'A-B- take-.fxloop')
+            self.assertEqual(archive_filename('...'),'master-loop.fxloop')
+
+    def test_loading_smaller_scene_explicitly_clears_remaining_engines(self):
+        from performance_scenes import EngineScenes
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as directory:
+            folder=Path(directory);self.capture(folder)
+            before=(folder/'loop-1.slsess').read_bytes()
+            engines=EngineScenes(dict(instances=6),folder);engines.states=Mock(return_value=[])
+            loaded=[]
+            def operation(number,action,path):
+                loaded.append((number,session_audio(path)[1]))
+            engines.operation=operation;engines.load(folder)
+            self.assertEqual([number for number,audio in loaded],list(range(1,7)))
+            self.assertTrue(loaded[0][1]);self.assertTrue(all(not audio for _,audio in loaded[1:]))
+            self.assertEqual((folder/'loop-1.slsess').read_bytes(),before)
+
+    def test_bad_archives_publish_nothing_and_cannot_read_external_audio(self):
+        from scene_archive import import_scene
+        import zipfile,json
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);store=SceneStore(root/'target');archive=root/'bad.fxloop'
+            for bad in ('../escape','/absolute','nested/file'):
+                with zipfile.ZipFile(archive,'w') as zipped:zipped.writestr(bad,b'bad')
+                with self.assertRaises(ValueError):import_scene(store,archive,1)
+                self.assertEqual(list(store.root.iterdir()),[])
+            with zipfile.ZipFile(archive,'w') as zipped:
+                zipped.writestr('manifest.json',json.dumps(dict(format='fx-kit-master-loop',version=1,name='Bad')))
+                zipped.writestr('scene.json',json.dumps(dict(version=1,instances=1,drums={})))
+                zipped.writestr('loop-1.slsess','<SLSession><Looper loop_audio="/etc/passwd"/></SLSession>')
+            with self.assertRaises(ValueError):import_scene(store,archive,1)
+            self.assertEqual(store.entries(),[])
+
+    def test_incompatible_scene_does_not_replace_existing(self):
+        from scene_archive import export_scene,import_scene
+        with tempfile.TemporaryDirectory() as directory:
+            store=SceneStore(directory);ident=store.create('A',self.capture)
+            archive=Path(directory)/'loop.fxloop';export_scene(store,'A',archive,1)
+            with self.assertRaises(ValueError):import_scene(store,archive,0)
+            self.assertEqual(store.entries(),[dict(scene=ident,name='A')])
+
+
 class SceneRoutingIsolation(unittest.TestCase):
     def test_save_omits_routing_and_installation_configuration(self):
         from unittest.mock import Mock, patch

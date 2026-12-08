@@ -53,7 +53,7 @@ def child(app, directory):
             assert len(window.performance_panels.visible_panels())==2
             assert window.looper_bank.context_frames['routing'] is window.drums_bar.status.routings
             actions=window.scenes.get_children()[1].get_children()
-            assert [button.get_label() for button in actions]==['Nuovo','Carica','Salva','Elimina']
+            assert [button.get_label() for button in actions]==['Nuovo','Carica','Salva','Elimina','Importa','Esporta']
             window.scenes.loaded_scene='previous';window.scenes.name.set_text('Da salvare')
             with patch.object(window.scenes.engines,'save') as save,patch.object(window.scenes.engines,'load') as load:
                 actions[0].clicked()

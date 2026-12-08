@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 
+from scene_archive import archive_filename
 from audio_format import MAX_GAIN_DB
 from multi_loop import context_name
 from context_legend import configured_selection, gesture_bindings
@@ -44,6 +45,15 @@ class EngineController:
     def drums(self):
         return self.host.drums
 
+    def scene_export(self, value):
+        name=value.get('name')
+        if not isinstance(name,str) or len(name)>128:raise ValueError('Nome loop non valido')
+        return self.host.scenes.export_archive(name,value['path'])
+
+    def scene_import(self, path):
+        self.host.scenes.import_archive(path,cleanup=True)
+        return {'ok':True}
+
     def catalog(self, _=None):
         if self.catalog_value is None:
             from drum_patterns import FILL_INTERVALS
@@ -59,7 +69,7 @@ class EngineController:
                 kits=player.kits, patterns=player.patterns, fills=list(FILL_INTERVALS),
                 devices=[dict(id=key, label=profile['label']) for key, profile in profiles.items()],
                 contexts=[dict(id=key, label=context_name(key)) for key in ('drums', 0, 'editor', *range(1, self.config['instances']+1), 'routing')],
-                instances=self.config['instances'],
+                instances=self.config['instances'], loop_columns=self.config.get('looper_columns',self.config['instances']),
                 desktop_editors=os.environ.get('FX_KIT_RASPBERRY') != '1')
         return self.catalog_value
 
@@ -107,7 +117,7 @@ class EngineController:
                     effects=dict(device=panel.device_id, pending=panel.pending_device,
                                  state=panel.state, revision=panel.revision, busy=bool(panel.future or panel.pending), error=panel.error,
                                  parameter_mode=panel.profiles.get(panel.device_id, {}).get('parameter_mode', 'api')),
-                    scenes=self.host.scenes.store.entries(), scenes_busy=self.host.scenes.busy,
+                    scenes=[dict(row,export_name=archive_filename(row['name'])) for row in self.host.scenes.store.entries()], scenes_busy=self.host.scenes.busy,
                     status=self.drums.status.text, connections=connections,
                     post_fx=post, tuner=self.pitch, output_levels=levels, matrix_levels=matrix_levels)
 

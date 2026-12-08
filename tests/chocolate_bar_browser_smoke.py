@@ -36,16 +36,16 @@ with sync_playwright() as p:
             else '.loop .context-title').nth(0 if context in ('drums','editor',0) else context-1).click()
         page.wait_for_function('(context)=>state.selected===context',arg=context)
     def wait(expression):page.wait_for_function('() => '+expression,timeout=25000)
-    for context,following,preceding in [('drums','Master Loop Control','Loop 4'),
+    for context,following,preceding in [('drums','Master Loop Control','Loop 6'),
             (0,'Effetto','Batteria'),('editor','Loop 1','Master Loop Control'),
-            (1,'Loop 2','Effetto'),(4,'Batteria','Loop 3')]:
+            (1,'Loop 2','Effetto'),(6,'Batteria','Loop 5')]:
         select(context)
         assert gesture('D').locator('span').inner_text()==following
         assert gesture('D',True).locator('span').inner_text()==preceding
         assert bar.locator('button').count()==8
         assert page.locator('main [data-pedal], main .transport, main .loop-options button:not(.post)').count()==0
     gesture('D').click();wait('state.selected === "drums"')
-    gesture('D',True).focus();page.keyboard.press('Enter');wait('state.selected === 4')
+    gesture('D',True).focus();page.keyboard.press('Enter');wait('state.selected === 6')
     print('PASS: context titles, destination names, D mouse/keyboard navigation; no duplicate main controls')
     select('drums');gesture('A').click()
     deadline=time.monotonic()+4
@@ -86,6 +86,14 @@ with sync_playwright() as p:
     }''')
     assert colors['indicators']==colors['buttons'] and colors['indicators'][0]!=colors['indicators'][1],colors
     print('PASS: shared muted On/Off backgrounds on PRE indicators and POST controls')
+    api('command',dict(kind='scene',action='save',name='La mia scena'))
+    wait('!state.scenes_busy && state.scenes.some(s => s.name === "La mia scena")')
+    page.locator('#scene-name').fill('La mia scena')
+    page.evaluate('() => { window.showSaveFilePicker=async options => {\n      window.proposedFilename=options.suggestedName;\n      return { createWritable: async () => ({ write: async blob => {window.savedArchiveBytes=blob.size}, close: async () => {} }) };\n    }}')
+    page.locator('[data-scene="export"]').click()
+    page.wait_for_function('() => window.savedArchiveBytes > 0')
+    assert page.evaluate('window.proposedFilename')=='La mia scena.fxloop'
+    print('PASS: export asks for a destination and proposes the scene filename')
     for width,height in [(1500,1000),(1270,900),(1100,900),(720,1000),(600,900),(390,844),(320,780)]:
         page.set_viewport_size(dict(width=width,height=height));page.wait_for_timeout(150)
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'),width
@@ -113,6 +121,18 @@ with sync_playwright() as p:
             assert abs(circle['y']+circle['height']/2-(volume['y']+volume['height']/2))<1
         circle,fade=page.locator('#master-cycle').bounding_box(),page.locator('#fade').bounding_box()
         assert circle['x']+circle['width']<fade['x'] and abs(circle['y']+circle['height']/2-(fade['y']+fade['height']/2))<1,(width,circle,fade)
+        cards=page.locator('#loops .loop')
+        assert cards.count()==6
+        assert cards.locator('.context-title').all_text_contents()==[f'Loop {i}' for i in range(1,7)]
+        if width>980:
+            assert len({round(card.bounding_box()['y']) for card in cards.all()})==1
+        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),width
+        actions=page.locator('#scene-actions button')
+        assert actions.all_text_contents()==['Nuovo','Carica','Salva','Elimina','Importa','Esporta']
+        assert page.locator('#scene-import').is_hidden()
+        rectangles=actions.evaluate_all('(nodes)=>nodes.map(n=>{const r=n.getBoundingClientRect();return [r.x,r.y,r.width,r.height,n.scrollWidth,n.clientWidth]})')
+        assert len({r[3] for r in rectangles})==1,(width,rectangles)
+        assert all(r[0]>=0 and r[0]+r[2]<=width and r[4]<=r[5] for r in rectangles),(width,rectangles)
         for text in ['', 'Comando inviato', 'Errore: '+('dettagli lunghi '*150)]:
             page.locator('#status').evaluate('(n,text)=>n.textContent=text',text)
             current=page.locator('.status-bar').bounding_box()

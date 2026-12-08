@@ -20,7 +20,7 @@ class MultiLoop(unittest.TestCase):
         self.assertEqual(selection.dispatch('next'),[])
         self.assertEqual(selection.selected,'drums')
         selection.dispatch('select:routing')
-        selection.dispatch('previous');self.assertEqual(selection.selected,4)
+        selection.dispatch('previous');self.assertEqual(selection.selected,config['instances'])
 
     def test_selection_cycles_without_transport(self):
         s=Selection(3)

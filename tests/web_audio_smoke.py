@@ -121,7 +121,7 @@ def verify():
         if os.environ.get('FX_KIT_TEST_CONTROLLER_ONLY'):
             check_gfx_controls(api,wait,command)
             return
-        catalog=api('catalog');assert catalog['instances']==4 and catalog['kits']
+        catalog=api('catalog');assert catalog['instances']==6 and catalog['kits']
         settings=dict(tempo=132,db=-19.25,stop_fade_seconds=0,intro=0,bars=1,quantized=False)
         command('drum-settings',settings=settings)
         wait(lambda s:all(s['drums']['settings'][k]==v for k,v in settings.items()))
@@ -185,6 +185,20 @@ def verify():
         command('master',action='stop');wait(lambda s:all(l['state'] in (0,14) and not l.get('transport_busy') and not l.get('paused') for l in s['loops']))
         command('scene',action='save',name='Web QA')
         scene_state=wait(lambda s:not s['scenes_busy'] and any(e['name']=='Web QA' for e in s['scenes']),40)
+        request=Request(session['origin']+'/api/scene/export',data=json.dumps(dict(name='Web QA')).encode(),
+                        headers={'Authorization':'Bearer '+session['token'],'Content-Type':'application/json'})
+        with urlopen(request,timeout=60) as response:
+            archive=response.read()
+            assert response.headers['Content-Type']=='application/octet-stream'
+        wait(lambda s:not s['scenes_busy'])
+        request=Request(session['origin']+'/api/scene/import',data=archive,
+                        headers={'Authorization':'Bearer '+session['token'],'Content-Type':'application/octet-stream'})
+        with urlopen(request,timeout=60) as response:assert json.load(response)['ok']
+        wait(lambda s:not s['scenes_busy'] and any(e['name']=='Web QA (2)' for e in s['scenes']),40)
+        command('scene',action='load',name='Web QA (2)')
+        wait(lambda s:not s['scenes_busy'] and abs(s['loops'][0]['loop_seconds']-length)<.03,40)
+        command('scene',action='delete',name='Web QA (2)',confirmed=True)
+        wait(lambda s:not s['scenes_busy'] and len(s['scenes'])==1)
         from device_settings import load as preferences, save as save_preferences, settings_path
         from isolated_routing import routing_settings
         from performance_scenes import write_json
@@ -192,6 +206,16 @@ def verify():
         folder=Path(os.environ['FX_KIT_ROOT'])/'state/performances'/entry['scene']
         scene_data=json.loads((folder/'scene.json').read_text())
         assert 'device' not in scene_data and not (folder/'kit.json').exists()
+        # Old four-track saves must load on six engines and clear the extra slots.
+        scene_data['instances']=4
+        write_json(folder/'scene.json',scene_data)
+        command('loop',loop=6,action='record_play')
+        wait(lambda s:s['loops'][5]['state']==2)
+        time.sleep(.25)
+        command('loop',loop=6,action='record_play')
+        wait(lambda s:s['loops'][5]['state']==4 and s['loops'][5]['loop_seconds']>.1)
+        command('master',action='stop')
+        wait(lambda s:all(l['state'] in (0,14) and not l.get('transport_busy') for l in s['loops']))
         with routing_settings():
             previous_preferences=preferences()
             # Inject a legacy routing payload: loading old files must ignore it.
@@ -203,6 +227,7 @@ def verify():
         command('loop',loop=1,action='clear');wait(lambda s:s['loops'][0]['state']==0 and not s['loops'][0].get('transport_busy'))
         command('scene',action='load',name='Web QA')
         wait(lambda s:not s['scenes_busy'] and abs(s['loops'][0]['loop_seconds']-length)<.03,40)
+        assert all(l['loop_seconds']==0 for l in api('state')['loops'][4:])
         with routing_settings():
             assert preferences()==current_preferences, 'Master load changed current routing preferences'
             write_json(settings_path(),previous_preferences)
@@ -334,8 +359,10 @@ def verify():
         command('engine-start')
         wait(lambda s:s.get('ready') and s['effects']['state'].get('connected'))
         assert api('state')['engine']['phase']=='running'
-        print('PASS: web HTTP, four live engines, REC/PLAY/DUB, gain precision, Guitarix parameter readback, ToneLib GFX and Guitarix On/Off, scene save/load/delete, shared routings, Carla POST FX, tuner and audio restart on the same connection.',flush=True)
+        print('PASS: web HTTP, six live engines, REC/PLAY/DUB, gain precision, Guitarix parameter readback, ToneLib GFX and Guitarix On/Off, scene save/load/delete, shared routings, Carla POST FX, tuner and audio restart on the same connection.',flush=True)
     except Exception as exc:
+        import traceback
+        traceback.print_exc()
         errors.append(exc)
     finally:
         if session:

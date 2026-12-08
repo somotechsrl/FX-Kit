@@ -19,6 +19,28 @@ from i18n import translate
 from local_client import server_url
 
 
+def configure_downloads(context, window):
+    """Every desktop download asks for a filename and destination on the host."""
+    def started(_context, download):
+        def destination(_download, suggested):
+            owner=download.get_web_view()
+            parent=owner.get_toplevel() if owner is not None else window
+            dialog=Gtk.FileChooserNative.new(translate('Esporta loop'),parent,
+                Gtk.FileChooserAction.SAVE,translate('Esporta'),translate('Annulla'))
+            dialog.set_current_name(suggested or 'master-loop.fxloop')
+            dialog.set_do_overwrite_confirmation(True)
+            # WebKit requires a destination before returning from this signal.
+            choice=dialog.run();filename=dialog.get_filename();dialog.destroy()
+            if choice==Gtk.ResponseType.ACCEPT and filename:
+                from pathlib import Path
+                download.set_allow_overwrite(True)
+                download.set_destination(Path(filename).as_uri())
+            else:download.cancel()
+            return True
+        download.connect('decide-destination',destination)
+    context.connect('download-started',started)
+
+
 def configure_view(view, window, url, *, allow_popups=True):
     origin = urlsplit(url).netloc
 
@@ -27,7 +49,13 @@ def configure_view(view, window, url, *, allow_popups=True):
             if kind == WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION and not allow_popups:
                 decision.ignore()
                 return True
-            target = urlsplit(decision.get_navigation_action().get_request().get_uri())
+            uri = decision.get_navigation_action().get_request().get_uri()
+            target = urlsplit(uri)
+            if target.scheme == 'blob':
+                source = urlsplit(uri.removeprefix('blob:'))
+                if source.scheme == 'http' and source.netloc == origin:
+                    decision.download()
+                    return True
             if target.scheme == 'http' and target.netloc == origin:
                 return False
         elif kind != WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION:
@@ -172,6 +200,7 @@ def main():
         return 1
 
     view = WebKit2.WebView.new_with_context(WebKit2.WebContext.new_ephemeral())
+    configure_downloads(view.get_context(), window)
     configure_view(view, window, url)
     window.add(view)
     view.load_uri(url)

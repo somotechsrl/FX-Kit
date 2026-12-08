@@ -16,10 +16,37 @@ class ScenePanel(Gtk.Box, SceneEngine):
         self.name.connect('activate',lambda _:self.save())
         self.pack_start(self.selector,False,False,0)
         actions=CompactFields(spacing=6,row_spacing=4)
-        for label,role,callback in (('Nuovo','add',self.new),('Carica','load',self.load),('Salva','save',self.save),('Elimina','delete',self.delete)):
+        for label,role,callback in (('Nuovo','add',self.new),('Carica','load',self.load),('Salva','save',self.save),('Elimina','delete',self.delete),('Importa','load',self.import_file),('Esporta','save',self.export_file)):
             button=action_button(label,role);button.connect('clicked',lambda _,fn=callback:fn());actions.add(button)
         self.pack_start(actions,False,False,0)
         self.refresh()
+
+    def import_file(self):self.archive_dialog(False)
+
+    def export_file(self):self.archive_dialog(True)
+
+    def archive_dialog(self, exporting):
+        try:
+            self.require_idle()
+            name=self.name.get_text().strip()
+            if exporting and not self.store.find_name(name):raise ValueError('Seleziona un loop salvato')
+            dialog=Gtk.FileChooserNative.new('Esporta loop' if exporting else 'Importa loop',self.get_toplevel(),
+                Gtk.FileChooserAction.SAVE if exporting else Gtk.FileChooserAction.OPEN,
+                'Esporta' if exporting else 'Importa','Annulla')
+            file_filter=Gtk.FileFilter();file_filter.set_name('FX-Kit Master Loop (*.fxloop)')
+            file_filter.add_pattern('*.fxloop');dialog.add_filter(file_filter)
+            if exporting:
+                from scene_archive import archive_filename
+                dialog.set_current_name(archive_filename(name));dialog.set_do_overwrite_confirmation(True)
+            def response(_,choice):
+                path=dialog.get_filename();dialog.destroy()
+                if choice!=Gtk.ResponseType.ACCEPT:return
+                try:
+                    if exporting:self.export_archive(name,path)
+                    else:self.import_archive(path)
+                except (OSError,ValueError) as exc:self.notice(str(exc))
+            dialog.connect('response',response);dialog.show()
+        except (OSError,ValueError) as exc:self.notice(str(exc))
 
     def refresh(self,selected=None):
         self.selector.remove_all()
