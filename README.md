@@ -117,7 +117,7 @@ SonicMaster si apre nella propria finestra nativa, con una sola serie di pulsant
 
 **REC/PLAY** registra se il loop è vuoto e chiude la registrazione se REC è già attivo. Se esiste già una registrazione, riavvia PLAY dall’inizio: alla prossima battuta con Sync attivo, immediatamente con Sync disattivato. Per incidere una nuova base, cancella prima il loop con Clear. Nei contesti dei looper, **A lungo** commuta **Loop Restart On/Off** dalla barra Chocolate nella finestra desktop e nel browser. La scelta riguarda l’avvio di REC Sync: Loop On attende il prossimo giro senza riavviare la base, Loop Off ripete l’intro. I controlli degli effetti sono etichettati **POST FX**.
 
-La riga superiore contiene **Batteria** e **Master Loop Control**, con altezze uniformi. Allargando o restringendo la finestra i pannelli si ridispongono mantenendo questo ordine. Batteria mostra Kit, Genere e Groove sulla prima riga; BPM, Battute, Intro, Fill e Sync sulla seconda. Il volume è in alto a destra. Il circolo di avanzamento è al centro a destra, Fade nel Master e comandi di trasporto nella barra Chocolate.
+La riga superiore contiene **Batteria** e **Master Loop Control**, con altezze uniformi. Allargando o restringendo la finestra i pannelli si ridispongono mantenendo questo ordine. Batteria mostra Kit, Genere e Groove sulla prima riga; BPM, Battute, Intro, Fill e Sync sulla seconda. Batteria e SooperLooper mostrano il cerchio di esecuzione in basso a sinistra, POST FX al centro e volume a destra. Nel Master il cerchio è in basso a sinistra e Fade in basso a destra. I comandi di trasporto sono nella barra Chocolate.
 
 Il blocco Ingressi è sostituito dai nodi selezionabili nell’albero di **Routings**, utilizzabili con clic, touch e tastiera. Le entrate sono porte di cattura JACK, senza uscite di Ardour o degli effetti. Le destinazioni sono uscite audio fisiche, il ponte audio del PC e la traccia di ritorno «FX-Kit» di Ardour. Cambiare scelta scollega la precedente soltanto dal kit; le connessioni delle altre applicazioni restano gestite dall’utente.
 
@@ -201,7 +201,7 @@ Per tornare al grafo condiviso esegui `fx-kit stop-server` seguito da
 `fx-kit server` e riapri FX-Kit. Le due modalità usano preferenze di routing
 separate e condividono registrazioni, preset e scene.
 
-La tendina nella barra inferiore cambia fra **Italiano** e
+La tendina nell’header cambia fra **Italiano** e
 **English** nel client desktop e in quello Web. I cataloghi condivisi dal
 pacchetto sono in `runtime/locales`.
 
@@ -219,7 +219,7 @@ Ogni uscita in Routings ha un VU stereo post-volume e un controllo da silenzio a
 
 ## Registrazione multitraccia sincronizzata
 
-**A · Loop** è il pulsante in alto a destra di ogni SooperLooper, prima di **B · ↶** e **C · ×**, ed è **On per impostazione predefinita**. Con Sync attivo e batteria già in riproduzione, premi REC: la registrazione attende il prossimo inizio del giro sincronizzato senza ripetere l’intro né fermare o riavviare le altre tracce. Il riferimento è il loop più lungo in Play (altrimenti la frase della batteria). Una seconda pressione di REC o Stop annulla l’attesa senza interrompere la base. A batteria ferma viene eseguita l’intro normale; con Loop Off ogni nuovo REC Sync ripete l’intro. Con Sync Off il REC rimane libero. La scelta Loop viene conservata separatamente per ogni traccia.
+Seleziona il SooperLooper interessato e usa **A lungo · Loop Restart On/Off** nella barra **Chocolate** in basso: il comando **Lungo** si trova sotto **Breve** nel gruppo **A**. L’opzione è **On per impostazione predefinita**. Con Sync attivo e batteria già in riproduzione, premi REC: la registrazione attende il prossimo inizio del giro sincronizzato senza ripetere l’intro né fermare o riavviare le altre tracce. Il riferimento è il loop più lungo in Play (altrimenti la frase della batteria). Una seconda pressione di REC o Stop annulla l’attesa senza interrompere la base. A batteria ferma viene eseguita l’intro normale; con Loop Off ogni nuovo REC Sync ripete l’intro. Con Sync Off il REC rimane libero. La scelta Loop viene conservata separatamente per ogni traccia.
 
 ## Cambio dispositivo durante la riproduzione
 
