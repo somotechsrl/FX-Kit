@@ -10,6 +10,13 @@
 - Conservare registrazioni, scene, scalette, preset e configurazioni dell'utente.
 - Non interrompere la VPN `openvpn@yais-cornalba.service`; confrontare stato, MainPID e indirizzo di `tun0` prima e dopo l'aggiornamento.
 
+# Pacchetto unico — scelta permanente
+
+- FX-Kit deve essere costruito, installato e distribuito con un solo pacchetto completo per piattaforma/architettura: `fx-kit-bundle_<versione>_amd64.deb` su questo PC.
+- Il pacchetto unico include motore, interfaccia desktop e lanciatore Web. Non generare, installare o pubblicare nuovi pacchetti separati `fx-kit`, `fx-kit-gui` e `fx-kit-web`.
+- Le release GitHub devono contenere soltanto il pacchetto completo e i relativi checksum; conservare le vecchie release senza modificarle.
+- Questa scelta resta valida per tutti i futuri aggiornamenti, salvo una nuova richiesta esplicita dell’utente.
+
 # Salvataggio GitHub
 
 - Non caricare o aggiornare i pacchetti `.deb` su GitHub, salvo nuova richiesta esplicita. Salvare i sorgenti; mantenere i pacchetti per l’installazione in locale.

@@ -34,7 +34,7 @@ Web. Scarica il pacchetto dalle [release di FX-Kit](https://github.com/somotechs
 e installalo dalla cartella in cui lo hai salvato.
 
 ```bash
-sudo apt install ./fx-kit-bundle_1.0.8_amd64.deb
+sudo apt install ./fx-kit-bundle_1.0.9_amd64.deb
 ```
 
 Per Raspberry Pi 3 Model B+ con Raspberry Pi OS a 64 bit, consulta la
@@ -142,6 +142,8 @@ Il clock MIDI segue la posizione audio a ogni battuta. Sync tronca la coda oltre
 Carla conserva il progetto completo; le pedaliere richiedono i modelli originali del preset. Per ToneLib GFX salva prima i parametri nell’editor nativo. Scalette e integrazione MIDImix sono state rimosse; i dati precedenti restano sul disco.
 
 ## Installazione e aggiornamenti
+
+FX-Kit viene distribuito e installato esclusivamente con un unico `.deb` completo: **fx-kit-bundle** include motore, GUI desktop e lanciatore Web. Non vengono più prodotti pacchetti separati per questi componenti.
 
 Il `.deb` include il motore container privato e il runtime Linux offline.
 Non serve un'installazione Docker separata. I normali servizi desktop,

@@ -38,11 +38,12 @@ image=ROOT/'.cache-build/images.tar'
 image_id=subprocess.check_output([*ENGINE,'image','inspect','--format={{.Id}}',IMAGE],text=True).strip()
 info={'version':VERSION,'image':image_id,'docker_static_version':'29.9.3','docker_archive_sha256':hashlib.file_digest(archive.open('rb'),'sha256').hexdigest(),'applications':{app:(ROOT/'apps'/app/'VERSION').read_text().strip() for app in json.loads((ROOT/'apps.json').read_text())},'source_origins':json.loads((ROOT/'source-origins.json').read_text()),'validation':'Dependency and GUI checks; native USB MIDI effect controllers.'}
 stamp=ROOT/'.cache-build/image-id.txt'
-if not image.exists() or not stamp.exists() or stamp.read_text().strip()!=image_id:
+export_key=image_id+'\n'+IMAGE
+if not image.exists() or not stamp.exists() or stamp.read_text().strip()!=export_key:
     temporary=image.with_suffix('.tar.tmp')
     with temporary.open('wb') as output:
         subprocess.run([*ENGINE,'image','save',IMAGE],stdout=output,check=True)
-    temporary.replace(image);stamp.write_text(image_id+'\n')
+    temporary.replace(image);stamp.write_text(export_key+'\n')
 # The build engine may report an OCI index digest as .Id; the private
 # classic image store identifies the same image by its config digest.
 with tarfile.open(image) as tar:
@@ -66,58 +67,32 @@ folder.write_text('[Desktop Entry]\nType=Application\nName=FX-Kit\nNoDisplay=tru
 install('README.md','/usr/share/doc/fx-kit/README.md')
 install('docs/images/fx-kit-gui-demo.png','/usr/share/doc/fx-kit/images/fx-kit-gui-demo.png')
 install('docs/manuale-fx-kit.pdf','/usr/share/doc/fx-kit/manuale-fx-kit.pdf')
-control=STAGE/'DEBIAN';control.mkdir()
-size=sum(p.stat().st_size for p in STAGE.rglob('*') if p.is_file())//1024
-(control/'control').write_text(f'Package: fx-kit\nVersion: {VERSION}\nArchitecture: amd64\nMaintainer: Somotech <noreply@github.com>\nSection: sound\nPriority: optional\nInstalled-Size: {size}\nDepends: bash, python3, libc6 (>= 2.35), systemd, adduser, util-linux\nConflicts: tsmega-kit, tonelib-kit, tlzoom-kit, sonicmaster-kit, glzoom-kit\nReplaces: tsmega-kit, tonelib-kit, tlzoom-kit, sonicmaster-kit, glzoom-kit\nDescription: Audio kits with a shared offline container runtime\n Zoom, Pocket Master, Guitarix, ToneLib GFX or Carla with four loopers.\n Includes the container engine, native editors and audio runtime.\n Existing Ardour sessions, configuration and presets remain user-owned.\n')
-for name in ('postinst','prerm'):install('packaging/'+name,'/DEBIAN/'+name,0o755)
-target=DIST/f'fx-kit_{VERSION}_amd64.deb'
-subprocess.run(['dpkg-deb','--root-owner-group','--threads-max=4','-Zzstd','-z9','--build',str(STAGE),str(target)],check=True)
-packages=[target]
-frontend_dependencies={
-    'gui': 'python3-gi, gir1.2-gtk-3.0, gir1.2-webkit2-4.1',
-    'web': 'xdg-utils',
-}
+# One complete installer owns the runtime and both desktop launchers.
+frontend_dependencies=(
+    'python3-gi','gir1.2-gtk-3.0','gir1.2-webkit2-4.1','xdg-utils',
+)
 for interface in ('gui','web'):
     package='fx-kit-'+interface
-    stage=ROOT/'.cache-build'/('deb-'+interface);stage.mkdir(parents=True,exist_ok=True)
-    if stage.exists():shutil.rmtree(stage)
-    binary=stage/'usr/bin'/package;binary.parent.mkdir(parents=True)
-    shutil.copy2(ROOT/'bin'/package,binary);binary.chmod(0o755)
-    desktop=stage/'usr/share/applications'/(package+'.desktop');desktop.parent.mkdir(parents=True)
+    install('bin/'+package,'/usr/bin/'+package,0o755)
+    desktop=STAGE/'usr/share/applications'/(package+'.desktop')
     title='GUI' if interface=='gui' else 'Web'
     icon='fx-kit-web' if interface=='web' else 'fx-kit'
-    desktop.write_text(f'[Desktop Entry]\nType=Application\nName=FX-Kit {title}\nComment=Quattro loop, batteria ed effetti · {title}\nExec=/usr/bin/{package}\nIcon={icon}\nTerminal=false\nCategories=AudioVideo;Audio;\nStartupWMClass=FX-Kit\n')
-    control=stage/'DEBIAN';control.mkdir()
-    depends=f'fx-kit (= {VERSION}), {frontend_dependencies[interface]}'
-    size=sum(p.stat().st_size for p in stage.rglob('*') if p.is_file())//1024
-    (control/'control').write_text(f'Package: {package}\nVersion: {VERSION}\nArchitecture: amd64\nMaintainer: Somotech <noreply@github.com>\nSection: sound\nPriority: optional\nInstalled-Size: {size}\nDepends: {depends}\nDescription: FX-Kit {title} frontend for the shared local audio engine\n Desktop launcher for the {title} interface.\n Recordings, effects and settings use the shared FX-Kit runtime.\n')
-    output=DIST/f'{package}_{VERSION}_amd64.deb'
-    subprocess.run(['dpkg-deb','--root-owner-group','--build',str(stage),str(output)],check=True)
-    packages.append(output)
-    for path in (binary,desktop):
-        destination=STAGE/path.relative_to(stage)
-        destination.parent.mkdir(parents=True,exist_ok=True)
-        shutil.copy2(path,destination)
-
-# Reuse the exact runtime payload and maintainer scripts from the split package.
-# Build it first so the two formats remain independently installable.
-control_file=STAGE/'DEBIAN/control'
-fields=control_file.read_text().split('Description:',1)[0].splitlines()
-for index,field in enumerate(fields):
-    key,value=field.split(': ',1)
-    if key=='Package':value='fx-kit-bundle'
-    elif key=='Installed-Size':value=str(sum(p.stat().st_size for p in STAGE.rglob('*') if p.is_file())//1024)
-    elif key=='Depends':value+=', '+', '.join(frontend_dependencies.values())
-    elif key in ('Conflicts','Replaces'):value+=', fx-kit, fx-kit-gui, fx-kit-web'
-    fields[index]=f'{key}: {value}'
-fields.append('Provides: '+', '.join(f'{name} (= {VERSION})' for name in ('fx-kit','fx-kit-gui','fx-kit-web')))
-fields.extend([
-    'Description: Complete FX-Kit bundle with local engine, desktop GUI and Web launcher',
-    ' Includes the shared offline audio runtime and both desktop launchers.',
-])
-control_file.write_text('\n'.join(fields)+'\n')
+    desktop.write_text('[Desktop Entry]\nType=Application\nName=FX-Kit '+title+'\nComment=Quattro loop, batteria ed effetti · '+title+'\nExec=/usr/bin/'+package+'\nIcon='+icon+'\nTerminal=false\nCategories=AudioVideo;Audio;\nStartupWMClass=FX-Kit\n')
+control=STAGE/'DEBIAN';control.mkdir()
+size=sum(p.stat().st_size for p in STAGE.rglob('*') if p.is_file())//1024
+depends=', '.join(('bash','python3','libc6 (>= 2.35)','systemd','adduser','util-linux',*frontend_dependencies))
+legacy=('fx-kit','fx-kit-gui','fx-kit-web','tsmega-kit','tonelib-kit','tlzoom-kit','sonicmaster-kit','glzoom-kit')
+provides=', '.join(f'{name} (= {VERSION})' for name in ('fx-kit','fx-kit-gui','fx-kit-web'))
+(control/'control').write_text(
+    f'Package: fx-kit-bundle\nVersion: {VERSION}\nArchitecture: amd64\n'
+    'Maintainer: Somotech <noreply@github.com>\nSection: sound\nPriority: optional\n'
+    f'Installed-Size: {size}\nDepends: {depends}\nConflicts: '+', '.join(legacy)+'\n'
+    'Replaces: '+', '.join(legacy)+'\n'+f'Provides: {provides}\n'
+    'Description: Complete FX-Kit bundle with local engine, desktop GUI and Web launcher\n'
+    ' Includes the shared offline audio runtime and both desktop launchers.\n'
+    ' Existing recordings, presets and user settings are preserved.\n')
+for name in ('postinst','prerm'):install('packaging/'+name,'/DEBIAN/'+name,0o755)
 bundle=DIST/f'fx-kit-bundle_{VERSION}_amd64.deb'
 subprocess.run(['dpkg-deb','--root-owner-group','--threads-max=4','-Zzstd','-z9','--build',str(STAGE),str(bundle)],check=True)
-packages.append(bundle)
-(DIST/'SHA256SUMS').write_text(''.join(hashlib.file_digest(p.open('rb'),'sha256').hexdigest()+'  '+p.name+'\n' for p in packages))
-for package in packages:print(package)
+(DIST/'SHA256SUMS').write_text(hashlib.file_digest(bundle.open('rb'),'sha256').hexdigest()+'  '+bundle.name+'\n')
+print(bundle)
