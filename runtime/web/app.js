@@ -1116,6 +1116,8 @@ function routingOutput(node) {
   volume.knob.dataset.route = "output:" + panel.dataset.ports;
   panel.volume = volume;
   panel.append(volume.box);
+  if (endpoint.ports.length === 2) panel.append(routingToggle("L↔R", t("Scambia i canali sinistro e destro") + " · " + endpoint.label,
+    { kind: "output-order", ports: endpoint.ports, reversed: !endpoint.channels_reversed }, !!endpoint.channels_reversed));
   return panel;
 }
 function updateRoutingMeters(levels) {

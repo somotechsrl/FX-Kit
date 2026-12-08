@@ -27,6 +27,18 @@ def set_level(names,db):
     values.append(dict(ports=list(names),db=float(db)));device_settings.save(output_levels=values)
 
 
+def channels_reversed(names,prefs=None):
+    prefs=device_settings.load() if prefs is None else prefs
+    return len(names)==2 and list(names) in prefs.get('output_channel_swaps',[])
+
+
+def set_channel_order(names,reverse):
+    if len(names)!=2 or len(set(names))!=2 or type(reverse) is not bool:raise ValueError('Scegli un’uscita stereo')
+    swaps=[pair for pair in device_settings.load().get('output_channel_swaps',[]) if pair!=list(names)]
+    if reverse:swaps.append(list(names))
+    device_settings.save(output_channel_swaps=swaps)
+
+
 def status_path():
     from drums_config import RUNTIME
     return RUNTIME/'output-level.status.json'
@@ -58,6 +70,7 @@ def destination_routes(ports,outputs):
         endpoints=bus_ports(ports,client,True)
         owners.update(endpoints)
         wanted.update(zip(sources,inputs))
-        wanted.update(zip(endpoints,(names+names)[:2]))
+        ordered=list(reversed(names)) if channels_reversed(names) else names
+        wanted.update(zip(endpoints,(ordered+ordered)[:2]))
     existing={(source,target) for source in owners for target in ports[source].get('connections',[])}
     return wanted-existing,existing-wanted

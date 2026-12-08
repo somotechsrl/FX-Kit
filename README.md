@@ -34,7 +34,7 @@ Web. Scarica il pacchetto dalle [release di FX-Kit](https://github.com/somotechs
 e installalo dalla cartella in cui lo hai salvato.
 
 ```bash
-sudo apt install ./fx-kit-bundle_1.0.16_amd64.deb
+sudo apt install ./fx-kit-bundle_1.0.17_amd64.deb
 ```
 
 Per Raspberry Pi 3 Model B+ con Raspberry Pi OS a 64 bit, consulta la
@@ -264,3 +264,5 @@ Circoli, VU meter e tempi continuano ad aggiornarsi anche se il gestore grafico 
 I popup di primo livello del client si aprono in finestre separate non modali: Routings può restare aperto mentre usi Main. I dettagli aperti dentro una finestra restano modali. La catena Effetti PRE mantiene un’altezza stabile durante i cambi di driver e mostra uno scorrimento interno quando necessario.
 
 I parametri degli effetti si aprono in un modale con manopole, interruttori e selettori in tempo reale, anche in Carla. ToneLib GFX mantiene il proprio editor. Routings e gli editor desktop sono indipendenti; le altre sottofinestre sono modali. Durante l’uso di ToneLib Zoom, FX-Kit lascia libero il protocollo MIDI del pedale; chiudi l’editor desktop per riprendere i controlli diretti.
+
+In Routings, **L↔R** calibra separatamente l’ordine dei canali di ciascuna uscita stereo. L’impostazione è conservata per quella destinazione e mantiene invariati i valori Pan dei loop.
