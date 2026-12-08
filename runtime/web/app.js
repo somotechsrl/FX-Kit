@@ -555,13 +555,13 @@ const effectResize = new ResizeObserver(() =>
 effectResize.observe(document.querySelector("main"));
 effectResize.observe($("modal"));
 
-function renderEffects(container, data, target = "pre", error = null) {
+function renderEffects(container, data, target = "pre", error = null, emptyText = "") {
   container.replaceChildren();
   if (!data.effects?.length) {
     container.append(
       make(
         "p",
-        translateStatus(error) || (data.connected ? t("Nessun effetto nel preset.") : t("Nessun effetto disponibile. Collega il dispositivo oppure apri l’editor desktop.")),
+        translateStatus(error) || t(emptyText) || (data.connected ? t("Nessun effetto nel preset.") : t("Nessun effetto disponibile. Collega il dispositivo oppure apri l’editor desktop.")),
         "muted",
       ),
     );
@@ -770,6 +770,8 @@ function update(data) {
   $("sync").textContent = settings.quantized ? "On" : "Off";
   const fx = data.effects;
   syncValue($("device"), fx.pending || fx.device);
+  const deviceProfile = catalog.devices.find((device) => device.id === fx.device);
+  $("native-editor").disabled = deviceProfile?.native_editor === false;
   options(
     $("patch"),
     (fx.state.patches || []).map((p) => [
@@ -793,7 +795,7 @@ function update(data) {
   ]);
   if (key !== effectKey) {
     effectKey = key;
-    renderEffects($("effect-chain"), fx.state, "pre", fx.error);
+    renderEffects($("effect-chain"), fx.state, "pre", fx.error, deviceProfile?.empty_text);
   }
   const sceneList = JSON.stringify(data.scenes);
   if (sceneKey !== sceneList) {

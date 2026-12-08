@@ -67,10 +67,11 @@ class EngineController:
             self.catalog_value = dict(
                 chocolate=chocolate,
                 kits=player.kits, patterns=player.patterns, fills=list(FILL_INTERVALS),
-                devices=[dict(id=key, label=profile['label']) for key, profile in profiles.items()],
+                devices=[dict(id=key, label=profile['label'], native_editor=bool(profile.get('native_editor')),
+                              empty_text=profile.get('empty_text','')) for key, profile in profiles.items()],
                 contexts=[dict(id=key, label=context_name(key)) for key in ('drums', 0, 'editor', *range(1, self.config['instances']+1), 'routing')],
                 instances=self.config['instances'], loop_columns=self.config.get('looper_columns',self.config['instances']),
-                desktop_editors=os.environ.get('FX_KIT_RASPBERRY') != '1')
+                desktop_editors=bool(self.config.get('desktop_editors',True)) and os.environ.get('FX_KIT_RASPBERRY') != '1')
         return self.catalog_value
 
     def snapshot(self, _=None):
