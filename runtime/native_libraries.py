@@ -16,3 +16,6 @@ def load(name):
     if path is None:
         raise OSError('Piattaforma non supportata per ' + name + ': ' + platform)
     return ctypes.CDLL(path)
+
+
+def native_jack_notifications():return sys.platform in ('win32','cygwin')

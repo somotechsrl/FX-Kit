@@ -308,7 +308,10 @@ def main(start_units, stop_units):
     with ExitStack() as resources:
         session = EngineSession(root, config, start_units, stop_units, lambda: GLib.timeout_add(200, stop))
         resources.callback(session.close)
-        server = start(session, GLib.idle_add, manifest, int(os.environ.get('FX_KIT_WEB_PORT', '17890')))
+        # Foreground requests must share priority with refresh timers: slow I/O
+        # must not starve commands queued by the HTTP thread.
+        server = start(session, lambda callback: GLib.idle_add(callback, priority=GLib.PRIORITY_DEFAULT),
+                       manifest, int(os.environ.get('FX_KIT_WEB_PORT', '17890')))
         resources.callback(manifest.unlink, missing_ok=True)
         resources.callback(server.server_close)
         resources.callback(server.shutdown)

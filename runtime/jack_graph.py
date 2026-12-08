@@ -2,7 +2,7 @@
 import ctypes as C
 import errno
 import os
-from native_libraries import load
+from native_libraries import load,native_jack_notifications
 
 
 def default_driver_is_dummy():
@@ -58,16 +58,23 @@ class JackGraph:
         }
         for symbol, (args, result) in signatures.items():
             fn = getattr(lib, symbol); fn.argtypes = args; fn.restype = result
-        status = C.c_int()
-        self.client = lib.jack_client_open(name.encode(), 1, C.byref(status))
-        if not self.client:
-            raise OSError('JACK non disponibile')
-        self.alive = True
+        self._native_context=None;self._alive=True
+        if native_jack_notifications():
+            from output_engine import NativeGraphContext
+            self._native_context=NativeGraphContext(name)
+            self.client=self._native_context.client
+        else:
+            status = C.c_int()
+            self.client = lib.jack_client_open(name.encode(), 1, C.byref(status))
+            if not self.client:raise OSError('JACK non disponibile')
+            callback_type = C.CFUNCTYPE(None, ptr)
+            self.shutdown = callback_type(lambda _: setattr(self, '_alive', False))
+            lib.jack_on_shutdown.argtypes = [ptr, callback_type, ptr]
+            lib.jack_on_shutdown(self.client, self.shutdown, None)
         self.dummy = default_driver_is_dummy()
-        callback_type = C.CFUNCTYPE(None, ptr)
-        self.shutdown = callback_type(lambda _: setattr(self, 'alive', False))
-        lib.jack_on_shutdown.argtypes = [ptr, callback_type, ptr]
-        lib.jack_on_shutdown(self.client, self.shutdown, None)
+
+    @property
+    def alive(self):return self._native_context.alive if self._native_context else self._alive
 
     def strings(self, pointer):
         result = []
@@ -120,4 +127,7 @@ class JackGraph:
                 raise OSError('Impossibile modificare il collegamento JACK')
 
     def close(self):
-        self.lib.jack_client_close(self.client)
+        if self.client:
+            if self._native_context:self._native_context.close()
+            else:self.lib.jack_client_close(self.client)
+            self.client=None;self._alive=False

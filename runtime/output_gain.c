@@ -70,3 +70,23 @@ void fx_output_close(Output *state) {
     if (atomic_load(&state->alive)) jack_deactivate(state->client);
     jack_client_close(state->client);free(state);
 }
+
+/* Graph clients need only a native shutdown flag. Never enter Python from a
+ * Windows JACK notification thread owned by a different C runtime. */
+typedef struct { jack_client_t *client; _Atomic int alive; } GraphContext;
+static void graph_shutdown(void *opaque) {
+    GraphContext *state=opaque; atomic_store(&state->alive,0);
+}
+void *fx_graph_open(const char *name) {
+    GraphContext *state=calloc(1,sizeof(*state));
+    if (!state) return NULL;
+    atomic_init(&state->alive,1);
+    jack_status_t status;
+    state->client=jack_client_open(name,JackNoStartServer,&status);
+    if (!state->client) { free(state); return NULL; }
+    jack_on_shutdown(state->client,graph_shutdown,state);
+    return state;
+}
+void *fx_graph_client(GraphContext *state) { return state->client; }
+int fx_graph_alive(GraphContext *state) { return atomic_load(&state->alive); }
+void fx_graph_close(GraphContext *state) { jack_client_close(state->client); free(state); }
