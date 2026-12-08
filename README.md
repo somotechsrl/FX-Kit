@@ -173,6 +173,20 @@ obbligatorie: stesso codice, build e collaudi distinti. Un pacchetto Universal 2
 piattaforma/architettura deve avere un unico pacchetto completo. I target macOS
 e Windows sono in sviluppo; questa matrice non indica disponibilità di release.
 
+## Release per sistema operativo
+
+| Sistema | Release | Tag |
+|---|---|---|
+| Debian / Linux AMD64 | [Release Debian](https://github.com/somotechsrl/FX-Kit/releases?q=debian%2Fv) | `debian/v<versione>` |
+| macOS Intel e Apple Silicon | [Release macOS](https://github.com/somotechsrl/FX-Kit/releases?q=osx%2Fv) | `osx/v<versione>` |
+| Windows 10 e 11 x64 | [Release Windows](https://github.com/somotechsrl/FX-Kit/releases?q=win11%2Fv) | `win11/v<versione>` |
+
+Le build non ancora verificate restano in bozza o sono indicate come preview;
+macOS richiede il collaudo di entrambe le architetture. Le release storiche
+rimangono invariate. Ogni nuova distribuzione usa soltanto il pacchetto completo
+per il relativo sistema/architettura e i checksum; i pacchetti locali non vengono
+caricati automaticamente su GitHub.
+
 ## Sviluppo
 
 Un solo motore comune in `runtime/`; le differenze fra dispositivi sono profili
