@@ -10,10 +10,24 @@
     <script src="/app.js" defer></script>
   </head>
   <body>
-    <header class="app-header">
-      <img src="/icon.png" width="32" height="32" alt="" />
+    <header class="app-header panel">
+      <div class="header-title">
+        <img src="/icon.png" width="32" height="32" alt="" />
       <h1>FX-Kit</h1>
       <output id="jack-timing" title="Durata di un periodo JACK. La latenza audio totale richiede una misura separata." hidden></output>
+      </div>
+      <div class="status-tools">
+        <button id="engine-power" type="button" disabled>Motore · Connessione…</button>
+        <button id="routing-open" disabled>Routings</button
+        ><button id="tuner-open" disabled>Tuner</button
+        ><select id="language" aria-label="Lingua">
+          <option value="it">Italiano</option>
+          <option value="en">English</option>
+        </select
+        ><span id="drum-activity">Batteria · Ferma</span
+        ><strong id="beat">— / —</strong
+        ><span id="connections">FX · —</span>
+      </div>
     </header>
     <main>
       <fieldset id="engine-controls" disabled aria-label="Controlli audio">
@@ -27,9 +41,7 @@
               aria-label="Informazioni batteria"
             >
               i</button
-            ><span class="spacer"></span
-            ><div id="drum-volume"></div>
-            <span class="cycle" id="drum-cycle" role="img" aria-label="Batteria"><span class="cycle-icon"></span></span>
+            ><span class="spacer"></span>
           </div>
           <div class="drum-fields">
             <label>Kit<select id="kit"></select></label
@@ -52,9 +64,10 @@
               >Sync<button id="sync" aria-pressed="false">Off</button></label
             >
           </div>
-          <div class="panel-bottom">
-            <div class="transport" id="drum-transport"></div>
+          <div class="panel-bottom module-controls">
+            <span class="cycle" id="drum-cycle" role="img" aria-label="Batteria"><span class="cycle-icon"></span></span>
             <button class="post" id="post-drums">POST FX</button>
+            <div id="drum-volume"></div>
           </div>
         </section>
         <section class="panel master" id="master-panel">
@@ -68,14 +81,10 @@
             >
               i</button
             ><span class="spacer"></span
-            ><span
-              class="cycle"
-              id="master-cycle"
-              role="img"
-              aria-label="Ciclo Master"
-            ><span class="cycle-icon"></span></span>
+            >
           </div>
           <div class="scene-library">
+            <div class="scene-fields">
             <label
               >Loop salvato<input
                 id="scene-name"
@@ -84,6 +93,8 @@
                 placeholder="Nome del loop"
                 autocomplete="off" /><datalist id="scene-names"></datalist
             ></label>
+
+            </div>
             <div class="actions" id="scene-actions">
               <button data-scene="new">Nuovo</button
               ><button data-scene="load">Carica</button
@@ -91,8 +102,9 @@
               ><button data-scene="delete">Elimina</button>
             </div>
           </div>
-          <div class="panel-bottom">
-            <div class="transport" id="master-transport"></div>
+          <div class="module-controls master-controls">
+            <span class="cycle" id="master-cycle" role="img" aria-label="Ciclo Master"><span class="cycle-icon"></span></span>
+            <span aria-hidden="true"></span>
             <label class="fade"
               >Fade (s)<input
                 id="fade"
@@ -120,41 +132,31 @@
         <div class="effect-footer">
           <label>Dispositivo<select id="device"></select></label
           ><label class="patch-field">Patch<select id="patch"></select></label
-          ><button id="patch-prev" title="Chocolate A lungo">A lungo · Patch precedente</button
-          ><button id="patch-next" title="Chocolate A breve">A · Patch successiva</button
-          ><button id="effect-prev" title="Chocolate B lungo">B lungo · Effetto precedente</button
-          ><button id="effect-next" title="Chocolate B breve">B · Effetto successivo</button
           ><button id="native-editor">Apri editor desktop</button>
         </div>
       </section>
       <div class="loops" id="loops"></div>
-      <p class="chocolate-guide" id="chocolate-guide">
-        Chocolate · seleziona il titolo di un pannello per cambiare contesto.
-      </p>
       </fieldset>
     </main>
     <footer class="status-bar">
-      <div class="status-tools">
-        <button id="engine-power" type="button" disabled>Motore · Connessione…</button>
-        <button id="routing-open" disabled>Routings</button
-        ><button id="tuner-open" disabled>Tuner</button
-        ><select id="language" aria-label="Lingua">
-          <option value="it">Italiano</option>
-          <option value="en">English</option>
-        </select
-        ><span id="drum-activity">Batteria · Ferma</span
-        ><strong id="beat">— / —</strong
-        ><span id="connections">FX · — &nbsp; Chocolate · —</span>
+      <div class="chocolate-bar panel">
+        <div class="chocolate-heading">
+          <h2>Chocolate</h2>
+          <strong id="chocolate-context"></strong>
+        </div>
+        <nav id="chocolate-legend" aria-label="Chocolate"></nav>
+        <div class="chocolate-footer">
+          <div id="status" role="status" aria-live="polite" tabindex="0"></div>
+          <span id="chocolate-connection" aria-label="Stato Chocolate">Chocolate · —</span>
+        </div>
       </div>
-      <div id="status" role="status" aria-live="polite" tabindex="0"></div>
     </footer>
-    <dialog id="modal">
+    <dialog id="modal" aria-labelledby="modal-title">
       <div class="dialog-heading">
-        <h2 id="modal-title"></h2>
-        <button id="modal-close" aria-label="Chiudi finestra">Chiudi</button>
+        <h2 id="modal-title" data-dialog-part="modal-title"></h2>
+        <button id="modal-close" data-dialog-part="modal-close" aria-label="Chiudi finestra">Chiudi</button>
       </div>
-      <div id="modal-body"></div>
-      <p id="modal-message" role="status" aria-live="polite"></p>
+      <div id="modal-body" data-dialog-part="modal-body"></div>
     </dialog>
   </body>
 </html>

@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import socket
 import sys
 import tempfile
 import time
@@ -20,13 +21,15 @@ with tempfile.TemporaryDirectory(prefix='fx-web-') as temporary:
     os.environ.update(HOME=str(home),XDG_RUNTIME_DIR=str(run),XDG_CONFIG_HOME=str(base/'settings'),
         FX_KIT_APP='tlzoom-kit',FX_KIT_MULTI_LOOP='1',FX_KIT_UNITS=str(run/'units'),
         FX_KIT_WEB_PORT='0',
-        FX_KIT_WEB_MANIFEST='/tmp/fx-kit-web-probe.json',
+        FX_KIT_WEB_MANIFEST=os.environ.get('FX_KIT_QA_MANIFEST', '/tmp/fx-kit-web-probe.json'),
         JACK_DEFAULT_SERVER='fx-web-qa',PATH=str(binaries)+':'+os.environ['PATH'])
     root=prepare('tlzoom-kit');os.environ['FX_KIT_ROOT']=str(root)
     config_path=root/'config/kit.json';config=json.loads(config_path.read_text());config['osc_port']=23961
     config['effect_control']['default_device']='guitarix'
-    config['effect_control']['devices']['guitarix']['rpc_port']=24873
-    config['effect_control']['devices']['guitarix']['native_editor']['command'][-1]='24873'
+    with socket.socket() as reserve:
+        reserve.bind(('127.0.0.1',0));rpc_port=reserve.getsockname()[1]
+    config['effect_control']['devices']['guitarix']['rpc_port']=rpc_port
+    config['effect_control']['devices']['guitarix']['native_editor']['command'][-1]=str(rpc_port)
     config_path.write_text(json.dumps(config))
     # Expose only the sequencer transport to SooperLooper; hide physical MIDI
     # devices from the controller discovery adapters in this QA fixture.

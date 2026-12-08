@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 """Run JACK audio checks in a private IPC namespace, away from live desktop audio."""
-import argparse,os,shlex,subprocess
+import argparse,json,os,shlex,subprocess,time
 from pathlib import Path
 from versioning import package_version,runtime_image
 
@@ -9,6 +9,8 @@ ENGINE=shlex.split(os.environ.get('FX_KIT_BUILD_ENGINE','sudo -n docker'))
 image=runtime_image()
 parser=argparse.ArgumentParser()
 mode=parser.add_mutually_exclusive_group()
+mode.add_argument('--browser',action='store_true',help='Test the shared Chocolate bar and effect layout in a host browser against private JACK and disposable data.')
+mode.add_argument('--gfx-controllers',action='store_true',help='Test assigned GFX controllers after inserting effects and the protected desktop editor.')
 mode.add_argument('--web',action='store_true',help='Test loopback HTTP against real isolated loop engines, effects and scenes.')
 mode.add_argument('--web-desktop',action='store_true',help='Test ToneLib GFX readback through a nested X11 editor and the local API.')
 mode.add_argument('--raspberry',action='store_true',help='Test the headless Raspberry profile with private simulated audio hardware.')
@@ -25,18 +27,43 @@ mode.add_argument('--post-fx',action='store_true',help='Test the Carla Post FX r
 mode.add_argument('--ratatouille',type=Path,metavar='LV2_BUNDLE',
                   help='Test Ratatouille bypass with a private JACK server.')
 args=parser.parse_args()
-container=[*ENGINE,'run','--rm','--network','none','--ipc','private','--env','FX_KIT_RUNTIME_VERSION='+package_version(),
+container=[*ENGINE,'run','--rm','--network','host' if args.browser else 'none','--ipc','private','--env','FX_KIT_RUNTIME_VERSION='+package_version(),
            '--mount',f'type=bind,src={ROOT},dst=/work','--workdir','/work']
-if args.raspberry:
+if args.browser:
+    session=ROOT/'.cache-build/chocolate-bar-session.json'
+    session.unlink(missing_ok=True)
+    name=f'fx-kit-browser-validation-{os.getpid()}'
+    with (ROOT/'.cache-build/chocolate-bar-engine.log').open('w') as log:
+        process=subprocess.Popen([*container,'--name',name,'--init','--user','0',
+            '--device','/dev/snd/seq','--env','FX_KIT_QA_MANIFEST=/work/.cache-build/'+session.name,
+            '--entrypoint','/usr/bin/dbus-run-session',image,'--','python3','tests/web_runtime_probe.py'],
+            stdout=log,stderr=subprocess.STDOUT)
+        try:
+            deadline=time.monotonic()+40
+            while not session.exists():
+                if process.poll() is not None or time.monotonic()>deadline:
+                    raise RuntimeError('Browser probe did not start; see .cache-build/chocolate-bar-engine.log')
+                time.sleep(.1)
+            subprocess.run([*ENGINE,'exec',name,'chown',f'{os.getuid()}:{os.getgid()}',
+                            '/work/.cache-build/'+session.name],check=True)
+            python=os.environ.get('FX_KIT_BROWSER_PYTHON',str(ROOT/'.cache-build/web-qa-venv/bin/python'))
+            env=dict(os.environ,FX_KIT_QA_SESSION=str(session),FX_KIT_QA_CONTAINER=name)
+            subprocess.run([python,'-u','tests/chocolate_bar_browser_smoke.py'],env=env,check=True,timeout=150)
+        finally:
+            subprocess.run([*ENGINE,'stop','--time','5',name],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            process.wait(timeout=15)
+            session.unlink(missing_ok=True)
+elif args.raspberry:
     subprocess.run([*container,'--init','--user','0','--device','/dev/snd/seq',
                     '--entrypoint','/usr/bin/python3',image,'tests/raspberry_runtime_smoke.py'],
                    check=True,timeout=100)
-elif args.web or args.web_desktop:
+elif args.web or args.web_desktop or args.gfx_controllers:
     test=['python3','tests/web_audio_smoke.py']
-    if args.web_desktop:
+    if args.web_desktop or args.gfx_controllers:
         test=['xvfb-run','-a','-s','-screen 0 1600x1000x24 -nolisten tcp','bash','-c',
               'openbox --sm-disable >/tmp/openbox.log 2>&1 & exec ' + shlex.join(test)]
         container+=['--env','FX_KIT_TEST_DESKTOP=1']
+    if args.gfx_controllers:container+=['--env','FX_KIT_TEST_CONTROLLER_ONLY=1']
     subprocess.run([*container,'--init','--user','0','--device','/dev/snd/seq',
                     '--entrypoint','/usr/bin/dbus-run-session',image,'--',*test],check=True,timeout=180)
 elif args.ratatouille:

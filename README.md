@@ -34,7 +34,7 @@ Web. Scarica il pacchetto dalle [release di FX-Kit](https://github.com/somotechs
 e installalo dalla cartella in cui lo hai salvato.
 
 ```bash
-sudo apt install ./fx-kit-bundle_1.0.0_amd64.deb
+sudo apt install ./fx-kit-bundle_1.0.8_amd64.deb
 ```
 
 Per Raspberry Pi 3 Model B+ con Raspberry Pi OS a 64 bit, consulta la
@@ -88,8 +88,8 @@ in Carla usa **Add Plugin → Refresh** per aggiornare il catalogo.
 
 ## Chocolate
 
-D breve avanti, lungo indietro; il titolo di ciascun pannello seleziona lo stesso contesto.
-I comandi fuori dal contesto selezionato sono disabilitati.
+D breve seleziona la funzione successiva, D lungo la precedente; i due pulsanti mostrano il nome della destinazione. Il titolo di ciascun pannello seleziona lo stesso contesto.
+Tutti i comandi Chocolate sono concentrati nella barra inferiore, con pulsanti distinti per pressione breve e lunga. La barra mostra il contesto selezionato e resta visibile anche durante lo scorrimento.
 Il titolo in alto a sinistra si illumina per indicare il pannello attivo.
 
 | Contesto | A | B | C |
@@ -107,18 +107,23 @@ B attiva o disattiva il suo PLAY. La navigazione include tutti gli ingressi fisi
 
 ## Interfaccia
 
+ToneLib GFX usa le assegnazioni On/Off effettive del preset e i CC/canali MIDI configurati: inserire NAM, IR o altri effetti non sposta i controller degli effetti esistenti. I controller assenti o condivisi non vengono sostituiti con numeri dedotti dalla posizione.
+
+I controlli dei SooperLooper sono su una sola riga: ciclo, POST FX e volume. Anche Batteria usa questa disposizione; nel Master il cerchio è in basso a sinistra e Fade in basso a destra. La barra Chocolate segue subito i pannelli, con quattro gruppi incorniciati A–D: la lettera compare una sola volta in un badge circolare colorato; Breve è sopra e Lungo sotto. I messaggi della barra standard condividono la riga inferiore di Chocolate con la connessione: spazio stabile per due righe, scorrimento interno e nessuna sovrapposizione ai loop. La finestra desktop adatta la propria altezza iniziale al contenuto.
+
+L’editor Xephyr usa la finestra protetta condivisa, con riduzione a icona e ingrandimento, senza pulsante di chiusura. Una richiesta di chiusura riduce la finestra a icona e conserva il processo audio. «Apri editor desktop» riapre lo stesso editor.
+
 SonicMaster si apre nella propria finestra nativa, con una sola serie di pulsanti per minimizzare, massimizzare e chiudere. «Apri editor» riporta in primo piano la stessa finestra; cambiando dispositivo viene minimizzata.
 
-**REC/PLAY** registra se il loop è vuoto e chiude la registrazione se REC è già attivo. Se esiste già una registrazione, riavvia PLAY dall’inizio: alla prossima battuta con Sync attivo, immediatamente con Sync disattivato. Per incidere una nuova base, cancella prima il loop con Clear. Nei contesti dei looper, **A lungo** commuta **Loop Restart On/Off** tramite la stessa opzione del pulsante **A · Loop**, prima di **B · Undo** e **C · Clear** nella finestra desktop e nel browser. La scelta riguarda l’avvio di REC Sync: Loop On attende il prossimo giro senza riavviare la base, Loop Off ripete l’intro. I controlli degli effetti sono etichettati **POST FX**.
+**REC/PLAY** registra se il loop è vuoto e chiude la registrazione se REC è già attivo. Se esiste già una registrazione, riavvia PLAY dall’inizio: alla prossima battuta con Sync attivo, immediatamente con Sync disattivato. Per incidere una nuova base, cancella prima il loop con Clear. Nei contesti dei looper, **A lungo** commuta **Loop Restart On/Off** dalla barra Chocolate nella finestra desktop e nel browser. La scelta riguarda l’avvio di REC Sync: Loop On attende il prossimo giro senza riavviare la base, Loop Off ripete l’intro. I controlli degli effetti sono etichettati **POST FX**.
 
-La riga superiore contiene **Batteria** e **Master Loop Control**, con altezze uniformi. Allargando o restringendo la finestra i pannelli si ridispongono mantenendo questo ordine. Batteria mostra Kit, Genere e Groove sulla prima riga; BPM, Battute, Intro, Fill e Sync sulla seconda. Il volume è in alto a destra. Il circolo di avanzamento è al centro a destra, Fade e comandi di trasporto in basso a destra.
+La riga superiore contiene **Batteria** e **Master Loop Control**, con altezze uniformi. Allargando o restringendo la finestra i pannelli si ridispongono mantenendo questo ordine. Batteria mostra Kit, Genere e Groove sulla prima riga; BPM, Battute, Intro, Fill e Sync sulla seconda. Il volume è in alto a destra. Il circolo di avanzamento è al centro a destra, Fade nel Master e comandi di trasporto nella barra Chocolate.
 
 Il blocco Ingressi è sostituito dai nodi selezionabili nell’albero di **Routings**, utilizzabili con clic, touch e tastiera. Le entrate sono porte di cattura JACK, senza uscite di Ardour o degli effetti. Le destinazioni sono uscite audio fisiche, il ponte audio del PC e la traccia di ritorno «FX-Kit» di Ardour. Cambiare scelta scollega la precedente soltanto dal kit; le connessioni delle altre applicazioni restano gestite dall’utente.
 
-Effetti occupa una riga propria; seguono i quattro loop, affiancati quando entrano oppure disposti automaticamente in due righe da due o in una colonna secondo lo spazio disponibile. Il tempo è nell'intestazione, tra titolo e pulsanti Undo e Cancella, senza barra di avanzamento né scritte di stato ripetute. Il Master mostra lo stesso circolo dei SooperLooper, al centro a destra. La legenda Chocolate resta sotto i quattro loop e segue il contesto selezionato. I comandi Chocolate degli effetti sono in basso a destra nella box Effetti. Pulsanti, campi e selettori condividono le stesse dimensioni compatte.
+Effetti occupa una riga propria; seguono i quattro loop, affiancati quando entrano oppure disposti automaticamente in due righe da due o in una colonna secondo lo spazio disponibile. Il tempo è nell'intestazione; Undo e Cancella sono nella barra Chocolate, senza comandi duplicati nei pannelli. Il Master mostra lo stesso circolo dei SooperLooper, al centro a destra. La barra Chocolate segue il contesto selezionato. Le schede effetti mostrano il nome e lo stato On/Off; selezione e attivazione avvengono dalla barra. Le righe di effetti scorrono dentro uno spazio stabile, con le schede interamente visibili. Pulsanti, campi e selettori condividono le stesse dimensioni compatte.
 
-La barra inferiore ospita Tuner con diapason, icona di attività della batteria, contatore battuta/beat a tutta altezza,
-beat numerati con mezze suddivisioni luminose (1 e 2 e 3 e 4 e) e collegamenti allineati.
+L’header è riquadrato e, sotto il titolo FX-Kit, ospita Motore, Routings, Tuner, lingua, contatore battuta/beat e connessione FX. La barra inferiore è riquadrata, con il titolo Chocolate, il contesto attivo e la connessione Chocolate in basso a destra; contiene soltanto i comandi e lo stato operativo, senza linee di separazione.
 Routings apre una finestra indipendente, ridimensionabile e massimizzabile, con i soli flussi audio da sinistra a destra: entrate, elaborazioni e uscite, batteria compresa. I blocchi di ogni colonna sono centrati verticalmente. I canali stereo sono uniti in un flusso logico con diramazioni e linee ortogonali dagli angoli smussati. Sono visibili tutti gli ingressi fisici, anche inutilizzati, e i collegamenti effettivi del kit. I flussi convergono su una linea comune prima di ogni uscita. La batteria resta visibile anche da ferma, con bordo tratteggiato quando non ha collegamenti audio. Il popup Tuner legge il segnale
 pulito dell’unico ingresso PLAY, prima degli effetti, con
 riferimento A4 a 440 Hz, frequenza e scarto in cent. L’acquisizione termina alla
@@ -126,11 +131,11 @@ chiusura del popup; senza PLAY non entra alcun segnale.
 La finestra segue l'altezza del contenuto e scorre su schermi più piccoli.
 Le informazioni complete si aprono con i pulsanti «i». Gli esiti operativi
 usano la barra di stato generale in fondo alla finestra, sempre visibile e con dimensioni stabili.
-Nella stessa barra trovi gli indicatori FX e Chocolate: premili per i dettagli della connessione.
+La connessione FX è nell’header; la connessione Chocolate è in basso a destra nel suo riquadro.
 
 ## Loop salvati
 
-Nel **Master Loop Control** i comandi sono allineati a sinistra: **Nuovo**, **Carica**, **Salva**, **Elimina**. Nuovo prepara un nome vuoto per il prossimo salvataggio, conservando l’audio corrente. Salva con lo stesso nome per sovrascrivere quella voce; un nome nuovo crea un nuovo salvataggio. Sono conservati i quattro WAV e le sessioni SooperLooper, batteria, ingresso selezionato ed effetti supportati. Concludi REC, DUB e sfumature prima di salvare; ferma il Master prima di caricare. Il caricamento verifica i WAV e conserva una copia di recupero dello stato precedente. I dati sono in `state/performances`.
+Nel **Master Loop Control** i comandi sono allineati a sinistra: **Nuovo**, **Carica**, **Salva**, **Elimina**. Nuovo prepara un nome vuoto per il prossimo salvataggio, conservando l’audio corrente. Salva con lo stesso nome per sovrascrivere quella voce; un nome nuovo crea un nuovo salvataggio. Sono conservati i quattro WAV e le sessioni SooperLooper, batteria ed effetti supportati. I routings restano indipendenti: ingressi, uscite, connessioni e livelli correnti non vengono salvati né modificati dal caricamento, anche per i vecchi loop. Concludi REC, DUB e sfumature prima di salvare; ferma il Master prima di caricare. Il caricamento verifica i WAV e conserva una copia di recupero dello stato precedente. I dati sono in `state/performances`.
 
 Il clock MIDI segue la posizione audio a ogni battuta. Sync tronca la coda oltre il confine musicale senza modificare i WAV originali. La batteria attende il collegamento audio prima dell’intro.
 
@@ -221,3 +226,5 @@ Il cambio di Dispositivo modifica i collegamenti audio mantenendo aperti i motor
 ## Continuità degli indicatori grafici
 
 Circoli, VU meter e tempi continuano ad aggiornarsi anche se il gestore grafico X11 perde una conferma di visualizzazione. Il disegno usa il clock locale di GTK senza attendere quella conferma. Questa impostazione riguarda soltanto le finestre dell’app: audio, JACK, bridge e registrazioni restano indipendenti.
+
+I popup di primo livello del client si aprono in finestre separate non modali: Routings può restare aperto mentre usi Main. I dettagli aperti dentro una finestra restano modali. La catena Effetti PRE mantiene un’altezza stabile durante i cambi di driver e mostra uno scorrimento interno quando necessario.

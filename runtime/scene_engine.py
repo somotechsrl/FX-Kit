@@ -1,10 +1,8 @@
 """Save and recall complete performances independently of the client."""
-import json,shutil,uuid
+import json,uuid
 from concurrent.futures import ThreadPoolExecutor
 from gi.repository import GLib
 from performance_scenes import SceneStore,EngineScenes,write_json,capture_effects,restore_effects
-import device_settings
-from isolated_routing import routing_settings
 
 
 class SceneEngine:
@@ -33,27 +31,22 @@ class SceneEngine:
         if self.effects and self.effects.pending_device is not None:raise ValueError('Attendi il cambio del dispositivo effetti')
 
     def settings(self):
-        with routing_settings():
-            return dict(version=1,instances=self.config['instances'],drums=self.drums.scene_settings(),
-                        device=device_settings.load())
+        return dict(version=1,instances=self.config['instances'],drums=self.drums.scene_settings())
 
     def backend_job(self,fn,*args):
         if self.effects:return self.effects.executor.submit(fn,self.effects.backend,*args).result(timeout=60)
 
     def capture(self,folder,settings):
-        self.engines.save(folder);data=dict(settings)
+        self.engines.save(folder);data={key:settings[key] for key in ('version','instances','drums')}
         data['effects']=self.backend_job(capture_effects,folder)
         if self.effects:data['effect_device']=self.effects.device_id
-        shutil.copy2(self.root/'config/kit.json',folder/'kit.json');write_json(folder/'scene.json',data)
+        write_json(folder/'scene.json',data)
 
     def apply(self,folder,data):
         self.engines.load(folder)
         if self.effects and data.get('effect_device',self.effects.device_id)==self.effects.device_id:self.backend_job(restore_effects,folder,data.get('effects'))
-        prefs=data.get('device',{})
-        routing={key:prefs[key] for key in ('direct_input','direct_output','output_levels') if key in prefs}
-        if routing and not data.get('isolated_jack'):
-            with routing_settings():
-                device_settings.save(**routing)
+        # Legacy scenes may contain device/routing preferences. They belong to
+        # the running installation and must never be restored by a Master loop.
 
     def submit(self,worker,complete):
         self.require_idle();self.busy=True;self.busy_changed()

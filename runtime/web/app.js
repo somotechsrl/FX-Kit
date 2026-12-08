@@ -17,7 +17,35 @@ languagePicker.addEventListener("change", () => {
   url.searchParams.set("lang", languagePicker.value);
   location.assign(url);
 });
-const $ = (id) => document.getElementById(id);
+let activeDialog = document.getElementById("modal");
+const dialogTemplate = activeDialog.cloneNode(true);
+const dialogStack = [];
+let dialogSequence = 0;
+const $ = (id) => id === "modal" ? activeDialog :
+  id.startsWith("modal-") ? activeDialog.querySelector(`[data-dialog-part="${id}"]`) : document.getElementById(id);
+const panelOptions = new URLSearchParams(location.search);
+const panelKind = ["routing", "tuner", "post", "parameters", "help"].includes(panelOptions.get("panel"))
+  ? panelOptions.get("panel") : null;
+document.body.classList.toggle("tool-window", !!panelKind);
+if (panelKind) document.querySelector(".status-bar").append($("status"));
+let panelInitialized = false;
+const panelWindows = new Map();
+function openPanel(kind, values = {}) {
+  if (panelKind) return false;
+  const url = new URL(location.href);
+  url.searchParams.set("panel", kind);
+  for (const [key, value] of Object.entries(values)) url.searchParams.set(key, value);
+  url.hash = token;
+  const name = "fx-kit-" + kind + "-" + Object.values(values).join("-");
+  let child = panelWindows.get(name);
+  if (!child || child.closed) {
+    child = window.open(url, name, "popup,width=1040,height=760,resizable=yes,scrollbars=yes");
+    if (child) panelWindows.set(name, child);
+    else notice(t("Consenti l’apertura delle finestre di FX-Kit nel browser."));
+  }
+  child?.focus();
+  return true;
+}
 const make = (tag, text, cls) => {
   const node = document.createElement(tag);
   if (text !== undefined) node.textContent = text;
@@ -30,6 +58,69 @@ const button = (text, fn, cls) => {
   node.addEventListener("click", fn);
   return node;
 };
+function renderChocolate(context) {
+  const legend = $("chocolate-legend");
+  const gestures = catalog?.chocolate?.find(item => item.context === context)?.gestures || [];
+  $("chocolate-context").textContent = t(catalog.contexts.find(item => item.id === context)?.label || "Loop");
+  const key = JSON.stringify([context, gestures]);
+  if (legend.dataset.bindings !== key) {
+    legend.setAttribute("aria-label", "Chocolate · " + t(catalog.contexts.find(item => item.id === context)?.label || "Loop"));
+    legend.dataset.bindings = key;
+    const groups = new Map([..."ABCD"].map(letter => {
+      const group = make("div", undefined, "chocolate-pedal");
+      group.dataset.letter = letter;
+      group.setAttribute("role", "group");
+      group.setAttribute("aria-label", "Chocolate " + letter);
+      group.append(make("strong", letter, "chocolate-letter"));
+      return [letter, group];
+    }));
+    legend.replaceChildren(...groups.values());
+    for (const binding of gestures) {
+      const control = button(undefined, () => {
+        const execute = async () => {
+          if (await command({ kind: "chocolate", context, letter: binding.letter, held: binding.held })) closeDialog();
+        };
+        if (binding.commands.some(item => item.action === "clear"))
+          confirmDialog(t("Cancellare il loop ") + context + "?", t("La registrazione corrente verrà cancellata."), execute);
+        else execute();
+      });
+      control.dataset.pedal = binding.letter.toLowerCase() + (binding.held ? "-long" : "-short");
+      control.dataset.available = String(binding.available);
+      control.binding = binding;
+      const gesture = `${binding.letter} · ${t(binding.held ? "Lungo" : "Breve")}`;
+      const label = t(binding.available ? binding.label : "Non assegnato");
+      control.append(make("strong", t(binding.held ? "Lungo" : "Breve")), make("span", label));
+      control.title = `${gesture} · ${label}`;
+      control.setAttribute("aria-label", control.title);
+      groups.get(binding.letter).append(control);
+    }
+  }
+  for (const control of legend.querySelectorAll("button")) {
+    const commands = control.binding.commands;
+    control.disabled = enginePhase !== "running" || !control.binding.available || commands.some(item => {
+      if (typeof item.target === "number" && item.target > 0) {
+        const loop = state.loops[item.target - 1];
+        return !loop?.ready || (item.action === "undo" && !loop.can_undo_dub) ||
+          (item.action === "loop-record-toggle" && loop.transport_busy);
+      }
+      if (item.action.startsWith("editor:")) {
+        const fx = state.effects;
+        return !fx.state.connected || !!fx.pending ||
+          (item.action === "editor:toggle" && fx.state.effects?.find(effect => effect.slot === fx.state.effect_slot)?.toggle_available === false) ||
+          (item.action.startsWith("editor:patch-") && !(fx.state.patch_count > 1)) ||
+          (item.action.startsWith("editor:effect-") && !(fx.state.effect_count > 1));
+      }
+      return false;
+    });
+    const toggle = commands.find(item => ["loop-record-toggle", "post-fx-toggle", "editor:toggle"].includes(item.action));
+    if (toggle) {
+      const active = toggle.action === "loop-record-toggle" ? state.loops[toggle.target - 1]?.wait_loop !== false :
+        toggle.action === "post-fx-toggle" ? state.post_fx[toggle.target]?.enabled : state.effects.state.enabled;
+      pressed(control, !!active);
+    } else control.removeAttribute("aria-pressed");
+  }
+}
+
 const fixed = (value) => Number(value || 0).toFixed(2);
 const maxGainDb = 6;
 const periodFormat = new Intl.NumberFormat(language, { maximumFractionDigits: 2 });
@@ -64,15 +155,15 @@ const helpers = {
   ],
   master: [
     "Master Loop Control",
-    t("Play avvia o riprende la performance. Pausa sospende batteria e loop; Stop applica la sfumatura. I salvataggi conservano quattro tracce WAV, batteria, routings e impostazioni degli effetti supportati. Ferma il Master prima di caricare. Nuovo conserva l’audio e prepara un altro nome."),
+    t("Play avvia o riprende la performance. Pausa sospende batteria e loop; Stop applica la sfumatura. I salvataggi conservano quattro tracce WAV, batteria e impostazioni degli effetti supportati. Ferma il Master prima di caricare. Nuovo conserva l’audio e prepara un altro nome. I routings correnti restano invariati durante salvataggio e caricamento."),
   ],
   effects: [
     t("Effetti PRE"),
-    t("Seleziona un dispositivo e una patch. Premi il nome di un effetto per i parametri, oppure On/Off per attivarlo. Le modifiche vengono validate e rilette dal dispositivo. Gli editor originali si aprono sul desktop del PC che esegue FX-Kit. Non vengono inviati comandi di salvataggio dei preset alle pedaliere."),
+    t("Seleziona un dispositivo e una patch. Premi il nome di un effetto per i parametri. La barra Chocolate seleziona gli effetti e ne cambia lo stato On/Off. Le modifiche vengono validate e rilette dal dispositivo. Gli editor originali si aprono sul desktop del PC che esegue FX-Kit. Non vengono inviati comandi di salvataggio dei preset alle pedaliere."),
   ],
   loop: [
     "Loop",
-    t("REC/PLAY registra un loop vuoto, chiude REC oppure riavvia una registrazione esistente. DUB aggiunge una sovraincisione; Undo annulla l’ultimo DUB. Stop/Restart ferma o riavvia. Clear cancella. A · Loop sceglie se attendere il prossimo giro per REC Sync, mantenendo la base. Chocolate: A REC/PLAY, B DUB, B lungo Undo, C Stop/Restart, C lungo Clear; D cambia contesto."),
+    t("REC/PLAY registra un loop vuoto, chiude REC oppure riavvia una registrazione esistente. DUB aggiunge una sovraincisione; Undo annulla l’ultimo DUB. Stop/Restart ferma o riavvia. Clear cancella. A lungo nella barra Chocolate sceglie se attendere il prossimo giro per REC Sync, mantenendo la base. Chocolate: A REC/PLAY, B DUB, B lungo Undo, C Stop/Restart, C lungo Clear; D cambia contesto."),
   ],
   routing: [
     "Routings",
@@ -81,7 +172,6 @@ const helpers = {
 };
 function notice(text) {
   $("status").textContent = text;
-  if (modalKind && modalKind !== "help") $("modal-message").textContent = text;
   localNoticeUntil = Date.now() + 5000;
 }
 async function api(path, payload) {
@@ -106,28 +196,53 @@ async function command(payload) {
     return false;
   }
 }
-function showDialog(title, kind) {
+function wireDialog(dialog) {
+  dialog.querySelector('[data-dialog-part="modal-close"]').onclick = closeDialog;
+  dialog.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    closeDialog();
+  });
+}
+function showDialog(title, kind, nested = false) {
+  if (nested) {
+    dialogStack.push({ dialog: activeDialog, kind: modalKind, target: effectTarget, baseline: parameterBaseline });
+    activeDialog = dialogTemplate.cloneNode(true);
+    activeDialog.id = "detail-dialog-" + ++dialogSequence;
+    for (const node of activeDialog.querySelectorAll("[id]")) node.id = activeDialog.id + "-" + node.id;
+    activeDialog.setAttribute("aria-labelledby", activeDialog.querySelector("h2").id);
+    document.body.append(activeDialog);
+    wireDialog(activeDialog);
+  }
   modalKind = kind;
   $("modal-title").textContent = title;
   $("modal-body").replaceChildren();
-  $("modal-message").textContent = "";
-  if (!$("modal").open) $("modal").showModal();
+  if (!activeDialog.open) {
+    if (panelKind && !dialogStack.length) activeDialog.show();
+    else activeDialog.showModal();
+  }
+  if (panelKind && !dialogStack.length) document.title = title + " · FX-Kit";
 }
 function closeDialog() {
   if (modalKind === "tuner") command({ kind: "tuner", client: tunerClient, enabled: false });
+  activeDialog.close();
+  if (dialogStack.length) {
+    activeDialog.remove();
+    const parent = dialogStack.pop();
+    activeDialog = parent.dialog;
+    modalKind = parent.kind;
+    effectTarget = parent.target;
+    parameterBaseline = parent.baseline;
+    return;
+  }
   modalKind = null;
-  $("modal").close();
-  $("modal-message").textContent = "";
+  if (panelKind) window.close();
 }
-$("modal-close").onclick = closeDialog;
-$("modal").addEventListener("cancel", (event) => {
-  event.preventDefault();
-  closeDialog();
-});
+wireDialog(activeDialog);
 document
   .querySelectorAll("[data-help]")
   .forEach((node) => (node.onclick = () => info(node.dataset.help)));
 function info(key) {
+  if (openPanel("help", { help: key })) return;
   const [title, text] = helpers[key];
   showDialog(title, "help");
   $("modal-body").append(make("p", text));
@@ -189,18 +304,7 @@ function animate(now) {
   requestAnimationFrame(animate);
 }
 cycles.push($("master-cycle"));
-requestAnimationFrame(animate);
-function transport(container, kind) {
-  for (const [text, action, cls] of [
-    ["A · Play", "start", "play"],
-    [t("B · Pausa"), "pause", ""],
-    ["C · Stop", "stop", "stop"],
-  ])
-    container.append(button(text, () => command({ kind, action }), cls));
-}
-transport($("master-transport"), "master");
-transport($("drum-transport"), "drums");
-$("drum-transport").firstChild.textContent = "A · Start";
+if (!panelKind) requestAnimationFrame(animate);
 for (const key of ["kit", "pattern", "tempo", "bars", "intro", "fills"])
   $(key).onchange = () =>
     command({
@@ -240,14 +344,6 @@ $("patch").onchange = () =>
     kind: "effect",
     command: { op: "patch-select", number: Number($("patch").value) },
   });
-$("patch-prev").onclick = () =>
-  command({ kind: "effect", command: { op: "patch-previous" } });
-$("patch-next").onclick = () =>
-  command({ kind: "effect", command: { op: "patch-next" } });
-$("effect-prev").onclick = () =>
-  command({ kind: "effect", command: { op: "effect-previous" } });
-$("effect-next").onclick = () =>
-  command({ kind: "effect", command: { op: "effect-next" } });
 $("native-editor").onclick = () => command({ kind: "native-editor" });
 $("scene-actions").addEventListener("click", (event) => {
   const action = event.target.dataset.scene;
@@ -294,7 +390,9 @@ function renderEngine(phase, error) {
   $("tuner-open").disabled = !running;
   if (!running) renderJackTiming();
   if (!running && changed) {
-    if (modalKind) closeDialog();
+    for (const control of $("chocolate-legend").querySelectorAll("button")) control.disabled = true;
+    if (modalKind && !panelKind) closeDialog();
+    if (panelKind) $("modal-body").inert = true;
     const masterRing = $("master-cycle");
     const drumRing = $("drum-cycle");
     cycle(masterRing, {});
@@ -304,7 +402,8 @@ function renderEngine(phase, error) {
     if (phase === "stopped") {
       $("drum-activity").textContent = t("Batteria · Ferma");
       $("beat").textContent = "— / —";
-      $("connections").textContent = "FX · —   Chocolate · —";
+      $("connections").textContent = "FX · —";
+      $("chocolate-connection").textContent = "Chocolate · —";
     }
     $("status").textContent = translateStatus(error);
   }
@@ -340,7 +439,7 @@ function buildLoops() {
     help.setAttribute("aria-label", t("Informazioni loop ") + i);
     const time = make("span", "0.00 / 0.00 s", "time");
     heading.append(title, help, time);
-    const readings = make("div", undefined, "readings");
+    const readings = make("div", undefined, "readings module-controls");
     const ring = make("span", undefined, "cycle");
     ring.append(make("span", undefined, "cycle-icon"));
     ring.setAttribute("role", "img");
@@ -350,53 +449,9 @@ function buildLoops() {
       db: 0, label: "SooperLooper " + i, active: false, step: 0.1, max: 0,
       payload: db => ({ kind: "loop-volume", loop: i, db }),
     });
-    readings.append(ring, status, volume.box);
-    const actions = make("div", undefined, "loop-options");
-    const wait = button("A · Loop", () =>
-      command({
-        kind: "loop-record-mode",
-        loop: i,
-        enabled: !loopViews[i - 1].data.wait_loop,
-      }),
-    );
-    wait.setAttribute("aria-label", t("Attendi giro loop ") + i);
-    const undo = button("B · Undo", () =>
-      command({ kind: "loop", loop: i, action: "undo" }),
-    );
-    const clear = button(
-      "C · Clear",
-      () =>
-        confirmDialog(
-          t("Cancellare il loop ") + i + "?",
-          t("La registrazione corrente verrà cancellata."),
-          async () => {
-            if (await command({ kind: "loop", loop: i, action: "clear" }))
-              closeDialog();
-          },
-        ),
-      "stop",
-    );
-    wait.title = t("Chocolate A lungo · cambia la modalità REC Sync");
-    undo.title = t("Chocolate B lungo · annulla l’ultima sovraincisione");
-    clear.title = t("Chocolate C lungo · cancella il loop");
     const post = button("POST FX", () => postDialog(i), "post");
-    actions.append(wait, undo, clear, post);
-    const controls = make("div", undefined, "transport");
-    const commands = [];
-    for (const [label, action, cls] of [
-      ["A · REC/PLAY", "record_play", "play"],
-      ["B · DUB", "overdub", ""],
-      ["C · Stop", "pause", "stop"],
-    ]) {
-      const btn = button(
-        label,
-        () => command({ kind: "loop", loop: i, action }),
-        cls,
-      );
-      commands.push(btn);
-      controls.append(btn);
-    }
-    card.append(heading, readings, actions, controls);
+    readings.append(ring, status, post, volume.box);
+    card.append(heading, readings);
     $("loops").append(card);
     loopViews.push({
       card,
@@ -405,11 +460,7 @@ function buildLoops() {
       ring,
       status,
       volume,
-      wait,
-      undo,
-      clear,
       post,
-      commands,
       data: {},
     });
   }
@@ -418,6 +469,7 @@ function drawEffectLinks(container) {
   const links = container.querySelector(".effect-links");
   if (!links) return;
   const cards = [...container.querySelectorAll(".effect-card")];
+  links.style.height = Math.max(container.clientHeight, ...cards.map(card => card.offsetTop + card.offsetHeight)) + "px";
   const ns = links.namespaceURI;
   links.replaceChildren();
   for (let i = 1; i < cards.length; i++) {
@@ -470,8 +522,7 @@ function renderEffects(container, data, target = "pre", error = null) {
       "effect-name",
     );
     const toggle = button(
-      (target === "pre" && effect.slot === data.effect_slot ? "C · " : "") +
-        (effect.enabled ? "On" : "Off"),
+      effect.enabled ? "On" : "Off",
       () =>
         command({
           kind: "effect",
@@ -486,9 +537,13 @@ function renderEffects(container, data, target = "pre", error = null) {
       "toggle",
     );
     toggle.disabled = effect.toggle_available === false;
-    if (target === "pre" && effect.slot === data.effect_slot) toggle.title = t("Chocolate C breve · On/Off");
     pressed(toggle, effect.enabled);
-    card.append(name, toggle);
+    if (target === "pre") {
+      const indicator = make("span", effect.enabled ? "On" : "Off", "effect-state");
+      indicator.dataset.enabled = String(!!effect.enabled);
+      indicator.setAttribute("aria-label", effect.name + " · " + indicator.textContent);
+      card.append(name, indicator);
+    } else card.append(name, toggle);
     container.append(card);
   }
   if (data.effects.length > 1) {
@@ -505,12 +560,13 @@ async function requestParameters(target, data, effect) {
     await command({ kind: "native-editor", target });
     return;
   }
+  if (openPanel("parameters", { target, slot: effect.slot })) return;
   parameterBaseline =
     (target === "pre"
       ? state.effects.revision
       : state.post_fx[target]?.revision) || 0;
   effectTarget = target;
-  showDialog(effect.name, "parameters-wait");
+  showDialog(effect.name, "parameters-wait", modalKind === "post");
   $("modal-body").append(make("p", ""));
   await command({
     kind: "effect",
@@ -584,6 +640,7 @@ function parameterDialog(definition) {
 }
 let parameterBaseline = null;
 function postDialog(target) {
+  if (openPanel("post", { target })) return;
   effectTarget = target;
   showDialog(
     (target === "drums" ? t("Batteria") : "Loop " + target) + " · POST FX",
@@ -625,7 +682,7 @@ function update(data) {
   const settings = data.drums.settings;
   const active = data.selected;
   document
-    .querySelectorAll("[data-context]")
+    .querySelectorAll(".context-title[data-context]")
     .forEach((node) =>
       node
         .closest(".panel")
@@ -658,10 +715,6 @@ function update(data) {
   syncValue($("fade"), settings.stop_fade_seconds);
   pressed($("sync"), settings.quantized);
   $("sync").textContent = settings.quantized ? "On" : "Off";
-  for (const node of $("drum-transport").children)
-    node.disabled = active !== "drums";
-  for (const node of $("master-transport").children)
-    node.disabled = active !== 0;
   const fx = data.effects;
   syncValue($("device"), fx.pending || fx.device);
   options(
@@ -689,11 +742,6 @@ function update(data) {
     effectKey = key;
     renderEffects($("effect-chain"), fx.state, "pre", fx.error);
   }
-  for (const id of ["patch-prev", "patch-next"])
-    $(id).disabled =
-      active !== "editor" || !fx.state.patch_count || fx.state.patch_count < 2;
-  for (const id of ["effect-prev", "effect-next"])
-    $(id).disabled = active !== "editor" || !fx.state.effect_count || fx.state.effect_count < 2;
   const sceneList = JSON.stringify(data.scenes);
   if (sceneKey !== sceneList) {
     sceneKey = sceneList;
@@ -716,17 +764,11 @@ function update(data) {
       fixed(loop.loop_pos) + " / " + fixed(loop.loop_seconds) + " s";
     cycle(view.ring, loop);
     renderLoopState(view, loop, index + 1);
-    pressed(view.wait, loop.wait_loop !== false);
-    view.wait.disabled = !loop.ready || loop.transport_busy;
     view.volume.knob.disabled = !loop.ready || !("wet" in loop);
     view.volume.sync(loop.volume_db ?? 0);
     view.volume.peak(loop.output_db);
     pressed(view.post, data.post_fx[index + 1]?.enabled);
-    for (const node of view.commands)
-      node.disabled = !loop.ready || active !== index + 1;
-    view.undo.disabled =
-      !loop.ready || !loop.can_undo_dub || active !== index + 1;
-    view.clear.disabled = !loop.ready || active !== index + 1;
+
   });
   const masterRing = $("master-cycle");
   cycle(masterRing, data.master);
@@ -755,20 +797,20 @@ function update(data) {
   $("drum-activity").textContent = drumNotice ? t("Batteria · ") + drumNotice : "";
   $("connections").textContent =
     "FX · " +
-    (fx.state.connected ? t("Collegato") : t("In attesa")) +
-    "   Chocolate · " +
+    (fx.state.connected ? t("Collegato") : t("In attesa"));
+  $("chocolate-connection").textContent = "Chocolate · " +
     (data.connections.chocolate_connected ? t("Collegata") : t("Non collegata"));
-  const activeContext = catalog.contexts.find((item) => item.id === active);
-  $("chocolate-guide").textContent =
-    "Chocolate · " +
-    t(activeContext?.label || "Loop") +
-    t(" · D breve: avanti · D lungo: indietro");
+  renderChocolate(active);
+  updateDialog(data);
+}
+function updateDialog(data) {
   if (Date.now() > localNoticeUntil)
     $("status").textContent = translateStatus(data.status);
+  const fx = data.effects;
   const panel = effectTarget === "pre" ? fx : data.post_fx[effectTarget];
   const current = effectTarget === "pre" ? panel.state : panel?.effects;
   if (modalKind === "parameters-wait" && panel?.revision > parameterBaseline) {
-    if (panel.error) $("modal-message").textContent = translateStatus(panel.error);
+    if (panel.error) notice(translateStatus(panel.error));
     else if (current?.parameter_editor) parameterDialog(current.parameter_editor);
   }
   if (modalKind === "post") {
@@ -831,6 +873,7 @@ function renderTuner(tuner = {}) {
 }
 
 $("tuner-open").onclick = async () => {
+  if (openPanel("tuner")) return;
   showDialog(t("Accordatore · A4 440 Hz"), "tuner");
   const box = make("div", undefined, "tuner-reading");
   box.id = "tuner-reading";
@@ -862,6 +905,7 @@ let routes,
   routeLast = 0,
   leaseLast = 0;
 $("routing-open").onclick = async () => {
+  if (openPanel("routing")) return;
   routingView = "diagram";
   showDialog("Routings", "routing");
   await refreshRouting();
@@ -1369,6 +1413,7 @@ async function loadCatalog() {
     data.fills.map((n) => [n, n === 0 ? t("No") : n + t(" batt.")]),
   );
   catalog = data;
+  if (panelKind) return;
   buildLoops();
 }
 async function poll() {
@@ -1379,7 +1424,26 @@ async function poll() {
     renderEngine(phase, data.engine?.error);
     if (phase !== "running") return;
     renderJackTiming(data.output_levels?.jack);
-    update(data);
+    if (panelKind) {
+      state = data;
+      connected = true;
+      updateDialog(data);
+    } else update(data);
+    if (panelKind) $("modal-body").inert = false;
+    if (panelKind && !panelInitialized) {
+      panelInitialized = true;
+      const target = context(panelOptions.get("target") || "pre");
+      if (panelKind === "routing") await $("routing-open").onclick();
+      else if (panelKind === "tuner") await $("tuner-open").onclick();
+      else if (panelKind === "post" && data.post_fx[target]) postDialog(target);
+      else if (panelKind === "help" && helpers[panelOptions.get("help")]) info(panelOptions.get("help"));
+      else if (panelKind === "parameters") {
+        const effects = target === "pre" ? data.effects.state : data.post_fx[target]?.effects;
+        const effect = effects?.effects?.find(item => String(item.slot) === panelOptions.get("slot"));
+        if (effect) await requestParameters(target, effects, effect);
+        else notice(t("Effetto non disponibile"));
+      }
+    }
     updateRoutingMeters(data.output_levels);
     updateMatrixMeters(data.matrix_levels);
     const now = Date.now();

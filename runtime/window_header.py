@@ -2,8 +2,9 @@
 from gi.repository import Gtk,GdkPixbuf
 
 
-def window_header(title,icon):
+def window_header(title,icon,*,closable=True):
     header=Gtk.HeaderBar(title=title,show_close_button=True)
+    header.set_decoration_layout("menu:minimize,maximize" + (",close" if closable else ""))
     header.set_has_subtitle(False)
     label=Gtk.Label(label=title)
     label.get_style_context().add_class('title')
@@ -14,6 +15,9 @@ def window_header(title,icon):
     header.pack_start(logo)
     style=Gtk.CssProvider()
     style.load_from_data(b'''
+        window.fx-kit-native-shell decoration {
+            box-shadow:none; margin:0; padding:0; border:0; border-radius:0;
+        }
         headerbar.fx-kit-titlebar {
             min-height:28px; padding:2px 8px; background:#202225; color:#f7f7f7;
         }

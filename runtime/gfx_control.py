@@ -4,9 +4,8 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from app_resources import BASE,application_root
 from alsa_midi import Sequencer
+from gfx_bindings import CONTROLLER_COUNT,preset_bindings,midi_bindings
 
-
-CONTROLLER_COUNT=8
 
 
 class GfxControl:
@@ -18,7 +17,7 @@ class GfxControl:
         if not (self.root/'Gadwin').exists():shutil.copytree(seed,self.root/'Gadwin',ignore=shutil.ignore_patterns('AuditionFiles'))
         from native_profiles import apply_updates
         apply_updates(self.root,BASE/'native/gfx-profile',self.home/'profile-backups')
-        self.port_name=config.get('midi_port','FXKit Controls');self.reader=None;self.reader_display=None;self.seq=Sequencer('FXKit GFX',port_name=self.port_name);self.selected=0;self.number=None;self.state={}
+        self.port_name=config.get('midi_port','FXKit Controls');self.reader=None;self.reader_display=None;self.seq=Sequencer('FXKit GFX',port_name=self.port_name);self.selected=0;self.number=None;self.state={};self.binding_cache=None;self.controller_controls={}
         file=self.root/'Gadwin/ToneLib GFX/_app.cfg';tree=ET.parse(file)
         for key,value in [('gfx.check.updates.on.startup','0'),('release.audio.in.background','0'),('gfx.midi.assign.effects_chain','1'),('gfx.midi.assign.presets_navigation','1')]:
             node=tree.find("VALUE[@name='"+key+"']")
@@ -34,6 +33,21 @@ class GfxControl:
         for file in (self.root/'Gadwin/Shared/presets_4.0').glob('patch_*.tlgfx'):
             raw=file.read_bytes()
             if raw.startswith(b'GFX1'):self.names[int(file.stem.split('_')[-1])+1]=raw[44:108].split(b'\0')[0].decode('utf-8','replace')
+    def assignments(self,number,name,entries):
+        preset=self.root/'Gadwin/Shared/presets_4.0'/f'patch_{number-1:03}.tlgfx'
+        config=self.root/'Gadwin/ToneLib GFX/_app.cfg'
+        try:
+            key=tuple((path.stat().st_mtime_ns,path.stat().st_size) for path in (preset,config))
+            if self.binding_cache is None or self.binding_cache[0]!=key:
+                self.binding_cache=(key,preset_bindings(preset),midi_bindings(config))
+            _,native,controls=self.binding_cache
+            if native['number']!=number or native['name']!=name or len(native['effects'])!=len(entries):
+                return [None]*len(entries)
+            self.controller_controls=controls
+            return [item['controller'] if item['controller'] in controls else None for item in native['effects']]
+        except (OSError,ValueError,ET.ParseError):
+            return [None]*len(entries)
+
     def reset(self):
         if self.reader and self.reader.poll() is None:
             self.reader.stdin.close()
@@ -62,7 +76,8 @@ class GfxControl:
         if number!=self.number:self.selected=0
         self.number=number;self.names[number]=name[1].strip()
         entries=re.findall(r'Effect:\s*"([^"\r\n]+)"[^\r\n]*active\s*-\s*"(yes|no)"',text)
-        effects=[dict(slot=i,id=effect,name=effect,enabled=active=='yes',toggle_available=i<CONTROLLER_COUNT) for i,(effect,active) in enumerate(entries)]
+        controllers=self.assignments(number,name[1].strip(),entries)
+        effects=[dict(slot=i,id=effect,name=effect,enabled=active=='yes',controller=controllers[i],toggle_available=controllers[i] is not None) for i,(effect,active) in enumerate(entries)]
         self.selected=min(self.selected,max(0,len(effects)-1));effect=effects[self.selected] if effects else None
         self.state=dict(connected=True,patch_number=number,patch_count=128,patch_name=name[1].strip(),patches=[dict(number=i,name=self.names.get(i,f'Preset {i}')) for i in range(1,129)],effects=effects,controller_slots=CONTROLLER_COUNT,effect_count=len(effects),effect_number=self.selected+1 if effect else 0,effect_slot=effect['slot'] if effect else None,effect_name=effect['name'] if effect else 'Nessun effetto',enabled=effect['enabled'] if effect else False)
         return self.state
@@ -85,13 +100,18 @@ class GfxControl:
         elif op in ('effect-next','effect-previous'):self.selected=(self.selected+(1 if op=='effect-next' else -1))%max(1,state['effect_count'])
         elif op=='select-effect':pass
         elif op=='toggle':
-            if self.selected>=CONTROLLER_COUNT:raise ValueError('Questo effetto richiede l’editor nativo')
+            controller=state['effects'][self.selected].get('controller')
+            if controller is None:raise ValueError('Assegnazione On/Off non disponibile: verifica i controller nell’editor ToneLib GFX')
             expected=not state['effects'][self.selected]['enabled']
             session=json.loads(self.session_file.read_text())
             target=self.seq.application_input(session['pid'],self.port_name)
-            for value in (127,0):self.seq.send_control(target,24+self.selected,value,channel=15,subscribe=False)
-            time.sleep(.06);result=self.snapshot(required=True)
-            if result['effects'][self.selected]['enabled']!=expected:raise ValueError('On/Off ToneLib GFX non confermato')
+            cc,channel=self.controller_controls[controller]
+            for value in (127,0):self.seq.send_control(target,cc,value,channel=channel,subscribe=False)
+            deadline=time.monotonic()+1
+            while True:
+                time.sleep(.06);result=self.snapshot(required=True)
+                if result['effects'][self.selected]['enabled']==expected:break
+                if time.monotonic()>=deadline:raise ValueError('On/Off ToneLib GFX non confermato')
             return result
         elif op in ('parameters','set-parameters'):raise ValueError('Per i parametri di ToneLib GFX apri Editor nativo')
         else:raise ValueError('Comando ToneLib GFX non valido')

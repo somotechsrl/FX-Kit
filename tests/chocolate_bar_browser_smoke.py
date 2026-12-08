@@ -1,0 +1,147 @@
+"""Exercise the sole Chocolate controls and complete effect cards on disposable audio.
+
+Run through packaging/validate_audio_runtime.py --browser (private JACK/IPC).
+"""
+import json, os, shlex, subprocess, time
+from pathlib import Path
+from urllib.request import Request, urlopen
+from playwright.sync_api import sync_playwright
+
+ROOT=Path(__file__).resolve().parents[1]
+session=json.loads(Path(os.environ['FX_KIT_QA_SESSION']).read_text())
+def api(path, payload=None):
+    request=Request(session['origin']+'/api/'+path,
+        data=json.dumps(payload).encode() if payload is not None else None,
+        headers={'Authorization':'Bearer '+session['token'],'Content-Type':'application/json'})
+    with urlopen(request,timeout=8) as response:return json.load(response)
+deadline=time.monotonic()+35
+while time.monotonic()<deadline:
+    data=api('state')
+    if data.get('ready') and data['effects']['state'].get('connected'):break
+    time.sleep(.1)
+else:raise AssertionError('Disposable engine did not become ready: '+str({key:data.get(key) for key in ('ready','engine','effects','status','loops')}))
+api('command',dict(kind='drum-settings',settings=dict(quantized=False,intro=0,stop_fade_seconds=0)))
+env={k:v for k,v in os.environ.items() if k not in ('LD_LIBRARY_PATH','GTK_PATH','GI_TYPELIB_PATH','GSETTINGS_SCHEMA_DIR')}
+with sync_playwright() as p:
+    browser=p.chromium.launch(executable_path='/usr/bin/google-chrome',headless=True,
+        args=['--no-sandbox','--disable-dev-shm-usage'],env=env)
+    page=browser.new_page(viewport=dict(width=1500,height=1000))
+    errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
+    page.goto(session['origin']+'/?lang=it#'+session['token'])
+    page.wait_for_selector('#chocolate-legend button');page.wait_for_timeout(300)
+    bar=page.locator('#chocolate-legend')
+    def gesture(letter,held=False):return bar.locator(f'[data-pedal="{letter.lower()}-{"long" if held else "short"}"]')
+    def select(context):
+        page.locator(f'.context-title[data-context="{context}"]' if context in ('drums','editor',0)
+            else '.loop .context-title').nth(0 if context in ('drums','editor',0) else context-1).click()
+        page.wait_for_function('(context)=>state.selected===context',arg=context)
+    def wait(expression):page.wait_for_function('() => '+expression,timeout=25000)
+    for context,following,preceding in [('drums','Master Loop Control','Loop 4'),
+            (0,'Effetto','Batteria'),('editor','Loop 1','Master Loop Control'),
+            (1,'Loop 2','Effetto'),(4,'Batteria','Loop 3')]:
+        select(context)
+        assert gesture('D').locator('span').inner_text()==following
+        assert gesture('D',True).locator('span').inner_text()==preceding
+        assert bar.locator('button').count()==8
+        assert page.locator('main [data-pedal], main .transport, main .loop-options button:not(.post)').count()==0
+    gesture('D').click();wait('state.selected === "drums"')
+    gesture('D',True).focus();page.keyboard.press('Enter');wait('state.selected === 4')
+    print('PASS: context titles, destination names, D mouse/keyboard navigation; no duplicate main controls')
+    select('drums');gesture('A').click()
+    deadline=time.monotonic()+4
+    while time.monotonic()<deadline:
+        ports=api('routing')['ports']
+        outputs=sorted(name for name,info in ports.items() if name.startswith('TLZoom_Drums:') and info['audio'] and info['output'])
+        if len(outputs)==2:break
+        time.sleep(.05)
+    assert len(outputs)==2
+    for channel,source in enumerate(outputs,1):
+        subprocess.run([*shlex.split(os.environ.get('FX_KIT_BUILD_ENGINE','sudo -n docker')),
+            'exec',os.environ['FX_KIT_QA_CONTAINER'],'env','JACK_DEFAULT_SERVER=fx-web-qa',
+            'jack_connect',source,f'FXKit_Output:input_{channel}'],check=True)
+    wait('state.drums.activity === "playing"')
+    gesture('B').click();wait('state.drums.activity === "stopped"')
+    select(1);gesture('A',True).click();wait('state.loops[0].wait_loop === false')
+    assert gesture('A',True).get_attribute('aria-pressed')=='false'
+    gesture('A').click();wait('state.loops[0].state === 2');page.wait_for_timeout(450)
+    gesture('A').click();wait('state.loops[0].state === 4')
+    gesture('B').click();wait('state.loops[0].state === 5');page.wait_for_timeout(200)
+    gesture('B').click();wait('state.loops[0].state === 4 && state.loops[0].can_undo_dub')
+    gesture('B',True).click();wait('state.loops[0].can_undo_dub === false')
+    gesture('C').click();wait('state.loops[0].state === 14')
+    gesture('C',True).click();page.locator('#modal').wait_for(state='visible')
+    page.locator('#modal-body button').last.click();wait('state.loops[0].state === 0')
+    print('PASS: real drum Start/Stop, loop mode, REC/PLAY, DUB, Undo, Stop and confirmed Clear from the bar')
+    select('editor');gesture('C').click()
+    page.wait_for_timeout(400)
+    assert page.locator('#effect-chain .toggle').count()==0
+    assert page.locator('#effect-chain .effect-state').count()>0
+    colors=page.evaluate('''() => {
+      const fixture=document.createElement('div');fixture.style.cssText='position:fixed;left:-10000px;width:320px';document.body.append(fixture);
+      const effects=[{slot:0,id:'on',name:'Enabled',enabled:true},{slot:1,id:'off',name:'Disabled',enabled:false}];
+      const collect=()=>[...fixture.querySelectorAll('.effect-state,.toggle')].map(n=>getComputedStyle(n).backgroundColor);
+      renderEffects(fixture,{effects},'pre');const indicators=collect();
+      renderEffects(fixture,{effects},'1');const buttons=collect();fixture.remove();
+      return {indicators,buttons};
+    }''')
+    assert colors['indicators']==colors['buttons'] and colors['indicators'][0]!=colors['indicators'][1],colors
+    print('PASS: shared muted On/Off backgrounds on PRE indicators and POST controls')
+    for width,height in [(1500,1000),(1270,900),(1100,900),(720,1000),(600,900),(390,844),(320,780)]:
+        page.set_viewport_size(dict(width=width,height=height));page.wait_for_timeout(150)
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'),width
+        assert page.locator('.app-header .status-tools').count()==1
+        assert page.locator('.status-bar .status-tools, .status-separator').count()==0
+        assert page.locator('.chocolate-heading h2').inner_text()=='Chocolate'
+        assert page.locator('.app-header').evaluate('n=>getComputedStyle(n).borderStyle')=='solid'
+        boxes=bar.locator('button').evaluate_all('(nodes)=>nodes.map(n=>{const r=n.getBoundingClientRect();return [r.x,r.y,r.right,r.bottom]})')
+        footer=page.locator('.status-bar').bounding_box()
+        assert all(x>=0 and right<=width and y>=footer['y'] and bottom<height for x,y,right,bottom in boxes),(width,boxes)
+        assert bar.evaluate('n=>n.scrollWidth<=n.clientWidth && n.scrollHeight<=n.clientHeight'),(width,bar.evaluate('n=>[n.scrollWidth,n.clientWidth,n.scrollHeight,n.clientHeight]'))
+        for letter in 'ABCD':
+            short,long=gesture(letter).bounding_box(),gesture(letter,True).bounding_box()
+            assert abs(short['x']-long['x'])<1 and long['y']>=short['y']+short['height'],(width,letter,short,long)
+            group=bar.locator(f'.chocolate-pedal[data-letter="{letter}"]')
+            assert group.evaluate('n=>getComputedStyle(n).borderStyle')=='solid'
+            assert group.locator('button strong').all_text_contents()==['Breve','Lungo']
+            badge=group.locator('.chocolate-letter').bounding_box()
+            assert abs(badge['width']-badge['height'])<.1
+            assert group.locator('.chocolate-letter').inner_text()==letter
+        assert all(size<=13 for size in page.locator('.post').evaluate_all('(nodes)=>nodes.map(n=>parseFloat(getComputedStyle(n).fontSize))'))
+        for controls in page.locator('.module-controls:not(.master-controls)').all():
+            circle,post,volume=(controls.locator(selector).bounding_box() for selector in ('.cycle','.post','.volume-dial'))
+            assert circle['x']+circle['width']<=post['x'] and post['x']+post['width']<=volume['x'],(width,circle,post,volume)
+            assert abs(circle['y']+circle['height']/2-(volume['y']+volume['height']/2))<1
+        circle,fade=page.locator('#master-cycle').bounding_box(),page.locator('#fade').bounding_box()
+        assert circle['x']+circle['width']<fade['x'] and abs(circle['y']+circle['height']/2-(fade['y']+fade['height']/2))<1,(width,circle,fade)
+        for text in ['', 'Comando inviato', 'Errore: '+('dettagli lunghi '*150)]:
+            page.locator('#status').evaluate('(n,text)=>n.textContent=text',text)
+            current=page.locator('.status-bar').bounding_box()
+            if not text:baseline=current
+            assert current==baseline,(width,current,baseline)
+            status=page.locator('#status').bounding_box()
+            assert status['y']>=current['y'] and status['y']+status['height']<=current['y']+current['height'],(width,status,current)
+            assert page.locator('.chocolate-footer #status').count()==1
+        checks=page.evaluate('''() => {
+          const panel=document.querySelector('#effects-panel'),chain=document.querySelector('#effect-chain');
+          const box=()=>[panel.getBoundingClientRect().height,document.querySelector('#loops').getBoundingClientRect().y];
+          const baseline=box(), results=[];
+          for (const effects of [[],Array.from({length:12},(_,i)=>({slot:i,id:i,name:'Un nome effetto molto lungo su più righe '+i,enabled:true}))]) {
+            renderEffects(chain,{effects,connected:false},'pre','Errore: '+'molti dettagli '.repeat(100));
+            const first=chain.querySelector('.effect-card');
+            results.push({geometry:box(),fits:!first||first.offsetTop+first.offsetHeight<=chain.clientHeight,
+              nameFits:!first||first.querySelector('.effect-name').getBoundingClientRect().bottom<=first.querySelector('.effect-state').getBoundingClientRect().top});
+          }
+          return {baseline,results};
+        }''')
+        assert all(r['geometry']==checks['baseline'] and r['fits'] and r['nameFits'] for r in checks['results']),(width,checks)
+        page.screenshot(path=str(ROOT/f'.cache-build/chocolate-bar-{width}.png'),full_page=True)
+        print('PASS viewport',width,'all eight gestures visible, stable status, complete first effect row and scrollable further rows')
+    with page.expect_popup() as popup:page.locator('[data-help="master"]').click()
+    help_window=popup.value;help_window.wait_for_selector('#modal[open]')
+    assert help_window.locator('.chocolate-bar').is_hidden()
+    assert help_window.locator('#status').evaluate('n=>n.getBoundingClientRect().bottom<=innerHeight')
+    help_window.close()
+    assert page.locator('.chocolate-bar #chocolate-connection').count()==1
+    print('PASS: framed header tools, titled Chocolate frame, bottom-right connection, no separator lines and complete popup status')
+    assert not errors,errors
+    browser.close()

@@ -77,6 +77,34 @@ class Scenes(unittest.TestCase):
             self.assertEqual(session_audio(file)[1],[])
 
 
+class SceneRoutingIsolation(unittest.TestCase):
+    def test_save_omits_routing_and_installation_configuration(self):
+        from unittest.mock import Mock, patch
+        from scene_engine import SceneEngine
+        scene=object.__new__(SceneEngine)
+        scene.config={'instances':4};scene.drums=Mock();scene.drums.scene_settings.return_value={'tempo':120}
+        scene.effects=None;scene.engines=Mock();scene.backend_job=Mock(return_value=None)
+        with tempfile.TemporaryDirectory() as directory, patch('device_settings.load',side_effect=AssertionError('Routing read')):
+            folder=Path(directory)
+            settings=scene.settings()
+            self.assertEqual(settings,dict(version=1,instances=4,drums={'tempo':120}))
+            scene.capture(folder,dict(settings,device={'direct_output':['old:port']}))
+            import json
+            data=json.loads((folder/'scene.json').read_text())
+            self.assertNotIn('device',data)
+            self.assertFalse((folder/'kit.json').exists())
+
+    def test_loading_legacy_scene_and_recovery_never_writes_routing(self):
+        from unittest.mock import Mock, patch
+        from scene_engine import SceneEngine
+        scene=object.__new__(SceneEngine);scene.engines=Mock();scene.effects=None
+        legacy=dict(device=dict(direct_input=['old:input'],direct_output=['old:output'],output_levels=[{'db':-50}]))
+        with patch('device_settings.save',side_effect=AssertionError('Routing write')):
+            scene.apply(Path('/unused/legacy'),legacy)
+            scene.apply(Path('/unused/recovery'),dict(legacy,isolated_jack=True))
+        self.assertEqual(scene.engines.load.call_count,2)
+
+
 class PortableEffects(unittest.TestCase):
     def test_only_matching_effect_models_are_restored(self):
         from performance_scenes import restore_effects

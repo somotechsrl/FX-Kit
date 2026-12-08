@@ -31,6 +31,21 @@ def check_gfx_window(wait, command):
         and size('-id')==size('-root'))
     outer = next(row.split()[0] for row in subprocess.check_output(['wmctrl','-l'],text=True).splitlines()
                  if 'FX-Kit · ToneLib GFX' in row)
+    def no_shadow(_):
+        hint=subprocess.check_output(['xprop','-id',outer,'_GTK_FRAME_EXTENTS'],text=True)
+        return 'not found' in hint or 'no such atom' in hint or '0, 0, 0, 0' in hint
+    wait(no_shadow, 5)
+    allowed = subprocess.check_output(['xprop','-id',outer,'_NET_WM_ALLOWED_ACTIONS'],text=True)
+    assert '_NET_WM_ACTION_MINIMIZE' in allowed and '_NET_WM_ACTION_RESIZE' in allowed, allowed
+    # Openbox still advertises Close; the protected shell must handle the request
+    # by minimizing, keeping the owned audio editor alive.
+    original_pid = session['pid']
+    subprocess.run(['wmctrl','-ic',outer],check=True)
+    time.sleep(.2)
+    os.kill(original_pid,0)
+    command('native-editor')
+    assert json.loads((application_root()/'state/native/gfx.json').read_text())['pid'] == original_pid
+    print('PASS: protected Xephyr shell hides its Close control; close requests preserve the effect and allow reopening')
     initial = size('-root')
     subprocess.run(['wmctrl','-ir',outer,'-e','0,-1,-1,1250,800'],check=True)
     try:
@@ -38,6 +53,45 @@ def check_gfx_window(wait, command):
     except AssertionError as exc:
         outer_info=subprocess.check_output(['xwininfo','-id',outer],text=True)
         raise AssertionError(f'GFX resize: initial={initial}, root={size("-root")}, inner={size("-id")}\n{outer_info}') from exc
+
+
+def check_gfx_controls(api,wait,command):
+    # Insert two unassigned native effects in the disposable profile; existing
+    # controller assignments must keep addressing their original targets.
+    import shutil
+    from test_gfx_bindings import inserted_effect_preset
+    seed=Path(os.environ['XDG_CONFIG_HOME'])/'Gadwin'
+    if not seed.exists():shutil.copytree('/opt/fx-kit/native/gfx-profile/Gadwin',seed)
+    (seed/'Shared/presets_4.0/patch_006.tlgfx').write_bytes(inserted_effect_preset())
+    command('device',device='gfx')
+    gfx=wait(lambda s:s['effects']['device']=='gfx' and s['effects']['state'].get('connected'))
+    gfx_state=gfx['effects']['state']
+    assert gfx_state['patch_count']==128 and len(gfx_state['effects'])>1
+    slots=[item['slot'] for item in gfx_state['effects']]
+    previous=slots[slots.index(gfx_state['effect_slot'])-1]
+    command('effect',command={'op':'effect-previous'})
+    gfx=wait(lambda s:s['effects']['state'].get('effect_slot')==previous)
+    effect=next(item for item in gfx['effects']['state']['effects'] if item['toggle_available'])
+    request=dict(op='toggle', patch=gfx['effects']['state']['patch_number'],
+                 slot=effect['slot'], effect_id=effect['id'])
+    command('effect',command=request)
+    wait(lambda s:any(item['slot']==effect['slot'] and item['enabled']!=effect['enabled']
+                      for item in s['effects']['state'].get('effects', ())))
+    command('effect',command=dict(op='patch-select',number=7))
+    shifted=wait(lambda s:s['effects']['state'].get('patch_number')==7
+                 and s['effects']['state']['effects'][-1].get('controller')==4)['effects']['state']
+    assert [item['controller'] for item in shifted['effects']]==[0,1,None,2,None,3,4]
+    for slot in (0,1,6):
+        before=wait(lambda s:s['effects']['state']['effects'][slot].get('toggle_available'))['effects']['state']
+        request=dict(op='toggle',patch=7,slot=slot,effect_id=before['effects'][slot]['id'])
+        for enabled in (not before['effects'][slot]['enabled'],before['effects'][slot]['enabled']):
+            print('Verifying controller:',slot,enabled, before['effects'][slot].get('controller'),flush=True)
+            command('effect',command=request)
+            result=wait(lambda s:s['effects']['state']['effects'][slot]['enabled']==enabled)['effects']['state']
+            assert all(effect['enabled']==before['effects'][i]['enabled'] for i,effect in enumerate(result['effects']) if i!=slot)
+    print('PASS: original controller assignments still toggle only the requested effect after two inserted effects, including Spring Rvb')
+    if os.environ.get('FX_KIT_TEST_DESKTOP'):
+        check_gfx_window(wait, command)
 
 
 def verify():
@@ -64,6 +118,9 @@ def verify():
             assert title in response.read()
         wait(lambda s:s.get('ready') and s['effects']['state'].get('connected'))
         wait(lambda s:s['output_levels'].get('jack')=={'buffer_frames':256,'sample_rate':48000})
+        if os.environ.get('FX_KIT_TEST_CONTROLLER_ONLY'):
+            check_gfx_controls(api,wait,command)
+            return
         catalog=api('catalog');assert catalog['instances']==4 and catalog['kits']
         settings=dict(tempo=132,db=-19.25,stop_fade_seconds=0,intro=0,bars=1,quantized=False)
         command('drum-settings',settings=settings)
@@ -127,10 +184,28 @@ def verify():
         wait(lambda s:any(p['id']==parameter['id'] and abs(p['value']-value)<.02 for p in s['effects']['state'].get('parameter_editor',{}).get('parameters',[])))
         command('master',action='stop');wait(lambda s:all(l['state'] in (0,14) and not l.get('transport_busy') and not l.get('paused') for l in s['loops']))
         command('scene',action='save',name='Web QA')
-        wait(lambda s:not s['scenes_busy'] and any(e['name']=='Web QA' for e in s['scenes']),40)
+        scene_state=wait(lambda s:not s['scenes_busy'] and any(e['name']=='Web QA' for e in s['scenes']),40)
+        from device_settings import load as preferences, save as save_preferences, settings_path
+        from isolated_routing import routing_settings
+        from performance_scenes import write_json
+        entry=next(e for e in scene_state['scenes'] if e['name']=='Web QA')
+        folder=Path(os.environ['FX_KIT_ROOT'])/'state/performances'/entry['scene']
+        scene_data=json.loads((folder/'scene.json').read_text())
+        assert 'device' not in scene_data and not (folder/'kit.json').exists()
+        with routing_settings():
+            previous_preferences=preferences()
+            # Inject a legacy routing payload: loading old files must ignore it.
+            scene_data['device']=dict(direct_input=['old:input'],direct_output=['old:output'],output_levels=[])
+            write_json(folder/'scene.json',scene_data)
+            save_preferences(direct_input=[], direct_output=['system:playback_1','system:playback_2'],
+                             output_levels=[dict(ports=['system:playback_1','system:playback_2'],db=-18.25)])
+            current_preferences=preferences()
         command('loop',loop=1,action='clear');wait(lambda s:s['loops'][0]['state']==0 and not s['loops'][0].get('transport_busy'))
         command('scene',action='load',name='Web QA')
         wait(lambda s:not s['scenes_busy'] and abs(s['loops'][0]['loop_seconds']-length)<.03,40)
+        with routing_settings():
+            assert preferences()==current_preferences, 'Master load changed current routing preferences'
+            write_json(settings_path(),previous_preferences)
         command('scene',action='delete',name='Web QA',confirmed=True)
         wait(lambda s:not s['scenes_busy'] and not s['scenes'])
         routes=api('routing');assert routes['layout']['nodes'] and isinstance(routes['bypass_sources'],list)
@@ -231,22 +306,7 @@ def verify():
         command('post-fx',target=1,enabled=False)
         wait(lambda s:not s['post_fx']['1']['enabled'])
         wait(lambda _:not any(name.startswith('FXKit_PostFX_1:') for name in api('routing')['ports']))
-        command('device',device='gfx')
-        gfx=wait(lambda s:s['effects']['device']=='gfx' and s['effects']['state'].get('connected'))
-        gfx_state=gfx['effects']['state']
-        assert gfx_state['patch_count']==128 and len(gfx_state['effects'])>1
-        slots=[item['slot'] for item in gfx_state['effects']]
-        previous=slots[slots.index(gfx_state['effect_slot'])-1]
-        command('effect',command={'op':'effect-previous'})
-        gfx=wait(lambda s:s['effects']['state'].get('effect_slot')==previous)
-        effect=next(item for item in gfx['effects']['state']['effects'] if item['toggle_available'])
-        request=dict(op='toggle', patch=gfx['effects']['state']['patch_number'],
-                     slot=effect['slot'], effect_id=effect['id'])
-        command('effect',command=request)
-        wait(lambda s:any(item['slot']==effect['slot'] and item['enabled']!=effect['enabled']
-                          for item in s['effects']['state'].get('effects', ())))
-        if os.environ.get('FX_KIT_TEST_DESKTOP'):
-            check_gfx_window(wait, command)
+        check_gfx_controls(api,wait,command)
         command('device',device='guitarix')
         guitarix=wait(lambda s:s['effects']['device']=='guitarix' and s['effects']['state'].get('connected'))
         patch=guitarix['effects']['state']

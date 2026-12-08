@@ -36,6 +36,25 @@ class EditorProcess:
 
     def private_display(self):
         desktop = bool(self.desktop.get('DISPLAY'))
+        if desktop:
+            viewport = self.session.with_name(self.device + '-viewport.json')
+            viewport.unlink(missing_ok=True)
+            self.display = subprocess.Popen([
+                '/usr/bin/python3', str(Path(__file__).with_name('native_editor_shell.py')),
+                str(self.root), str(self.runtime), str(viewport), self.display_title,
+                self.config.get('window_title', self.config['title']),
+            ], env=dict(self.desktop, GDK_BACKEND='x11'), stdout=self.log, stderr=subprocess.STDOUT)
+            deadline = time.monotonic() + 10
+            while self.display.poll() is None and time.monotonic() < deadline:
+                try:
+                    data = json.loads(viewport.read_text())
+                    self.env.update(DISPLAY=data['display'], XAUTHORITY=data['xauthority'])
+                    self.outer_window = data['window']
+                    self.present()
+                    return
+                except (OSError, ValueError, KeyError):
+                    time.sleep(.05)
+            raise OSError('Finestra protetta dell’editor non disponibile')
         for number in range(90, 150):
             if Path(f'/tmp/.X{number}-lock').exists() or Path(f'/tmp/.X11-unix/X{number}').exists():
                 continue
@@ -165,7 +184,7 @@ class EditorProcess:
             except ProcessLookupError:
                 pass
         for child in (self.wm, self.display):
-            close_process(child, timeout=1)
+            close_process(child, timeout=5)
         if self.auth:
             self.auth.unlink(missing_ok=True)
         self.process = self.wm = self.display = None

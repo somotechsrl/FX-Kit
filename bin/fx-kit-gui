@@ -1,7 +1,12 @@
 #!/usr/bin/python3
+import os
 import subprocess
 import sys
 from urllib.parse import urlsplit
+
+# Keep Skia off the GPU by default: a graphics-driver crash must not take down
+# the controller while the independent audio engine continues performing.
+os.environ.setdefault('WEBKIT_SKIA_ENABLE_CPU_RENDERING', '1')
 
 import gi
 
@@ -12,6 +17,141 @@ from gi.repository import GLib, Gtk, WebKit2
 sys.path.insert(0, '/usr/lib/fx-kit')
 from i18n import translate
 from local_client import server_url
+
+
+def configure_view(view, window, url, *, allow_popups=True):
+    origin = urlsplit(url).netloc
+
+    def restrict_navigation(_view, decision, kind):
+        if kind in (WebKit2.PolicyDecisionType.NAVIGATION_ACTION, WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION):
+            if kind == WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION and not allow_popups:
+                decision.ignore()
+                return True
+            target = urlsplit(decision.get_navigation_action().get_request().get_uri())
+            if target.scheme == 'http' and target.netloc == origin:
+                return False
+        elif kind != WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION:
+            return False
+        decision.ignore()
+        return True
+
+    settings = view.get_settings()
+    settings.set_hardware_acceleration_policy(
+        WebKit2.HardwareAccelerationPolicy.NEVER
+        if os.environ['WEBKIT_SKIA_ENABLE_CPU_RENDERING'] == '1'
+        else WebKit2.HardwareAccelerationPolicy.ALWAYS)
+    responsiveness_timer = None
+    closed = False
+
+    def window_destroyed(_window):
+        nonlocal closed, responsiveness_timer
+        closed = True
+        if responsiveness_timer is not None:
+            GLib.source_remove(responsiveness_timer)
+            responsiveness_timer = None
+
+    window.connect('destroy', window_destroyed)
+
+    def reload_interface():
+        if not closed:
+            view.load_uri(url)
+        return GLib.SOURCE_REMOVE
+
+    def process_terminated(_view, reason):
+        if closed:
+            return
+        print(f'FX-Kit: processo grafico terminato ({reason}); riapertura interfaccia.', file=sys.stderr)
+        GLib.idle_add(reload_interface)
+
+    def recover_unresponsive():
+        nonlocal responsiveness_timer
+        responsiveness_timer = None
+        if not closed and not view.get_is_web_process_responsive():
+            view.terminate_web_process()
+        return GLib.SOURCE_REMOVE
+
+    def responsiveness_changed(_view, _property):
+        nonlocal responsiveness_timer
+        if view.get_is_web_process_responsive():
+            if responsiveness_timer is not None:
+                GLib.source_remove(responsiveness_timer)
+                responsiveness_timer = None
+        elif responsiveness_timer is None:
+            responsiveness_timer = GLib.timeout_add_seconds(5, recover_unresponsive)
+
+    view.connect('web-process-terminated', process_terminated)
+    view.connect('notify::is-web-process-responsive', responsiveness_changed)
+    children = set()
+
+    def create_popup(_view, navigation):
+        popup_url = navigation.get_request().get_uri()
+        target = urlsplit(popup_url)
+        if not allow_popups or target.scheme != 'http' or target.netloc != origin:
+            return None
+        child_window = Gtk.Window(title='FX-Kit')
+        child_window.set_default_size(1040, 760)
+        child_window.set_icon_name('fx-kit')
+        child_window.set_transient_for(window)
+        child_window.set_modal(False)
+        child_window.set_destroy_with_parent(True)
+        child_view = WebKit2.WebView.new_with_related_view(view)
+        configure_view(child_view, child_window, popup_url, allow_popups=False)
+        child_window.add(child_view)
+        child_view.connect('ready-to-show', lambda _: child_window.show_all())
+        child_view.connect('close', lambda _: child_window.destroy())
+        children.add(child_window)
+        child_window.connect('destroy', lambda _: children.discard(child_window))
+        return child_view
+
+    view.connect('create', create_popup)
+    view.connect('decide-policy', restrict_navigation)
+    view.connect('notify::title', lambda browser, _: window.set_title(browser.get_title() or 'FX-Kit'))
+
+
+def fit_initial_content(view, window):
+    """Use the compact page height once; keep subsequent user resizing intact."""
+    attempts = 0
+    pending = False
+    finished = False
+
+    def inspected(browser, result, _):
+        nonlocal pending, finished
+        pending = False
+        if finished or not window.get_visible():
+            return
+        try:
+            height = browser.evaluate_javascript_finish(result).to_int32()
+        except GLib.Error:
+            return
+        if height <= 0 or window.is_maximized():
+            return
+        finished = True
+        display = window.get_display()
+        monitor = display.get_monitor_at_window(window.get_window())
+        available = monitor.get_workarea().height - 80 if monitor else 900
+        width, _ = window.get_size()
+        window.resize(width, min(height, available))
+
+    def inspect():
+        nonlocal attempts, pending
+        if finished or attempts >= 100 or not window.get_visible():
+            return GLib.SOURCE_REMOVE
+        attempts += 1
+        if not pending and not view.is_loading():
+            pending = True
+            view.evaluate_javascript(
+                "document.querySelectorAll('#chocolate-legend button').length === 8 "
+                "? Math.ceil(document.body.getBoundingClientRect().height) : 0",
+                -1, None, None, None, inspected, None)
+        return GLib.SOURCE_CONTINUE
+
+    timer = GLib.timeout_add(200, inspect)
+    def destroyed(_window):
+        nonlocal finished
+        if not finished and attempts < 100:
+            GLib.source_remove(timer)
+        finished = True
+    window.connect('destroy', destroyed)
 
 
 def main():
@@ -31,24 +171,12 @@ def main():
         dialog.run()
         return 1
 
-    origin = urlsplit(url).netloc
-
-    def restrict_navigation(_view, decision, kind):
-        if kind == WebKit2.PolicyDecisionType.NAVIGATION_ACTION:
-            target = urlsplit(decision.get_navigation_action().get_request().get_uri())
-            if target.scheme == 'http' and target.netloc == origin:
-                return False
-        elif kind != WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION:
-            return False
-        decision.ignore()
-        return True
-
     view = WebKit2.WebView.new_with_context(WebKit2.WebContext.new_ephemeral())
-    view.connect('decide-policy', restrict_navigation)
-    view.connect('notify::title', lambda browser, _: window.set_title(browser.get_title() or 'FX-Kit'))
+    configure_view(view, window, url)
     window.add(view)
     view.load_uri(url)
     window.show_all()
+    fit_initial_content(view, window)
     Gtk.main()
     return 0
 

@@ -14,6 +14,7 @@ from audio_fixtures import add_output_stage
 class EndpointSelection(unittest.TestCase):
     def test_each_output_keeps_its_level_without_changing_selection(self):
         from output_level import level_db,set_level
+        from audio_format import MAX_GAIN_DB
         with tempfile.TemporaryDirectory() as directory,patch.dict(os.environ,XDG_CONFIG_HOME=directory):
             a=['A:playback_1','A:playback_2'];b=['B:playback_1','B:playback_2']
             device_settings.save(direct_output=a,device='carla')
@@ -22,7 +23,9 @@ class EndpointSelection(unittest.TestCase):
             self.assertEqual(device_settings.load()['direct_output'],a)
             self.assertEqual(device_settings.load()['device'],'carla')
             with self.assertRaises(ValueError):set_level(a,float('nan'))
-            with self.assertRaises(ValueError):set_level(a,1.)
+            set_level(a, MAX_GAIN_DB)
+            self.assertEqual(level_db(a), MAX_GAIN_DB)
+            with self.assertRaises(ValueError):set_level(a, MAX_GAIN_DB+1.)
 
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)

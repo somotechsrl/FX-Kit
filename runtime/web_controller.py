@@ -9,6 +9,7 @@ import time
 
 from audio_format import MAX_GAIN_DB
 from multi_loop import context_name
+from context_legend import configured_selection, gesture_bindings
 
 
 def number(value, low, high, *, integer=False):
@@ -48,7 +49,13 @@ class EngineController:
             from drum_patterns import FILL_INTERVALS
             player = self.drums.player
             profiles = self.host.effects.profiles
+            selection = configured_selection(self.config['instances'], self.config)
+            chocolate = []
+            for context in selection.contexts:
+                selection.selected = context
+                chocolate.append(dict(context=context, gestures=gesture_bindings(selection)))
             self.catalog_value = dict(
+                chocolate=chocolate,
                 kits=player.kits, patterns=player.patterns, fills=list(FILL_INTERVALS),
                 devices=[dict(id=key, label=profile['label']) for key, profile in profiles.items()],
                 contexts=[dict(id=key, label=context_name(key)) for key in ('drums', 0, 'editor', *range(1, self.config['instances']+1), 'routing')],
@@ -189,6 +196,24 @@ class EngineController:
                 if action not in ('start', 'pause', 'stop'):
                     raise ValueError('Comando trasporto non valido')
                 self.host.looper_command(0 if kind == 'master' else 'drums', kind + ':' + action)
+            elif kind == 'chocolate':
+                letter = value.get('letter')
+                held = boolean(value.get('held'))
+                if letter not in ('A', 'B', 'C', 'D'):
+                    raise ValueError('Comando Chocolate non valido')
+                try:
+                    status = json.loads(self.status_path.read_text())
+                except (OSError, ValueError):
+                    raise ValueError('Motore non disponibile')
+                selection = configured_selection(self.config['instances'], self.config)
+                selection.selected = status.get('selected', 1)
+                if 'context' in value and (type(value['context']) is not type(selection.selected) or value['context'] != selection.selected):
+                    raise ValueError('Il contesto Chocolate è cambiato: ripeti il comando')
+                binding = next(item for item in gesture_bindings(selection)
+                               if item['letter'] == letter and item['held'] == held)
+                if not binding['available']:
+                    raise ValueError('Comando Chocolate non assegnato')
+                self.drums.send_engine(binding['action'])
             elif kind == 'context':
                 context = value.get('context')
                 if type(context) not in (int, str) or context not in ('drums', 0, 'editor', 'routing', *range(1, self.config['instances']+1)):

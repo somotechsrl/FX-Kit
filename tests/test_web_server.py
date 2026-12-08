@@ -3,6 +3,7 @@ import http.client
 import json
 import sys
 import threading
+import tempfile
 import unittest
 from unittest.mock import patch
 from pathlib import Path
@@ -74,6 +75,31 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(self.actions,[(3,'overdub')])
         self.controller.command({'kind':'loop-volume','loop':1,'db':-12.3456})
         self.assertEqual(json.loads(self.actions[-1][1])['db'],-12.3456)
+    def test_chocolate_uses_configured_actions_and_rejects_unassigned_gestures(self):
+        from unittest.mock import Mock
+        config=json.loads((Path(__file__).resolve().parents[1]/'apps/tlzoom-kit/config/kit.json').read_text())
+        self.host.drums.send_engine=Mock()
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/'status.json'
+            controller=EngineController(self.host,config,directory,path)
+            for context,letter,held,action in [(1,'A',True,'loop-record-toggle'),
+                    ('editor','A',True,'patch_previous'),('drums','B',False,'overdub'),
+                    (0,'D',False,'next'),(0,'D',True,'previous')]:
+                path.write_text(json.dumps(dict(selected=context)))
+                controller.command(dict(kind='chocolate',letter=letter,held=held))
+                self.host.drums.send_engine.assert_called_with(action)
+            count=self.host.drums.send_engine.call_count
+            with self.assertRaises(ValueError):
+                controller.command(dict(kind='chocolate',context=1,letter='C',held=True))
+            with self.assertRaises(ValueError):
+                controller.command(dict(kind='chocolate',context=False,letter='A',held=False))
+            controller.command(dict(kind='chocolate',context=0,letter='A',held=False))
+            self.host.drums.send_engine.assert_called_with('record_play')
+            count=self.host.drums.send_engine.call_count
+            for letter,held in [('A',True),('E',False),('A','false')]:
+                with self.assertRaises(ValueError):
+                    controller.command(dict(kind='chocolate',letter=letter,held=held))
+            self.assertEqual(self.host.drums.send_engine.call_count,count)
     def test_invalid_requests_do_not_reach_engine(self):
         for command in ({'kind':'loop','loop':True,'action':'clear'},
                         {'kind':'loop','loop':5,'action':'clear'},
