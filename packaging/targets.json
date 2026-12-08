@@ -7,7 +7,8 @@
       "architectures": [
         "x86_64"
       ],
-      "package": "deb"
+      "package": "deb",
+      "release_prefix": "debian/v"
     },
     {
       "branch": "osx",
@@ -17,7 +18,8 @@
         "arm64"
       ],
       "package": "pkg",
-      "universal_requires_all_dependencies": true
+      "universal_requires_all_dependencies": true,
+      "release_prefix": "osx/v"
     },
     {
       "branch": "win11",
@@ -30,7 +32,8 @@
       "versions": [
         "10",
         "11"
-      ]
+      ],
+      "release_prefix": "win11/v"
     }
   ]
 }
