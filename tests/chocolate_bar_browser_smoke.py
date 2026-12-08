@@ -74,8 +74,14 @@ with sync_playwright() as p:
     print('PASS: real drum Start/Stop, loop mode, REC/PLAY, DUB, Undo, Stop and confirmed Clear from the bar')
     select('editor');gesture('C').click()
     page.wait_for_timeout(400)
-    assert page.locator('#effect-chain .toggle').count()==0
-    assert page.locator('#effect-chain .effect-state').count()>0
+    assert page.locator('#effect-chain .toggle').count()>0
+    select(1)
+    before=page.evaluate('state.effects.state.effects[0]')
+    page.locator('#effect-chain .toggle').first.click()
+    page.wait_for_function('(before)=>state.effects.state.effects.find(e=>e.slot===before.slot)?.enabled!==before.enabled',arg=before)
+    page.locator('#effect-chain .toggle').first.focus();page.keyboard.press('Enter')
+    page.wait_for_function('(before)=>state.effects.state.effects.find(e=>e.slot===before.slot)?.enabled===before.enabled',arg=before)
+    print('PASS: PRE On/Off mouse and keyboard commands with device readback from a loop context')
     colors=page.evaluate('''() => {
       const fixture=document.createElement('div');fixture.style.cssText='position:fixed;left:-10000px;width:320px';document.body.append(fixture);
       const effects=[{slot:0,id:'on',name:'Enabled',enabled:true},{slot:1,id:'off',name:'Disabled',enabled:false}];
@@ -85,7 +91,7 @@ with sync_playwright() as p:
       return {indicators,buttons};
     }''')
     assert colors['indicators']==colors['buttons'] and colors['indicators'][0]!=colors['indicators'][1],colors
-    print('PASS: shared muted On/Off backgrounds on PRE indicators and POST controls')
+    print('PASS: shared muted On/Off backgrounds on PRE and POST controls')
     api('command',dict(kind='scene',action='save',name='La mia scena'))
     wait('!state.scenes_busy && state.scenes.some(s => s.name === "La mia scena")')
     page.locator('#scene-name').fill('La mia scena')
@@ -149,7 +155,7 @@ with sync_playwright() as p:
             renderEffects(chain,{effects,connected:false},'pre','Errore: '+'molti dettagli '.repeat(100));
             const first=chain.querySelector('.effect-card');
             results.push({geometry:box(),fits:!first||first.offsetTop+first.offsetHeight<=chain.clientHeight,
-              nameFits:!first||first.querySelector('.effect-name').getBoundingClientRect().bottom<=first.querySelector('.effect-state').getBoundingClientRect().top});
+              nameFits:!first||first.querySelector('.effect-name').getBoundingClientRect().bottom<=first.querySelector('.toggle').getBoundingClientRect().top});
           }
           return {baseline,results};
         }''')

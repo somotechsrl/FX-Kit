@@ -4,7 +4,6 @@ import gi
 gi.require_version("PangoCairo","1.0")
 from gi.repository import Gtk,Pango,PangoCairo
 from compact_fields import CompactFields,CenteredFields,PanelAside,dock_controls
-from context_controls import ContextButton,set_action_context
 from effect_panel import EffectPanel
 import time
 from app_resources import application_id
@@ -126,7 +125,8 @@ class EffectEditor(EffectPanel):
         title.add(visual);title.set_tooltip_text(name);title.get_accessible().set_name(name if empty else 'Seleziona '+name)
         if select:title.connect('clicked',lambda _:select())
         else:title.set_sensitive(False)
-        toggle=ContextButton(label='—' if empty else '')
+        toggle=Gtk.Button(label='—' if empty else '')
+        compact_button(toggle)
         if toggle_action:toggle.connect('clicked',lambda _:toggle_action())
         else:toggle.set_sensitive(False)
         content.pack_start(title,False,False,0);content.pack_start(toggle,False,False,0);frame.add(content);self.chain.add(frame)
@@ -188,6 +188,5 @@ class EffectEditor(EffectPanel):
     def poll(self,selected):
         self.suspended=bool(self.native_host and self.native_host.visible())
         super().poll(selected)
-        set_action_context((toggle for frame,toggle in self.cards.values()),selected=='editor')
         if self.profiles and time.monotonic()>=self.next_audio_refresh:
             self.next_audio_refresh=time.monotonic()+1;self.refresh_audio()

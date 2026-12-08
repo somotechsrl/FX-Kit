@@ -7,7 +7,7 @@ gi.require_version('Gtk','3.0')
 from gi.repository import Gtk
 from unittest.mock import patch
 from effect_editor import EffectEditor
-from effect_panel import BACKENDS
+from effect_engine import BACKENDS
 from status_message import StatusMessage
 from section_style import ModuleFrame
 
@@ -38,6 +38,15 @@ with tempfile.TemporaryDirectory() as directory,patch.dict(os.environ,XDG_CONFIG
             assert len(positions)==9
             assert all(x>=0 and x+w<=panel.chain.get_allocated_width() for child,x,y,w,h in positions),positions
         commands=[];panel.command_for=lambda *args:commands.append(args)
+        panel.poll(1)
+        toggle=panel.cards[2][1]
+        assert toggle.get_sensitive(), 'Mouse controls must work from a loop context'
+        toggle.clicked()
+        assert json.loads(commands[-1][1])['command']==dict(op='toggle',patch=1,slot=2,effect_id=12)
+        state=dict(panel.state)
+        state['effects']=[dict(effect,toggle_available=False) if effect['slot']==2 else effect for effect in state['effects']]
+        panel.render(state);panel.poll(1)
+        assert not toggle.get_sensitive(), 'Unavailable controllers must remain disabled'
         definition=dict(patch=1,slot=0,effect_id=10,name='Drive',parameters=[dict(id='gain',name='Gain',min=0,max=100,step=1,value=42),dict(id='mode',name='Mode',options=[dict(value=0,label='A'),dict(value=1,label='B')],value=0)])
         panel.render(dict(panel.state,parameter_editor=definition));pump()
         assert panel.parameter_popup

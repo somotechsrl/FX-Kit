@@ -594,13 +594,9 @@ function renderEffects(container, data, target = "pre", error = null) {
       "toggle",
     );
     toggle.disabled = effect.toggle_available === false;
+    toggle.setAttribute("aria-label", effect.name + " · On/Off");
     pressed(toggle, effect.enabled);
-    if (target === "pre") {
-      const indicator = make("span", effect.enabled ? "On" : "Off", "effect-state");
-      indicator.dataset.enabled = String(!!effect.enabled);
-      indicator.setAttribute("aria-label", effect.name + " · " + indicator.textContent);
-      card.append(name, indicator);
-    } else card.append(name, toggle);
+    card.append(name, toggle);
     container.append(card);
   }
   if (data.effects.length > 1) {

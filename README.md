@@ -34,7 +34,7 @@ Web. Scarica il pacchetto dalle [release di FX-Kit](https://github.com/somotechs
 e installalo dalla cartella in cui lo hai salvato.
 
 ```bash
-sudo apt install ./fx-kit-bundle_1.0.14_amd64.deb
+sudo apt install ./fx-kit-bundle_1.0.15_amd64.deb
 ```
 
 Per Raspberry Pi 3 Model B+ con Raspberry Pi OS a 64 bit, consulta la
@@ -121,7 +121,7 @@ La riga superiore contiene **Batteria** e **Master Loop Control**, con altezze u
 
 Il blocco Ingressi è sostituito dai nodi selezionabili nell’albero di **Routings**, utilizzabili con clic, touch e tastiera. Le entrate sono porte di cattura JACK, senza uscite di Ardour o degli effetti. Le destinazioni sono uscite audio fisiche, il ponte audio del PC e la traccia di ritorno «FX-Kit» di Ardour. Cambiare scelta scollega la precedente soltanto dal kit; le connessioni delle altre applicazioni restano gestite dall’utente.
 
-Effetti occupa una riga propria; seguono i sei pannelli **Loop 1…6**, affiancati sulla stessa riga desktop; sulle finestre strette si dispongono in due colonne o in una colonna. Il tempo è nell'intestazione; Undo e Cancella sono nella barra Chocolate, senza comandi duplicati nei pannelli. Il Master mostra lo stesso circolo dei loop, in basso a sinistra. La barra Chocolate segue il contesto selezionato. Le schede effetti mostrano il nome e lo stato On/Off; selezione e attivazione avvengono dalla barra. Le righe di effetti scorrono dentro uno spazio stabile, con le schede interamente visibili. Pulsanti, campi e selettori condividono le stesse dimensioni compatte.
+Effetti occupa una riga propria; seguono i sei pannelli **Loop 1…6**, affiancati sulla stessa riga desktop; sulle finestre strette si dispongono in due colonne o in una colonna. Il tempo è nell'intestazione; Undo e Cancella sono nella barra Chocolate, senza comandi duplicati nei pannelli. Il Master mostra lo stesso circolo dei loop, in basso a sinistra. La barra Chocolate segue il contesto selezionato. Le schede effetti mostrano il nome e il pulsante On/Off, cliccabile con il mouse o attivabile da tastiera e touch. La barra Chocolate controlla l’effetto selezionato. Le righe di effetti scorrono dentro uno spazio stabile, con le schede interamente visibili. Pulsanti, campi e selettori condividono le stesse dimensioni compatte.
 
 L’header è riquadrato e, sotto il titolo FX-Kit, ospita Motore, Routings, Tuner, lingua, contatore battuta/beat e connessione FX. La barra inferiore è riquadrata, con il titolo Chocolate, il contesto attivo e la connessione Chocolate in basso a destra; contiene soltanto i comandi e lo stato operativo, senza linee di separazione.
 Routings apre una finestra indipendente, ridimensionabile e massimizzabile, con i soli flussi audio da sinistra a destra: entrate, elaborazioni e uscite, batteria compresa. I blocchi di ogni colonna sono centrati verticalmente. I canali stereo sono uniti in un flusso logico con diramazioni e linee ortogonali dagli angoli smussati. Sono visibili tutti gli ingressi fisici, anche inutilizzati, e i collegamenti effettivi del kit. I flussi convergono su una linea comune prima di ogni uscita. La batteria resta visibile anche da ferma, con bordo tratteggiato quando non ha collegamenti audio. Il popup Tuner legge il segnale
