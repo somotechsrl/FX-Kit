@@ -254,5 +254,7 @@
   "Seleziona un dispositivo e una patch. Premi il nome di un effetto per i parametri. La barra Chocolate seleziona gli effetti e ne cambia lo stato On/Off. Le modifiche vengono validate e rilette dal dispositivo. Gli editor originali si aprono sul desktop del PC che esegue FX-Kit. Non vengono inviati comandi di salvataggio dei preset alle pedaliere.": "Seleziona un dispositivo e una patch. Premi il nome di un effetto per i parametri. La barra Chocolate seleziona gli effetti e ne cambia lo stato On/Off. Le modifiche vengono validate e rilette dal dispositivo. Gli editor originali si aprono sul desktop del PC che esegue FX-Kit. Non vengono inviati comandi di salvataggio dei preset alle pedaliere.",
   "Il contesto Chocolate è cambiato: ripeti il comando": "Il contesto Chocolate è cambiato: ripeti il comando",
   "Effetto": "Effetto",
-  "Assegnazione On/Off non disponibile: verifica i controller nell’editor ToneLib GFX": "Assegnazione On/Off non disponibile: verifica i controller nell’editor ToneLib GFX"
+  "Assegnazione On/Off non disponibile: verifica i controller nell’editor ToneLib GFX": "Assegnazione On/Off non disponibile: verifica i controller nell’editor ToneLib GFX",
+  "Comandi fissi": "Comandi fissi",
+  "Pannelli audio": "Pannelli audio"
 }

@@ -1334,7 +1334,7 @@ function matrixPortHeading(endpoint, scope) {
 }
 
 function rotaryKnob({ value, label, min, max, step = 1, active = true,
-    format = String, detent = null, onChange, onCommit = () => {}, dragScale = (max - min) / 180, pageStep = step * 10 }) {
+    format = String, valueTooltip = true, detent = null, onChange, onCommit = () => {}, dragScale = (max - min) / 180, pageStep = step * 10 }) {
   const knob = make("button", undefined, "dial-knob");
   knob.type = "button"; knob.disabled = !active;
   knob.setAttribute("role", "slider"); knob.setAttribute("aria-label", label);
@@ -1344,7 +1344,7 @@ function rotaryKnob({ value, label, min, max, step = 1, active = true,
     current = Math.min(max, Math.max(min, next));
     knob.style.setProperty("--needle", (current - min) / (max - min || 1) * 270 - 135 + "deg");
     knob.setAttribute("aria-valuenow", String(current)); knob.setAttribute("aria-valuetext", format(current));
-    knob.title = label + " · " + format(current);
+    knob.title = valueTooltip ? label + " · " + format(current) : label;
   }
   function change(next, magnetic = false) {
     if (magnetic && detent && Math.abs(next - detent.value) <= detent.radius) next = detent.value;
@@ -1381,12 +1381,13 @@ function rotaryKnob({ value, label, min, max, step = 1, active = true,
 function panKnob(number) {
   const box = make("div", undefined, "pan-dial");
   const label = make("span", "C", "pan-label");
-  const format = value => value === 0 ? "C" : (value < 0 ? "L " : "R ") + Math.abs(value);
+  const direction = value => value === 0 ? "C" : value < 0 ? "L" : "R";
+  const format = value => direction(value) + (value === 0 ? "" : " " + Math.round(Math.abs(value)));
   const dial = rotaryKnob({ value: 0, label: "Pan L/R · Loop " + number, min: -100, max: 100,
-    step: 1, active: false, detent: { value: 0, radius: 5 }, format,
-    onChange: value => { label.textContent = format(value); live.change(value); },
+    step: 1, active: false, detent: { value: 0, radius: 5 }, format, valueTooltip: false,
+    onChange: value => { label.textContent = direction(value); live.change(value); },
     onCommit: () => live.flush() });
-  const paint = value => { dial.paint(value); label.textContent = format(value); };
+  const paint = value => { dial.paint(value); label.textContent = direction(value); };
   const live = liveValue(dial.knob, 0, pan => ({ kind: "loop-pan", loop: number, pan }), paint);
   dial.knob.ondblclick = () => { paint(0); live.change(0); live.flush(); };
   box.append(dial.knob, label);

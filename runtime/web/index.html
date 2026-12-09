@@ -10,6 +10,7 @@
     <script src="/app.js" defer></script>
   </head>
   <body>
+    <div class="workspace" tabindex="0" role="region" aria-label="Pannelli audio">
     <header class="app-header panel">
       <div class="header-title">
         <img src="/icon.png" width="32" height="32" alt="" />
@@ -141,11 +142,13 @@
       <div class="loops" id="loops"></div>
       </fieldset>
     </main>
+    </div>
     <footer class="status-bar">
       <div class="chocolate-bar panel">
         <div class="chocolate-heading">
           <h2>Chocolate</h2>
           <strong id="chocolate-context"></strong>
+          <span class="dock-label">Comandi fissi</span>
         </div>
         <nav id="chocolate-legend" aria-label="Chocolate"></nav>
         <div class="chocolate-footer">
