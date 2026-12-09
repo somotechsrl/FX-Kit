@@ -89,7 +89,9 @@ class Controller:
         self.selected=min(self.selected,max(0,len(effects)-1));effect=effects[self.selected] if effects else None
         return dict(connected=True,patch_number=1,patch_count=1,patch_name='Sessione Carla',patches=[dict(number=1,name='Sessione Carla')],effects=effects,effect_count=len(effects),effect_number=self.selected+1 if effect else 0,effect_slot=effect['slot'] if effect else None,effect_name=effect['name'] if effect else 'Nessun plugin',enabled=effect['enabled'] if effect else False)
     def execute(self,action):
-        if not self.loaded:raise ValueError('Avvio di Carla…')
+        if not self.loaded:
+            error=self.host.get_last_error()
+            raise ValueError('Carla: '+error if error else 'Avvio di Carla…')
         state=self.snapshot()
         if not action:return state
         request=action if isinstance(action,dict) else {};op=request.get('op',action)
