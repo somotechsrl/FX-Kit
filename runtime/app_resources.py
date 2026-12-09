@@ -11,6 +11,10 @@ BASE=Path(__file__).resolve().parents[1]
 APPS=json.loads((BASE/'apps.json').read_text())
 
 
+def is_device_capture_client(client):
+    return client==DEVICE_CAPTURE_CLIENT or client.startswith(DEVICE_CAPTURE_CLIENT+'_')
+
+
 def application_id():
     app=os.environ.get('FX_KIT_APP')
     if app in APPS:return app

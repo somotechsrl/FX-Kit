@@ -133,8 +133,12 @@ function renderJackTiming(timing) {
     `JACK · ${frames} frame · ${periodFormat.format(1000 * frames / rate)} ${t("ms/periodo")} · ${periodFormat.format(rate / 1000)} kHz`;
 }
 let token =
-  location.hash.slice(1) || sessionStorage.getItem("fx-kit-token") || "";
-if (token) sessionStorage.setItem("fx-kit-token", token);
+  location.hash.slice(1) || localStorage.getItem("fx-kit-token") ||
+  sessionStorage.getItem("fx-kit-token") || "";
+if (token) {
+  sessionStorage.setItem("fx-kit-token", token);
+  localStorage.setItem("fx-kit-token", token);
+}
 history.replaceState(null, "", location.pathname + location.search);
 let catalog,
   state,
@@ -145,7 +149,9 @@ let catalog,
   sceneKey = "",
   localNoticeUntil = 0,
   enginePhase = null;
-const tunerClient = crypto.randomUUID();
+// getRandomValues also works when the kit is opened over HTTP on the LAN.
+const tunerClient = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+  byte => byte.toString(16).padStart(2, "0")).join("");
 const loopViews = [],
   cycles = [];
 const helpers = {
@@ -831,7 +837,9 @@ function update(data) {
   pressed($("sync"), settings.quantized);
   $("sync").textContent = settings.quantized ? "On" : "Off";
   const fx = data.effects;
-  syncValue($("device"), fx.pending || fx.device);
+  const availableDevices = new Set(fx.available_devices || catalog.devices.map(device => device.id));
+  options($("device"), deviceOptions(catalog.devices.filter(device => availableDevices.has(device.id))),
+    fx.pending || fx.device);
   const deviceProfile = catalog.devices.find((device) => device.id === fx.device);
   $("native-editor").disabled = deviceProfile?.native_editor === false;
   options(

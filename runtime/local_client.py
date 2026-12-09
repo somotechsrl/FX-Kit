@@ -18,7 +18,12 @@ def session(path):
         request = Request(data['origin']+'/api/state', headers={'Authorization': 'Bearer '+data['token']})
         with build_opener(ProxyHandler({})).open(request, timeout=1) as response:
             if response.status == 200:
-                return data['origin']+'/#'+data['token']
+                origin = data.get('public_origin', data['origin'])
+                public = urlsplit(origin)
+                if (public.scheme != 'http' or not public.hostname or public.port != parsed.port
+                        or public.username or public.password or public.path or public.query or public.fragment):
+                    return None
+                return origin+'/#'+data['token']
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         pass
     return None

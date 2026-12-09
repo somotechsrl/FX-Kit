@@ -21,6 +21,7 @@ with tarfile.open(archive) as tar:
             dest.chmod(0o755)
 install('bin/fx-kit','/usr/bin/fx-kit',0o755)
 install('runtime/local_client.py','/usr/lib/fx-kit/local_client.py')
+install('runtime/platform_info.py','/usr/lib/fx-kit/platform_info.py')
 install('runtime/i18n.py','/usr/lib/fx-kit/i18n.py')
 for language in ('it','en'):
     install(f'runtime/locales/{language}.json',f'/usr/lib/fx-kit/locales/{language}.json')

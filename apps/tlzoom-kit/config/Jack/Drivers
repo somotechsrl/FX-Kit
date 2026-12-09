@@ -7,13 +7,14 @@ if [[ -r "$JACK_DIR/Mixer/backend" && $(<"$JACK_DIR/Mixer/backend") == mixer ]];
     JACKTRIP_ENABLED=0
     CARLA_ENABLED=0
 fi
-for flag in "$UMC_ENABLED" "$POCKET_MASTER_ENABLED" "$TSMEGA_ENABLED" "$A100_ENABLED" "$HDMI_ENABLED" "$MIDI_ENABLED" "$RESTORE_ALSA_STATE" "$JAMULUS_ENABLED" "$JACKTRIP_ENABLED" "$CARLA_ENABLED"; do
+for flag in "$UMC_ENABLED" "$POCKET_MASTER_ENABLED" "$ZOOM_ENABLED" "$TSMEGA_ENABLED" "$A100_ENABLED" "$HDMI_ENABLED" "$MIDI_ENABLED" "$RESTORE_ALSA_STATE" "$JAMULUS_ENABLED" "$JACKTRIP_ENABLED" "$CARLA_ENABLED"; do
     [[ $flag =~ ^[01]$ ]] || { warn "Flag configurazione non valido: $flag"; exit 1; }
 done
 devices=()
 [[ $UMC_ENABLED == 0 ]] || devices+=(UMC)
 [[ $A100_ENABLED == 0 ]] || devices+=(A100)
 [[ $POCKET_MASTER_ENABLED == 0 ]] || devices+=(PocketMaster)
+[[ $ZOOM_ENABLED == 0 ]] || devices+=(Zoom)
 [[ $TSMEGA_ENABLED == 0 ]] || devices+=(TSMEGA)
 [[ $HDMI_ENABLED == 0 ]] || devices+=(HDMI)
 for device in "${devices[@]}"; do

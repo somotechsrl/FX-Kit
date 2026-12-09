@@ -1,7 +1,9 @@
 [Unit]
-Description=FX-Kit Raspberry Pi (USB to HDMI)
+Description=FX-Kit Raspberry Pi (ALSA audio)
 
 [Service]
+LimitRTPRIO=95
+LimitMEMLOCK=infinity
 EnvironmentFile=-%h/.config/fx-kit/raspberry.env
 ExecStart=/usr/bin/fx-kit-pi
 KillMode=mixed

@@ -78,7 +78,9 @@ def import_scene(store, archive, count):
         if not isinstance(name, str) or not name.strip() or len(name) > 128:
             raise ValueError('Nome loop non valido')
         data = json.loads((folder/'scene.json').read_text())
-        if data.get('version') != 1 or type(data.get('instances')) is not int or not 1 <= data['instances'] <= count or not isinstance(data.get('drums'), dict):
+        if (data.get('version') != 1 or type(data.get('instances')) is not int
+                or data['instances'] < 1 or type(count) is not int or count < 1
+                or not isinstance(data.get('drums'), dict)):
             raise ValueError('Scena incompatibile con questo kit')
         for number in range(1, data['instances']+1):
             session = folder/f'loop-{number}.slsess'
@@ -87,7 +89,13 @@ def import_scene(store, archive, count):
                 audio = loop.get('loop_audio')
                 if audio and (Path(audio).name != audio or '\\' in audio or audio in ('.', '..')):
                     raise ValueError('Percorso audio non valido')
-            session_audio(session)
+            _, audio = session_audio(session)
+            if number > count and audio:
+                raise ValueError(f'Scena incompatibile: il loop {number} contiene audio oltre i {count} disponibili')
+        if data['instances'] > count:
+            # Only unused trailing engines can be omitted on a smaller rig.
+            data['instances'] = count
+            write_json(folder/'scene.json', data)
         if (data.get('effects') or {}).get('kind') == 'carla' and not (folder/'effects.carxp').is_file():
             raise ValueError('Progetto effetti mancante')
         (folder/'manifest.json').unlink()

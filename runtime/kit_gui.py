@@ -15,6 +15,7 @@ from section_style import ModuleFrame
 from app_resources import APPS, application_id, application_root, app_icon, editor_interface
 from drums_config import RUNTIME, STATUS
 from gfx_header import GfxHeader
+from platform_info import application_title
 APP=application_id();INFO=APPS[APP];ROOT=application_root()
 CONFIG=json.loads((ROOT/'config/kit.json').read_text())
 STATE=RUNTIME/INFO['gui_state']
@@ -79,7 +80,7 @@ class Container(GfxHeader):
     rect=display.get_monitor(i).get_workarea();areas.append((rect.x,rect.y,rect.width,rect.height))
    self.geometry=fit_geometry(saved,areas,(x,y,w,h),self.window_minimum)
   width=self.geometry['width'];height=self.geometry['height']
-  self.window=Gtk.Window(title=INFO['name'])
+  self.window=Gtk.Window(title=application_title(INFO['name']))
   self.window.get_style_context().add_class('tsma-shell')
   visual=host_visual(self.window)
   self.window.set_wmclass(APP,INFO['name'])
@@ -87,7 +88,7 @@ class Container(GfxHeader):
   self.fit_width=None;self.fit_pending=False;self.height_limit=h-48
   self.window.set_default_size(width,self.window_minimum[1] if editor_interface(CONFIG)=='panel' else height);self.window.set_size_request(*self.window_minimum)
   from window_header import window_header
-  self.window.set_titlebar(window_header(INFO['name'],app_icon()))
+  self.window.set_titlebar(window_header(application_title(INFO['name']),app_icon()))
   self.tone_window=None;self.editor_window=None
   self.bank_monitor=self.effect_names=None
   if APP in ('tsmega-kit','tonelib-kit'):

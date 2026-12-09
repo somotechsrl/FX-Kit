@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'runtime'))
-from web_server import LocalServer
+from web_server import LocalServer, persistent_token
 from web_controller import EngineController
 from types import SimpleNamespace
 
@@ -62,6 +62,60 @@ class LoopbackTests(unittest.TestCase):
         body=json.dumps({'kind':'master','action':'pause'})
         self.assertEqual(self.request('/api/command','POST',body,Origin=self.server.origin,**args)[0],200)
         self.assertEqual(self.controller.actions[-1],json.loads(body))
+
+
+class NetworkTests(LoopbackTests):
+    @classmethod
+    def setUpClass(cls):
+        cls.controller=Controller();cls.server=LocalServer(cls.controller,0,host='0.0.0.0')
+        cls.thread=threading.Thread(target=cls.server.serve_forever);cls.thread.start()
+
+    def test_only_loopback(self):
+        self.assertEqual(self.server.server_address[0],'0.0.0.0')
+
+    def test_network_destination_requires_its_own_origin_and_token(self):
+        client=http.client.HTTPConnection('127.0.0.2',self.server.server_port)
+        try:
+            origin='http://127.0.0.2:'+str(self.server.server_port)
+            client.request('GET','/api/state',headers={
+                'Origin':origin,'Authorization':'Bearer '+self.server.token})
+            response=client.getresponse();response.read()
+            self.assertEqual(response.status,200)
+        finally:client.close()
+        authority=self.server.public_host+':'+str(self.server.server_port)
+        self.assertEqual(self.request('/api/state',Host=authority,Origin=self.server.public_origin,
+                                      Authorization='Bearer '+self.server.token)[0],200)
+        self.assertEqual(self.request('/api/state',Host=authority)[0],401)
+        self.assertEqual(self.request('/api/state',Host=authority,Origin=self.server.origin,
+                                      Authorization='Bearer '+self.server.token)[0],403)
+
+    def test_local_discovery_returns_the_network_link(self):
+        from local_client import session
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/'web.json'
+            path.write_text(json.dumps(dict(origin=self.server.origin,
+                public_origin=self.server.public_origin,token=self.server.token)))
+            self.assertEqual(session(path),self.server.url)
+
+
+class PersistentAccessTests(unittest.TestCase):
+    def test_header_uses_server_architecture(self):
+        from platform_info import application_title
+        from web_server import localized_index
+        for machine,expected in [('x86_64','AMD64'),('aarch64','ARM64')]:
+            with patch('platform_info.platform.machine',return_value=machine):
+                self.assertEqual(application_title(),f'FX-Kit · {expected}')
+                self.assertIn(f'<h1>FX-Kit · {expected}</h1>',localized_index('it'))
+
+    def test_paired_token_survives_restart_and_stays_private(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/'fx-kit/web-token'
+            first=persistent_token(path)
+            self.assertEqual(len(first),43)
+            self.assertEqual(path.stat().st_mode & 0o777,0o600)
+            self.assertEqual(persistent_token(path),first)
+            path.write_text('invalid\n')
+            with self.assertRaises(ValueError):persistent_token(path)
 
 
 class AdapterTests(unittest.TestCase):

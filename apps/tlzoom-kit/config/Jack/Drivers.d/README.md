@@ -273,3 +273,22 @@ e `POCKET_MASTER_PERIODS`. Impostare `POCKET_MASTER_ENABLED=0` per escluderlo.
 richiedono il riavvio del singolo bridge con ripristino delle connessioni.
 Il gestore lo avvia automaticamente dal successivo avvio JACK; se JACK è già
 attivo si può eseguire `./Drivers.d/PocketMaster` senza riavviare gli altri driver.
+
+
+## Zoom G Series in QjackCtl
+
+`Zoom` e `PocketMaster` usano il motore stereo condiviso `bridge_stereo`.
+La configurazione del gestore QjackCtl abilita entrambi; il profilo portatile
+FX-Kit li lascia al gestore esterno, evitando doppi accessi alle schede.
+Zoom usa `hw:CARD=Series,DEV=0`, due canali a 44100 Hz e porte
+`Zoom_in:capture_1/2` / `Zoom_out:playback_1/2`. I parametri sono in
+`Drivers.conf` con prefisso `ZOOM_`. Zita ricampiona verso JACK senza
+cambiarne la frequenza. `Monitor` sorveglia presenza USB e riconnessioni.
+Per avviare soltanto i nuovi dispositivi a JACK già attivo, eseguire
+`Drivers.d/PocketMaster` e `Drivers.d/Zoom`, impostando
+`JACK_DRIVERS_OWNER_PID` al PID del gestore centrale in `drivers.pid`.
+
+Un errore ALSA di apertura può dipendere dalla banda USB: se il kernel
+segnala `usb_set_interface failed (-28)` e `Not enough bandwidth`, spostare
+il cavo su una porta diretta del PC fuori dall'hub congestionato. Cambiare
+il buffer non risolve tale errore.

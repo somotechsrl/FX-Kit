@@ -153,6 +153,30 @@ class SceneArchives(unittest.TestCase):
             with self.assertRaises(ValueError):import_scene(store,archive,0)
             self.assertEqual(store.entries(),[dict(scene=ident,name='A')])
 
+    def test_import_on_smaller_rig_keeps_audio_and_rejects_populated_extra_loops(self):
+        import json
+        from scene_archive import export_scene,import_scene
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);source=SceneStore(root/'source');target=SceneStore(root/'target')
+            def capture(folder):
+                self.capture(folder)
+                (folder/'loop-2.slsess').write_text('<SLSession><Looper/></SLSession>')
+                data=json.loads((folder/'scene.json').read_text());data['instances']=2
+                write_json(folder/'scene.json',data)
+            ident=source.create('Two slots',capture)
+            archive=root/'scene.fxloop';export_scene(source,'Two slots',archive,2)
+            imported=import_scene(target,archive,1)
+            folder,data=target.validate(imported,1)
+            self.assertEqual(data['instances'],1)
+            self.assertEqual((folder/'loop.wav').read_bytes(),b'audio')
+            self.assertEqual(source.validate(ident,2)[1]['instances'],2)
+            (source.folder(ident)/'loop-2.slsess').write_bytes((source.folder(ident)/'loop-1.slsess').read_bytes())
+            export_scene(source,'Two slots',archive,2)
+            before=target.entries()
+            with self.assertRaisesRegex(ValueError,'contiene audio'):
+                import_scene(target,archive,1)
+            self.assertEqual(target.entries(),before)
+
 
 class SceneRoutingIsolation(unittest.TestCase):
     def test_save_omits_routing_and_installation_configuration(self):

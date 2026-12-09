@@ -86,3 +86,16 @@ bridge_wait() {
         sleep 0.25
     done
 }
+
+
+# Stereo USB devices share startup, validation, supervision and cleanup.
+bridge_stereo() {
+    local name=$1 client=$2 device=$3 rate=$4 period=$5 periods=$6 input_backend=$7 output_backend=$8
+    AUDIO_RATE=$rate
+    bridge_command "$input_backend" in "$device" "${client}_in" 2 "$period" "$periods" 1 || return 1
+    bridge_command "$output_backend" out "$device" "${client}_out" 2 "$period" "$periods" 1 || return 1
+    bridge_begin "$name"
+    bridge_add "$input_backend" in "$device" "${client}_in" 2 "$period" "$periods" 1 || return 1
+    bridge_add "$output_backend" out "$device" "${client}_out" 2 "$period" "$periods" 1 || return 1
+    bridge_wait
+}

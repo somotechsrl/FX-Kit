@@ -91,6 +91,9 @@ class EngineController:
                     output_meter=meter_fraction(peak_db(loop.get('out_peak_meter'))),
                     output_label=db_text(peak_db(loop.get('out_peak_meter')))) for loop in loops]
         panel = self.host.effects
+        from hardware import available_effect_devices
+        available = (available_effect_devices(panel.profiles)
+                     if self.config.get('effect_control',{}).get('available_only') else list(panel.profiles))
         self.poll_tuner()
         post = {}
         for key, owner in self.host.post_fx.items():
@@ -118,6 +121,7 @@ class EngineController:
                         settings=self.drums.scene_settings(), clock=self.drums.status.clock,
                         activity=self.drums.status.activity, output_db=self.drums.player.output_db),
                     effects=dict(device=panel.device_id, pending=panel.pending_device,
+                                 available_devices=available,
                                  state=panel.state, revision=panel.revision, busy=bool(panel.future or panel.pending), error=panel.error,
                                  parameter_mode=panel.profiles.get(panel.device_id, {}).get('parameter_mode', 'api')),
                     scenes=[dict(row,export_name=archive_filename(row['name'])) for row in self.host.scenes.store.entries()], scenes_busy=self.host.scenes.busy,

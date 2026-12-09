@@ -1,16 +1,19 @@
-"""Loopback-only HTTP transport. The injected controller owns all audio logic."""
+"""Configurable HTTP transport. The injected controller owns all audio logic."""
 from concurrent.futures import Future, TimeoutError
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 import re
 import secrets
+import socket
+import ipaddress
 import threading
 import tempfile
 import shutil
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from i18n import catalog, language
+from platform_info import application_title
 
 ASSETS = Path(__file__).with_name('web')
 
@@ -20,8 +23,9 @@ def localized_index(code):
     messages = catalog(code)
     template = (ASSETS / 'index.html').read_text()
     version = os.environ.get('FX_KIT_RUNTIME_VERSION')
-    if version:
-        template = template.replace('<title>FX-Kit Web</title>', f'<title>FX-Kit {escape(version)}</title>')
+    title=application_title('FX-Kit '+version if version else 'FX-Kit Web')
+    template = template.replace('<title>FX-Kit Web</title>', f'<title>{escape(title)}</title>')
+    template = template.replace('<h1>FX-Kit</h1>',f'<h1>{escape(application_title())}</h1>')
     template = template.replace('lang="it"', f'lang="{code}"').replace('/locale.js"', f'/locale.js?lang={code}"')
     template = re.sub(r'(aria-label|title|placeholder)="([^"]+)"',
                       lambda match: f'{match[1]}="{escape(messages.get(match[2], match[2]), quote=True)}"', template)
@@ -56,21 +60,44 @@ class MainThreadController:
             raise RuntimeError('Motore occupato: attendi e verifica lo stato prima di ripetere') from None
 
 
+def persistent_token(path):
+    """Keep a paired LAN browser valid across service and appliance restarts."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        token = path.read_text().strip()
+    else:
+        token = secrets.token_urlsafe(32)
+        with os.fdopen(fd, 'w') as stream:
+            stream.write(token + '\n')
+    if not re.fullmatch(r'[A-Za-z0-9_-]{43}', token):
+        raise ValueError('Token Web non valido: ' + str(path))
+    path.chmod(0o600)
+    return token
+
+
 class LocalServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
     request_queue_size = 8
 
-    def __init__(self, controller, port=17890):
+    def __init__(self, controller, port=17890, host='127.0.0.1', token=None):
+        address = ipaddress.IPv4Address(host)
+        if str(address) not in ('127.0.0.1', '0.0.0.0'):
+            raise ValueError('Indirizzo Web non valido: usa 127.0.0.1 oppure 0.0.0.0')
         self.controller = controller
-        self.token = secrets.token_urlsafe(32)
+        self.token = token or secrets.token_urlsafe(32)
         self.slots = threading.BoundedSemaphore(8)
-        super().__init__(('127.0.0.1', port), Handler)
+        super().__init__((str(address), port), Handler)
         self.origin = 'http://127.0.0.1:' + str(self.server_port)
+        self.public_host = socket.gethostname() + '.local' if address.is_unspecified else str(address)
+        self.public_origin = 'http://' + self.public_host + ':' + str(self.server_port)
 
     @property
     def url(self):
-        return self.origin + '/#' + self.token
+        return self.public_origin + '/#' + self.token
 
     def process_request(self, request, client_address):
         if not self.slots.acquire(blocking=False):
@@ -109,12 +136,14 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(payload)
 
     def permitted(self, authenticated=False):
-        expected = '127.0.0.1:' + str(self.server.server_port)
-        if self.headers.get('Host') != expected:
+        authority = self.headers.get('Host')
+        allowed = {self.connection.getsockname()[0] + ':' + str(self.server.server_port),
+                   self.server.public_host + ':' + str(self.server.server_port)}
+        if authority not in allowed:
             self.reply(403, {'error': 'Host non consentito'})
             return False
         origin = self.headers.get('Origin')
-        if origin is not None and origin != self.server.origin:
+        if origin is not None and origin != 'http://' + authority:
             self.reply(403, {'error': 'Origine non consentita'})
             return False
         if authenticated:
@@ -237,17 +266,21 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(500, {'error': 'Operazione non riuscita: controlla il motore locale'})
 
 
-def start(controller, schedule, manifest, port=17890):
-    server = LocalServer(MainThreadController(controller, schedule), port)
+def start(controller, schedule, manifest, port=17890, host='127.0.0.1'):
+    token = None
+    if host == '0.0.0.0':
+        config = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home()/'.config')
+        token = persistent_token(config/'fx-kit/web-token')
+    server = LocalServer(MainThreadController(controller, schedule), port, host, token)
     thread = threading.Thread(target=server.serve_forever, name='FX-Kit HTTP', daemon=True)
     thread.start()
     manifest = Path(manifest)
     manifest.parent.mkdir(parents=True, exist_ok=True)
     # Session metadata, never application persistence; private to this local user.
-    import os
     temporary = manifest.with_suffix('.tmp')
     fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, 'w') as stream:
-        json.dump({'origin': server.origin, 'token': server.token, 'pid': os.getpid()}, stream)
+        json.dump({'origin': server.origin, 'public_origin': server.public_origin,
+                   'token': server.token, 'pid': os.getpid()}, stream)
     temporary.replace(manifest)
     return server

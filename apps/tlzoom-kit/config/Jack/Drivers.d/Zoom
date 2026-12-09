@@ -1,0 +1,4 @@
+#!/bin/bash
+# Stereo USB bridge using the shared driver engine.
+source "$(dirname -- "${BASH_SOURCE[0]}")/bridge-common.sh" "${1:-run}" || exit $?
+bridge_stereo zoom Zoom "${ZOOM_DEVICE}" "${ZOOM_RATE}" "${ZOOM_PERIOD}" "${ZOOM_PERIODS}" "${ZOOM_IN_BACKEND}" "${ZOOM_OUT_BACKEND}"

@@ -1,9 +1,9 @@
 """Shared device/audio selection and USB capture discovery."""
-import json,os,re,tempfile
+import json,os,tempfile
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
-from hardware import ASOUND_ROOT
+from hardware import ASOUND_ROOT, alsa_device_label, audio_input_inventory, capture_stream_format
 
 _override=ContextVar('device_settings_path',default=None)
 
@@ -47,8 +47,20 @@ def monitor_enabled():
     return load().get('monitor_enabled',True)
 
 
-def capture_label():
-    """Name the shared USB capture bridge from the selected device profile."""
+def audio_device_label(device):
+    aliases=load().get('audio_device_names',{})
+    label=aliases.get(device) if isinstance(aliases,dict) else None
+    return label.strip() if isinstance(label,str) and label.strip() else alsa_device_label(device)
+
+
+def capture_label(client=None):
+    """Name the actual capture endpoint, or the legacy device-owned bridge."""
+    from app_resources import DEVICE_CAPTURE_CLIENT
+    client=client or DEVICE_CAPTURE_CLIENT
+    for item in audio_input_inventory():
+        if item.get('client')==client:return item['label']
+    if client==DEVICE_CAPTURE_CLIENT and (device:=os.environ.get('FX_KIT_AUDIO_INPUT')):
+        return audio_device_label(device)
     from app_resources import application_root
     try:
         config=json.loads((application_root()/'config/kit.json').read_text())
@@ -57,6 +69,12 @@ def capture_label():
         profile=controls.get('devices',{}).get(device,{})
         return profile.get('label','Dispositivo USB')
     except (OSError,ValueError):return 'Dispositivo USB'
+
+
+def playback_label():
+    if device:=os.environ.get('FX_KIT_AUDIO_OUTPUT'):
+        return audio_device_label(device)
+    return None
 
 
 def bypassed_sources():
@@ -79,9 +97,8 @@ def capture_device(profile,base=ASOUND_ROOT):
         try:
             stream=(card/'stream0').read_text()
             if not any(name.casefold() in stream.splitlines()[0].casefold() for name in names):continue
-            capture=stream.partition('Capture:')[2]
-            rates=re.search(r'Rates:\s*(\d+)',capture);channels=re.search(r'Channels:\s*(\d+)',capture)
-            if not rates or not channels:continue
-            matches.append(dict(device='hw:CARD='+(card/'id').read_text().strip()+',DEV=0',rate=int(rates[1]),channels=min(2,int(channels[1]))))
+            capture=capture_stream_format(stream)
+            if not capture:continue
+            matches.append(dict(device='hw:CARD='+(card/'id').read_text().strip()+',DEV=0',**capture))
         except OSError:continue
     return matches[0] if len(matches)==1 else None

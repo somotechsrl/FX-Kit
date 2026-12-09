@@ -17,6 +17,7 @@ from gi.repository import GLib, Gtk, WebKit2
 sys.path.insert(0, '/usr/lib/fx-kit')
 from i18n import translate
 from local_client import server_url
+from platform_info import application_title
 
 
 def configure_downloads(context, window):
@@ -116,7 +117,7 @@ def configure_view(view, window, url, *, allow_popups=True):
         target = urlsplit(popup_url)
         if not allow_popups or target.scheme != 'http' or target.netloc != origin:
             return None
-        child_window = Gtk.Window(title='FX-Kit')
+        child_window = Gtk.Window(title=application_title())
         child_window.set_default_size(1040, 760)
         child_window.set_icon_name('fx-kit')
         child_window.set_transient_for(window)
@@ -133,7 +134,7 @@ def configure_view(view, window, url, *, allow_popups=True):
 
     view.connect('create', create_popup)
     view.connect('decide-policy', restrict_navigation)
-    view.connect('notify::title', lambda browser, _: window.set_title(browser.get_title() or 'FX-Kit'))
+    view.connect('notify::title', lambda browser, _: window.set_title(browser.get_title() or application_title()))
 
 
 def fit_initial_content(view, window):
@@ -184,7 +185,7 @@ def fit_initial_content(view, window):
 
 def main():
     GLib.set_prgname('FX-Kit')
-    window = Gtk.Window(title='FX-Kit')
+    window = Gtk.Window(title=application_title())
     window.set_default_size(1200, 860)
     window.set_icon_name('fx-kit')
     window.connect('destroy', Gtk.main_quit)

@@ -2,6 +2,7 @@
 import re
 
 from app_resources import routing_modules
+from device_settings import playback_label
 
 
 CLIENT_LABELS = {
@@ -28,7 +29,7 @@ def external_matrix(ports):
             continue
         client, _, port = name.partition(':')
         device_name = re.sub(r'_(?:in|out)$', '', client, flags=re.I)
-        label = CLIENT_LABELS.get(device_name, device_name.replace('_', ' '))
+        label = (playback_label() if device_name == 'system' else None) or CLIENT_LABELS.get(device_name, device_name.replace('_', ' '))
         track, _, terminal = port.rpartition('/')
         channel = CHANNEL_PORT.fullmatch(terminal)
         stereo = None

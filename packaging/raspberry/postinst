@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+if [ "$1" = configure ] && [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+    # Raise ceilings for future audio services without restarting user managers,
+    # SSH sessions or any running network/VPN service.
+    systemctl list-units --plain --no-legend --state=running 'user@*.service' |
+    while read -r unit rest; do
+        pid=$(systemctl show --property=MainPID --value "$unit")
+        if [ "${pid:-0}" -gt 0 ]; then
+            prlimit --pid "$pid" --rtprio=95:95 --memlock=unlimited:unlimited
+        fi
+    done
+fi

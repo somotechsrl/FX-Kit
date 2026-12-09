@@ -12,7 +12,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PI = ROOT / 'packaging/raspberry'
-VERSION = (ROOT / 'VERSION').read_text().strip() + '~pi1'
+VERSION = (ROOT / 'VERSION').read_text().strip() + '~pi2'
 NAME = 'fx-kit-raspberry'
 DIST = ROOT / 'dist'
 ENGINE = shlex.split(os.environ.get('FX_KIT_BUILD_ENGINE', 'sudo -n docker'))
@@ -26,8 +26,11 @@ def stage(package):
     shutil.copy2(ROOT / 'apps.json', base / 'apps.json')
     config_path = base / 'apps/tlzoom-kit/config/kit.json'
     config = json.loads(config_path.read_text())
+    config.update(instances=4, looper_columns=4, loop_seconds=120,
+                  desktop_editors=False, looper_post_fx=False, ardour_return_only=False)
     devices = config['effect_control']['devices']
     config['effect_control']['devices'] = {name: devices[name] for name in ('zoom', 'pocket', 'guitarix')}
+    config['effect_control'].update(default_device='guitarix',available_only=True)
     config_path.write_text(json.dumps(config, indent=2) + '\n')
     (base / 'apps/tlzoom-kit/vendor').mkdir()
     for name in ('systemctl', 'systemd-run'):
@@ -39,6 +42,9 @@ def stage(package):
     units = package / 'usr/lib/systemd/user'
     units.mkdir(parents=True)
     shutil.copy2(PI / f'{NAME}.service', units)
+    limits=package/'usr/lib/systemd/system/user@.service.d'
+    limits.mkdir(parents=True)
+    (limits/'50-fx-kit-audio.conf').write_text('[Service]\nLimitRTPRIO=95\nLimitMEMLOCK=infinity\n')
     modules = package / 'usr/lib/modules-load.d'
     modules.mkdir(parents=True)
     (modules / f'{NAME}.conf').write_text('snd-seq\n')
@@ -47,8 +53,10 @@ def stage(package):
     shutil.copy2(PI / 'README.md', docs)
     control = package / 'DEBIAN'
     control.mkdir()
+    shutil.copy2(PI/'postinst',control/'postinst')
+    (control/'postinst').chmod(0o755)
     dependencies = (
-        'alsa-utils, jackd2, zita-ajbridge, guitarix, python3, python3-gi, python3-numpy, '
+        'alsa-utils, jackd2, jack-example-tools, zita-ajbridge, guitarix, python3, python3-gi, python3-numpy, '
         'gir1.2-gstreamer-1.0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, '
         'gstreamer1.0-libav, libjack-jackd2-0, libasound2t64, liblo7, libsigc++-2.0-0v5, '
         'libsndfile1, libsamplerate0, librubberband2, libxml2, libstdc++6, '

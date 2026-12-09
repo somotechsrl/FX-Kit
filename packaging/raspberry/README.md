@@ -5,10 +5,19 @@ Debian 13 (Trixie). Il motore usa JACK con riproduzione HDMI a 48 kHz. Un ponte
 Zita acquisisce l'interfaccia audio USB e compensa la differenza di clock tra i
 due dispositivi. Il browser si usa da un altro computer.
 
-Il pacchetto include SooperLooper, quattro loop, batteria, accordatore, controllo
+Il pacchetto include SooperLooper, quattro loop da due minuti, batteria, accordatore, controllo
 Chocolate e la UI Web. Guitarix funziona senza aprire un editor grafico. Restano
 disponibili i controlli MIDI per Zoom e Pocket Master. Gli editor desktop
 proprietari e il rack Carla non fanno parte di questa build.
+
+La selezione mostra i motori installati e le pedaliere collegate; Zoom e Pocket
+Master compaiono quando ALSA ne rileva il MIDI. Guitarix è il processore
+predefinito delle nuove installazioni.
+
+Gli ingressi USB vengono rilevati anche a caldo, con nomi e frequenze letti
+da ALSA. Nel routing puoi selezionare un ingresso fra quelli disponibili;
+collegare una seconda scheda non cambia quella già scelta. Senza ingressi
+USB restano utilizzabili interfaccia Web e riproduzione dei loop salvati.
 
 ## Installazione
 
@@ -17,7 +26,7 @@ Copia sul Raspberry il pacchetto ARM64 e il relativo file `.deb.sha256` da
 installa il pacchetto. Sostituisci la versione nell'esempio se usi un'altra build.
 
 ```bash
-pacchetto=fx-kit-raspberry_1.0.0~pi1_arm64.deb
+pacchetto=fx-kit-raspberry_1.0.29~pi2_arm64.deb
 sha256sum -c "$pacchetto.sha256" && sudo apt install "./$pacchetto"
 ```
 
@@ -36,6 +45,10 @@ fx-kit-pi --url
 ```
 
 ## Configurazione audio
+
+JACK e i ponti USB usano priorità real-time. Il pacchetto configura i limiti
+del servizio audio e dei gestori utente senza riavviare sessioni o servizi
+di rete; `--no-realtime` è disponibile soltanto per diagnosi.
 
 Se il Raspberry ha una sola cattura USB e una sola uscita HDMI, FX-Kit le
 riconosce da ALSA. Se per un lato ALSA rileva più dispositivi o nessuno,
@@ -61,6 +74,16 @@ journalctl --user -u fx-kit-raspberry.service -n 50
 
 ## Controllo da un altro computer
 
+Per l'accesso diretto dalla rete locale, aggiungi `FX_KIT_WEB_HOST=0.0.0.0`
+a `~/.config/fx-kit/raspberry.env` e riavvia il servizio. Il comando
+`fx-kit-pi --url` restituisce il collegamento completo con il nome `.local`
+del Raspberry e il token di sessione. Puoi usare anche il suo indirizzo IP,
+conservando porta e token. Senza questa impostazione il server resta locale.
+Apri il collegamento completo una prima volta: il browser ricorda l'accesso
+anche nelle nuove schede. In modalità LAN il token è conservato nel file
+privato `~/.config/fx-kit/web-token`, così il collegamento resta valido dopo
+il riavvio del servizio o del Raspberry.
+
 Con il servizio in esecuzione, apri un tunnel SSH dal computer con il browser.
 Sostituisci nome utente e host e lascia aperto il terminale del tunnel.
 
@@ -73,6 +96,11 @@ apri l'indirizzo completo nel browser dell'altro computer. La parte dopo `#`
 contiene il token di accesso. Se la porta locale 17890 è occupata, usa per
 esempio `-L 17891:127.0.0.1:17890` e cambia solo la porta nell'indirizzo che
 apri nel browser.
+
+Se ingresso e uscita appartengono alla stessa scheda USB, JACK usa il duplex
+nativo senza ponte di ricampionamento. `FX_KIT_PI_BUFFER_SIZE` e
+`FX_KIT_PI_PERIODS` configurano i buffer; 128 frame e 3 periodi sono una
+base a bassa latenza da verificare sulla propria scheda.
 
 ## Avvio automatico
 
@@ -89,4 +117,4 @@ può usare Docker direttamente, esegui
 `FX_KIT_BUILD_ENGINE=docker python3 packaging/build_raspberry_deb.py`.
 Il builder Debian compila per ARM64 e scrive in `dist/` il pacchetto e il
 relativo file SHA256. La versione del pacchetto è quella di `VERSION` con il
-suffisso `~pi1`.
+suffisso `~pi2`.
