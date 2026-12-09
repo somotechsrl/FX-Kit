@@ -692,7 +692,7 @@ function parameterDialog(definition) {
         input.dataset.value = String(value);
         input.setAttribute("aria-checked", String(value === choices[1].value));
         readout.textContent = t(choices.find(option => option.value === value)?.label || String(value));
-      } else { syncValue(input, value); readout.textContent = parameter.unit || ""; }
+      } else { syncValue(input, value); }
     }
     if (choices?.length === 2) {
       input = button("", () => {
@@ -708,7 +708,8 @@ function parameterDialog(definition) {
       options(input, choices.map(option => [option.value, option.label]), parameter.value);
       input.disabled = !!parameter.readonly;
       input.onchange = () => changed(parameter, Number(input.value));
-      field.append(name, input, readout);
+      readout.append(input);
+      field.append(name, readout);
     } else {
       input = make("input", undefined, "parameter-value");
       input.type = "number"; input.min = parameter.min; input.max = parameter.max;
