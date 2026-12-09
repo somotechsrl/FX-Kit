@@ -17,7 +17,7 @@
   --gesture-grid-height: var(--pedal-group-height);
   --chocolate-height: calc(var(--gesture-grid-height) + 2.1rem + var(--status-height) + 2px);
   /* Context, gestures and two status lines reserve stable space. */
-  --footer-height: calc(var(--chocolate-height) + 0.6rem);
+  --footer-height: calc(var(--chocolate-height) + 0.85rem + 1px);
   font:
     16px/1.4 system-ui,
     sans-serif;
@@ -25,7 +25,12 @@
 * {
   box-sizing: border-box;
 }
+html { height: 100%; }
 body {
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  overflow: hidden;
   margin: 0;
   background: var(--bg);
   color: var(--text);
@@ -136,10 +141,19 @@ output {
   min-width: 0;
 }
 
+.workspace {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+  scroll-padding-bottom: 0.6rem;
+}
+.workspace:focus-visible { outline: 1px solid var(--green); outline-offset: -2px; }
 main {
+  padding-bottom: 0.6rem;
   max-width: 1540px;
   margin: auto;
-  padding: 0 0.65rem;
+  padding: 0 0.65rem 0.6rem;
 }
 .performance {
   display: grid;
@@ -467,6 +481,17 @@ button[data-pedal][aria-pressed="true"] {
   gap: 0.7rem;
   min-width: 0;
 }
+.dock-label {
+  margin-left: auto;
+  flex: 0 0 auto;
+  padding: 0 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-size: 0.7rem;
+  line-height: 1rem;
+  white-space: nowrap;
+  color: var(--muted);
+}
 .chocolate-heading h2 {
   font-size: 0.85rem;
   flex: 0 0 auto;
@@ -545,16 +570,18 @@ button[data-pedal][aria-pressed="true"] {
   white-space: nowrap;
 }
 .status-bar {
-  position: sticky;
+  position: relative;
   bottom: 0;
   max-width: 1540px;
   width: 100%;
   margin: 0 auto;
   height: var(--footer-height);
   min-height: var(--footer-height);
-  padding: 0.3rem 0.65rem;
+  padding: 0.55rem 0.65rem 0.3rem;
   background: #111b20;
   border: 0;
+  border-top: 1px solid #527078;
+  box-shadow: 0 -5px 12px #0006;
   display: grid;
   grid-template-rows: var(--chocolate-height);
   gap: 0.15rem;
@@ -843,7 +870,7 @@ dialog::backdrop {
     padding: 0.6rem;
   }
   main {
-    padding: 0 0.5rem;
+    padding: 0 0.5rem 0.6rem;
   }
   .panel {
     padding: 0.6rem;
@@ -914,6 +941,7 @@ dialog::backdrop {
 }
 
 .tool-window { --footer-height: 2.6rem; }
+.tool-window > .workspace,
 .tool-window > .app-header,
 .tool-window > main,
 .tool-window .status-tools,

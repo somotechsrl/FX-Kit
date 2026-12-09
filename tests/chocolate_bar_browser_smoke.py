@@ -150,6 +150,16 @@ with sync_playwright() as p:
         assert page.locator('.app-header').evaluate('n=>getComputedStyle(n).borderStyle')=='solid'
         boxes=bar.locator('button').evaluate_all('(nodes)=>nodes.map(n=>{const r=n.getBoundingClientRect();return [r.x,r.y,r.right,r.bottom]})')
         footer=page.locator('.status-bar').bounding_box()
+        workspace=page.locator('.workspace')
+        viewport=workspace.bounding_box()
+        assert viewport['y']+viewport['height']<=footer['y']+.5,(width,viewport,footer)
+        assert page.locator('.dock-label').inner_text()=='Comandi fissi'
+        workspace.evaluate('n=>n.scrollTop=n.scrollHeight')
+        last=page.locator('#loops .loop').last.bounding_box()
+        assert last['y']+last['height']<=footer['y']+.5,(width,last,footer)
+        assert page.locator('.status-bar').bounding_box()==footer
+        page.screenshot(path=str(ROOT/f'.cache-build/chocolate-dock-bottom-{width}.png'))
+        workspace.evaluate('n=>n.scrollTop=0')
         assert all(x>=0 and right<=width and y>=footer['y'] and bottom<height for x,y,right,bottom in boxes),(width,boxes)
         assert bar.evaluate('n=>n.scrollWidth<=n.clientWidth && n.scrollHeight<=n.clientHeight'),(width,bar.evaluate('n=>[n.scrollWidth,n.clientWidth,n.scrollHeight,n.clientHeight]'))
         for letter in 'ABCD':

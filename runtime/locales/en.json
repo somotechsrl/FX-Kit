@@ -281,5 +281,7 @@
   "Archivio troppo grande": "Archive too large",
   "Spazio insufficiente per importare": "Not enough space to import",
   "Audio esterno alla scena": "Audio outside the scene",
-  "Progetto effetti mancante": "Missing effects project"
+  "Progetto effetti mancante": "Missing effects project",
+  "Comandi fissi": "Fixed controls",
+  "Pannelli audio": "Audio panels"
 }
