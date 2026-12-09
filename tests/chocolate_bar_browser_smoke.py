@@ -121,12 +121,17 @@ with sync_playwright() as p:
           ]});
           const rows=[...document.querySelectorAll('.parameter-control')].map(n=>{
             const field=n.getBoundingClientRect(),control=n.querySelector('input,select')?.getBoundingClientRect();
-            return {row:field.y,y:control?.y,height:control?.height,hasSelect:!!n.querySelector('select')};
+            const style=getComputedStyle(n),dial=n.querySelector('.dial-knob')?.getBoundingClientRect();
+            return {row:field.y,width:field.width,cardHeight:field.height,border:style.borderStyle,dialWidth:dial?.width,y:control?.y,height:control?.height,hasSelect:!!n.querySelector('select')};
           });
           const result={rows,selects:document.querySelectorAll('.parameter-control select').length};
           closeDialog();return result;
         }''')
         assert alignment['selects']==2,(width,alignment)
+        assert len({round(r['width'],1) for r in alignment['rows']})==1,(width,alignment)
+        assert len({round(r['cardHeight'],1) for r in alignment['rows']})==1,(width,alignment)
+        assert all(r['border']=='solid' for r in alignment['rows'])
+        assert all(40<=r['dialWidth']<=45 for r in alignment['rows'] if r.get('dialWidth'))
         for row in alignment['rows']:
             if row.get('y') is None:continue
             peers=[r for r in alignment['rows'] if abs(r['row']-row['row'])<1 and r.get('y') is not None]

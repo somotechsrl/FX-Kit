@@ -674,31 +674,54 @@ dialog::backdrop {
   margin-top: 1rem;
 }
 .parameter-grid {
+  --parameter-label-height: 2.4rem;
+  --parameter-dial-size: 2.75rem;
   display: grid;
+  grid-auto-rows: 1fr;
   grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
   gap: .65rem;
 }
 .parameter-control {
   display: grid;
-  grid-template-rows: subgrid;
-  grid-row: span 3;
+  grid-template-rows: var(--parameter-label-height) var(--parameter-dial-size) var(--control);
   justify-items: center;
   align-items: center;
-  gap: .45rem;
-  padding: .65rem;
-  border: 1px solid var(--border);
+  gap: .35rem;
+  padding: .45rem;
+  border: 1px solid var(--line);
+  background: #162126;
   border-radius: .45rem;
   min-width: 0;
 }
-.parameter-name { grid-row: 1; text-align: center; overflow-wrap: anywhere; }
+.parameter-name {
+  grid-row: 1;
+  align-self: stretch;
+  min-height: 0;
+  width: 100%;
+  text-align: center;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  font-size: .9rem;
+  line-height: 1.2rem;
+}
+.parameter-name:focus-visible { outline: 1px solid var(--green); outline-offset: -1px; }
+.parameter-control:focus-within { border-color: #527078; }
 .parameter-control > .dial-knob, .parameter-control > .parameter-switch { grid-row: 2; }
 .parameter-control .dial-knob {
-  width: 3.5rem;
-  height: 3.5rem;
-  min-width: 3.5rem;
-  min-height: 3.5rem;
+  width: var(--parameter-dial-size);
+  height: var(--parameter-dial-size);
+  min-width: var(--parameter-dial-size);
+  min-height: var(--parameter-dial-size);
 }
-.parameter-readout { grid-row: 3; min-width: 0; width: 100%; text-align: center; }
+.parameter-readout {
+  grid-row: 3;
+  min-width: 0;
+  width: 100%;
+  height: var(--control);
+  display: grid;
+  place-items: center;
+  text-align: center;
+}
 .parameter-value, .parameter-control select { width: 100%; text-align: center; }
 .parameter-switch {
   width: 3.3rem;
