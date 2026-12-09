@@ -33,7 +33,7 @@ Web. Scarica il pacchetto dalle [release di FX-Kit](https://github.com/somotechs
 e installalo dalla cartella in cui lo hai salvato.
 
 ```bash
-sudo apt install ./fx-kit-bundle_1.0.26_amd64.deb
+sudo apt install ./fx-kit-bundle_1.0.27_amd64.deb
 ```
 
 Per Raspberry Pi 3 Model B+ con Raspberry Pi OS a 64 bit, consulta la
