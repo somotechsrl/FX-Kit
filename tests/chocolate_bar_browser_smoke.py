@@ -128,6 +128,13 @@ with sync_playwright() as p:
     page.mouse.up();wait('state.loops[0].pan===0')
     pan.focus();page.keyboard.press('PageUp');wait('Math.abs(state.loops[0].pan-10)<.01')
     print('PASS: live stereo pan left/right, magnetic centre and keyboard adjustment')
+    assert page.evaluate('''() => {
+      const dial=panKnob(1);
+      return [31.000003284,-44.999988,0].every(value=>{
+        dial.sync(value);
+        return dial.box.querySelector('.pan-label').textContent===(value===0?'C':value<0?'L':'R') && Number(dial.knob.getAttribute('aria-valuenow'))===value;
+      });
+    }''')
     api('command',dict(kind='scene',action='save',name='La mia scena'))
     wait('!state.scenes_busy && state.scenes.some(s => s.name === "La mia scena")')
     page.locator('#scene-name').fill('La mia scena')
@@ -181,10 +188,23 @@ with sync_playwright() as p:
             assert abs(circle['y']+circle['height']/2-(volume['y']+volume['height']/2))<1
         circle,fade=page.locator('#master-cycle').bounding_box(),page.locator('#fade').bounding_box()
         assert circle['x']+circle['width']<fade['x'] and abs(circle['y']+circle['height']/2-(fade['y']+fade['height']/2))<1,(width,circle,fade)
+        knob_sizes=page.locator('.module-controls .dial-knob').evaluate_all('(nodes)=>nodes.map(n=>{const r=n.getBoundingClientRect();return [r.width,r.height]})')
+        assert len({round(w,2) for w,h in knob_sizes})==1,(width,knob_sizes)
+        assert all(abs(w-h)<.1 and w>=34 for w,h in knob_sizes),(width,knob_sizes)
+        assert page.locator('.pan-label').count()==6
+        assert all(text in ('C','L','R') for text in page.locator('.pan-dial').all_text_contents())
+        assert page.locator('.pan-dial').evaluate_all('''nodes=>nodes.every(n=>{
+          const dial=n.querySelector('.dial-knob').getBoundingClientRect(),label=n.querySelector('.pan-label').getBoundingClientRect();
+          return Math.abs(dial.x+dial.width/2-label.x-label.width/2)<.5 && Math.abs(dial.y+dial.height/2-label.y-label.height/2)<.5;
+        })''')
+        assert page.locator('.loop .module-controls').evaluate_all('''nodes=>nodes.every(n=>{
+          const box=n.closest('.loop').getBoundingClientRect();
+          return [...n.children].filter(child=>child.getClientRects().length).every(child=>{const r=child.getBoundingClientRect();return r.left>=box.left && r.right<=box.right;});
+        })'''),width
         cards=page.locator('#loops .loop')
         assert cards.count()==6
         assert cards.locator('.context-title').all_text_contents()==[f'Loop {i}' for i in range(1,7)]
-        if width>980:
+        if width>1240:
             assert len({round(card.bounding_box()['y']) for card in cards.all()})==1
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),width
         actions=page.locator('#scene-actions button')

@@ -10,7 +10,7 @@
   --red: #cb6468;
   --grey: #84959c;
   --control: 1.85rem;
-  --audio-ring-size: 2.3rem;
+  --audio-ring-size: 2.5rem;
   --status-height: 2rem;
   --gesture-button-height: 2.65rem;
   --pedal-group-height: calc(2 * var(--gesture-button-height) + 1.95rem + 2px);
@@ -835,6 +835,9 @@ dialog::backdrop {
     width: 10rem;
   }
 }
+@media (max-width: 1240px) {
+  .loops { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 @media (max-width: 980px) {
   .loops {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1182,9 +1185,9 @@ dialog:has(.routing-frame) > .dialog-heading {
 }
 .dial-knob {
   position: relative;
-  width: calc(var(--audio-ring-size) - 10px);
+  width: calc(var(--audio-ring-size) - 6px);
   min-width: 0;
-  height: calc(var(--audio-ring-size) - 10px);
+  height: calc(var(--audio-ring-size) - 6px);
   min-height: 0;
   padding: 0;
   border: 1px solid #709198;
@@ -1247,11 +1250,22 @@ dialog:has(.routing-frame) > .dialog-heading {
   grid-template-columns: var(--audio-ring-size) minmax(2.4rem, 1fr) repeat(2, var(--audio-ring-size));
   gap: .3rem;
 }
+.pan-dial::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1px solid #506b72;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
 .pan-label {
   position: absolute;
-  inset: auto 0 0;
-  text-align: center;
-  font-size: .55rem;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 0.6rem;
   line-height: 1;
+  color: var(--text);
   pointer-events: none;
 }
