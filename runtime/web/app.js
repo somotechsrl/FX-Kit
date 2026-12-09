@@ -7,6 +7,7 @@ const deviceOptions = (devices) => [...devices]
   .map(({ id, label }) => [id, label]);
 const translateStatus = (text) => {
   if (!text) return "";
+  if (text.endsWith(" · attesa Sync")) return text.slice(0, -"attesa Sync".length) + t("attesa Sync");
   const prefix = ["Ingresso audio: ", "Audio della scena mancante: "].find((item) => text.startsWith(item));
   return prefix ? t(prefix) + t(text.slice(prefix.length)) : t(text);
 };
@@ -58,13 +59,16 @@ const button = (text, fn, cls) => {
   node.addEventListener("click", fn);
   return node;
 };
+function contextLabel(context) {
+  return t(catalog.contexts.find(item => item.id === context)?.label || "Loop");
+}
 function renderChocolate(context) {
   const legend = $("chocolate-legend");
   const gestures = catalog?.chocolate?.find(item => item.context === context)?.gestures || [];
-  $("chocolate-context").textContent = t(catalog.contexts.find(item => item.id === context)?.label || "Loop");
+  $("chocolate-context").textContent = contextLabel(context);
   const key = JSON.stringify([context, gestures]);
   if (legend.dataset.bindings !== key) {
-    legend.setAttribute("aria-label", "Chocolate · " + t(catalog.contexts.find(item => item.id === context)?.label || "Loop"));
+    legend.setAttribute("aria-label", "Chocolate · " + contextLabel(context));
     legend.dataset.bindings = key;
     const groups = new Map([..."ABCD"].map(letter => {
       const group = make("div", undefined, "chocolate-pedal");
@@ -497,7 +501,7 @@ function buildLoops() {
     const card = make("section", undefined, "panel loop");
     const heading = make("div", undefined, "panel-heading");
     const title = button(
-      "Loop " + i,
+      contextLabel(i),
       () => command({ kind: "context", context: i }),
       "context-title",
     );
@@ -512,7 +516,7 @@ function buildLoops() {
     cycles.push(ring);
     const status = make("span", t("Non pronto"), "loop-state");
     const volume = volumeKnob({
-      db: 0, label: "Loop " + i, active: false, step: 0.1, max: 0,
+      db: 0, label: contextLabel(i), active: false, step: 0.1, max: 0,
       payload: db => ({ kind: "loop-volume", loop: i, db }),
     });
     const pan = panKnob(i);
@@ -764,7 +768,7 @@ function postDialog(target) {
   if (openPanel("post", { target })) return;
   effectTarget = target;
   showDialog(
-    (target === "drums" ? t("Batteria") : "Loop " + target) + " · POST FX",
+    (target === "drums" ? t("Batteria") : contextLabel(target)) + " · POST FX",
     "post",
   );
   const owner = state.post_fx[target];
@@ -971,14 +975,14 @@ function updateDialog(data) {
 
 function renderCycleState(ring, kind, label, fallback) {
   const descriptions = {
-    empty: t("Vuoto"), rec: "REC", play: "Play",
+    empty: t("Vuoto"), rec: "REC", "rec-wait": t("REC: attesa Sync"), play: "Play",
     dub: "DUB", pause: t("Pausa"), stop: "Stop",
   };
   const description = descriptions[kind] || fallback || t("Non pronto");
   const icon = ring.firstChild;
   ring.dataset.kind = kind;
   icon.dataset.kind = kind;
-  icon.textContent = ["rec", "dub"].includes(kind) ? description : "";
+  icon.textContent = ["rec", "rec-wait", "dub"].includes(kind) ? (kind === "rec-wait" ? "REC" : description) : "";
   ring.setAttribute("aria-label", label + " · " + description);
   ring.title = description;
 }
@@ -986,7 +990,8 @@ function renderCycleState(ring, kind, label, fallback) {
 function renderLoopState(view, loop, number) {
   const stopped = !loop.loop_seconds ? "empty" : loop.paused ? "pause" : "stop";
   const states = { 0: "empty", 2: "rec", 3: "rec", 4: "play", 5: "dub", 14: stopped };
-  const kind = loop.ready ? states[loop.state] || "" : "";
+  const kind = loop.ready ? (loop.record_waiting ? "rec-wait" : states[loop.state] || "") : "";
+  view.card.classList.toggle("record-waiting", kind === "rec-wait");
   const notice = loop.ready ? t(loop.state === 1 ? "Attesa REC" : "Attesa") : t("Non pronto");
   view.status.hidden = !!kind;
   view.status.textContent = kind ? "" : notice;
@@ -1401,7 +1406,7 @@ function panKnob(number) {
   const label = make("span", "C", "pan-label");
   const direction = value => value === 0 ? "C" : value < 0 ? "L" : "R";
   const format = value => direction(value) + (value === 0 ? "" : " " + Math.round(Math.abs(value)));
-  const dial = rotaryKnob({ value: 0, label: "Pan L/R · Loop " + number, min: -100, max: 100,
+  const dial = rotaryKnob({ value: 0, label: "Pan L/R · " + contextLabel(number), min: -100, max: 100,
     step: 1, active: false, detent: { value: 0, radius: 5 }, format, valueTooltip: false,
     onChange: value => { label.textContent = direction(value); live.change(value); },
     onCommit: () => live.flush() });

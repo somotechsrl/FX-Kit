@@ -37,9 +37,9 @@ with sync_playwright() as p:
             else '.loop .context-title').nth(0 if context in ('drums','editor',0) else context-1).click()
         page.wait_for_function('(context)=>state.selected===context',arg=context)
     def wait(expression):page.wait_for_function('() => '+expression,timeout=25000)
-    for context,following,preceding in [('drums','Master Loop Control','Loop 6'),
-            (0,'Effetto','Batteria'),('editor','Loop 1','Master Loop Control'),
-            (1,'Loop 2','Effetto'),(6,'Batteria','Loop 5')]:
+    for context,following,preceding in [('drums','Master Loop Control','L6'),
+            (0,'Effetto','Batteria'),('editor','L1','Master Loop Control'),
+            (1,'L2','Effetto'),(6,'Batteria','L5')]:
         select(context)
         assert gesture('D').locator('span').inner_text()==following
         assert gesture('D',True).locator('span').inner_text()==preceding
@@ -180,6 +180,19 @@ with sync_playwright() as p:
     for width,height in [(1500,1000),(1270,900),(1100,900),(720,1000),(600,900),(390,844),(320,780)]:
         page.set_viewport_size(dict(width=width,height=height));page.wait_for_timeout(150)
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'),width
+        waiting=page.evaluate('''() => {
+          const view=loopViews[1], rect=n=>JSON.stringify(n.getBoundingClientRect().toJSON());
+          const before=[rect(view.card),rect(view.ring),rect(document.querySelector('.status-bar'))];
+          renderLoopState(view,{ready:true,state:0,record_waiting:true},2);
+          localNoticeUntil=0;updateDialog({...state,status:'L2 · attesa Sync'});
+          const result={stable:before.every((r,i)=>r===[rect(view.card),rect(view.ring),rect(document.querySelector('.status-bar'))][i]),
+            kind:view.ring.dataset.kind,label:view.ring.getAttribute('aria-label'),
+            animation:getComputedStyle(view.ring).animationName,notice:document.querySelector('#status').textContent,
+            other:loopViews[0].card.classList.contains('record-waiting')};
+          renderLoopState(view,view.data,2);updateDialog(state);return result;
+        }''')
+        assert waiting==dict(stable=True,kind='rec-wait',label='Ciclo loop 2 · REC: attesa Sync',
+            animation='record-wait-pulse',notice='L2 · attesa Sync',other=False),(width,waiting)
         assert page.locator('.app-header .status-tools').count()==1
         assert page.locator('.status-bar .status-tools, .status-separator').count()==0
         assert page.locator('.chocolate-heading h2').inner_text()=='Chocolate'
@@ -232,7 +245,7 @@ with sync_playwright() as p:
         })'''),width
         cards=page.locator('#loops .loop')
         assert cards.count()==6
-        assert cards.locator('.context-title').all_text_contents()==[f'Loop {i}' for i in range(1,7)]
+        assert cards.locator('.context-title').all_text_contents()==[f'L{i}' for i in range(1,7)]
         if width>1240:
             assert len({round(card.bounding_box()['y']) for card in cards.all()})==1
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),width

@@ -33,7 +33,7 @@ Web. Scarica il pacchetto dalle [release di FX-Kit](https://github.com/somotechs
 e installalo dalla cartella in cui lo hai salvato.
 
 ```bash
-sudo apt install ./fx-kit-bundle_1.0.29_amd64.deb
+sudo apt install ./fx-kit-bundle_1.0.30_amd64.deb
 ```
 
 Per Raspberry Pi 3 Model B+ con Raspberry Pi OS a 64 bit, consulta la
@@ -282,3 +282,5 @@ I popup di primo livello del client si aprono in finestre separate non modali: R
 I parametri degli effetti si aprono in un modale con manopole, interruttori e selettori in tempo reale, anche in Carla. ToneLib GFX mantiene il proprio editor. Routings e gli editor desktop sono indipendenti; le altre sottofinestre sono modali. Durante l’uso di ToneLib Zoom, FX-Kit lascia libero il protocollo MIDI del pedale; chiudi l’editor desktop per riprendere i controlli diretti.
 
 In Routings, **L↔R** calibra separatamente l’ordine dei canali di ciascuna uscita stereo. L’impostazione è conservata per quella destinazione e mantiene invariati i valori Pan dei loop.
+
+I loop sono indicati come L1, L2, L3… in pannelli, Chocolate, routings e avvisi. Quando REC aspetta il punto di Sync, il cerchio del loop lampeggia in rosso e la barra di stato indica «LN · attesa Sync». Il lampeggio termina all’avvio effettivo della registrazione o all’annullamento, senza spostare i controlli. Con animazioni ridotte il rosso resta fisso.

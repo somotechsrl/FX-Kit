@@ -27,10 +27,10 @@ class ContextLegendTests(unittest.TestCase):
         self.assertEqual(selection.selected,'editor')
 
     def test_navigation_labels_include_wraparound_and_routing(self):
-        for context, following, preceding in [('drums', 'Master Loop Control', 'Loop 6'),
-                (0, 'Effetto', 'Batteria'), ('editor', 'Loop 1', 'Master Loop Control'),
-                (1, 'Loop 2', 'Effetto'), (6, 'Batteria', 'Loop 5'),
-                ('routing', 'Batteria', 'Loop 6')]:
+        for context, following, preceding in [('drums', 'Master Loop Control', 'L6'),
+                (0, 'Effetto', 'Batteria'), ('editor', 'L1', 'Master Loop Control'),
+                (1, 'L2', 'Effetto'), (6, 'Batteria', 'L5'),
+                ('routing', 'Batteria', 'L6')]:
             self.selection.selected = context
             self.assertEqual(gesture_labels(self.selection)[-1], ('D', following, preceding))
             self.assertEqual(self.selection.selected, context)

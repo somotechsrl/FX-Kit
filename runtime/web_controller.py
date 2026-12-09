@@ -83,10 +83,11 @@ class EngineController:
         except (OSError, ValueError):
             status = {}
         loops = status.get('loops', [{} for _ in range(self.config['instances'])])
+        from loop_progress import record_waiting
         from controls import loop_db
         from output_level import read_state
         from audio_format import peak_db, meter_fraction, db_text
-        loops=[dict(loop,pan=loop_pan_value(loop),volume_db=loop_db(loop['wet']) if loop.get('ready') and 'wet' in loop else None,
+        loops=[dict(loop,record_waiting=record_waiting(loop),pan=loop_pan_value(loop),volume_db=loop_db(loop['wet']) if loop.get('ready') and 'wet' in loop else None,
                     output_db=peak_db(loop.get('out_peak_meter')),
                     output_meter=meter_fraction(peak_db(loop.get('out_peak_meter'))),
                     output_label=db_text(peak_db(loop.get('out_peak_meter')))) for loop in loops]

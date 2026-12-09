@@ -45,7 +45,7 @@ def editor_interface(config):
 
 def routing_modules():
     """Stage metadata follows the same configured clients as the audio engines."""
-    from multi_loop import instance
+    from multi_loop import instance,context_name
     profile=APPS[application_id()]
     modules={name:dict(label='Effetti PRE',column=1,order=0,heading='EFFETTI PRE') for name in profile.get('editor_clients',[])}
     for client,label in (('FXKit_Guitarix','Guitarix'),('JUCEJack','ToneLib GFX'),('FXKit_Carla','Carla')):
@@ -57,7 +57,7 @@ def routing_modules():
     try:config=json.loads((application_root()/'config/kit.json').read_text())
     except (OSError,ValueError):return modules
     for number in range(1,config.get('instances',1)+1):
-        modules[instance(config,number)['config']['jack_client']]=dict(label=f'Loop {number}',column=2,order=number,heading='LOOP / BATTERIA',loop_number=number)
+        modules[instance(config,number)['config']['jack_client']]=dict(label=context_name(number),column=2,order=number,heading='LOOP / BATTERIA',loop_number=number)
     return modules
 
 

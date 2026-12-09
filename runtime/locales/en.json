@@ -1,4 +1,6 @@
 {
+  "attesa Sync": "waiting for sync",
+  "REC: attesa Sync": "REC: waiting for sync",
   "Audio integrato (PCH)": "Built-in audio (PCH)",
   "Destra": "Right",
   "Scheda audio JACK": "JACK audio device",

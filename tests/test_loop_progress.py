@@ -2,10 +2,28 @@
 import sys,unittest
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'runtime'))
-from loop_progress import LoopProgress
+from loop_progress import LoopProgress, record_waiting, record_wait_notice
 
 
 class LoopProgressTests(unittest.TestCase):
+    def test_record_wait_covers_intro_sync_and_direct_arming_until_recording(self):
+        for flags in ({'state': 1}, {'state': 0, 'intro_pending': True},
+                      {'state': 4, 'record_pending': True}):
+            loop = dict(ready=True, **flags)
+            self.assertTrue(record_waiting(loop))
+            for actual in (2, 3, 5):
+                self.assertFalse(record_waiting(dict(loop, state=actual)))
+            self.assertFalse(record_waiting(dict(loop, ready=False)))
+        for actual in (0, 4, 14):
+            self.assertFalse(record_waiting(dict(ready=True, state=actual)))
+
+    def test_shared_notice_names_only_waiting_loops_and_clears_after_cancel(self):
+        waiting = dict(ready=True, state=0, intro_pending=True)
+        playing = dict(ready=True, state=4)
+        self.assertEqual(record_wait_notice([playing, waiting, waiting]),
+                         'L2, L3 · attesa Sync')
+        self.assertEqual(record_wait_notice([playing, dict(waiting, intro_pending=False)]), '')
+
     def test_jitter_duplicates_and_wrap_keep_forward_frame_motion(self):
         progress=LoopProgress()
         duration=2.

@@ -6,7 +6,7 @@ from controls import LOOP_MIN_DB,loop_db
 from multi_loop import context_name,master_state
 from context_controls import ContextButton,ContextToggleButton,set_action_context
 from section_style import context_title
-from loop_progress import LoopProgress
+from loop_progress import LoopProgress,record_waiting
 
 
 class LooperCycle(Gtk.DrawingArea):
@@ -14,7 +14,7 @@ class LooperCycle(Gtk.DrawingArea):
     def __init__(self,size=40):
         super().__init__()
         self.set_size_request(size,size);self.set_halign(Gtk.Align.CENTER);self.set_valign(Gtk.Align.CENTER)
-        self.fraction=0.;self.state=-1;self.ready=False
+        self.fraction=0.;self.state=-1;self.ready=False;self.record_waiting=False
         self.progress=LoopProgress();self.animation=None
         self.connect('draw',self.draw_cycle)
         self.get_accessible().set_name('Posizione nel ciclo del loop')
@@ -23,14 +23,15 @@ class LooperCycle(Gtk.DrawingArea):
         self.fraction=fraction;self.state=state;self.ready=ready
         now=time.monotonic()
         self.progress.update(fraction,duration,ready and state in (4,5),now)
-        if self.progress.moving(now) and self.animation is None:
+        if (self.progress.moving(now) or self.record_waiting) and self.animation is None:
             self.animation=self.add_tick_callback(self.animate)
-        elif not self.progress.moving(now) and self.animation is not None:
+        elif not self.progress.moving(now) and not self.record_waiting and self.animation is not None:
             self.remove_tick_callback(self.animation);self.animation=None
-        self.get_accessible().set_description(f'Ciclo {fraction*100:.0f}%')
+        self.get_accessible().set_description('REC: attesa Sync' if self.record_waiting else f'Ciclo {fraction*100:.0f}%')
         self.queue_draw()
 
     def update_loop(self,state):
+        self.record_waiting=record_waiting(state)
         ready=bool(state.get('ready'))
         length=max(0.,state.get('loop_seconds',0.)) if ready else 0.
         position=max(0.,state.get('loop_pos',0.)) if ready else 0.
@@ -41,7 +42,7 @@ class LooperCycle(Gtk.DrawingArea):
         now=time.monotonic()
         self.progress.advance(now)
         self.queue_draw()
-        if not self.progress.moving(now):
+        if not self.progress.moving(now) and not self.record_waiting:
             self.animation=None
             return False
         return True
@@ -57,15 +58,17 @@ class LooperCycle(Gtk.DrawingArea):
         cr.arc(x,y,radius,0,2*math.pi);cr.stroke()
         recording=self.ready and self.state in (2,3)
         dubbing=self.ready and self.state==5
-        color=(.95,.34,.38) if recording else (.95,.72,.25) if dubbing else (.25,.8,.68) if self.ready and self.state==4 else (.65,.7,.75)
-        cr.set_source_rgb(*color)
+        color=(.95,.34,.38) if recording or self.record_waiting else (.95,.72,.25) if dubbing else (.25,.8,.68) if self.ready and self.state==4 else (.65,.7,.75)
+        animations=Gtk.Settings.get_default().get_property("gtk-enable-animations")
+        alpha=.35+.65*(.5+.5*math.cos(time.monotonic()*2*math.pi/1.4)) if self.record_waiting and animations else 1.
+        cr.set_source_rgba(*color,alpha)
         angle=-math.pi/2+self.progress.value*2*math.pi
-        if recording:
+        if recording or self.record_waiting:
             cr.arc(x,y,radius,0,2*math.pi);cr.stroke()
         if self.ready:
             cr.arc(x,y,radius,-math.pi/2,angle);cr.stroke()
             cr.arc(x+radius*math.cos(angle),y+radius*math.sin(angle),3,0,2*math.pi);cr.fill()
-        if recording or dubbing:
+        if recording or dubbing or self.record_waiting:
             text='DUB' if dubbing else 'REC'
             cr.select_font_face('Sans');cr.set_font_size(10)
             ext=cr.text_extents(text)
@@ -89,7 +92,7 @@ class LooperPanel(Gtk.Box):
         from compact_fields import CompactFields
         header=Gtk.Box(spacing=6) if self.is_master else CompactFields(spacing=6,row_spacing=3)
         header.set_halign(Gtk.Align.FILL);self.header=header
-        self.title=context_title('Master Loop Control' if self.is_master else f'Loop {number}')
+        self.title=context_title(context_name(number))
         self.title.get_style_context().add_class('looper-select')
         self.title.set_tooltip_text('Chocolate D · seleziona questo contesto')
         self.title.connect('clicked',lambda _:command(f'select:{number}'))
@@ -305,7 +308,7 @@ class LooperBank(Gtk.Box):
         self.master_title.set_label('Master Loop Control')
         for context,frame in self.context_frames.items():highlight_context(frame,selected==context)
         for number,(frame,title,_) in enumerate(self.panels,1):
-            title.set_label(f'Loop {number}')
+            title.set_label(context_name(number))
             highlight_context(frame,number==selected)
 
     def update_master(self,state):self.master_panel.update(state)

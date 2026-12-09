@@ -26,7 +26,7 @@ Copia sul Raspberry il pacchetto ARM64 e il relativo file `.deb.sha256` da
 installa il pacchetto. Sostituisci la versione nell'esempio se usi un'altra build.
 
 ```bash
-pacchetto=fx-kit-raspberry_1.0.29~pi2_arm64.deb
+pacchetto=fx-kit-raspberry_1.0.30~pi2_arm64.deb
 sha256sum -c "$pacchetto.sha256" && sudo apt install "./$pacchetto"
 ```
 
