@@ -707,6 +707,22 @@ dialog::backdrop {
 .parameter-name:focus-visible { outline: 1px solid var(--green); outline-offset: -1px; }
 .parameter-control:focus-within { border-color: #527078; }
 .parameter-control > .dial-knob, .parameter-control > .parameter-switch { grid-row: 2; }
+.parameter-choice-icon {
+  grid-row: 2;
+  width: var(--parameter-dial-size);
+  height: var(--parameter-dial-size);
+  padding: .35rem;
+  box-sizing: border-box;
+  color: #83b9b4;
+  background: #1d3035;
+  border: 1px solid #3c5a60;
+  border-radius: 50%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  pointer-events: none;
+}
 .parameter-control .dial-knob {
   width: var(--parameter-dial-size);
   height: var(--parameter-dial-size);

@@ -34,7 +34,7 @@ Web. Scarica il pacchetto dalle [release di FX-Kit](https://github.com/somotechs
 e installalo dalla cartella in cui lo hai salvato.
 
 ```bash
-sudo apt install ./fx-kit-bundle_1.0.22_amd64.deb
+sudo apt install ./fx-kit-bundle_1.0.25_amd64.deb
 ```
 
 Per Raspberry Pi 3 Model B+ con Raspberry Pi OS a 64 bit, consulta la
@@ -158,6 +158,31 @@ Le registrazioni, i preset personali e le configurazioni rimangono dell'utente.
 L'identificatore interno `tlzoom-kit` è conservato per riutilizzare i loop già
 presenti in `~/.local/share/fx-kit/tlzoom-kit/kit`. La scelta dispositivo è in
 `~/.config/fx-kit/device.json`.
+
+Le cartelle esterne alla home si possono condividere con il runtime tramite
+`~/.config/fx-kit/shared-folders.conf` (oppure sotto `$XDG_CONFIG_HOME`):
+un percorso assoluto esistente per riga, senza virgolette. Righe vuote e righe
+che iniziano con `#` sono ignorate. Sono ammessi spazi, ma non virgole nei
+percorsi. Le cartelle sono accessibili in lettura e scrittura allo stesso
+percorso dell'host; per i collegamenti simbolici indicare la destinazione.
+La configurazione è locale, non inclusa nel pacchetto, e richiede un riavvio
+del server FX-Kit. Un percorso mancante o non valido interrompe l'avvio con
+un messaggio esplicito, senza creare cartelle alternative.
+
+NAM e la relativa GUI restano plugin locali dell'host, esclusi dal bundle.
+Per ricostruire la versione 0.2.3 verificata con Carla, compresa la GUI X11,
+usare `python3 packaging/build_nam.py`: le revisioni dei sorgenti e dei
+sottomoduli sono fissate; dipendenze di compilazione e percorsi sono descritti
+nello script. La compilazione non installa né sovrascrive i plugin dell'host.
+Il binario upstream precompilato 0.2.3 ha riprodotto un crash di Carla al
+ripristino del modello; la build locale con il toolchain di sistema ha superato
+caricamento dei modelli, apertura/chiusura GUI e ripristino del progetto.
+Verificare il risultato con JACK e dati isolati prima dell'installazione:
+
+```bash
+python3 packaging/validate_audio_runtime.py \
+  --nam .cache-build/nam/neural_amp_modeler.lv2 --nam-model /percorso/modello.nam
+```
 
 ## Branch e piattaforme
 

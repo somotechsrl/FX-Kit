@@ -56,6 +56,18 @@ fi
 for group in $(id -G); do args+=(--group-add "$group"); done
 # Only explicitly needed desktop, JACK and MIDI interfaces are shared.
 args+=(--mount "type=bind,src=$HOME,dst=$HOME" --mount "type=bind,src=$runtime,dst=$runtime")
+# Optional user-owned folders keep workstation paths outside the package.
+shared_folders=${XDG_CONFIG_HOME:-$HOME/.config}/fx-kit/shared-folders.conf
+if [[ -f $shared_folders ]]; then
+    while IFS= read -r directory || [[ -n $directory ]]; do
+        [[ -n $directory && $directory != \#* ]] || continue
+        if [[ $directory != /* || $directory == *,* || ! -d $directory ]]; then
+            printf 'FX-Kit: cartella condivisa non valida in %s: %s\n' "$shared_folders" "$directory" >&2
+            exit 1
+        fi
+        args+=(--mount "type=bind,src=$directory,dst=$directory")
+    done < "$shared_folders"
+fi
 if [[ -d /tmp/.X11-unix ]]; then
     args+=(--mount type=bind,src=/tmp/.X11-unix,dst=/tmp/.X11-unix)
 fi

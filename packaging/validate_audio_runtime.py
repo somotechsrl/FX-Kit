@@ -26,6 +26,9 @@ mode.add_argument('--native-windows',action='store_true',help='Verify standalone
 mode.add_argument('--post-fx',action='store_true',help='Test the Carla Post FX rack with private JACK and X11.')
 mode.add_argument('--ratatouille',type=Path,metavar='LV2_BUNDLE',
                   help='Test Ratatouille bypass with a private JACK server.')
+mode.add_argument('--nam',type=Path,metavar='LV2_BUNDLE',
+                  help='Test NAM loading, model restore and custom UI with private JACK.')
+parser.add_argument('--nam-model',type=Path,help='Model file for --nam (copied to disposable storage).')
 args=parser.parse_args()
 container=[*ENGINE,'run','--rm','--network','host' if args.browser else 'none','--ipc','private','--env','FX_KIT_RUNTIME_VERSION='+package_version(),
            '--mount',f'type=bind,src={ROOT},dst=/work','--workdir','/work']
@@ -66,6 +69,14 @@ elif args.web or args.web_desktop or args.gfx_controllers:
     if args.gfx_controllers:container+=['--env','FX_KIT_TEST_CONTROLLER_ONLY=1']
     subprocess.run([*container,'--init','--user','0','--device','/dev/snd/seq',
                     '--entrypoint','/usr/bin/dbus-run-session',image,'--',*test],check=True,timeout=180)
+elif args.nam:
+    bundle=args.nam.resolve()
+    if not (bundle/'manifest.ttl').is_file() or not args.nam_model or not args.nam_model.is_file():
+        parser.error('--nam requires an LV2 bundle and --nam-model file.')
+    subprocess.run([*container,'--init','--mount',f'type=bind,src={bundle},dst=/test-lv2/neural_amp_modeler.lv2,readonly',
+                    '--mount',f'type=bind,src={args.nam_model.resolve()},dst=/test-model.nam,readonly',
+                    '--env','LV2_PATH=/test-lv2','--entrypoint','/usr/bin/xvfb-run',image,
+                    '-a','python3','-u','tests/nam_live_smoke.py'],check=True,timeout=60)
 elif args.ratatouille:
     bundle=args.ratatouille.resolve()
     if not (bundle/'manifest.ttl').is_file():

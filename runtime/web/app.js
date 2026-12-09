@@ -710,7 +710,15 @@ function parameterDialog(definition) {
       input.disabled = !!parameter.readonly;
       input.onchange = () => changed(parameter, Number(input.value));
       readout.append(input);
-      field.append(name, readout);
+      const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      icon.classList.add("parameter-choice-icon");
+      icon.setAttribute("viewBox", "0 0 32 32");
+      icon.setAttribute("aria-hidden", "true");
+      icon.setAttribute("focusable", "false");
+      const lines = document.createElementNS(icon.namespaceURI, "path");
+      lines.setAttribute("d", "M7 6v20M16 6v20M25 6v20M4 12h6M13 21h6M22 10h6");
+      icon.append(lines);
+      field.append(name, icon, readout);
     } else {
       input = make("input", undefined, "parameter-value");
       input.type = "number"; input.min = parameter.min; input.max = parameter.max;
