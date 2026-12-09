@@ -678,6 +678,7 @@ function parameterDialog(definition) {
     const field = make("div", undefined, "parameter-control");
     field.dataset.parameter = String(parameter.id);
     const name = make("div", parameter.name, "parameter-name");
+    name.tabIndex = 0;
     let input, dial, confirmed = parameter.value;
     const format = value => String(Number(Number(value).toFixed(6))) + (parameter.unit ? " " + parameter.unit : "");
     const choices = parameter.options?.length ? parameter.options :
