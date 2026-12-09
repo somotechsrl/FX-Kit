@@ -27,3 +27,8 @@
 - Eseguire i test JACK del runtime con `packaging/validate_audio_runtime.py`, che usa IPC privato e non monta i dati personali.
 - Non avviare server JACK di prova in container con `--ipc host`: il loro spazio PID separato può far rimuovere i segmenti condivisi del server audio desktop ancora attivo.
 - `--ipc host` resta necessario per l'applicazione normale che si collega al JACK condiviso; non usarlo per creare server di test.
+
+# Piattaforme supportate
+
+- FX-Kit supporta esclusivamente Linux. Non mantenere o reintrodurre porting, installer o branch Windows/macOS (`win11`, `osx`) salvo nuova richiesta esplicita.
+- Conservare i percorsi Linux AMD64 e Raspberry Pi OS ARM64 e le release storiche.

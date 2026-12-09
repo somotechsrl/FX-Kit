@@ -19,8 +19,7 @@ Il server audio non crea finestre GTK e funziona anche senza una sessione
 grafica. Gli editor dei produttori si aprono sul desktop se il motore è stato
 avviato da una sessione grafica. La GUI GTK originale si avvia con
 `fx-kit tlzoom-kit` a motore fermo.
-Il trasporto HTTP e l’interfaccia sono riutilizzabili su Windows; il motore
-Windows e l’installer MSI non sono ancora disponibili.
+FX-Kit è sviluppato e distribuito esclusivamente per Linux.
 
 Nelle interfacce desktop e Web, i nodi di **Routings** permettono di attivare
 il PLAY degli ingressi, commutare l’effetto PRE selezionato e accendere o
@@ -34,7 +33,7 @@ Web. Scarica il pacchetto dalle [release di FX-Kit](https://github.com/somotechs
 e installalo dalla cartella in cui lo hai salvato.
 
 ```bash
-sudo apt install ./fx-kit-bundle_1.0.25_amd64.deb
+sudo apt install ./fx-kit-bundle_1.0.26_amd64.deb
 ```
 
 Per Raspberry Pi 3 Model B+ con Raspberry Pi OS a 64 bit, consulta la
@@ -186,31 +185,23 @@ python3 packaging/validate_audio_runtime.py \
 
 ## Branch e piattaforme
 
-`common` contiene motore, protocolli e interfaccia condivisi. `debian`, `osx` e
-`win11` ricevono le modifiche comuni e contengono gli adattamenti della rispettiva
-piattaforma. `main` conserva la versione stabile già distribuita. Le correzioni
-condivise vanno sviluppate in `common` e integrate nei tre branch di piattaforma.
+`common` contiene motore, protocolli e interfaccia condivisi. `debian` riceve
+le modifiche comuni e contiene l’integrazione Linux. `main` conserva la versione
+stabile verificata. Le correzioni condivise vanno sviluppate in `common` e
+integrate in `debian`.
 
-La matrice è in `packaging/targets.json`: Debian AMD64, macOS Intel **x86_64** e
-Apple Silicon **arm64**, Windows 10 e 11 x64 (un unico MSI, collaudi separati). Per macOS entrambe le architetture sono
-obbligatorie: stesso codice, build e collaudi distinti. Un pacchetto Universal 2
-è ammesso solo quando tutte le dipendenze incluse supportano entrambe. Ogni
-piattaforma/architettura deve avere un unico pacchetto completo. I target macOS
-e Windows sono in sviluppo; questa matrice non indica disponibilità di release.
+La matrice in `packaging/targets.json` contiene soltanto Debian / Linux AMD64.
+Per Raspberry Pi OS a 64 bit rimane disponibile il percorso Linux ARM64
+separato descritto nella [guida Raspberry Pi](packaging/raspberry/README.md).
+Il porting per Windows e macOS è stato abbandonato; i branch `win11` e `osx`
+sono stati rimossi. Ogni architettura Linux usa un unico pacchetto completo.
 
-## Release per sistema operativo
+## Release Linux
 
-| Sistema | Release | Tag |
-|---|---|---|
-| Debian / Linux AMD64 | [Release Debian](https://github.com/somotechsrl/FX-Kit/releases?q=debian%2Fv) | `debian/v<versione>` |
-| macOS Intel e Apple Silicon | [Release macOS](https://github.com/somotechsrl/FX-Kit/releases?q=osx%2Fv) | `osx/v<versione>` |
-| Windows 10 e 11 x64 | [Release Windows](https://github.com/somotechsrl/FX-Kit/releases?q=win11%2Fv) | `win11/v<versione>` |
-
-Le build non ancora verificate restano in bozza o sono indicate come preview;
-macOS richiede il collaudo di entrambe le architetture. Le release storiche
-rimangono invariate. Ogni nuova distribuzione usa soltanto il pacchetto completo
-per il relativo sistema/architettura e i checksum; i pacchetti locali non vengono
-caricati automaticamente su GitHub.
+Le [release Debian](https://github.com/somotechsrl/FX-Kit/releases?q=debian%2Fv)
+usano i tag `debian/v<versione>`. Le release storiche rimangono invariate.
+Ogni nuova distribuzione usa soltanto il pacchetto completo e i checksum;
+i pacchetti locali non vengono caricati automaticamente su GitHub.
 
 ## Sviluppo
 

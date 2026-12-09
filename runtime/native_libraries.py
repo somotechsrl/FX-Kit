@@ -1,21 +1,17 @@
-"""Resolve native dependencies without changing shared audio behavior."""
+"""Resolve shared native Linux dependencies, including explicit library overrides."""
 import ctypes
 import os
 import sys
 
 
+LIBRARIES = {
+    'jack': 'libjack.so.0',
+    'gstreamer': 'libgstreamer-1.0.so.0',
+}
+
+
 def load(name):
-    libraries = {
-        'jack': {'linux': 'libjack.so.0', 'darwin': 'libjack.dylib',
-                 'win32': 'libjack64.dll', 'cygwin': 'libjack64.dll'},
-        'gstreamer': {'linux': 'libgstreamer-1.0.so.0', 'darwin': 'libgstreamer-1.0.0.dylib',
-                      'win32': 'libgstreamer-1.0-0.dll', 'cygwin': 'cyggstreamer-1.0-0.dll'},
-    }
-    platform = 'cygwin' if sys.platform.startswith('cygwin') else sys.platform
-    path = os.environ.get('FX_KIT_' + name.upper() + '_LIBRARY') or libraries[name].get(platform)
-    if path is None:
-        raise OSError('Piattaforma non supportata per ' + name + ': ' + platform)
+    if sys.platform != 'linux':
+        raise OSError('FX-Kit richiede Linux: ' + sys.platform)
+    path = os.environ.get('FX_KIT_' + name.upper() + '_LIBRARY') or LIBRARIES[name]
     return ctypes.CDLL(path)
-
-
-def native_jack_notifications():return sys.platform in ('win32','cygwin')
