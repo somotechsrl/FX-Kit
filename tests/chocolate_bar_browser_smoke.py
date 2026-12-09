@@ -109,6 +109,30 @@ with sync_playwright() as p:
     page.locator('#modal [data-dialog-part="modal-close"]').click()
     page.set_viewport_size(dict(width=1500,height=1000))
     print('PASS: modal rotary controls, immediate device readback, desktop/mobile layout')
+    for width in (1500,720,390,320):
+        page.set_viewport_size(dict(width=width,height=1000))
+        alignment=page.evaluate('''() => {
+          parameterDialog({name:'Allineamento controlli',patch:state.effects.state.patch_number,slot:0,effect_id:'fixture',parameters:[
+            {id:'gain',name:'Gain',min:0,max:100,step:1,value:20},
+            {id:'model',name:'Modello con etichetta estesa su più righe',min:0,max:2,step:1,value:1,options:[{value:0,label:'A'},{value:1,label:'B'},{value:2,label:'C'}]},
+            {id:'tone',name:'Tone',min:0,max:1,step:.01,value:.5},
+            {id:'cab',name:'Cabinet',min:0,max:2,step:1,value:0,options:[{value:0,label:'1x12'},{value:1,label:'2x12'},{value:2,label:'4x12'}]},
+            {id:'enabled',name:'Enabled',min:0,max:1,step:1,value:1}
+          ]});
+          const rows=[...document.querySelectorAll('.parameter-control')].map(n=>{
+            const field=n.getBoundingClientRect(),control=n.querySelector('input,select')?.getBoundingClientRect();
+            return {row:field.y,y:control?.y,height:control?.height,hasSelect:!!n.querySelector('select')};
+          });
+          const result={rows,selects:document.querySelectorAll('.parameter-control select').length};
+          closeDialog();return result;
+        }''')
+        assert alignment['selects']==2,(width,alignment)
+        for row in alignment['rows']:
+            if row.get('y') is None:continue
+            peers=[r for r in alignment['rows'] if abs(r['row']-row['row'])<1 and r.get('y') is not None]
+            assert all(abs(r['y']-row['y'])<.5 and abs(r['height']-row['height'])<.5 for r in peers),(width,alignment)
+    page.set_viewport_size(dict(width=1500,height=1000))
+    print('PASS: dropdowns and numeric fields share aligned rows, including multiline labels on desktop/mobile')
     colors=page.evaluate('''() => {
       const fixture=document.createElement('div');fixture.style.cssText='position:fixed;left:-10000px;width:320px';document.body.append(fixture);
       const effects=[{slot:0,id:'on',name:'Enabled',enabled:true},{slot:1,id:'off',name:'Disabled',enabled:false}];

@@ -690,14 +690,15 @@ dialog::backdrop {
   border-radius: .45rem;
   min-width: 0;
 }
-.parameter-name { text-align: center; overflow-wrap: anywhere; }
+.parameter-name { grid-row: 1; text-align: center; overflow-wrap: anywhere; }
+.parameter-control > .dial-knob, .parameter-control > .parameter-switch { grid-row: 2; }
 .parameter-control .dial-knob {
   width: 3.5rem;
   height: 3.5rem;
   min-width: 3.5rem;
   min-height: 3.5rem;
 }
-.parameter-readout { min-width: 0; width: 100%; text-align: center; }
+.parameter-readout { grid-row: 3; min-width: 0; width: 100%; text-align: center; }
 .parameter-value, .parameter-control select { width: 100%; text-align: center; }
 .parameter-switch {
   width: 3.3rem;
