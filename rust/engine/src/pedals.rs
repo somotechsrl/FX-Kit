@@ -10,9 +10,10 @@ pub struct Pedals {
     epoch: Instant,
     names: Vec<String>,
     sources: Vec<alsa::seq::Addr>,
+    allow_virtual: bool,
 }
 impl Pedals {
-    pub fn new(names: Vec<String>) -> Self {
+    pub fn new(names: Vec<String>, allow_virtual: bool) -> Self {
         Self {
             midi: None,
             gestures: PedalGestures::default(),
@@ -20,6 +21,7 @@ impl Pedals {
             epoch: Instant::now(),
             names,
             sources: vec![],
+            allow_virtual,
         }
     }
     pub fn poll(&mut self, selection: &Selection) -> Result<Vec<String>> {
@@ -29,7 +31,7 @@ impl Pedals {
                 self.midi = Some(Midi::new("FX-Kit Rust pedals")?);
             }
             let midi = self.midi.as_mut().unwrap();
-            let sources = midi.devices(&self.names);
+            let sources = midi.sources(&self.names, self.allow_virtual);
             if sources != self.sources {
                 self.gestures.reset();
                 for source in &sources {

@@ -19,10 +19,13 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+mod matrix;
+mod parameters;
+mod post;
 mod widgets;
 use widgets::*;
 #[derive(Parser, Clone)]
-#[command(version, about = "FX-Kit native Rust desktop — migration branch")]
+#[command(version, about = "FX-Kit native desktop")]
 struct Args {
     /// Connect to an existing local engine through its authenticated session manifest.
     #[arg(long)]
@@ -33,6 +36,8 @@ struct Args {
     /// Exercise native layout and quit. Implies --preview.
     #[arg(long)]
     smoke: bool,
+    #[arg(long)]
+    smoke_popups: bool,
     /// Read live state without allowing any audio, MIDI or scene command.
     #[arg(long)]
     read_only: bool,
@@ -48,6 +53,7 @@ struct Args {
 enum Request {
     Command(Command),
     Routing,
+    RoutingRefresh(SyncSender<std::result::Result<api::Routing, String>>),
     SceneImport(PathBuf),
     SceneExport(String, PathBuf),
 }
@@ -125,6 +131,10 @@ fn network(
                         .command(&c)
                         .map(|_| Update::Notice("Comando inviato".into())),
                     Request::Routing => client.routing().map(Update::Routing),
+                    Request::RoutingRefresh(reply) => {
+                        let _ = reply.try_send(client.routing().map_err(|e| e.to_string()));
+                        continue;
+                    }
                     Request::SceneImport(path) => client
                         .scene_import(&path)
                         .map(|_| Update::Notice("Importazione completata".into())),
@@ -187,6 +197,9 @@ struct Ui {
     fills: gtk::DropDown,
     sync: gtk::ToggleButton,
     fade: gtk::SpinButton,
+    drum_volume: gtk::SpinButton,
+    drum_clock: TransportView,
+    master_clock: TransportView,
     kits: gtk::DropDown,
     patterns: gtk::DropDown,
     engine: gtk::Label,
@@ -198,8 +211,10 @@ struct Ui {
 }
 fn main() -> Result<()> {
     let args = Args::parse();
+    glib::set_prgname(Some("fx-kit-gui"));
+    glib::set_application_name("FX-Kit");
     let app = gtk::Application::builder()
-        .application_id("net.somotech.FXKit.RustMigration")
+        .application_id("net.somotech.FXKit")
         .flags(gtk::gio::ApplicationFlags::NON_UNIQUE)
         .build();
     app.connect_activate(move |app| build(app, args.clone()));
@@ -213,13 +228,13 @@ fn build(app: &gtk::Application, args: Args) {
     install_style();
     let window = gtk::ApplicationWindow::builder()
         .application(app)
-        .title("FX-Kit · Rust · migrazione")
+        .title("FX-Kit")
         .default_width(args.width)
         .default_height(900)
         .build();
     window.set_widget_name("fx-kit-native");
     if args.read_only || args.smoke_live {
-        window.set_title(Some("FX-Kit Rust · anteprima in sola lettura"));
+        window.set_title(Some("FX-Kit · sola lettura"));
     }
     let root = vbox(8);
     root.set_margin_top(10);
@@ -284,7 +299,7 @@ fn build(app: &gtk::Application, args: Args) {
         b.connect_clicked(move |_| bus.command(command.clone()));
         tools.append(&b);
     }
-    tools.append(&help("FX-Kit Rust", "Interfaccia nativa sperimentale. Controlla il motore tramite l’API locale autenticata. Chiudere la finestra lascia continuare l’audio."));
+    tools.append(&help("FX-Kit", "Chiudere la finestra lascia continuare l’audio. Conferme ed errori compaiono nella barra di stato."));
     header.append(&tools);
     root.append(&header);
     let scroll = gtk::ScrolledWindow::builder()
@@ -346,7 +361,37 @@ fn build(app: &gtk::Application, args: Args) {
         });
         drum_actions.append(&b);
     }
+    let fx = button("POST FX");
+    {
+        let parent = window.clone();
+        let bus = bus.clone();
+        let snapshot = snapshot.clone();
+        fx.connect_clicked(move |_| post::open(&parent, &bus, &snapshot, json!("drums")));
+    }
+    drum_actions.append(&fx);
     drum_panel.append(&drum_actions);
+    let drum_clock = TransportView::new();
+    drum_panel.append(&drum_clock.widget);
+    let drum_level = hbox(6);
+    drum_level.append(&label("Volume (dB)"));
+    let drum_volume = spin(-40., 6., 0.5);
+    drum_volume.set_digits(1);
+    drum_volume.set_width_chars(5);
+    drum_volume.set_hexpand(false);
+    drum_level.append(&drum_volume);
+    drum_panel.append(&drum_level);
+    {
+        let bus = bus.clone();
+        let updating = updating.clone();
+        drum_volume.connect_value_changed(move |w| {
+            if !updating.get() {
+                bus.command(Command::DrumSettings {
+                    settings: json!({"db":w.value()}),
+                })
+            }
+        });
+    }
+
     for (widget, key) in [(tempo.clone(), "tempo"), (bars.clone(), "bars")] {
         let bus = bus.clone();
         let updating = updating.clone();
@@ -502,6 +547,8 @@ fn build(app: &gtk::Application, args: Args) {
     let fade = spin(0., 10., 0.1);
     fade.set_digits(1);
     master_panel.append(&master_actions);
+    let master_clock = TransportView::new();
+    master_panel.append(&master_clock.widget);
     let fade_row = hbox(6);
     fade_row.append(&label("Fade (s)"));
     fade.set_hexpand(false);
@@ -635,7 +682,7 @@ fn build(app: &gtk::Application, args: Args) {
     let preview = args.preview || args.smoke;
     let mut loops = vec![];
     for number in 1..=default_config().instances {
-        loops.push(make_loop(number, &bus, &snapshot, &updating));
+        loops.push(make_loop(number, &window, &bus, &snapshot, &updating));
     }
     let ui = Rc::new(Ui {
         window: window.clone(),
@@ -665,6 +712,9 @@ fn build(app: &gtk::Application, args: Args) {
         fills,
         sync,
         fade,
+        drum_volume,
+        drum_clock,
+        master_clock,
         kits: kits.clone(),
         patterns: patterns.clone(),
         engine,
@@ -802,6 +852,9 @@ fn build(app: &gtk::Application, args: Args) {
     });
     ui.layout_for_width(args.width);
     window.present();
+    if args.smoke_popups {
+        smoke_popups(ui.clone(), args.width);
+    }
     if args.smoke || args.smoke_live {
         let ui = ui.clone();
         glib::timeout_add_local_once(
@@ -864,6 +917,7 @@ fn build(app: &gtk::Application, args: Args) {
 }
 fn make_loop(
     number: u16,
+    parent: &gtk::ApplicationWindow,
     bus: &Bus,
     snapshot: &Rc<RefCell<Snapshot>>,
     updating: &Rc<Cell<bool>>,
@@ -964,6 +1018,8 @@ fn make_loop(
     }
     row.append(&cycle);
     let post = gtk::ToggleButton::with_label("PFX");
+    post.set_valign(gtk::Align::Center);
+    post.set_height_request(30);
     {
         let bus = bus.clone();
         let updating = updating.clone();
@@ -977,6 +1033,14 @@ fn make_loop(
         });
     }
     row.append(&post);
+    let edit = button("FX");
+    {
+        let parent = parent.clone();
+        let bus = bus.clone();
+        let snapshot = snapshot.clone();
+        edit.connect_clicked(move |_| post::open(&parent, &bus, &snapshot, json!(number)));
+    }
+    row.append(&edit);
     let volume = scale(-60., 0., 1.);
     volume.set_tooltip_text(Some("Volume loop (dB)"));
     let pan = scale(-100., 100., 1.);
@@ -1070,6 +1134,20 @@ impl Ui {
         );
         self.sync.set_active(s.drums.settings.quantized);
         self.fade.set_value(s.drums.settings.stop_fade_seconds);
+        self.drum_volume.set_value(s.drums.settings.db);
+        self.drum_clock.update(&s.drums.clock);
+        let master = fx_kit_core::clock::beat_clock(
+            s.master["loop_pos"].as_f64().unwrap_or(0.),
+            s.master["loop_seconds"].as_f64().unwrap_or(0.),
+            s.drums.settings.tempo,
+            s.drums.clock["meter"].as_u64().unwrap_or(4) as u32,
+            s.master["state"]
+                .as_u64()
+                .is_some_and(|n| matches!(n, 4 | 5)),
+            None,
+        );
+        self.master_clock
+            .update(&serde_json::to_value(master).unwrap_or_default());
         let c = self.catalog.borrow();
         for (dropdown, keys, value) in [
             (
@@ -1100,8 +1178,20 @@ impl Ui {
         for l in &self.loops {
             if let Some(state) = s.loops.get((l.number - 1) as usize) {
                 l.time.set_label(&format!(
-                    "{:.2} / {:.2} s",
-                    state.loop_pos, state.loop_seconds
+                    "{} {:.2}/{:.2} s",
+                    if state.record_waiting {
+                        "Sync"
+                    } else {
+                        match state.state {
+                            2 | 3 => "REC",
+                            4 => "Play",
+                            5 => "DUB",
+                            14 => "Stop",
+                            _ => "—",
+                        }
+                    },
+                    state.loop_pos,
+                    state.loop_seconds
                 ));
                 l.volume.set_value(state.volume_db.unwrap_or(-60.));
                 l.pan.set_value(state.pan);
@@ -1160,34 +1250,15 @@ impl Ui {
             self.effect_list.remove(&child);
         }
         let snapshot = self.snapshot.borrow();
-        for effect in snapshot
-            .effects
-            .state
-            .effects
-            .iter()
-            .skip(self.effect_page.get() * 12)
-            .take(12)
-        {
-            let card = vbox(4);
-            card.set_width_request(112);
-            let name = gtk::Label::new(Some(&effect.name));
-            name.set_wrap(true);
-            name.set_max_width_chars(16);
-            name.set_lines(2);
-            name.set_vexpand(true);
-            card.append(&name);
-            let enabled = button(if effect.enabled { "On" } else { "Off" });
-            let slot = effect.slot.clone();
-            let bus = self.bus.clone();
-            enabled.connect_clicked(move |_| {
-                bus.command(Command::Effect {
-                    command: json!({"op":"toggle","slot":slot}),
-                    target: json!("pre"),
-                })
-            });
-            card.append(&enabled);
-            self.effect_list.append(&card);
-        }
+        post::cards(
+            &self.effect_list,
+            &self.window,
+            &self.bus,
+            &self.snapshot,
+            &snapshot.effects,
+            json!("pre"),
+            self.effect_page.get(),
+        );
     }
     fn layout(&self) {
         self.layout_for_width(self.window.width());
@@ -1371,5 +1442,69 @@ fn check_status_frames(ui: Rc<Ui>, width: i32, columns: i32) {
         (ui.bus.status)(&messages[step.get()]);
         step.set(step.get() + 1);
         glib::ControlFlow::Continue
+    });
+}
+
+fn smoke_popups(ui: Rc<Ui>, width: i32) {
+    let ports = json!({"Source:audio_output_1":{"audio":true,"output":true,"connections":["Destination:audio_input_1"]},"Destination:audio_input_1":{"audio":true,"output":false,"connections":["Source:audio_output_1"]}});
+    let routing:api::Routing=serde_json::from_value(json!({"matrix":ports,"endpoints":[{"role":"input","label":"Ingresso con una descrizione estesa per la prova","ports":["USB:capture_1"],"selected":true,"input_pair":["USB:capture_1","USB:capture_2"]},{"role":"output","label":"Uscita con una descrizione estesa per la prova","ports":["USB:playback_1","USB:playback_2"],"selected":true,"db":-12.0}]})).unwrap();
+    let state = json!({"connected":true,"patch_number":1,"patch_name":"Prova","effects":[{"slot":0,"id":"test","name":"Effetto di prova","enabled":true}]});
+    ui.snapshot.borrow_mut().post_fx.insert("1".into(),json!({"enabled":true,"device":"carla","devices":[{"id":"carla","label":"Carla"}],"effects":state,"revision":1,"parameter_mode":"api"}));
+    open_routing(routing.clone(), &ui.bus);
+    matrix::open(routing, &ui.bus);
+    post::open(&ui.window, &ui.bus, &ui.snapshot, json!(1));
+    parameters::show(
+        &ui.window,
+        &ui.bus,
+        json!("pre"),
+        json!({"slot":0,"patch":1}),
+        json!({"name":"Parametri di prova","parameters":[{"id":"gain","name":"Un parametro con descrizione lunga su più righe","min":-60.0,"max":6.0,"step":0.5,"value":-12.0},{"id":"mode","name":"Modalità","min":0,"max":1,"step":1,"value":0,"options":[{"label":"Prima modalità","value":0},{"label":"Seconda modalità","value":1}]}]}),
+    );
+    for w in gtk::Window::list_toplevels() {
+        if let Ok(w) = w.downcast::<gtk::Window>()
+            && w != ui.window
+        {
+            w.set_default_size(width, 440);
+        }
+    }
+    let windows = gtk::Window::list_toplevels()
+        .into_iter()
+        .filter_map(|w| w.downcast::<gtk::Window>().ok())
+        .filter(|w| w != &ui.window && w.is_visible())
+        .collect::<Vec<_>>();
+    assert_eq!(windows.len(), 4);
+    inspect_popups(Rc::new(windows), 0, width);
+}
+fn inspect_popups(windows: Rc<Vec<gtk::Window>>, index: usize, width: i32) {
+    if index == windows.len() {
+        println!(
+            "PASS native popups {width}px: routing, matrix, POST FX and parameters; circular help"
+        );
+        std::process::exit(0);
+    }
+    let window = windows[index].clone();
+    window.present();
+    window.queue_draw();
+    glib::timeout_add_local_once(Duration::from_millis(350), move || {
+        let mut failures = vec![];
+        if window.width() > width + 2 {
+            eprintln!(
+                "Popup troppo largo: {:?}, {} > {width}",
+                window.title(),
+                window.width()
+            );
+            failures.push("popup width");
+        }
+        check_help_geometry(window.upcast_ref(), &mut failures);
+        let path = PathBuf::from(format!(".cache-build/rust-popup-{width}-{}.png", index + 1));
+        if let Err(e) = save_window(&window, &path) {
+            eprintln!("Popup screenshot {:?}: {e}", window.title());
+            failures.push("popup screenshot");
+        }
+        if !failures.is_empty() {
+            eprintln!("Popup smoke: {failures:?}");
+            std::process::exit(1);
+        }
+        inspect_popups(windows, index + 1, width);
     });
 }

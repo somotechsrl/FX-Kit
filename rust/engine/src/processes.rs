@@ -29,6 +29,9 @@ impl OwnedProcess {
             title: title.into(),
         })
     }
+    pub fn exit_success(&mut self) -> Option<bool> {
+        self.child.try_wait().ok().flatten().map(|s| s.success())
+    }
     pub fn id(&self) -> u32 {
         self.child.id()
     }

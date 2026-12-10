@@ -16,10 +16,13 @@ pub struct Midi {
 }
 impl Midi {
     pub fn new(name: &str) -> Result<Self> {
+        Self::with_port(name, "FX-Kit control")
+    }
+    pub fn with_port(name: &str, port_name: &str) -> Result<Self> {
         let seq = Seq::open(None, None, true)?;
         seq.set_client_name(&CString::new(name)?)?;
         let port = seq.create_simple_port(
-            &CString::new("FX-Kit control")?,
+            &CString::new(port_name)?,
             PortCap::READ | PortCap::WRITE | PortCap::SUBS_READ | PortCap::SUBS_WRITE,
             PortType::APPLICATION,
         )?;
@@ -34,10 +37,28 @@ impl Midi {
             frames: MidiFrames::default(),
         })
     }
+    pub fn address(&self) -> Result<Addr> {
+        Ok(Addr {
+            client: self.seq.client_id()?,
+            port: self.port,
+        })
+    }
+    pub fn subscribers(&self) -> Result<Vec<Addr>> {
+        Ok(alsa::seq::PortSubscribeIter::new(
+            &self.seq,
+            self.address()?,
+            alsa::seq::QuerySubsType::READ,
+        )
+        .map(|p| p.get_dest())
+        .collect())
+    }
     pub fn devices(&self, names: &[String]) -> Vec<Addr> {
+        self.sources(names, false)
+    }
+    pub fn sources(&self, names: &[String], allow_virtual: bool) -> Vec<Addr> {
         ClientIter::new(&self.seq)
             .filter(|c| {
-                c.get_card().is_ok()
+                (allow_virtual || c.get_card().is_ok())
                     && names
                         .iter()
                         .any(|name| c.get_name().is_ok_and(|n| n == name))
@@ -119,5 +140,84 @@ impl Midi {
             }
         }
         Ok(result)
+    }
+}
+
+// The safe ALSA wrapper does not expose client PIDs. Keep this small read-only query
+// separate from MIDI transport, with explicit ownership of both native allocations.
+#[link(name = "asound")]
+unsafe extern "C" {
+    fn snd_seq_open(
+        handle: *mut *mut std::ffi::c_void,
+        name: *const std::ffi::c_char,
+        streams: i32,
+        mode: i32,
+    ) -> i32;
+    fn snd_seq_close(handle: *mut std::ffi::c_void) -> i32;
+    fn snd_seq_client_info_malloc(info: *mut *mut std::ffi::c_void) -> i32;
+    fn snd_seq_client_info_free(info: *mut std::ffi::c_void);
+    fn snd_seq_get_any_client_info(
+        handle: *mut std::ffi::c_void,
+        client: i32,
+        info: *mut std::ffi::c_void,
+    ) -> i32;
+    fn snd_seq_client_info_get_pid(info: *const std::ffi::c_void) -> i32;
+}
+struct PidQuery {
+    handle: *mut std::ffi::c_void,
+    info: *mut std::ffi::c_void,
+}
+impl PidQuery {
+    fn new() -> Result<Self> {
+        let mut query = Self {
+            handle: std::ptr::null_mut(),
+            info: std::ptr::null_mut(),
+        };
+        ensure!(
+            unsafe { snd_seq_open(&mut query.handle, c"default".as_ptr(), 3, 1) } >= 0,
+            "ALSA non disponibile"
+        );
+        ensure!(
+            unsafe { snd_seq_client_info_malloc(&mut query.info) } >= 0,
+            "Informazioni ALSA non disponibili"
+        );
+        Ok(query)
+    }
+    fn pid(&self, client: i32) -> Option<u32> {
+        (unsafe { snd_seq_get_any_client_info(self.handle, client, self.info) } >= 0)
+            .then(|| unsafe { snd_seq_client_info_get_pid(self.info) } as u32)
+    }
+}
+impl Drop for PidQuery {
+    fn drop(&mut self) {
+        if !self.info.is_null() {
+            unsafe { snd_seq_client_info_free(self.info) };
+        }
+        if !self.handle.is_null() {
+            unsafe { snd_seq_close(self.handle) };
+        }
+    }
+}
+impl Midi {
+    pub fn application_input(&self, pid: u32, name: &str) -> Result<Addr> {
+        let query = PidQuery::new()?;
+        let mut targets = vec![];
+        for client in ClientIter::new(&self.seq) {
+            if query.pid(client.get_client()) != Some(pid) {
+                continue;
+            }
+            for port in PortIter::new(&self.seq, client.get_client()) {
+                if port.get_capability().contains(PortCap::WRITE)
+                    && port.get_name().is_ok_and(|n| n == name)
+                {
+                    targets.push(port.addr());
+                }
+            }
+        }
+        ensure!(
+            targets.len() == 1,
+            "Ingresso MIDI dell’editor non disponibile"
+        );
+        Ok(targets[0])
     }
 }

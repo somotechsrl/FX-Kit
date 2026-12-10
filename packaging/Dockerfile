@@ -26,12 +26,12 @@ COPY legacy /opt/fx-kit/legacy
 COPY apps /opt/fx-kit/apps
 COPY runtime /opt/fx-kit/runtime
 RUN cc -std=c11 -O2 -Wall -Wextra /opt/fx-kit/runtime/jack_isolated_bridge.c -ljack -lm -o /opt/fx-kit/runtime/jack-isolated-bridge
-RUN cc -shared -fPIC -std=c11 -O2 -Wall -Wextra /opt/fx-kit/runtime/output_gain.c -ljack -lm -o /opt/fx-kit/runtime/output_gain.so
 RUN cc -shared -fPIC -std=c11 -O2 -Wall -Wextra /opt/fx-kit/runtime/jack_client_name.c -ldl -o /opt/fx-kit/runtime/jack-client-name.so
 COPY apps.json /opt/fx-kit/apps.json
-RUN --network=none chmod +x /opt/fx-kit/runtime/systemd-run /opt/fx-kit/runtime/systemctl /opt/fx-kit/runtime/ToneLib-Zoom && ln -s /opt/fx-kit/native/ToneLib-GFX /usr/local/bin/ToneLib-GFX && ln -s /opt/fx-kit/native/sonicmaster/sonicmaster /usr/local/bin/sonicmaster
-ENV PATH=/opt/fx-kit/runtime:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin PYTHONPATH=/opt/fx-kit/runtime GDK_BACKEND=x11
+COPY bin /opt/fx-kit/bin
+RUN --network=none chmod +x /opt/fx-kit/runtime/ToneLib-Zoom && ln -s /opt/fx-kit/native/ToneLib-GFX /usr/local/bin/ToneLib-GFX && ln -s /opt/fx-kit/native/sonicmaster/sonicmaster /usr/local/bin/sonicmaster
+ENV PATH=/opt/fx-kit/runtime:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin PYTHONPATH=/opt/fx-kit/runtime GDK_BACKEND=x11 FX_KIT_NAMESPACE=fx-kit
 RUN if getent passwd 1000 >/dev/null; then userdel -r ubuntu; fi && useradd --uid 1000 --create-home kit
 WORKDIR /home/kit
 USER 1000:1000
-ENTRYPOINT ["/usr/bin/python3", "/opt/fx-kit/runtime/entry.py"]
+ENTRYPOINT ["/opt/fx-kit/bin/fx-kit-engine"]

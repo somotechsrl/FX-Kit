@@ -19,7 +19,7 @@ Verificare `dpkg --print-architecture` (`armhf`) e `/etc/os-release`
 da `dist/` nella stessa directory del NanoPi, quindi:
 
 ```bash
-pacchetto=fx-kit-bundle_1.0.31~nanopi1_armhf.deb
+pacchetto=fx-kit-bundle_1.0.34_armhf.deb
 sha256sum -c "$pacchetto.sha256" && sudo apt install "./$pacchetto"
 sudo modprobe snd-seq
 mkdir -p ~/.config/fx-kit

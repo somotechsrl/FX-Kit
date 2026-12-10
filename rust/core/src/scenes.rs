@@ -34,11 +34,15 @@ struct Manifest {
     name: String,
 }
 pub fn atomic_json(path: &Path, value: &impl Serialize) -> Result<()> {
+    let mut data = serde_json::to_vec_pretty(value)?;
+    data.push(b'\n');
+    atomic_write(path, &data)
+}
+pub fn atomic_write(path: &Path, data: &[u8]) -> Result<()> {
     let parent = path.parent().context("No parent directory")?;
     fs::create_dir_all(parent)?;
     let mut staged = tempfile::NamedTempFile::new_in(parent)?;
-    serde_json::to_writer_pretty(&mut staged, value)?;
-    staged.write_all(b"\n")?;
+    staged.write_all(data)?;
     staged.as_file().sync_all()?;
     staged.persist(path)?;
     File::open(parent)?.sync_all()?;

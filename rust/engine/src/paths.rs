@@ -75,6 +75,13 @@ pub struct FullConfig {
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
+pub fn namespace() -> String {
+    if std::env::var("FX_KIT_NAMESPACE").as_deref() == Ok("fx-kit") {
+        "fx-kit".into()
+    } else {
+        "fx-kit-rust".into()
+    }
+}
 fn rate() -> u32 {
     48000
 }
@@ -97,7 +104,10 @@ pub struct Preferences {
     pub direct_input: Vec<String>,
     pub direct_output: Vec<String>,
     pub direct_outputs: Vec<Vec<String>>,
+    pub input_groups: Vec<Vec<String>>,
     pub monitor_enabled: bool,
+    pub output_selection_set: bool,
+    pub input_selection_set: bool,
     pub bypassed_sources: Vec<String>,
     pub output_levels: Vec<Value>,
     pub output_channel_swaps: Vec<Vec<String>>,
@@ -111,7 +121,10 @@ impl Default for Preferences {
             direct_input: vec![],
             direct_output: vec![],
             direct_outputs: vec![],
+            input_groups: vec![],
             monitor_enabled: true,
+            output_selection_set: false,
+            input_selection_set: false,
             bypassed_sources: vec![],
             output_levels: vec![],
             output_channel_swaps: vec![],
@@ -153,7 +166,7 @@ impl Paths {
                 std::env::var_os("XDG_DATA_HOME")
                     .map(PathBuf::from)
                     .unwrap_or_else(|| home.join(".local/share"))
-                    .join("fx-kit-rust")
+                    .join(namespace())
                     .join(&app)
                     .join("kit")
             });
@@ -163,7 +176,7 @@ impl Paths {
                 .unwrap_or_else(|| {
                     PathBuf::from(format!("/run/user/{}", unsafe { libc::getuid() }))
                 })
-                .join("fx-kit-rust")
+                .join(namespace())
         });
         for folder in [
             &root,
@@ -226,41 +239,56 @@ impl Paths {
         atomic_json(&target, &data)?;
         Ok(config)
     }
+    pub fn bind_locally(&self, command: &mut std::process::Command) -> Result<()> {
+        let library = self.resources.join("runtime/loopback-bind.so");
+        ensure!(
+            library.is_file(),
+            "Runtime locale incompleto: prepara le risorse con packaging/prepare.py"
+        );
+        let mut preload = library.into_os_string();
+        if let Some(previous) = std::env::var_os("LD_PRELOAD").filter(|p| !p.is_empty()) {
+            preload.push(" ");
+            preload.push(previous);
+        }
+        command.env("LD_PRELOAD", preload);
+        Ok(())
+    }
     pub fn device_file(&self) -> PathBuf {
         std::env::var_os("FX_KIT_DEVICE_SETTINGS")
             .map(PathBuf::from)
-            .unwrap_or_else(|| self.config_home.join("fx-kit-rust/device.json"))
+            .unwrap_or_else(|| self.config_home.join(namespace()).join("device.json"))
     }
-    pub fn preferences(&self) -> Preferences {
-        fs::read(self.device_file())
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default()
+    pub fn preferences(&self) -> Result<Preferences> {
+        Preferences::read(&self.device_file())
     }
     pub fn save_preferences(&self, p: &Preferences) -> Result<()> {
         atomic_json(&self.device_file(), p)
     }
     pub fn drum_file(&self) -> PathBuf {
-        self.config_home
-            .join("fx-kit-rust")
-            .join(&self.app)
-            .join("drums.json")
+        let base = if namespace() == "fx-kit" {
+            self.config_home.clone()
+        } else {
+            self.config_home.join(namespace())
+        };
+        base.join(&self.app).join("drums.json")
     }
-    pub fn drum_settings(&self) -> DrumSettings {
-        fs::read(self.drum_file())
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_else(|| DrumSettings {
-                tempo: 100,
-                bars: 4,
-                intro: 0,
-                fills: 0,
-                quantized: false,
-                stop_fade_seconds: 2.,
-                db: -18.,
-                kit: "black_pearl".into(),
-                pattern: "rock-pocket".into(),
-            })
+    pub fn drum_settings(&self) -> Result<DrumSettings> {
+        let file = self.drum_file();
+        if file.exists() {
+            return serde_json::from_slice(&fs::read(&file)?)
+                .context("Preferenze batteria non valide: file conservato");
+        }
+        Ok(DrumSettings {
+            tempo: 100,
+            bars: 4,
+            intro: 0,
+            fills: 0,
+            quantized: false,
+            stop_fade_seconds: 2.,
+            db: -18.,
+            kit: "black_pearl".into(),
+            pattern: "rock-pocket".into(),
+        })
     }
     pub fn drum_assets(&self) -> PathBuf {
         let shared = self.resources.join("data/drums");
@@ -272,5 +300,38 @@ impl Paths {
                 .join(&self.app)
                 .join("data/drums")
         }
+    }
+}
+
+impl Preferences {
+    pub fn read(file: &Path) -> Result<Self> {
+        if !file.exists() {
+            return Ok(Preferences::default());
+        }
+        let mut data: Value = serde_json::from_slice(&fs::read(file)?)
+            .context("Preferenze dispositivo non valide")?;
+        let object = data
+            .as_object_mut()
+            .context("Preferenze dispositivo non valide")?;
+        // Older versions store either one pair or a list of pairs in direct_output.
+        if let Some(output) = object.get("direct_output").cloned() {
+            if output
+                .as_array()
+                .is_some_and(|a| a.iter().any(Value::is_array))
+            {
+                object.entry("direct_outputs").or_insert(output);
+                object.insert("direct_output".into(), serde_json::json!([]));
+            }
+            object
+                .entry("output_selection_set")
+                .or_insert(Value::Bool(true));
+        }
+        if object.contains_key("direct_input") {
+            object
+                .entry("input_selection_set")
+                .or_insert(Value::Bool(true));
+        }
+        serde_json::from_value(data)
+            .context("Preferenze dispositivo incompatibili: file conservato")
     }
 }

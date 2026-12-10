@@ -25,6 +25,8 @@ pub struct HttpServer {
     transfer_busy: Arc<AtomicBool>,
     notices: crossbeam_channel::Receiver<String>,
     notify: crossbeam_channel::Sender<String>,
+    command_uploads: crossbeam_channel::Sender<Request>,
+    commands: crossbeam_channel::Receiver<(Request, std::result::Result<Value, String>)>,
 }
 fn header<'a>(r: &'a Request, name: &'static str) -> Option<&'a str> {
     r.headers()
@@ -76,6 +78,21 @@ fn body(r: &mut Request, limit: usize, kind: &str) -> Result<Vec<u8>> {
     ensure!(bytes.len() == length, "Richiesta incompleta");
     Ok(bytes)
 }
+fn language(url: &str) -> String {
+    let requested = url
+        .split_once('?')
+        .and_then(|(_, q)| q.split('&').find_map(|p| p.strip_prefix("lang=")))
+        .map(str::to_owned);
+    let code = requested
+        .or_else(|| std::env::var("FX_KIT_LANGUAGE").ok())
+        .or_else(|| std::env::var("LANG").ok())
+        .unwrap_or_default();
+    if code.starts_with("en") {
+        "en".into()
+    } else {
+        "it".into()
+    }
+}
 fn equal_secret(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
         return false;
@@ -115,7 +132,7 @@ impl HttpServer {
         } else {
             authority.clone()
         };
-        let token_file = engine.paths.config_home.join("fx-kit/web-token-rust");
+        let token_file = engine.paths.config_home.join("fx-kit/web-token");
         let token = if host == "0.0.0.0" && token_file.exists() {
             fs::read_to_string(&token_file)?.trim().to_owned()
         } else {
@@ -136,7 +153,10 @@ impl HttpServer {
             token
         };
         ensure!(
-            token.len() == 64 && token.bytes().all(|b| b.is_ascii_hexdigit()),
+            (43..=64).contains(&token.len())
+                && token
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'),
             "Token Web non valido"
         );
         atomic_json(
@@ -146,7 +166,28 @@ impl HttpServer {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&manifest, fs::Permissions::from_mode(0o600))?;
         let (notify, notices) = crossbeam_channel::unbounded();
+        let (command_uploads, uploads) = crossbeam_channel::bounded::<Request>(16);
+        let (parsed, commands) = crossbeam_channel::bounded(16);
+        std::thread::Builder::new()
+            .name("FX-Kit HTTP bodies".into())
+            .spawn(move || {
+                while let Ok(mut request) = uploads.recv() {
+                    let value = (|| -> Result<Value> {
+                        Ok(serde_json::from_slice(&body(
+                            &mut request,
+                            65536,
+                            "application/json",
+                        )?)?)
+                    })()
+                    .map_err(|e| e.to_string());
+                    if parsed.send((request, value)).is_err() {
+                        break;
+                    }
+                }
+            })?;
         Ok(Self {
+            command_uploads,
+            commands,
             transfer_busy: Arc::new(AtomicBool::new(false)),
             notices,
             notify,
@@ -185,6 +226,24 @@ impl HttpServer {
     }
     pub fn run(&self, engine: &mut Engine, stop: Arc<AtomicBool>) -> Result<()> {
         while !stop.load(Ordering::Acquire) && !engine.shutdown {
+            for _ in 0..8 {
+                let Ok((request, value)) = self.commands.try_recv() else {
+                    break;
+                };
+                let result = value
+                    .map_err(anyhow::Error::msg)
+                    .and_then(|value| engine.command(value));
+                match result {
+                    Ok(()) => json_reply(request, 200, json!({"ok":true})),
+                    Err(e) => {
+                        engine.notify(e.to_string());
+                        json_reply(request, 409, json!({"error":e.to_string()}));
+                    }
+                }
+                if engine.shutdown {
+                    break;
+                }
+            }
             while let Ok(message) = self.notices.try_recv() {
                 engine.notify(message);
             }
@@ -197,11 +256,21 @@ impl HttpServer {
         }
         engine.stop()
     }
-    fn handle(&self, mut request: Request, engine: &mut Engine) {
+    fn handle(&self, request: Request, engine: &mut Engine) {
         let path = request.url().split('?').next().unwrap_or("").to_owned();
         let method = request.method().as_str().to_owned();
         if !self.permitted(&request, path.starts_with("/api/")) {
             json_reply(request, 403, json!({"error":"Accesso non consentito"}));
+            return;
+        }
+        if method == "POST" && path == "/api/command" {
+            if let Err(error) = self.command_uploads.try_send(request) {
+                json_reply(
+                    error.into_inner(),
+                    409,
+                    json!({"error":"Motore occupato: attendi"}),
+                );
+            }
             return;
         }
         if method == "POST" && ["/api/scene/import", "/api/scene/export"].contains(&path.as_str()) {
@@ -240,15 +309,7 @@ impl HttpServer {
                 }
             }
             ensure!(method == "POST", "Metodo non consentito");
-            match path.as_str() {
-                "/api/command" => {
-                    let value =
-                        serde_json::from_slice(&body(&mut request, 65536, "application/json")?)?;
-                    engine.command(value)?;
-                    Ok(Some(json!({"ok":true})))
-                }
-                _ => bail!("Comando non disponibile"),
-            }
+            bail!("Comando non disponibile")
         })();
         match result {
             Ok(Some(value)) => json_reply(request, 200, value),
@@ -261,9 +322,36 @@ impl HttpServer {
                     _ => ("", "text/javascript; charset=utf-8"),
                 };
                 let data = if path == "/locale.js" {
-                    Ok(b"window.fxKitLocale = {language:'it',messages:{}};".to_vec())
+                    let lang = language(request.url());
+                    let messages = fs::read(
+                        engine
+                            .paths
+                            .resources
+                            .join("runtime/locales")
+                            .join(format!("{lang}.json")),
+                    )
+                    .and_then(|b| {
+                        serde_json::from_slice::<Value>(&b).map_err(std::io::Error::other)
+                    });
+                    messages.map(|messages| {
+                        format!(
+                            "window.fxKitLocale = {};",
+                            json!({"language":lang,"messages":messages})
+                        )
+                        .into_bytes()
+                    })
                 } else {
-                    fs::read(engine.paths.resources.join("runtime").join(name))
+                    fs::read(engine.paths.resources.join("runtime").join(name)).map(|bytes| {
+                        if path == "/" {
+                            let lang = language(request.url());
+                            String::from_utf8_lossy(&bytes)
+                                .replace("lang=\"it\"", &format!("lang=\"{lang}\""))
+                                .replace("/locale.js\"", &format!("/locale.js?lang={lang}\""))
+                                .into_bytes()
+                        } else {
+                            bytes
+                        }
+                    })
                 };
                 match data {
                     Ok(bytes) => {

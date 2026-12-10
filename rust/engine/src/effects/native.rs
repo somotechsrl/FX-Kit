@@ -35,6 +35,7 @@ impl Editor {
             command.args(&arguments[1..]);
         }
         let home = paths.root.join("state/native-rust").join(device);
+        migrate_profile(&paths.root.join("state/native").join(device), &home)?;
         std::fs::create_dir_all(&home)?;
         if profile.backend == "tonelib-gfx" {
             let destination = home.join(".config/Gadwin");
@@ -82,7 +83,7 @@ impl Editor {
         Ok(())
     }
 }
-fn copy_profile(source: &Path, destination: &Path) -> Result<()> {
+pub(super) fn copy_profile(source: &Path, destination: &Path) -> Result<()> {
     std::fs::create_dir_all(destination)?;
     for entry in std::fs::read_dir(source)? {
         let entry = entry?;
@@ -97,5 +98,20 @@ fn copy_profile(source: &Path, destination: &Path) -> Result<()> {
             std::fs::copy(entry.path(), target)?;
         }
     }
+    Ok(())
+}
+
+/// Copy user-owned processor settings once, preserving the previous runtime's copy.
+pub(super) fn migrate_profile(source: &Path, destination: &Path) -> Result<()> {
+    if destination.exists() || !source.is_dir() {
+        return Ok(());
+    }
+    let parent = destination
+        .parent()
+        .context("Percorso profilo non valido")?;
+    std::fs::create_dir_all(parent)?;
+    let staging = tempfile::tempdir_in(parent)?;
+    copy_profile(source, staging.path())?;
+    std::fs::rename(staging.path(), destination)?;
     Ok(())
 }

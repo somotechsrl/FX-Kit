@@ -20,12 +20,8 @@ with tarfile.open(archive) as tar:
             with tar.extractfile(member) as source,dest.open('wb') as output:shutil.copyfileobj(source,output)
             dest.chmod(0o755)
 install('bin/fx-kit','/usr/bin/fx-kit',0o755)
-install('runtime/local_client.py','/usr/lib/fx-kit/local_client.py')
-install('runtime/platform_info.py','/usr/lib/fx-kit/platform_info.py')
-install('runtime/i18n.py','/usr/lib/fx-kit/i18n.py')
-for language in ('it','en'):
-    install(f'runtime/locales/{language}.json',f'/usr/lib/fx-kit/locales/{language}.json')
-install('packaging/host_plugins.py','/usr/lib/fx-kit/host_plugins.py',0o755)
+for name in ('fx-kit-native','fx-kit-rust'):
+    install('target/release/'+name,'/usr/lib/fx-kit/'+name,0o755)
 install('packaging/load-image','/usr/lib/fx-kit/load-image',0o755)
 install('packaging/engine-start','/usr/lib/fx-kit/engine-start',0o755)
 install('packaging/fx-kit.apparmor','/usr/lib/fx-kit/fx-kit.apparmor')
@@ -37,7 +33,7 @@ install('packaging/fx-kit-engine.service','/usr/lib/systemd/system/fx-kit-engine
 subprocess.run(['cc','-O2','-Wall','-Wextra','-static',str(ROOT/'packaging/create-bridge.c'),'-o',str(base/'create-bridge')],check=True)
 image=ROOT/'.cache-build/images.tar'
 image_id=subprocess.check_output([*ENGINE,'image','inspect','--format={{.Id}}',IMAGE],text=True).strip()
-info={'version':VERSION,'image':image_id,'docker_static_version':'29.9.3','docker_archive_sha256':hashlib.file_digest(archive.open('rb'),'sha256').hexdigest(),'applications':{app:(ROOT/'apps'/app/'VERSION').read_text().strip() for app in json.loads((ROOT/'apps.json').read_text())},'source_origins':json.loads((ROOT/'source-origins.json').read_text()),'validation':'Dependency and GUI checks; native USB MIDI effect controllers.'}
+info={'version':VERSION,'image':image_id,'docker_static_version':'29.9.3','docker_archive_sha256':hashlib.file_digest(archive.open('rb'),'sha256').hexdigest(),'applications':{app:(ROOT/'apps'/app/'VERSION').read_text().strip() for app in json.loads((ROOT/'apps.json').read_text())},'source_origins':json.loads((ROOT/'source-origins.json').read_text()),'validation':'Rust audio runtime, private JACK integration, protocol conformance and native GTK layout checks.'}
 stamp=ROOT/'.cache-build/image-id.txt'
 export_key=image_id+'\n'+IMAGE
 if not image.exists() or not stamp.exists() or stamp.read_text().strip()!=export_key:
@@ -64,13 +60,13 @@ for icon_size in (48,64,128,256,512):
 install('assets/icons/fx-kit-web.svg','/usr/share/icons/hicolor/scalable/apps/fx-kit-web.svg')
 folder=STAGE/'usr/share/applications/fx-kit.desktop'
 folder.parent.mkdir(parents=True,exist_ok=True)
-folder.write_text('[Desktop Entry]\nType=Application\nName=FX-Kit\nNoDisplay=true\nExec=/usr/bin/fx-kit folder\nIcon=fx-kit\nTerminal=false\nCategories=AudioVideo;Audio;\nStartupWMClass=FX-Kit\n')
+folder.write_text('[Desktop Entry]\nType=Application\nName=FX-Kit\nNoDisplay=true\nExec=/usr/bin/fx-kit folder\nIcon=fx-kit\nTerminal=false\nCategories=AudioVideo;Audio;\nStartupWMClass=fx-kit-gui\n')
 install('README.md','/usr/share/doc/fx-kit/README.md')
 install('docs/images/fx-kit-gui-demo.png','/usr/share/doc/fx-kit/images/fx-kit-gui-demo.png')
 install('docs/manuale-fx-kit.pdf','/usr/share/doc/fx-kit/manuale-fx-kit.pdf')
 # One complete installer owns the runtime and both desktop launchers.
 frontend_dependencies=(
-    'python3-gi','gir1.2-gtk-3.0','gir1.2-webkit2-4.1','xdg-utils',
+    'libgtk-4-1 (>= 4.12)','xdg-utils',
 )
 for interface in ('gui','web'):
     package='fx-kit-'+interface
@@ -78,10 +74,10 @@ for interface in ('gui','web'):
     desktop=STAGE/'usr/share/applications'/(package+'.desktop')
     title='GUI' if interface=='gui' else 'Web'
     icon='fx-kit-web' if interface=='web' else 'fx-kit'
-    desktop.write_text('[Desktop Entry]\nType=Application\nName=FX-Kit '+title+'\nComment=Quattro loop, batteria ed effetti · '+title+'\nExec=/usr/bin/'+package+'\nIcon='+icon+'\nTerminal=false\nCategories=AudioVideo;Audio;\nStartupWMClass=FX-Kit\n')
+    desktop.write_text('[Desktop Entry]\nType=Application\nName=FX-Kit '+title+'\nComment=Quattro loop, batteria ed effetti · '+title+'\nExec=/usr/bin/'+package+'\nIcon='+icon+'\nTerminal=false\nCategories=AudioVideo;Audio;\nStartupWMClass=fx-kit-gui\n')
 control=STAGE/'DEBIAN';control.mkdir()
 size=sum(p.stat().st_size for p in STAGE.rglob('*') if p.is_file())//1024
-depends=', '.join(('bash','python3','libc6 (>= 2.35)','systemd','adduser','util-linux',*frontend_dependencies))
+depends=', '.join(('bash','libc6 (>= 2.39)','systemd','adduser','util-linux',*frontend_dependencies))
 legacy=('fx-kit','fx-kit-gui','fx-kit-web','tsmega-kit','tonelib-kit','tlzoom-kit','sonicmaster-kit','glzoom-kit')
 provides=', '.join(f'{name} (= {VERSION})' for name in ('fx-kit','fx-kit-gui','fx-kit-web'))
 (control/'control').write_text(

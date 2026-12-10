@@ -1,4 +1,5 @@
 //! Explicit tools for validating the Rust migration without replacing the stable runtime.
+mod host;
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
 use fx_kit_core::{
@@ -31,6 +32,15 @@ enum Action {
         instances: u16,
     },
     SelfTest,
+    Wait {
+        #[arg(long)]
+        session: Option<PathBuf>,
+    },
+    OpenWeb {
+        #[arg(long)]
+        session: Option<PathBuf>,
+    },
+    HostPlugins,
     /// Process newline-delimited protocol requests on stdin; no device is opened.
     Conformance,
 }
@@ -53,6 +63,11 @@ fn main() -> Result<()> {
             let (_, settings) = store.validate(&ident, instances)?;
             println!("{}", serde_json::to_string_pretty(&settings)?);
         }
+        Action::Wait { session } => {
+            host::wait(session.as_deref())?;
+        }
+        Action::OpenWeb { session } => host::open_web(session.as_deref())?,
+        Action::HostPlugins => host::plugins()?,
         Action::SelfTest => {
             let data = pocket::select_preset(6)?;
             assert!(pocket::parse_frame(&data)?.crc_ok);
@@ -107,6 +122,12 @@ fn main() -> Result<()> {
                             value["state"].as_i64().unwrap_or(-1) as i32,
                             value["length"].as_f64().unwrap_or(0.),
                         ))?,
+                        "gfx-preset" => serde_json::to_value(fx_kit_core::gfx::preset(
+                            &serde_json::from_value::<Vec<u8>>(value["data"].clone())?,
+                        )?)?,
+                        "gfx-midi" => serde_json::to_value(fx_kit_core::gfx::midi_bindings(
+                            value["xml"].as_str().unwrap_or("").as_bytes(),
+                        )?)?,
                         "gestures" => {
                             let mut selection =
                                 Selection::new(serde_json::from_value(value["config"].clone())?)?;

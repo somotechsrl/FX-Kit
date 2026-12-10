@@ -125,6 +125,12 @@ impl Hardware {
         }
         Ok(this)
     }
+    pub fn alive(&self) -> bool {
+        self.midi.devices(&self.profile.midi_names) == vec![self.target]
+            && !self
+                .midi
+                .clients_present(&self.profile.exclusive_midi_clients)
+    }
     fn zoom(&self) -> bool {
         self.profile.backend == "zoom-g-series"
     }

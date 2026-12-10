@@ -29,6 +29,7 @@ pub struct Guitarix {
 impl Guitarix {
     pub fn start(paths: &Paths, profile: &Profile) -> Result<Self> {
         let root = paths.root.join("state/guitarix-rust");
+        super::native::migrate_profile(&paths.root.join("state/guitarix"), &root)?;
         std::fs::create_dir_all(&root)?;
         let port = profile
             .extra
@@ -37,11 +38,6 @@ impl Guitarix {
             .context("Porta Guitarix mancante")?;
         ensure!(port > 1024 && port < 65536, "Porta Guitarix non valida");
         let reservation = TcpListener::bind(("127.0.0.1", port as u16))?;
-        let library = paths.resources.join("runtime/loopback-bind.so");
-        ensure!(
-            library.is_file(),
-            "Runtime Guitarix incompleto: manca loopback-bind.so"
-        );
         let name = profile
             .extra
             .get("client_name")
@@ -51,8 +47,8 @@ impl Guitarix {
         command
             .args(["-N", "-J", "-D", "-n", name, "-p", &port.to_string()])
             .env("XDG_CONFIG_HOME", &root)
-            .env("LD_PRELOAD", library)
             .env("LANG", "C.UTF-8");
+        paths.bind_locally(&mut command)?;
         drop(reservation);
         let mut process = OwnedProcess::spawn(&mut command, "Guitarix", &root.join("engine.log"))?;
         let deadline = Instant::now() + Duration::from_secs(8);
@@ -224,7 +220,7 @@ impl Guitarix {
                 if self.plugins.contains_key(id)
                     && self.schemas.contains_key(&format!("{id}.on_off"))
                 {
-                    effects.push(json!({"slot":id,"id":id,"name":unit.get("name").unwrap_or(&self.plugins[id]["name"]),"enabled":unit["on_off"]}));
+                    effects.push(json!({"slot":id,"id":id,"name":unit.get("name").unwrap_or(&self.plugins[id]["name"]),"enabled":unit["on_off"].as_bool().unwrap_or_else(||unit["on_off"].as_i64().is_some_and(|v|v!=0))}));
                 }
             }
         }
@@ -410,6 +406,9 @@ impl Guitarix {
             _ => bail!("Comando Guitarix non valido"),
         }
         self.snapshot()
+    }
+    pub fn alive(&mut self) -> bool {
+        self.process.alive()
     }
     pub fn root(&self) -> &std::path::Path {
         &self.root

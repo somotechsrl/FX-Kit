@@ -9,12 +9,14 @@ import shlex
 import shutil
 import subprocess
 import tempfile
+from build_rust import build as build_rust
+from versioning import package_version
 
 
 ROOT = Path(__file__).resolve().parents[1]
 PI = ROOT / 'packaging/raspberry'
-VERSION = (ROOT / 'VERSION').read_text().strip() + '~pi2'
-NAME = 'fx-kit-raspberry'
+VERSION = package_version()
+NAME = 'fx-kit-bundle'
 DIST = ROOT / 'dist'
 ENGINE = shlex.split(os.environ.get('FX_KIT_BUILD_ENGINE', 'sudo -n docker'))
 TARGETS = {
@@ -22,7 +24,7 @@ TARGETS = {
                      version=VERSION, launcher='fx-kit-pi', config='raspberry.env',
                      title='Raspberry Pi', hostname='fx-kit-pi3', output_kind='hdmi', docs=PI / 'README.md'),
     'nanopi': dict(arch='armhf', triplet='arm-linux-gnueabihf', name='fx-kit-bundle',
-                  version=(ROOT / 'VERSION').read_text().strip() + '~nanopi1',
+                  version=VERSION,
                   launcher='fx-kit-nanopi', config='nanopi.env', title='NanoPi H3',
                   hostname='fx-kit-nanopi', output_kind='usb',
                   docs=ROOT / 'packaging/nanopi/README.md'),
@@ -34,27 +36,36 @@ def stage(package, target='raspberry'):
     name = profile['name']
     base = package / 'opt/fx-kit'
     ignore = shutil.ignore_patterns('__pycache__', '*.pyc', '*.so', 'vendor', 'state', 'log')
-    shutil.copytree(ROOT / 'runtime', base / 'runtime', ignore=ignore)
-    shutil.copytree(ROOT / 'apps/tlzoom-kit', base / 'apps/tlzoom-kit', symlinks=True, ignore=ignore)
+    runtime=base/'runtime';runtime.mkdir(parents=True)
+    for resource in ('web','locales','pocket'):
+        shutil.copytree(ROOT/'runtime'/resource,runtime/resource,ignore=ignore)
+    for resource in ('fx-kit.png','zoom_parameters.json','loopback-bind.c'):
+        shutil.copy2(ROOT/'runtime'/resource,runtime/resource)
+    app=base/'apps/tlzoom-kit';app.mkdir(parents=True)
+    shutil.copytree(ROOT/'apps/tlzoom-kit/data',app/'data',symlinks=True,ignore=ignore)
+    (app/'config').mkdir()
+    shutil.copy2(ROOT/'apps/tlzoom-kit/config/kit.json',app/'config/kit.json')
+    binaries=build_rust(profile['arch'])
+    (base/'bin').mkdir()
+    for binary in ('fx-kit-engine','fx-kit-rust'):
+        shutil.copy2(binaries/binary,base/'bin'/binary)
     shutil.copy2(ROOT / 'apps.json', base / 'apps.json')
     config_path = base / 'apps/tlzoom-kit/config/kit.json'
     config = json.loads(config_path.read_text())
     config.update(instances=4, looper_columns=4, loop_seconds=120,
-                  desktop_editors=False, looper_post_fx=False, ardour_return_only=False)
+                  desktop_editors=False, looper_post_fx=False, ardour_return_only=False,desktop_audio=False)
     devices = config['effect_control']['devices']
     config['effect_control']['devices'] = {name: devices[name] for name in ('zoom', 'pocket', 'guitarix')}
     config['effect_control'].update(default_device='guitarix',available_only=True)
     config_path.write_text(json.dumps(config, indent=2) + '\n')
     (base / 'apps/tlzoom-kit/vendor').mkdir()
-    for helper in ('systemctl', 'systemd-run'):
-        (base / 'runtime' / helper).chmod(0o755)
     launcher = package / 'usr/bin' / profile['launcher']
     launcher.parent.mkdir(parents=True)
     shutil.copy2(PI / 'fx-kit-pi', launcher)
     launcher.chmod(0o755)
     units = package / 'usr/lib/systemd/user'
     units.mkdir(parents=True)
-    unit = (PI / f'{NAME}.service').read_text()
+    unit = (PI / 'fx-kit-raspberry.service').read_text()
     unit = unit.replace('Raspberry Pi', profile['title']).replace('raspberry.env', profile['config'])
     unit = unit.replace('/usr/bin/fx-kit-pi', '/usr/bin/' + profile['launcher'])
     (units / f'fx-kit-{target}.service').write_text(unit)
@@ -72,8 +83,8 @@ def stage(package, target='raspberry'):
     shutil.copy2(PI/'postinst',control/'postinst')
     (control/'postinst').chmod(0o755)
     dependencies = (
-        'alsa-utils, jackd2, jack-example-tools, zita-ajbridge, guitarix, python3, python3-gi, python3-numpy, '
-        'gir1.2-gstreamer-1.0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, '
+        'libc6 (>= 2.39), alsa-utils, jackd2, jack-example-tools, zita-ajbridge, guitarix, '
+        'libgstreamer1.0-0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, '
         'gstreamer1.0-libav, libjack-jackd2-0, libasound2t64, liblo7, libsigc++-2.0-0v5, '
         'libsndfile1, libsamplerate0, librubberband2, libxml2, libstdc++6, '
         'libgcc-s1, procps, util-linux'
@@ -82,6 +93,7 @@ def stage(package, target='raspberry'):
         f'Package: {name}\nVersion: {profile["version"]}\nArchitecture: {profile["arch"]}\n'
         'Maintainer: Somotech <noreply@github.com>\nSection: sound\nPriority: optional\n'
         f'Depends: {dependencies}\n'
+        'Replaces: fx-kit-raspberry\nConflicts: fx-kit-raspberry\n'
         f'Description: FX-Kit headless audio engine for {profile["title"]}\n'
         ' ALSA audio, four loopers, Guitarix and the browser interface.\n'
     )

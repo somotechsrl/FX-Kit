@@ -23,16 +23,12 @@ RUN curl -fsSL --retry 3 https://codeload.github.com/abarker/sooperlooper-mods/t
     && make -j4
 
 FROM toolchain AS build
-ARG PACKAGE_NAME=fx-kit-raspberry
+ARG PACKAGE_NAME=fx-kit-bundle
 COPY package /package
 COPY --from=looper /src/src/sooperlooper /package/opt/fx-kit/bin/sooperlooper
 COPY --from=looper /src/sooperlooper-source.tar.gz /src/COPYING /package/usr/share/doc/${PACKAGE_NAME}/
 RUN set -eux; cd /package/opt/fx-kit/runtime; \
-    ${TARGET_TRIPLET}-gcc -shared -fPIC -O2 output_gain.c -ljack -lm -o output_gain.so; \
     ${TARGET_TRIPLET}-gcc -shared -fPIC -O2 loopback-bind.c -ldl -o loopback-bind.so; \
-    ${TARGET_TRIPLET}-gcc -O2 ../apps/tlzoom-kit/config/Jack/Drivers.d/tsmega-midi.c -lasound \
-      -o ../apps/tlzoom-kit/config/Jack/Drivers.d/tsmega-midi; \
-    touch -r ../apps/tlzoom-kit/config/Jack/Drivers.d/tsmega-midi.c ../apps/tlzoom-kit/config/Jack/Drivers.d/tsmega-midi; \
     mkdir /artifact; \
     dpkg-deb --root-owner-group --build /package /artifact
 FROM scratch

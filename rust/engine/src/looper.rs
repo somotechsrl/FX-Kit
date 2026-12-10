@@ -105,6 +105,7 @@ impl Looper {
             command.arg("-L").arg(&session);
         }
         drop(reservation);
+        paths.bind_locally(&mut command)?;
         let process = OwnedProcess::spawn(
             &mut command,
             &spec.client,

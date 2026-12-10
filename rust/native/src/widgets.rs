@@ -11,8 +11,16 @@ pub fn hbox(spacing: i32) -> gtk::Box {
 pub fn label(text: &str) -> gtk::Label {
     gtk::Label::builder().label(text).xalign(0.).build()
 }
+pub fn legend(text: &str) -> gtk::Label {
+    let w = label(text);
+    w.set_wrap(true);
+    w.set_max_width_chars(40);
+    w.set_hexpand(true);
+    w
+}
 pub fn button(text: &str) -> gtk::Button {
     gtk::Button::builder()
+        .valign(gtk::Align::Center)
         .label(text)
         .height_request(30)
         .build()
@@ -55,6 +63,7 @@ pub fn dropdown(items: &[&str]) -> gtk::DropDown {
     }
 
     w.set_height_request(30);
+    w.set_valign(gtk::Align::Center);
     w.set_enable_search(true);
     w.set_hexpand(true);
     w
@@ -67,6 +76,7 @@ pub fn spin(min: f64, max: f64, step: f64) -> gtk::SpinButton {
     let w = gtk::SpinButton::with_range(min, max, step);
     w.set_hexpand(true);
     w.set_width_chars(3);
+    w.set_valign(gtk::Align::Center);
     w.set_height_request(30);
     w
 }
@@ -203,6 +213,9 @@ pub fn install_style() {
     }
 }
 pub fn save_screenshot(window: &gtk::ApplicationWindow, path: &Path) -> Result<()> {
+    save_window(window.upcast_ref(), path)
+}
+pub fn save_window(window: &gtk::Window, path: &Path) -> Result<()> {
     let child = window.child().context("No window content")?;
     let snapshot = gtk::Snapshot::new();
     window.snapshot_child(&child, &snapshot);
@@ -246,10 +259,10 @@ pub fn open_routing(routing: api::Routing, bus: &Bus) {
     let rows = vbox(3);
     scroll.set_child(Some(&rows));
     root.append(&scroll);
-    root.append(&label(
+    root.append(&legend(
         "● PLAY attivo    ○ PLAY disattivato · I = ingresso, U = uscita",
     ));
-    let routing = Rc::new(routing);
+    let routing = Rc::new(RefCell::new(routing));
     let page = Rc::new(Cell::new(0usize));
     let render: Rc<dyn Fn()> = Rc::new({
         let routing = routing.clone();
@@ -258,6 +271,7 @@ pub fn open_routing(routing: api::Routing, bus: &Bus) {
         let caption = caption.clone();
         let bus = bus.clone();
         move || {
+            let routing = routing.borrow();
             while let Some(child) = rows.first_child() {
                 rows.remove(&child);
             }
@@ -306,6 +320,9 @@ pub fn open_routing(routing: api::Routing, bus: &Bus) {
                     e.label
                 ));
                 text.set_hexpand(true);
+                text.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                text.set_width_chars(6);
+                text.set_max_width_chars(14);
                 name.append(&text);
                 name.append(&help("Porte JACK", &e.ports.join("\n")));
                 grid.attach(&name, 1, row, 1, 1);
@@ -335,6 +352,19 @@ pub fn open_routing(routing: api::Routing, bus: &Bus) {
                     grid.attach(&swap, 3, row, 1, 1);
                 } else {
                     grid.attach(&label("—"), 2, row, 1, 1);
+                    if e.input_pair.len() == 2 {
+                        let joined = e.ports.len() == 2;
+                        let pair = button(if joined { "Mono" } else { "Stereo" });
+                        let bus = bus.clone();
+                        let ports = e.input_pair.clone();
+                        pair.connect_clicked(move |_| {
+                            bus.command(Command::InputPair {
+                                ports: ports.clone(),
+                                joined: !joined,
+                            })
+                        });
+                        grid.attach(&pair, 3, row, 1, 1);
+                    }
                 }
             }
             rows.append(&grid);
@@ -353,12 +383,70 @@ pub fn open_routing(routing: api::Routing, bus: &Bus) {
         let render = render.clone();
         let routing = routing.clone();
         forward.connect_clicked(move |_| {
-            page.set((page.get() + 1).min(routing.endpoints.len().div_ceil(12).saturating_sub(1)));
+            page.set(
+                (page.get() + 1).min(
+                    routing
+                        .borrow()
+                        .endpoints
+                        .len()
+                        .div_ceil(12)
+                        .saturating_sub(1),
+                ),
+            );
             render();
         });
     }
+    let matrix = button("Matrice JACK");
+    {
+        let routing = routing.clone();
+        let bus = bus.clone();
+        matrix.connect_clicked(move |_| super::matrix::open(routing.borrow().clone(), &bus));
+    }
+    root.append(&matrix);
+    watch_routing(&window, bus, routing, render.clone());
     render();
     window.present();
+}
+pub fn watch_routing(
+    window: &gtk::Window,
+    bus: &Bus,
+    routing: Rc<RefCell<api::Routing>>,
+    render: Rc<dyn Fn()>,
+) {
+    let (tx, rx) = mpsc::sync_channel::<std::result::Result<api::Routing, String>>(1);
+    let bus = bus.clone();
+    let closed = Rc::new(Cell::new(false));
+    {
+        let closed = closed.clone();
+        window.connect_close_request(move |_| {
+            closed.set(true);
+            glib::Propagation::Proceed
+        });
+    }
+    let next = Cell::new(Instant::now());
+    glib::timeout_add_local(Duration::from_millis(100), move || {
+        if closed.get() {
+            return glib::ControlFlow::Break;
+        }
+        if let Ok(result) = rx.try_recv() {
+            match result {
+                Ok(value) => {
+                    if serde_json::to_value(&value).ok()
+                        != serde_json::to_value(&*routing.borrow()).ok()
+                    {
+                        *routing.borrow_mut() = value;
+                        render();
+                    }
+                }
+                Err(e) => (bus.status)(&e),
+            }
+        }
+        if Instant::now() >= next.get() {
+            bus.send(Request::RoutingRefresh(tx.clone()));
+            next.set(Instant::now() + Duration::from_secs(1));
+        }
+        glib::ControlFlow::Continue
+    });
 }
 pub fn open_tuner(bus: &Bus, snapshot: &Rc<RefCell<Snapshot>>) {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -459,5 +547,52 @@ pub fn reflow_fields(grid: &gtk::Grid, columns: i32) {
         for (index, row, w) in fields {
             grid.attach(&w, index % columns, index / columns * 2 + row, 1, 1);
         }
+    }
+}
+
+pub struct TransportView {
+    pub widget: gtk::Box,
+    clock: gtk::Label,
+    progress: gtk::ProgressBar,
+}
+impl TransportView {
+    pub fn new() -> Self {
+        let widget = hbox(6);
+        let clock = label("—/— · —/—");
+        clock.add_css_class("numeric");
+        clock.set_width_chars(13);
+        let progress = gtk::ProgressBar::new();
+        progress.set_hexpand(true);
+        progress.set_width_request(48);
+        widget.append(&clock);
+        widget.append(&progress);
+        widget.append(&help("Clock","Battuta corrente / totale e movimento corrente / metrica. La barra indica il punto della frase o del loop."));
+        Self {
+            widget,
+            clock,
+            progress,
+        }
+    }
+    pub fn update(&self, value: &serde_json::Value) {
+        let number = |key: &str| {
+            value[key]
+                .as_u64()
+                .map(|n| n.to_string())
+                .unwrap_or_else(|| "—".into())
+        };
+        self.clock.set_label(&format!(
+            "{}/{} · {}/{}",
+            number("bar"),
+            number("bars"),
+            number("beat"),
+            number("meter")
+        ));
+        self.progress.set_fraction(
+            value["fraction"]
+                .as_f64()
+                .filter(|v| v.is_finite())
+                .unwrap_or(0.)
+                .clamp(0., 1.),
+        );
     }
 }

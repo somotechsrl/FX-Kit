@@ -1,7 +1,11 @@
+pub mod carla;
+pub mod gfx;
 pub mod guitarix;
 pub mod hardware;
 pub mod midi;
 pub mod native;
+pub mod rack;
+mod x11;
 
 use crate::paths::{Paths, Profile};
 use anyhow::{Result, bail, ensure};
@@ -16,6 +20,7 @@ enum Work {
     Select(String),
     Execute(Value),
     Open,
+    Call(Value, Sender<std::result::Result<Value, String>>),
     Stop,
 }
 struct Update {
@@ -27,6 +32,8 @@ struct Update {
 enum Backend {
     Hardware(Box<hardware::Hardware>),
     Guitarix(Box<guitarix::Guitarix>),
+    Carla(carla::Carla),
+    Gfx(Box<gfx::Gfx>),
 }
 impl Backend {
     fn new(paths: &Paths, profile: &Profile) -> Result<Self> {
@@ -37,13 +44,121 @@ impl Backend {
             "guitarix" => Ok(Self::Guitarix(Box::new(guitarix::Guitarix::start(
                 paths, profile,
             )?))),
+            "carla" => Ok(Self::Carla(carla::Carla::start(paths, profile)?)),
+            "tonelib-gfx" => Ok(Self::Gfx(Box::new(gfx::Gfx::start(paths, profile)?))),
             backend => bail!("Adapter Rust ancora da completare: {backend}"),
+        }
+    }
+    fn alive(&mut self) -> bool {
+        match self {
+            Self::Hardware(b) => b.alive(),
+            Self::Guitarix(b) => b.alive(),
+            Self::Carla(b) => b.alive(),
+            Self::Gfx(b) => b.alive(),
+        }
+    }
+    fn scene(&mut self, command: &Value) -> Result<Value> {
+        let folder = std::path::Path::new(
+            command["folder"]
+                .as_str()
+                .ok_or_else(|| anyhow::anyhow!("Cartella scena mancante"))?,
+        );
+        if command["op"] == "scene-save" {
+            let state = self.execute(None)?;
+            if matches!(self, Self::Carla(_)) {
+                self.execute(Some(
+                    serde_json::json!({"op":"save-project","path":folder.join("effects.carxp")}),
+                ))?;
+                return Ok(serde_json::json!({"kind":"carla"}));
+            }
+            let mut rows = Vec::new();
+            for mut effect in state["effects"].as_array().cloned().unwrap_or_default() {
+                let mut values = serde_json::Map::new();
+                if !matches!(self, Self::Gfx(_)) {
+                    let result = self.execute(Some(serde_json::json!({"op":"parameters","slot":effect["slot"],"effect_id":effect["id"]})))?;
+                    for p in result["parameter_editor"]["parameters"]
+                        .as_array()
+                        .ok_or_else(|| anyhow::anyhow!("Schema parametri mancante"))?
+                    {
+                        if p["readonly"] != true {
+                            values.insert(
+                                p["id"]
+                                    .as_str()
+                                    .ok_or_else(|| anyhow::anyhow!("ID parametro mancante"))?
+                                    .into(),
+                                p["value"].clone(),
+                            );
+                        }
+                    }
+                }
+                effect["parameters"] = if matches!(self, Self::Gfx(_)) {
+                    Value::Null
+                } else {
+                    Value::Object(values)
+                };
+                rows.push(effect);
+            }
+            if !state["effect_slot"].is_null() {
+                self.execute(Some(
+                    serde_json::json!({"op":"select-effect","slot":state["effect_slot"]}),
+                ))?;
+            }
+            Ok(
+                serde_json::json!({"kind":"parameters","patch":state["patch_number"],"name":state["patch_name"],"effects":rows}),
+            )
+        } else {
+            let data = &command["data"];
+            if data["kind"] == "carla" {
+                ensure!(matches!(self, Self::Carla(_)), "La scena richiede Carla");
+                self.execute(Some(
+                    serde_json::json!({"op":"load-project","path":folder.join("effects.carxp")}),
+                ))?;
+            } else {
+                ensure!(data["kind"] == "parameters", "Formato effetti non valido");
+                let state = self.execute(Some(
+                    serde_json::json!({"op":"patch-select","number":data["patch"]}),
+                ))?;
+                for effect in data["effects"]
+                    .as_array()
+                    .ok_or_else(|| anyhow::anyhow!("Effetti scena mancanti"))?
+                {
+                    if !state["effects"].as_array().is_some_and(|rows| {
+                        rows.iter()
+                            .any(|e| e["slot"] == effect["slot"] && e["id"] == effect["id"])
+                    }) {
+                        continue;
+                    }
+                    let args = serde_json::json!({"slot":effect["slot"],"effect_id":effect["id"]});
+                    let mut select = args.clone();
+                    select["op"] = serde_json::json!("select-effect");
+                    let selected = self.execute(Some(select))?;
+                    if effect["parameters"]
+                        .as_object()
+                        .is_some_and(|v| !v.is_empty())
+                    {
+                        let mut set = args.clone();
+                        set["op"] = serde_json::json!("set-parameters");
+                        set["values"] = effect["parameters"].clone();
+                        self.execute(Some(set))?;
+                    }
+                    if selected["enabled"] != effect["enabled"]
+                        && effect["toggle_available"] != false
+                    {
+                        let mut toggle = args;
+                        toggle["op"] = serde_json::json!("toggle");
+                        self.execute(Some(toggle))?;
+                    }
+                }
+            }
+            self.execute(None)
         }
     }
     fn execute(&mut self, command: Option<Value>) -> Result<Value> {
         match self {
             Self::Hardware(b) => b.execute(command),
             Self::Guitarix(b) => b.execute(command),
+            Self::Carla(b) => b.execute(command),
+            Self::Gfx(b) => b.execute(command),
         }
     }
 }
@@ -91,7 +206,21 @@ impl Controller {
                             });
                             continue;
                         }
+                        Ok(Work::Call(value,reply))=>{
+                            let result=(||->Result<Value>{
+                                ensure!(!(worker_profiles[&device].external_device&&editors.get_mut(&device).is_some_and(|e|e.alive())),"Chiudi l’editor per salvare o caricare gli effetti");
+                                if backend.is_none(){backend=Some(Backend::new(&paths,&worker_profiles[&device])?);}
+                                backend.as_mut().unwrap().scene(&value)
+                            })();
+                            let _=reply.send(result.map_err(|e|e.to_string()));
+                            next=Instant::now();continue;
+                        }
                         Ok(Work::Open)=>{
+                            if backend.is_none()&&worker_profiles[&device].native_engine {
+                                match Backend::new(&paths,&worker_profiles[&device]){Ok(b)=>backend=Some(b),Err(e)=>{let _=updates.send(Update{device:device.clone(),state:None,error:Some(e.to_string()),completed:true});continue;}}
+                            }
+                            if let Some(Backend::Gfx(gfx))=&mut backend{let result=gfx.execute(Some(serde_json::json!({"op":"native-editor"})));let _=updates.send(Update{device:device.clone(),state:result.as_ref().ok().cloned(),error:result.err().map(|e|e.to_string()),completed:true});continue;}
+                            if let Some(Backend::Carla(carla))=&mut backend{let result=carla.execute(Some(serde_json::json!({"op":"native-editor"})));let _=updates.send(Update{device:device.clone(),state:result.as_ref().ok().cloned(),error:result.err().map(|e|e.to_string()),completed:true});continue;}
                             let profile=&worker_profiles[&device];
                             if profile.external_device {backend=None;}
                             let result=(||->Result<()>{if !editors.get_mut(&device).is_some_and(|e|e.alive()){editors.insert(device.clone(),native::Editor::start(&paths,&device,profile)?);}editors.get_mut(&device).unwrap().present()})();
@@ -104,6 +233,8 @@ impl Controller {
                         continue;
                     }
                     let completed = action.is_some();
+                    if let Some(expected)=action.as_ref().and_then(|a|a.get("device")).and_then(Value::as_str)&&expected!=device{let _=updates.send(Update{device:device.clone(),state:None,error:Some("Dispositivo cambiato: ripeti il comando".into()),completed:true});continue;}
+
                     let result = (|| -> Result<Value> {
                         ensure!(!(worker_profiles[&device].external_device&&editors.get_mut(&device).is_some_and(|e|e.alive())),"Controllo affidato all’editor: chiudilo per riprendere i controlli diretti");
                         if backend.is_none() {
@@ -114,7 +245,7 @@ impl Controller {
                     let (state, error) = match result {
                         Ok(state) => (Some(state), None),
                         Err(error) => {
-                            backend = None;
+                            if backend.as_mut().is_some_and(|b|!b.alive()){backend=None;}
                             (None, Some(error.to_string()))
                         }
                     };
@@ -153,6 +284,20 @@ impl Controller {
             profiles,
         })
     }
+    pub fn scene(
+        &mut self,
+        op: &str,
+        folder: &std::path::Path,
+        data: Option<&Value>,
+    ) -> Result<Value> {
+        let (reply, rx) = crossbeam_channel::bounded(1);
+        self.tx.try_send(Work::Call(
+            serde_json::json!({"op":op,"folder":folder,"data":data}),
+            reply,
+        ))?;
+        rx.recv_timeout(Duration::from_secs(60))?
+            .map_err(anyhow::Error::msg)
+    }
     pub fn select(&mut self, id: &str) -> Result<()> {
         ensure!(self.profiles.contains_key(id), "Dispositivo non valido");
         self.tx.try_send(Work::Select(id.into()))?;
@@ -178,13 +323,22 @@ impl Controller {
             if update.completed {
                 self.pending = self.pending.saturating_sub(1);
             }
+            let changed_device = self.view.device != update.device;
+            self.view.parameter_mode = self.profiles[&update.device]
+                .extra
+                .get("parameter_mode")
+                .and_then(Value::as_str)
+                .unwrap_or("api")
+                .into();
             self.view.device = update.device;
             self.view.error = update.error;
-            self.view.state = if let Some(value) = update.state {
-                serde_json::from_value::<EffectState>(value)?
-            } else {
-                EffectState::default()
-            };
+            if let Some(value) = update.state {
+                self.view.state = serde_json::from_value::<EffectState>(value)?;
+            } else if changed_device {
+                self.view.state = EffectState::default();
+            } else if !update.completed {
+                self.view.state.connected = false;
+            }
             self.view.revision += 1;
             self.view.busy = self.pending > 0;
         }

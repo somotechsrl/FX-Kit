@@ -21,3 +21,6 @@ signal-hook = "0.3"
 uuid = { version = "1", features = ["v4"] }
 tempfile = "3"
 libc = "0.2"
+libloading = "0.8"
+x11rb = { version = "0.13", features = ["xtest"] }
+regex = "1"

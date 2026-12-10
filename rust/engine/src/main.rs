@@ -1,31 +1,132 @@
 use anyhow::Result;
-use clap::Parser;
+use clap::{Parser, ValueEnum};
 use fx_kit_engine::{engine::Engine, paths::Paths, server::HttpServer};
 use std::{
     path::PathBuf,
     sync::{Arc, atomic::AtomicBool},
 };
+#[derive(Clone, ValueEnum)]
+enum Action {
+    Web,
+    JackProbe,
+    JackServer,
+    SelfTest,
+}
 #[derive(Parser)]
 #[command(version, about = "FX-Kit Linux Rust audio engine")]
 struct Args {
+    #[arg(value_enum)]
+    action: Option<Action>,
+    #[arg(long)]
+    headless: bool,
+    #[arg(long, hide = true)]
+    audio_child: bool,
+    #[arg(long, env = "FX_KIT_PI_INPUT")]
+    input: Option<String>,
+    #[arg(long, env = "FX_KIT_PI_OUTPUT")]
+    output: Option<String>,
+    #[arg(long, env = "FX_KIT_PI_OUTPUT_KIND", default_value = "hdmi")]
+    output_kind: String,
+    #[arg(long, env = "FX_KIT_PI_INPUT_CHANNELS", default_value_t = 1)]
+    input_channels: u32,
+    #[arg(long, env = "FX_KIT_PI_BUFFER_SIZE", default_value_t = 512)]
+    buffer_size: u32,
+    #[arg(long, env = "FX_KIT_PI_PERIODS", default_value_t = 3)]
+    periods: u32,
+    #[arg(long)]
+    no_realtime: bool,
+    #[arg(long, conflicts_with = "no_realtime")]
+    realtime: bool,
+    #[arg(long, env = "FX_KIT_PI_INPUT_RATE", default_value_t = 48000)]
+    input_rate: u32,
+    #[arg(long)]
+    url: bool,
     #[arg(long)]
     resources: Option<PathBuf>,
     #[arg(long)]
     root: Option<PathBuf>,
     #[arg(long)]
     runtime: Option<PathBuf>,
-    #[arg(long, default_value = "127.0.0.1")]
+    #[arg(long, env = "FX_KIT_WEB_HOST", default_value = "127.0.0.1")]
     host: String,
-    #[arg(long, default_value_t = 17890)]
+    #[arg(long, env = "FX_KIT_WEB_PORT", default_value_t = 17890)]
     port: u16,
     #[arg(long)]
     manifest: Option<PathBuf>,
     #[arg(long)]
     no_start: bool,
+    #[arg(long, hide = true)]
+    carla_host: bool,
+    #[arg(long, hide = true)]
+    bridge_public: Option<PathBuf>,
+    #[arg(long, hide = true)]
+    carla_socket: Option<PathBuf>,
+    #[arg(long, hide = true, default_value = "FXKit_Carla")]
+    carla_name: String,
 }
 fn main() -> Result<()> {
     let args = Args::parse();
-    let paths = Paths::discover(args.resources, args.root, args.runtime)?;
+    if args.url {
+        let session = fx_kit_core::api::Session::discover(args.manifest.as_deref())?;
+        println!("{}", session.browser_url());
+        return Ok(());
+    }
+    if args.headless && !args.audio_child {
+        return fx_kit_engine::runtime::headless(fx_kit_engine::runtime::HeadlessOptions {
+            input: args.input.or_else(|| std::env::var("FX_KIT_PI_INPUT").ok()),
+            output: args
+                .output
+                .or_else(|| std::env::var("FX_KIT_PI_OUTPUT").ok()),
+            output_kind: std::env::var("FX_KIT_PI_OUTPUT_KIND").unwrap_or(args.output_kind),
+            channels: args.input_channels,
+            buffer: args.buffer_size,
+            periods: args.periods,
+            realtime: args.realtime
+                || (!args.no_realtime && std::env::var("FX_KIT_PI_REALTIME").as_deref() != Ok("0")),
+            input_rate: args.input_rate,
+        });
+    }
+    match args.action {
+        Some(Action::JackProbe) => {
+            std::process::exit(if fx_kit_engine::runtime::jack_probe() {
+                0
+            } else {
+                3
+            });
+        }
+        Some(Action::JackServer) => return fx_kit_engine::runtime::jack_server(),
+        _ => {}
+    }
+    if args.carla_host {
+        return fx_kit_engine::effects::carla::serve(
+            args.root
+                .ok_or_else(|| anyhow::anyhow!("Missing Carla root"))?,
+            args.carla_socket
+                .ok_or_else(|| anyhow::anyhow!("Missing Carla socket"))?,
+            args.carla_name,
+        );
+    }
+    let inspection = if matches!(args.action, Some(Action::SelfTest)) {
+        Some(tempfile::tempdir()?)
+    } else {
+        None
+    };
+    let root = args
+        .root
+        .or_else(|| inspection.as_ref().map(|t| t.path().join("kit")));
+    let runtime = args
+        .runtime
+        .or_else(|| inspection.as_ref().map(|t| t.path().join("run")));
+    let paths = Paths::discover(args.resources, root, runtime)?;
+    if let Some(dir) = args.bridge_public {
+        return fx_kit_engine::isolated::public(paths, dir);
+    }
+    if matches!(args.action, Some(Action::SelfTest)) {
+        return fx_kit_engine::runtime::self_test(&paths);
+    }
+    let _private = fx_kit_engine::isolated::directory()
+        .map(|dir| fx_kit_engine::isolated::Private::start(&paths, &dir))
+        .transpose()?;
     let lock = std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)

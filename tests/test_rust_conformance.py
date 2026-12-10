@@ -31,6 +31,17 @@ class RustConformance(unittest.TestCase):
         self.assertEqual(len(results), len(requests))
         return results
 
+    def test_gfx_assignments_match_packaged_native_presets(self):
+        import gfx_bindings
+        requests,expected=[],[]
+        for path in sorted((ROOT/'apps/tonelib-kit/config/Gadwin/Shared/presets_4.0').glob('*.tlgfx')):
+            requests.append(dict(op='gfx-preset',data=list(path.read_bytes())))
+            expected.append(gfx_bindings.preset_bindings(path))
+        self.assertTrue(requests)
+        self.assertEqual(self.run_vectors(requests),expected)
+        path=ROOT/'apps/tonelib-kit/config/Gadwin/ToneLib GFX/_app.cfg'
+        self.assertEqual(self.run_vectors([dict(op='gfx-midi',xml=path.read_text())]),[{str(k):list(v) for k,v in gfx_bindings.midi_bindings(path).items()}])
+
     def test_pocket_packets_match_reference_byte_for_byte(self):
         rng = random.Random(51711)
         requests, expected = [], []

@@ -23,11 +23,37 @@ pub struct PortInfo {
 pub type Ports = BTreeMap<String, PortInfo>;
 pub struct Graph {
     client: Client,
+    dummy: bool,
 }
 impl Graph {
     pub fn new(name: &str) -> Result<Self> {
         let (client, _) = Client::new(name, ClientOptions::NO_START_SERVER)?;
-        Ok(Self { client })
+        let marker = std::env::var_os("XDG_RUNTIME_DIR")
+            .map(std::path::PathBuf::from)
+            .is_some_and(|p| p.join("fx-kit/jack-dummy").is_file());
+        let dbus = std::process::Command::new("gdbus")
+            .args([
+                "call",
+                "--session",
+                "--dest",
+                "org.jackaudio.service",
+                "--object-path",
+                "/org/jackaudio/Controller",
+                "--method",
+                "org.jackaudio.Configure.GetParameterValue",
+                "['engine', 'driver']",
+                "--timeout",
+                "1",
+            ])
+            .output()
+            .ok()
+            .is_some_and(|o| {
+                o.status.success() && String::from_utf8_lossy(&o.stdout).contains("'dummy'")
+            });
+        Ok(Self {
+            client,
+            dummy: marker || dbus || crate::isolated::directory().is_some(),
+        })
     }
     pub fn rate(&self) -> u32 {
         self.client.sample_rate()
@@ -47,7 +73,7 @@ impl Graph {
                     output: flags.contains(PortFlags::IS_OUTPUT),
                     physical: flags.contains(PortFlags::IS_PHYSICAL),
                     connections: p.get_connections(),
-                    dummy: false,
+                    dummy: self.dummy && name.starts_with("system:"),
                 };
                 Some((name, info))
             })

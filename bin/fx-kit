@@ -5,13 +5,7 @@ if [[ $# == 0 && -x /usr/bin/fx-kit-gui && -z ${FX_KIT_BASE:-} ]]; then
 fi
 app=${1:-tlzoom-kit}
 base=${FX_KIT_BASE:-/usr/lib/fx-kit}
-message() {
-    if [[ -r $base/i18n.py ]]; then
-        PYTHONPATH="$base" python3 -c 'import sys; from i18n import translate; print(translate(sys.argv[1]))' "$1"
-    else
-        printf '%s\n' "$1"
-    fi
-}
+message() { printf '%s\n' "$1"; }
 [[ $app != folder ]] || app=tlzoom-kit
 [[ $app != quad-looper-kit ]] || app=triple-looper-kit
 case "$app" in folder|server|server-isolated|stop-server|web|self-test|tsmega-kit|tonelib-kit|tlzoom-kit|sonicmaster-kit|triple-looper-kit|guitarix-kit) ;; *) message 'Applicazione FX-Kit sconosciuta' >&2; exit 2;; esac
@@ -96,10 +90,10 @@ for variable in XDG_CONFIG_HOME XDG_DATA_HOME XDG_CURRENT_DESKTOP GTK_THEME FX_K
     if [[ -n ${!variable:-} ]]; then args+=(-e "$variable=${!variable}"); fi
 done
 # Native audio plugins and their assets remain on the workstation.
-if [[ -f $base/host_plugins.py ]]; then
+if [[ -x $base/fx-kit-rust ]]; then
 while IFS= read -r -d '' plugin_path; do
     args+=(--mount "type=bind,src=$plugin_path,dst=$plugin_path,readonly")
-done < <(python3 "$base/host_plugins.py")
+done < <("$base/fx-kit-rust" host-plugins)
 fi
 image=$(cat "$base/image-name")
 version=${image#*:}
@@ -120,7 +114,7 @@ if [[ $app == server-isolated ]]; then
     prefs='{}'
     if [[ -r $settings ]]; then prefs=$(<"$settings"); fi
     "${docker[@]}" "${args[@]}" --ipc host --detach --name "$bridge_container" \
-        --entrypoint /usr/bin/python3 "$image" /opt/fx-kit/runtime/jack_isolated.py "$isolated" "$prefs" >/dev/null
+        "$image" --bridge-public "$isolated" >/dev/null
     trap '"${docker[@]}" stop --timeout 4 "$bridge_container" >/dev/null 2>&1 || true' EXIT
     for ((attempt=0;attempt<30;attempt++)); do
         [[ -f $isolated/ready ]] && break
@@ -160,24 +154,18 @@ case "$app" in server|web|tsmega-kit|tonelib-kit|tlzoom-kit|sonicmaster-kit|guit
 esac
 if [[ $app == server ]]; then
     "${docker[@]}" "${args[@]}" --detach --name "$server_container" "$image" web >/dev/null
-elif [[ $app == folder ]]; then
-    request="$runtime/fx-kit/launch-request"
-    rm -f "$request"
-    "${docker[@]}" "${args[@]}" "$image" folder &
-    folder_pid=$!
-    trap 'kill "$folder_pid" 2>/dev/null || true' EXIT
-    while kill -0 "$folder_pid" 2>/dev/null; do
-        if [[ -f $request ]]; then
-            read -r next < "$request" || next=
-            rm -f "$request"
-            case "$next" in tsmega-kit|tonelib-kit|tlzoom-kit|sonicmaster-kit|triple-looper-kit|guitarix-kit)
-                "$launcher" "$next" &
-                ;;
-            esac
-        fi
-        sleep .15
-    done
-    wait "$folder_pid"
+elif [[ $app == folder || $app == web ]]; then
+    "$launcher" server
+    "$base/fx-kit-rust" wait --session "$runtime/fx-kit/web.json"
+    if [[ $app == web ]]; then
+        exec "$base/fx-kit-rust" open-web --session "$runtime/fx-kit/web.json"
+    fi
+    exec "$base/fx-kit-native" --session "$runtime/fx-kit/web.json"
 else
-    "${docker[@]}" "${args[@]}" "$image" "$app"
+    if [[ $app == self-test ]]; then
+        "${docker[@]}" "${args[@]}" "$image" self-test
+    else
+        "$launcher" server
+        exec "$base/fx-kit-native" --session "$runtime/fx-kit/web.json"
+    fi
 fi

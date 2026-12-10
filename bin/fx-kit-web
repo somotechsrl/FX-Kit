@@ -1,12 +1,5 @@
-#!/usr/bin/python3
-import subprocess
-import sys
-
-sys.path.insert(0, '/usr/lib/fx-kit')
-from i18n import translate
-from local_client import server_url
-
-try:
-    subprocess.run(['xdg-open', server_url()], check=True)
-except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
-    raise SystemExit(translate(str(exc)))
+#!/bin/bash
+set -euo pipefail
+base=${FX_KIT_BASE:-/usr/lib/fx-kit}
+/usr/bin/fx-kit server
+exec "$base/fx-kit-rust" open-web --session "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/fx-kit/web.json"

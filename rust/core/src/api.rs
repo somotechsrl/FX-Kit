@@ -15,6 +15,8 @@ use std::{
 pub struct Session {
     pub origin: String,
     token: String,
+    #[serde(default)]
+    public_origin: Option<String>,
 }
 impl std::fmt::Debug for Session {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -25,6 +27,16 @@ impl std::fmt::Debug for Session {
     }
 }
 impl Session {
+    pub fn browser_url(&self) -> String {
+        format!(
+            "{}/#{}",
+            self.public_origin
+                .as_deref()
+                .unwrap_or(&self.origin)
+                .trim_end_matches('/'),
+            self.token
+        )
+    }
     pub fn discover(path: Option<&Path>) -> Result<Self> {
         let path = path
             .map(Path::to_path_buf)
@@ -52,6 +64,20 @@ impl Session {
                 && url.path() == "/",
             "Only a loopback engine origin is accepted"
         );
+        if let Some(origin) = &self.public_origin {
+            let public = reqwest::Url::parse(origin)?;
+            ensure!(
+                public.scheme() == "http"
+                    && public.host_str().is_some()
+                    && public.port() == url.port()
+                    && public.username().is_empty()
+                    && public.password().is_none()
+                    && public.query().is_none()
+                    && public.fragment().is_none()
+                    && public.path() == "/",
+                "Invalid public engine origin"
+            );
+        }
         ensure!(
             !self.token.is_empty()
                 && self.token.len() <= 1024
@@ -257,6 +283,10 @@ pub enum Command {
         name: String,
         confirmed: bool,
     },
+    InputPair {
+        ports: Vec<String>,
+        joined: bool,
+    },
     Routing {
         ports: Vec<String>,
         role: String,
@@ -316,6 +346,8 @@ pub struct Effect {
     pub name: String,
     pub enabled: bool,
     pub values: Vec<Value>,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
 }
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -393,6 +425,7 @@ pub struct Snapshot {
     pub tuner: Value,
     pub connections: Value,
     pub output_levels: Value,
+    pub matrix_levels: Value,
 }
 impl Default for Context {
     fn default() -> Self {
@@ -450,9 +483,12 @@ pub struct Routing {
     pub ports: BTreeMap<String, Value>,
     pub endpoints: Vec<Endpoint>,
     pub monitor: bool,
+    pub candidate: Vec<String>,
     pub layout: Value,
     pub matrix: Value,
+    pub matrix_volumes: Vec<Value>,
     pub bypass_sources: Vec<Value>,
+    pub bypassed: Vec<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Endpoint {
@@ -465,6 +501,8 @@ pub struct Endpoint {
     pub db: Option<f64>,
     #[serde(default)]
     pub channels_reversed: bool,
+    #[serde(default)]
+    pub input_pair: Vec<String>,
 }
 #[cfg(test)]
 mod tests {
@@ -488,6 +526,7 @@ mod tests {
             let s = Session {
                 origin: origin.into(),
                 token: "test".into(),
+                public_origin: None,
             };
             assert!(s.validate().is_err());
         }

@@ -48,7 +48,9 @@
   },
   "effect_control": {
     "backend": "zoom-g-series",
-        "exclusive_midi_clients": ["ToneLib Zoom"],
+    "exclusive_midi_clients": [
+      "ToneLib Zoom"
+    ],
     "midi_names": [
       "ZOOM G Series"
     ],
@@ -62,7 +64,9 @@
     "devices": {
       "zoom": {
         "backend": "zoom-g-series",
-        "exclusive_midi_clients": ["ToneLib Zoom"],
+        "exclusive_midi_clients": [
+          "ToneLib Zoom"
+        ],
         "midi_names": [
           "ZOOM G Series"
         ],
@@ -70,7 +74,7 @@
         "max_effect_slots": 9,
         "timeout_seconds": 0.8,
         "interface": "panel",
-        "title": "Zoom \u00b7 Effetti",
+        "title": "Zoom · Effetti",
         "page_size": 12,
         "panel_height": 180,
         "label": "ToneLib Zoom",
@@ -93,7 +97,7 @@
         "max_effect_slots": 9,
         "timeout_seconds": 0.8,
         "interface": "panel",
-        "title": "Zoom \u00b7 Effetti",
+        "title": "Zoom · Effetti",
         "page_size": 12,
         "panel_height": 180,
         "label": "Pocket Master",
@@ -189,13 +193,12 @@
         "audio_mode": "processor",
         "native_engine": true,
         "parameter_mode": "api",
-        "empty_text": "Carla \u00b7 Apri editor per aggiungere plugin",
+        "empty_text": "Carla · Apri editor per aggiungere plugin",
         "native_editor": {
           "title": "Carla",
           "process": "fx-kit-carla",
           "command": [
-            "/usr/bin/python3",
-            "/opt/fx-kit/runtime/carla_editor.py"
+            "carla-control"
           ],
           "env": {
             "CARLA_CLIENT_NAME": "FXKit_Carla"

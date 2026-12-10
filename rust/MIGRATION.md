@@ -1,158 +1,89 @@
-# Migrazione Rust di FX-Kit
+# Runtime Rust di FX-Kit
 
-Il branch `rust-migration` parte da `debian` / FX-Kit 1.0.33. Il codice Rust è
-sperimentale (`1.0.34-alpha.1`). Non sostituisce il pacchetto stabile installato.
+Il branch `rust-migration` porta in Rust il coordinatore audio, MIDI, batteria,
+scene, routing, servizio HTTP e desktop GTK 4. Il bundle usa questi eseguibili;
+gli script Python del progetto restano come riferimenti per la conformità e
+strumenti di build, senza entrare nel runtime installato.
 
-## Stato effettivo
+## Architettura
 
-La conversione completa **non è conclusa**. Il desktop GTK e il nuovo servizio
-`fx-kit-engine` sono scritti in Rust. Il nuovo servizio controlla direttamente
-quattro processi SooperLooper tramite OSC, senza avviare script Python del
-progetto. Rimane possibile collegare esplicitamente il desktop all’API del
-motore precedente per le prove di compatibilità.
+`fx-kit-engine` possiede soltanto i processi che avvia. SooperLooper rimane un
+processo indipendente per ciascun loop, controllato tramite OSC locale. Carla
+è un altro processo Rust, che carica la libreria nativa del produttore e riceve
+comandi tramite socket Unix privato. Guitarix usa JSON-RPC locale; ToneLib GFX
+lavora in un display X11 privato, con MIDI e lettura dei preset. I controlli
+Zoom e Pocket Master usano ALSA/SysEx. ToneLib Zoom e SonicMaster rimangono
+editor esterni dei produttori.
 
-Il runtime Rust è ancora di sviluppo: non sostituisce il bundle stabile.
-SooperLooper, Carla e gli editor dei produttori restano processi indipendenti,
-avviati senza shell. Questa separazione è la scelta confermata dall’utente.
+GUI, Web, CLI e Chocolate usano lo stesso dispatcher e le stesse transizioni.
+I rack POST riutilizzano i controller PRE, con nomi JACK e porte propri.
+Scene e archivi `.fxloop` mantengono il formato precedente: il caricamento
+non modifica il dispositivo, i collegamenti del mixer o i rack POST.
+Il progetto PRE di Carla e i parametri compatibili degli altri dispositivi
+fanno parte della scena. Un recupero precede il caricamento.
 
-| Componente | Stato |
-| --- | --- |
-| Branch isolato e workspace Cargo | Disponibili |
-| Desktop GTK nativo | Prima implementazione compilabile e verificabile |
-| Stato e catalogo del motore, comandi tipizzati | Client Rust con trasporto locale autenticato |
-| OSC e clock OSC | Codec e invio Rust, con controlli sui pacchetti |
-| Protocollo Pocket Master | Framing, CRC, comandi e lettura dei dump Rust |
-| Patch Zoom | Decodifica, CRC e parametri Rust |
-| Transizioni loop, pan, volume e fade | Logica condivisa Rust |
-| Selezione Chocolate e pressioni brevi/lunghe | Dispatcher e riconoscitore Rust |
-| Interpolazione della posizione e accordatore YIN | Libreria Rust |
-| Scene e archivi `.fxloop` | Lettura/scrittura Rust compatibile, con staging e recupero |
-| Supervisione SooperLooper, Sync e clock audio | Runtime Rust indipendente; REC Sync, cancellazione e sfumature provati con JACK privato |
-| Riproduzione e generazione batteria | Decodifica Ogg, rendering su worker e riproduzione JACK Rust; clock derivato dai campioni |
-| ALSA, JACK, mixer, livelli e matrice audio | Graph, gain stage, routing stereo, meter e tuner Rust; restano bridge desktop, livelli per uscita e matrice completa |
-| Controlli live Zoom/Pocket/Guitarix/GFX/Carla | Adapter Rust Zoom/Pocket/Guitarix implementati e compilati; verifica live ancora necessaria. GFX/Carla da trasferire |
-| Editor desktop, POST FX e automazione X11 | Avvio diretto e gestione processi editor Rust; POST FX e automazione/readback GFX/Carla da trasferire |
-| Parità completa delle schermate native | Dialoghi nativi import/export e avvio/arresto disponibili; mancano parametri effetti e matrice completa |
-| Bundle completo Rust AMD64, ARM64 e ARMHF | Non ancora disponibile |
+Il bridge desktop usa GStreamer nativo. Gli ingressi USB con clock indipendenti
+usano Zita. La modalità JACK isolata mantiene separati i due server e comunica
+tramite il ponte audio nativo; la supervisione e il controllo sono in Rust.
+Volumi, scambio L/R, meter, raggruppamento dei canali e validazione delle porte
+sono condivisi con la modalità normale.
 
-Le funzioni Rust sono condivise tra libreria, CLI e desktop. I file Python
-restano come motore stabile e riferimento dei test differenziali durante il
-passaggio; non vanno cancellati prima della verifica della loro sostituzione.
+## Dati e installazione
 
-L'interfaccia nativa offre già batteria, trasporto Master, scelta dispositivo,
-patch, On/Off effetti, quattro pannelli loop, volume e pan, Chocolate, elenco
-scene e comandi di salvataggio, lettura e cancellazione, endpoint di routing e
-accordatore. Alcuni controlli avviano operazioni: per ispezionarla accanto alla
-versione stabile usare `--read-only`.
+Il pacchetto completo è `fx-kit-bundle_<versione>_<architettura>.deb`. AMD64
+include motore, GUI nativa e lanciatore Web; ARM64 e ARMHF usano il medesimo
+motore headless. Linux è l'unica piattaforma supportata.
 
-## Compilazione e prova
+I lanciatori installati impostano `FX_KIT_NAMESPACE=fx-kit`: dati in
+`~/.local/share/fx-kit/tlzoom-kit/kit`, preferenze generali in `~/.config/fx-kit`, batteria nel percorso esistente
+`~/.config/tlzoom-kit/drums.json` e
+manifest in `$XDG_RUNTIME_DIR/fx-kit/web.json`. Le registrazioni esistenti
+rimangono nei loro percorsi. I profili dei processori vengono copiati una
+sola volta da `state/native` ai nuovi percorsi, conservando gli originali.
+Il lettore delle preferenze accetta anche il precedente formato delle uscite.
 
-Dipendenze Linux: Rust tramite rustup, `pkg-config`, `libgtk-4-dev` (GTK >= 4.12)
-e toolchain C di sistema. `rust-toolchain.toml` e `Cargo.lock` fissano gli
-strumenti e le dipendenze. I target supportati restano Linux AMD64, Linux ARM64
-e Linux ARMHF; al momento la build nativa è stata verificata solo su AMD64.
+Un avvio diretto del binario dal checkout mantiene invece il namespace
+sperimentale `fx-kit-rust`. Sono disponibili `--resources`, `--root`,
+`--runtime` e `--manifest`. La porta zero sceglie una porta libera.
+`--no-start` espone l'API con audio fermo; `--headless` supervisiona JACK ALSA.
+
+## Verifiche
 
 ```sh
-. "$HOME/.cargo/env"
-cargo build --locked --workspace
-cargo test --locked --workspace
-cargo clippy --locked --workspace --all-targets -- -D warnings
+/home/localuser/.cargo/bin/cargo test --locked --workspace
+/home/localuser/.cargo/bin/cargo clippy --locked --workspace --all-targets -- -D warnings
 python3 -m unittest discover -s tests -p test_rust_conformance.py
 python3 tests/rust_native_smoke.py
-```
-
-La CLI e la libreria si possono costruire senza GTK:
-
-```sh
-cargo build --locked -p fx-kit-rust
-cargo run --locked -p fx-kit-rust -- self-test
-```
-
-Anteprima autonoma senza audio o MIDI:
-
-```sh
-cargo run --locked -p fx-kit-native -- --preview
-```
-
-Lettura del motore locale già avviato, senza inviare comandi:
-
-```sh
-cargo run --locked -p fx-kit-native -- --read-only
-```
-
-Senza `--read-only`, i controlli inviano comandi al motore locale. La chiusura
-della finestra non arresta l'audio. I token del manifest restano riservati, non
-compaiono nell'interfaccia e non vengono stampati nei messaggi diagnostici.
-
-Verifica della geometria nativa in una sessione X11 separata:
-
-```sh
-GSK_RENDERER=cairo xvfb-run -a target/debug/fx-kit-native --smoke --width 1180
-GSK_RENDERER=cairo xvfb-run -a target/debug/fx-kit-native --smoke --width 390
-```
-
-`--smoke-live` legge il motore corrente e verifica l'interfaccia in sola lettura.
-Non apre server JACK e non modifica scene, dispositivi o collegamenti audio.
-Il client Rust è stato verificato anche con REC/PLAY, DUB/Undo, volume, pan, Chocolate e scene sul motore temporaneo avviato da:
-
-```sh
-python3 packaging/validate_audio_runtime.py --rust-client
-```
-
-Gli altri test JACK continuano a usare `packaging/validate_audio_runtime.py`
-con IPC privato, come nella versione stabile.
-
-## Nuovo motore indipendente
-
-```sh
-cargo build --locked --workspace
-cargo run --locked -p fx-kit-engine -- --resources "$PWD" --port 17891
-cargo run --locked -p fx-kit-native -- --session "$XDG_RUNTIME_DIR/fx-kit-rust/web.json"
-```
-
-Il nuovo motore richiede un server JACK già disponibile e SooperLooper nel PATH.
-Non avvia o arresta il server JACK del desktop. I dati sperimentali predefiniti
-sono in `$XDG_DATA_HOME/fx-kit-rust/tlzoom-kit/kit` (in assenza della variabile,
-`~/.local/share/fx-kit-rust/tlzoom-kit/kit`); impostazioni e scene della versione
-stabile restano separate. Percorsi espliciti: `--resources`, `--root`, `--runtime`,
-`--manifest`. La porta Web si può impostare a zero per sceglierne una libera.
-`--no-start` espone l’API con audio fermo. Il desktop offre Avvia/Ferma motore.
-
-La libreria e la GUI condividono transizioni, gesti Chocolate, clock di
-visualizzazione, validazione dei parametri e compatibilità degli archivi.
-L’ALSA adapter invia i gesti fisici allo stesso dispatcher dei comandi Web.
-Zoom/Pocket e Guitarix lavorano su una coda separata e limitata, per evitare
-che una risposta USB lenta blocchi il controllo audio.
-
-Prova del motore Rust con dati temporanei e IPC JACK privato:
-
-```sh
 FX_KIT_BUILD_ENGINE='sudo -n docker -H unix:///run/fx-kit/docker.sock' \
   python3 packaging/validate_audio_runtime.py --rust-engine
 ```
 
-Questa prova verifica un segnale audio reale, quattro processi SooperLooper,
-REC/PLAY, DUB/Undo, gain/pan, salvataggio e ripristino scene, batteria PCM,
-REC Sync, sfumature, autenticazione e arresto/riavvio del servizio audio.
-Non usa i dati personali né lo spazio IPC del server JACK desktop.
+Le varianti `--rust-isolated` e `--rust-desktop` verificano rispettivamente
+i due server JACK e gli editor in un desktop X11 privato. Le prove usano
+sempre IPC privato, dati temporanei e MIDI virtuale esplicitamente selezionato.
+Non montano registrazioni personali e non avviano JACK di prova nello spazio
+IPC del desktop.
 
-Restano da completare gli adapter degli editor GFX/Carla e POST FX, il routing
-avanzato e i bridge audio dei dispositivi, la parità dei pannelli nativi e i
-bundle delle tre architetture. I trasferimenti HTTP e i dialoghi nativi di
-import/export sono implementati; il roundtrip HTTP è incluso nel test isolato.
-Non installare questo runtime come sostituzione completa della versione stabile.
+La prova audio comprende segnale reale, REC/PLAY, DUB/Undo, gain/pan, scene ed
+effetti PRE, import/export HTTP, batteria PCM, REC Sync, sfumature, selezioni
+I/O, matrice JACK, parametri e bypass Carla/Guitarix/GFX, rack POST indipendente,
+gesti MIDI brevi/lunghi e arresto/riavvio. Una richiesta HTTP incompleta deve
+lasciare operativi aggiornamenti di stato e MIDI fisico.
 
-## Criteri di completamento
+La GUI viene verificata a 320, 390, 720, 981, 1180 e 1500 pixel: controlli
+allineati, circolini informativi e barra di stato di dimensioni stabili.
+Le build ARM64 e ARMHF vengono controllate anche con il test dei protocolli
+in emulazione. Questo non misura latenza, consumo di memoria o affidabilità
+sulle schede fisiche. Zoom/Pocket e le piattaforme ARM richiedono comunque
+la verifica pratica sui dispositivi dell'utente.
 
-La migrazione sarà completa quando tutti i servizi e i comportamenti di
-proprietà di FX-Kit saranno implementati in Rust, con parità verificata per
-registrazione, overdub, Undo, Sync, fade, scene, dispositivi, routing e GUI.
-Il programma non dovrà avviare script Python del progetto per fornire le sue
-funzioni. SooperLooper, plugin ed editor dei produttori rimangono dipendenze
-esterne; non sono oggetto di riscrittura.
+## Consegna autorizzata
 
-Prima di sostituire la versione stabile servono prove audio isolate, prove sui
-dispositivi disponibili, build per le tre architetture e verifica dei bundle.
-Non pubblicare questo branch come conversione completata o installer Rust finale.
+L'utente ha richiesto il completamento sul branch di sviluppo, la creazione
+del solo bundle AMD64 e l'installazione locale in sostituzione del vecchio
+FX-Kit, conservando dati e configurazioni. Non occorre un'altra conferma.
+Cornalba e i pacchetti GitHub restano esclusi. Si salvano i sorgenti senza
+pubblicare i `.deb`.
 
-Riferimento per i binding nativi: [GTK 4 per Rust](https://gtk-rs.org/gtk4-rs/stable/latest/book/project_setup.html).
+Un possibile adapter con quattro pulsanti GPIO e un display OLED/LCD per
+Raspberry è stato discusso, ma non è stato richiesto come implementazione.

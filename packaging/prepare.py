@@ -5,15 +5,26 @@ Only the selected application and the common runtime enter the build context.
 No package or image is downloaded on the target computer during installation.
 """
 import json,os,shutil,subprocess
+from build_rust import build as build_rust
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1];STAGE=ROOT/'.cache-build/context'
 APPS=json.loads((ROOT/'apps.json').read_text())
+# The container and host launchers come from the same locked Rust workspace.
+build_rust()
+binaries=STAGE/'bin';binaries.mkdir(parents=True,exist_ok=True)
+for name in ('fx-kit-engine','fx-kit-rust'):
+    shutil.copy2(ROOT/'target/release'/name,binaries/name)
+
 STAGE.mkdir(parents=True,exist_ok=True)
 for name in ('runtime','apps'):
     if (STAGE/name).exists():shutil.rmtree(STAGE/name)
 common=STAGE/'runtime'
-shutil.copytree(ROOT/'runtime',common,ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
+common.mkdir()
+for name in ('web','locales','pocket'):
+    shutil.copytree(ROOT/'runtime'/name,common/name)
+for name in ('fx-kit.png','zoom_parameters.json','loopback-bind.c','jack_client_name.c','jack_isolated_bridge.c','ToneLib-Zoom'):
+    shutil.copy2(ROOT/'runtime'/name,common/name)
 subprocess.run(['cc','-shared','-fPIC','-O2',str(common/'loopback-bind.c'),'-ldl','-o',str(common/'loopback-bind.so')],check=True)
 vendor_source=ROOT/'.cache-build/vendor'
 for name in ('legacy','native','guitar-lab'):
@@ -28,13 +39,10 @@ shutil.copytree(vendor_source/'tlzoom-legacy/usr/lib',legacy/'usr/lib',symlinks=
 shutil.copy2(vendor_source/'tlzoom-legacy/usr/share/tlzoom-kit/kit/vendor/ToneLib-Zoom',legacy/'ToneLib-Zoom')
 for app in APPS:
     source=ROOT/'apps'/app;dest=STAGE/'apps'/app
-    shutil.copytree(source,dest,symlinks=True,ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
-    vendor=dest/'vendor';vendor.mkdir(exist_ok=True)
-    binary=dest/'config/Jack/Drivers.d/tsmega-midi';cfile=binary.with_suffix('.c')
-    if cfile.exists():
-        subprocess.run(['cc','-O2',str(cfile),'-Wl,-l:libasound.so.2','-o',str(binary)],check=True)
-        # The launcher recompiles only if the C source is newer.
-        os.utime(binary,(cfile.stat().st_mtime+1,cfile.stat().st_mtime+1))
+    (dest/'config').mkdir(parents=True)
+    shutil.copy2(source/'config/kit.json',dest/'config/kit.json')
+    shutil.copytree(source/'data',dest/'data',symlinks=True)
+    if (source/'VERSION').exists():shutil.copy2(source/'VERSION',dest/'VERSION')
 shutil.copy2(ROOT/'apps.json',STAGE/'apps.json')
 shutil.copy2(ROOT/'packaging/Dockerfile',STAGE/'Dockerfile')
 shutil.copy2(ROOT/'packaging/audio-plugin-libraries.txt',STAGE/'audio-plugin-libraries.txt')

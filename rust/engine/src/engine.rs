@@ -1,4 +1,6 @@
 //! Shared application owner for native desktop, browser, CLI and pedal commands.
+use crate::outputs::db as output_db;
+use crate::routing::{add_pairs, selected_input, selected_outputs};
 use crate::{
     drums::{Library, Player},
     jack_audio::{Capture, GainStage, Graph, Ports, client_ports},
@@ -30,7 +32,9 @@ type RenderJob = (
 );
 pub struct Engine {
     effects: Option<crate::effects::Controller>,
+    bridges: Option<crate::bridges::Bridges>,
     pedals: Option<crate::pedals::Pedals>,
+    racks: BTreeMap<String, crate::effects::rack::Rack>,
     pub paths: Paths,
     pub config: FullConfig,
     pub library: Library,
@@ -42,6 +46,8 @@ pub struct Engine {
     loops: Vec<Looper>,
     graph: Option<Graph>,
     output: Option<GainStage>,
+    output_stages: BTreeMap<Vec<String>, GainStage>,
+    matrix: crate::matrix::Matrix,
     player: Option<Player>,
     settings: DrumSettings,
     preferences: Preferences,
@@ -58,18 +64,21 @@ pub struct Engine {
     tuner_leases: BTreeMap<String, Instant>,
     tuner_samples: Vec<f64>,
     pitch: Value,
+    routing_candidate: Vec<String>,
 }
 impl Engine {
     pub fn new(paths: Paths) -> Result<Self> {
         let config = paths.prepare()?;
         let library = Library::read(&paths.drum_assets())?;
-        let settings = paths.drum_settings();
+        let settings = paths.drum_settings()?;
         library.validate(&settings)?;
-        let preferences = paths.preferences();
+        let preferences = paths.preferences()?;
         let selection = Selection::new(config.loops.clone())?;
         Ok(Self {
             effects: None,
             pedals: None,
+            racks: BTreeMap::new(),
+            bridges: None,
             paths,
             config,
             library,
@@ -81,6 +90,8 @@ impl Engine {
             loops: vec![],
             graph: None,
             output: None,
+            output_stages: BTreeMap::new(),
+            matrix: crate::matrix::Matrix::default(),
             player: None,
             settings,
             preferences,
@@ -96,6 +107,7 @@ impl Engine {
             tuner: None,
             tuner_leases: BTreeMap::new(),
             tuner_samples: vec![],
+            routing_candidate: vec![],
             pitch: json!({}),
         })
     }
@@ -117,7 +129,14 @@ impl Engine {
                         .collect()
                 })
                 .unwrap_or_else(|| vec!["SINCO".into(), "Chocolate".into()]);
-            self.pedals = Some(crate::pedals::Pedals::new(names));
+            self.pedals = Some(crate::pedals::Pedals::new(
+                names,
+                self.config
+                    .extra
+                    .get("pedal_allow_virtual")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+            ));
         }
         let result = (|| -> Result<()> {
             self.graph = Some(Graph::new("FXKit_Rust_Graph")?);
@@ -136,7 +155,36 @@ impl Engine {
                 self.config.effect_control.devices.clone(),
                 device,
             )?);
+            if crate::isolated::directory().is_none() {
+                self.bridges = Some(crate::bridges::Bridges::new(
+                    &self.config,
+                    &self.preferences,
+                ));
+            }
             self.output = Some(GainStage::new("FXKit_Rust_Output")?);
+            if self.config.loops.looper_post_fx {
+                for n in 1..=self.config.loops.instances {
+                    self.racks.insert(
+                        n.to_string(),
+                        crate::effects::rack::Rack::new(
+                            &self.paths,
+                            &self.config,
+                            &n.to_string(),
+                            n,
+                        )?,
+                    );
+                }
+                self.racks.insert(
+                    "drums".into(),
+                    crate::effects::rack::Rack::new(
+                        &self.paths,
+                        &self.config,
+                        "drums",
+                        self.config.loops.instances + 1,
+                    )?,
+                );
+            }
+
             for n in 1..=self.config.loops.instances {
                 self.loops
                     .push(Looper::start(&self.paths, &self.config, n)?);
@@ -152,6 +200,8 @@ impl Engine {
     }
     pub fn stop(&mut self) -> Result<()> {
         self.phase = "stopping".into();
+        self.racks.clear();
+        self.bridges = None;
         self.effects = None;
         self.pedals = None;
         if let Some((_, thread)) = self.render_job.take() {
@@ -167,31 +217,14 @@ impl Engine {
         self.master_active = false;
         self.master_paused = false;
         let mut errors = vec![];
-        if let Some(pedals) = &mut self.pedals {
-            match pedals.poll(&self.selection) {
-                Ok(actions) => {
-                    for action in actions {
-                        if let Err(e) = self.dispatch(&action) {
-                            self.notify(e.to_string());
-                        }
-                    }
-                }
-                Err(e) => {
-                    if self.selection.selected.is_loop() {
-                        self.status = format!("MIDI: {e}");
-                    }
-                }
-            }
-        }
-        if let Some(effects) = &mut self.effects {
-            effects.poll()?;
-        }
         for looper in &mut self.loops {
             if let Err(e) = looper.shutdown() {
                 errors.push(e.to_string());
             }
         }
         self.loops.clear();
+        self.matrix = crate::matrix::Matrix::default();
+        self.output_stages.clear();
         self.output = None;
         self.graph = None;
         self.phase = "stopped".into();
@@ -214,8 +247,85 @@ impl Engine {
         if self.phase == "stopped" || self.phase == "error" {
             return Ok(());
         }
-        if let Some(effects) = &mut self.effects {
+        if let Some(pedals) = &mut self.pedals {
+            match pedals.poll(&self.selection) {
+                Ok(actions) => {
+                    for action in actions {
+                        if let Err(e) = self.dispatch(&action) {
+                            self.notify(e.to_string());
+                        }
+                    }
+                }
+                Err(e) => {
+                    if self.selection.selected.is_loop() {
+                        self.status = format!("MIDI: {e}");
+                    }
+                }
+            }
+        }
+        let notice = if let Some(effects) = &mut self.effects {
+            let previous = effects.view.error.clone();
             effects.poll()?;
+            effects
+                .view
+                .error
+                .clone()
+                .filter(|e| Some(e) != previous.as_ref())
+        } else {
+            None
+        };
+        if let Some(notice) = notice {
+            self.notify(notice);
+        }
+        if let Some(bridges) = &mut self.bridges
+            && let Some(graph) = &self.graph
+        {
+            let profile = self
+                .effects
+                .as_ref()
+                .and_then(|e| self.config.effect_control.devices.get(&e.view.device));
+            let result = bridges.tick(&self.paths, &self.config, profile, &graph.read());
+            let primary = bridges.primary.clone();
+            let inputs = bridges.inputs.clone();
+            if let Err(e) = result {
+                self.notify(e.to_string());
+            }
+            if std::env::var_os("FX_KIT_HEADLESS").is_some() {
+                let mut changed = false;
+                if let Some(primary) = primary
+                    && self
+                        .preferences
+                        .extra
+                        .get("capture_device")
+                        .and_then(Value::as_str)
+                        != Some(&primary)
+                {
+                    self.preferences
+                        .extra
+                        .insert("capture_device".into(), json!(primary));
+                    changed = true;
+                }
+                if !self.preferences.input_selection_set
+                    && inputs.len() == 1
+                    && let Some(ports) = inputs[0]["ports"].as_array()
+                {
+                    self.preferences.direct_input = ports
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect();
+                    self.preferences.input_selection_set = true;
+                    changed = true;
+                }
+                if changed {
+                    self.paths.save_preferences(&self.preferences)?;
+                }
+            }
+        }
+        for rack in self.racks.values_mut() {
+            if let Some(controller) = &mut rack.controller {
+                controller.poll()?;
+            }
         }
         for looper in &mut self.loops {
             if let Err(e) = looper.tick() {
@@ -531,24 +641,22 @@ impl Engine {
             return Ok(());
         };
         let ports = graph.read();
-        let input = if self.preferences.direct_input.is_empty() {
-            physical_pairs(&ports, true)
-                .first()
-                .cloned()
-                .unwrap_or_default()
+        let (input, outputs) = if crate::isolated::directory().is_some() {
+            (
+                vec![
+                    "FXKit_Bridge:capture_1".into(),
+                    "FXKit_Bridge:capture_2".into(),
+                ],
+                vec![vec![
+                    "FXKit_Bridge:playback_1".into(),
+                    "FXKit_Bridge:playback_2".into(),
+                ]],
+            )
         } else {
-            self.preferences.direct_input.clone()
-        };
-        let outputs = if !self.preferences.direct_outputs.is_empty() {
-            self.preferences.direct_outputs.clone()
-        } else if !self.preferences.direct_output.is_empty() {
-            vec![self.preferences.direct_output.clone()]
-        } else {
-            physical_pairs(&ports, false)
-                .first()
-                .cloned()
-                .into_iter()
-                .collect()
+            (
+                selected_input(&self.preferences, &ports, &self.config),
+                selected_outputs(&self.preferences, &ports, &self.config),
+            )
         };
         let mut wanted = BTreeSet::new();
         let mut owned_inputs = BTreeSet::new();
@@ -588,7 +696,19 @@ impl Engine {
                 .filter(|n| n.contains("common_out"))
                 .collect::<Vec<_>>();
             add_pairs(&mut wanted, &processed, &ins);
-            add_pairs(&mut wanted, &outs, &mix);
+            if let Some((ins, rack_out)) = self
+                .racks
+                .get(&l.spec.number.to_string())
+                .and_then(|r| r.io())
+                .filter(|(ins, outs)| ins.iter().chain(outs).all(|p| ports.contains_key(p)))
+            {
+                add_pairs(&mut wanted, &outs, &ins);
+                add_pairs(&mut wanted, &rack_out, &mix);
+                owned_inputs.extend(ins);
+                owned_outputs.extend(rack_out);
+            } else {
+                add_pairs(&mut wanted, &outs, &mix);
+            }
             owned_inputs.extend(ins);
             owned_outputs.extend(outs);
         }
@@ -598,7 +718,19 @@ impl Engine {
         if let Some(p) = &self.player {
             let out = client_ports(&ports, &p.name, true);
             if !self.preferences.bypassed_sources.contains(&p.name) {
-                add_pairs(&mut wanted, &out, &mix);
+                if let Some((ins, rack_out)) = self
+                    .racks
+                    .get("drums")
+                    .and_then(|r| r.io())
+                    .filter(|(ins, outs)| ins.iter().chain(outs).all(|p| ports.contains_key(p)))
+                {
+                    add_pairs(&mut wanted, &out, &ins);
+                    add_pairs(&mut wanted, &rack_out, &mix);
+                    owned_inputs.extend(ins);
+                    owned_outputs.extend(rack_out);
+                } else {
+                    add_pairs(&mut wanted, &out, &mix);
+                }
             }
             owned_outputs.extend(out);
         }
@@ -610,18 +742,22 @@ impl Engine {
         owned_inputs.extend(mix);
         let out = output.outputs();
         owned_outputs.extend(out.clone());
-        for pair in outputs {
-            let mut target = pair.clone();
-            if self.preferences.output_channel_swaps.contains(&pair) {
-                target.reverse();
-            }
-            add_pairs(&mut wanted, &out, &target);
-        }
+        crate::outputs::plan(
+            &mut self.output_stages,
+            outputs,
+            &self.preferences,
+            &out,
+            &mut wanted,
+            &mut owned_inputs,
+            &mut owned_outputs,
+        )?;
         graph.reconcile(&wanted, &owned_inputs, &owned_outputs)?;
         output.gain(if self.phase == "error" { 0. } else { 1. });
         Ok(())
     }
     pub fn snapshot(&self) -> Result<Snapshot> {
+        let external =
+            crate::isolated::directory().and_then(|d| crate::isolated::snapshot(&d).ok());
         let loops = self
             .loops
             .iter()
@@ -676,7 +812,14 @@ impl Engine {
             scenes: SceneStore::new(&self.paths.root)?.entries()?,
             status: self.status.clone(),
             engine: json!({"phase":self.phase,"error":self.error,"runtime":"rust"}),
+            post_fx: self
+                .racks
+                .iter()
+                .map(|(k, r)| (k.clone(), r.snapshot()))
+                .collect(),
             tuner: self.pitch.clone(),
+            matrix_levels: external.as_ref().map(|s|s.matrix_levels.clone()).unwrap_or_else(||self.matrix.levels()),
+            output_levels: external.as_ref().map(|s|s.levels.clone()).unwrap_or_else(||json!({"ready":self.phase=="running","outputs":self.output_stages.iter().map(|(ports,stage)|json!({"ports":ports,"peaks":stage.peaks(),"db":output_db(&self.preferences,ports)})).collect::<Vec<_>>(),"jack":self.graph.as_ref().map(|g|json!({"sample_rate":g.rate(),"buffer_size":g.buffer()}))})),
             connections: json!({"audio_ready":self.phase=="running","chocolate_connected":self.pedals.as_ref().is_some_and(|p|p.connected())}),
             ..Snapshot::default()
         })
@@ -719,44 +862,92 @@ impl Engine {
                     label: c.label(),
                 })
                 .collect(),
-            desktop_editors: true,
+            desktop_editors: self.config.desktop_editors.unwrap_or(true),
         })
     }
-    pub fn routing(&self) -> Result<Routing> {
+    pub fn routing(&mut self) -> Result<Routing> {
         let graph = self.graph.as_ref().context("JACK non disponibile")?;
         let ports = graph.read();
-        let mut endpoints = vec![];
-        for (role, output) in [("input", true), ("output", false)] {
-            for names in physical_pairs(&ports, output) {
-                let active = if output {
-                    self.preferences.direct_input == names
-                } else {
-                    self.preferences.direct_outputs.contains(&names)
-                        || self.preferences.direct_output == names
-                };
-                endpoints.push(Endpoint {
-                    role: role.into(),
-                    label: names.join(" / "),
-                    active,
-                    db: None,
-                    channels_reversed: self.preferences.output_channel_swaps.contains(&names),
-                    ports: names,
-                });
-            }
+        if let Some(dir) = crate::isolated::directory() {
+            let mut routing = crate::isolated::snapshot(&dir)?.routing;
+            routing.layout = crate::routing::layout(
+                &crate::isolated::project(&ports, &routing),
+                &routing.endpoints,
+                &self.config,
+                self.effects
+                    .as_ref()
+                    .map(|c| c.view.device.as_str())
+                    .unwrap_or(""),
+                self.preferences.monitor_enabled,
+                &self
+                    .racks
+                    .iter()
+                    .map(|(k, r)| (k.clone(), r.snapshot()))
+                    .collect(),
+            );
+            routing.monitor = self.preferences.monitor_enabled;
+            routing.bypassed = self.preferences.bypassed_sources.clone();
+            routing.bypass_sources = vec![json!({"client":"TLZoom_Drums","label":"Batteria"})];
+            routing.candidate = self.routing_candidate.clone();
+            return Ok(routing);
         }
+        let endpoints = crate::routing::endpoints(&ports, &self.preferences, &self.config);
         Ok(Routing {
             ports: ports
                 .iter()
                 .map(|(n, p)| Ok((n.clone(), serde_json::to_value(p)?)))
                 .collect::<Result<_>>()?,
-            matrix: serde_json::to_value(&ports)?,
+            matrix: serde_json::to_value(
+                self.matrix
+                    .view(&ports)
+                    .into_iter()
+                    .filter(|(n, _)| !crate::routing::internal(n, &self.config))
+                    .map(|(n, mut p)| {
+                        p.connections
+                            .retain(|n| !crate::routing::internal(n, &self.config));
+                        (n, p)
+                    })
+                    .collect::<Ports>(),
+            )?,
+            layout: crate::routing::layout(
+                &ports,
+                &endpoints,
+                &self.config,
+                self.effects
+                    .as_ref()
+                    .map(|c| c.view.device.as_str())
+                    .unwrap_or(""),
+                self.preferences.monitor_enabled,
+                &self
+                    .racks
+                    .iter()
+                    .map(|(k, r)| (k.clone(), r.snapshot()))
+                    .collect(),
+            ),
+            bypassed: self.preferences.bypassed_sources.clone(),
+            candidate: self.routing_candidate.clone(),
+            matrix_volumes: self.matrix.volumes(),
             endpoints,
             monitor: self.preferences.monitor_enabled,
             bypass_sources: vec![json!({"client":"TLZoom_Drums","label":"Batteria"})],
-            ..Routing::default()
         })
     }
     pub fn command(&mut self, value: Value) -> Result<()> {
+        if let Some(dir) = crate::isolated::directory()
+            && [
+                "routing",
+                "input-pair",
+                "output-volume",
+                "output-order",
+                "jack-connection",
+                "matrix-volume",
+            ]
+            .contains(&value["kind"].as_str().unwrap_or(""))
+        {
+            crate::isolated::relay(&dir, &value)?;
+            self.notify("Comando eseguito");
+            return Ok(());
+        }
         match value["kind"].as_str() {
             Some("engine-start") => return self.start(),
             Some("engine-stop") => return self.stop(),
@@ -851,102 +1042,57 @@ impl Engine {
                 _ => bail!("Comando salvataggio non valido"),
             },
             Command::Device { device, target } => {
-                ensure!(target == "pre", "Attiva prima POST FX");
-                self.effects
-                    .as_mut()
-                    .context("Effetti non disponibili")?
-                    .select(&device)?;
-                self.preferences.device = device;
-                self.paths.save_preferences(&self.preferences)?;
+                if target == "pre" {
+                    self.effects
+                        .as_mut()
+                        .context("Effetti non disponibili")?
+                        .select(&device)?;
+                    self.preferences.device = device;
+                    self.paths.save_preferences(&self.preferences)?;
+                } else {
+                    let key = target_key(&target)?;
+                    self.racks
+                        .get_mut(&key)
+                        .context("Rack non disponibile")?
+                        .select(&device)?;
+                }
             }
             Command::Effect { command, target } => {
-                ensure!(target == "pre", "Attiva prima POST FX");
-                self.effects
-                    .as_mut()
-                    .context("Effetti non disponibili")?
-                    .enqueue(command)?;
+                self.effect_controller(&target)?.enqueue(command)?;
             }
             Command::NativeEditor { target } => {
-                ensure!(target == "pre", "Attiva prima POST FX");
-                self.effects
-                    .as_mut()
-                    .context("Effetti non disponibili")?
-                    .open_native()?;
+                self.effect_controller(&target)?.open_native()?;
+            }
+            Command::PostFx { target, enabled } => {
+                let key = target_key(&target)?;
+                self.racks
+                    .get_mut(&key)
+                    .context("POST FX non disponibile")?
+                    .enable(enabled)?;
+                self.route()?;
+                self.racks.get_mut(&key).unwrap().retire();
             }
             Command::Monitor { enabled } => {
                 self.preferences.monitor_enabled = enabled;
                 self.save_routing()?;
             }
-            Command::Routing {
-                ports,
-                role,
-                enabled,
-            } => {
-                ensure!(ports.len() <= 2, "Porte non valide");
-                let routing = self.routing()?;
-                ensure!(
-                    ports.is_empty()
-                        || routing
-                            .endpoints
-                            .iter()
-                            .any(|e| e.role == role && e.ports == ports),
-                    "Endpoint non disponibile"
-                );
-                match role.as_str() {
-                    "input" => self.preferences.direct_input = ports,
-                    "output" => {
-                        ensure!(!ports.is_empty(), "Scegli un’uscita");
-                        if !enabled.unwrap_or(true) {
-                            self.preferences.direct_outputs.retain(|p| *p != ports);
-                        } else if !self.preferences.direct_outputs.contains(&ports) {
-                            self.preferences.direct_outputs.push(ports);
-                        }
-                    }
-                    _ => bail!("Ruolo audio non valido"),
-                };
-                self.save_routing()?;
-            }
-            Command::OutputOrder { ports, reversed } => {
-                ensure!(
-                    self.routing()?
-                        .endpoints
-                        .iter()
-                        .any(|e| e.role == "output" && e.ports == ports),
-                    "Uscita non disponibile"
-                );
-                self.preferences
-                    .output_channel_swaps
-                    .retain(|p| *p != ports);
-                if reversed {
-                    self.preferences.output_channel_swaps.push(ports);
-                }
+            command @ (Command::Routing { .. }
+            | Command::InputPair { .. }
+            | Command::OutputVolume { .. }
+            | Command::OutputOrder { .. }) => {
+                let ports = self.graph.as_ref().context("JACK non disponibile")?.read();
+                crate::routing::change(&mut self.preferences, &ports, &self.config, command)?;
                 self.save_routing()?;
             }
             Command::JackConnection { pairs, enabled } => {
+                let pairs = self.matrix_pairs(pairs)?;
                 let graph = self.graph.as_ref().unwrap();
-                let ports = graph.read();
-                ensure!(
-                    !pairs.is_empty() && pairs.len() <= 2,
-                    "Coppie JACK non valide"
-                );
-                for pair in &pairs {
-                    ensure!(pair.len() == 2, "Coppia JACK non valida");
-                    let a = ports.get(&pair[0]).context("Sorgente non disponibile")?;
-                    let b = ports
-                        .get(&pair[1])
-                        .context("Destinazione non disponibile")?;
-                    ensure!(
-                        a.audio && a.output && b.audio && !b.output,
-                        "Direzione audio non valida"
-                    );
-                }
-                for pair in pairs {
-                    if enabled {
-                        graph.connect(&pair[0], &pair[1])?;
-                    } else {
-                        graph.disconnect(&pair[0], &pair[1])?;
-                    }
-                }
+                self.matrix.change(graph, &pairs, Some(enabled), None)?;
+            }
+            Command::MatrixVolume { pairs, db } => {
+                let pairs = self.matrix_pairs(pairs)?;
+                let graph = self.graph.as_ref().unwrap();
+                self.matrix.change(graph, &pairs, None, Some(db))?;
             }
             Command::Bypass { client, enabled } => {
                 ensure!(client == "TLZoom_Drums", "Modulo non disponibile");
@@ -977,6 +1123,45 @@ impl Engine {
         self.notify("Comando eseguito");
         Ok(())
     }
+    fn effect_controller(&mut self, target: &Value) -> Result<&mut crate::effects::Controller> {
+        if target == "pre" {
+            self.effects.as_mut().context("Effetti non disponibili")
+        } else {
+            let key = target_key(target)?;
+            self.racks
+                .get_mut(&key)
+                .context("POST FX non disponibile")?
+                .control()
+        }
+    }
+    fn matrix_pairs(&self, pairs: Vec<Vec<String>>) -> Result<Vec<crate::matrix::Pair>> {
+        ensure!(
+            !pairs.is_empty() && pairs.len() <= 2,
+            "Coppie JACK non valide"
+        );
+        pairs
+            .into_iter()
+            .map(|pair| {
+                ensure!(pair.len() == 2, "Coppia JACK non valida");
+                for name in &pair {
+                    let client = name.split(':').next().unwrap_or("");
+                    ensure!(
+                        !client.starts_with("FXKit_Rust_")
+                            && !self.loops.iter().any(|l| l.spec.client == client)
+                            && client != "TLZoom_Drums"
+                            && !self.config.effect_control.devices.values().any(|p| p
+                                .audio_editor
+                                .as_object()
+                                .is_some_and(|o| o.values().any(|v| v
+                                    .as_array()
+                                    .is_some_and(|a| a.iter().any(|n| n.as_str() == Some(name)))))),
+                        "Scegli porte JACK esterne"
+                    );
+                }
+                Ok((pair[0].clone(), pair[1].clone()))
+            })
+            .collect()
+    }
     fn save_routing(&mut self) -> Result<()> {
         self.paths.save_preferences(&self.preferences)?;
         self.route()
@@ -993,11 +1178,20 @@ impl Engine {
                         self.loop_action(n, &command.action)?;
                     }
                 }
+                Context::Name(ref name) if name.starts_with("post-fx-") => {
+                    let key = name.trim_start_matches("post-fx-");
+                    let rack = self.racks.get_mut(key).context("POST FX non disponibile")?;
+                    rack.enable(!rack.enabled)?;
+                    self.route()?;
+                    self.racks.get_mut(key).unwrap().retire();
+                }
                 _ => {
                     if let Some(action) = command.action.strip_prefix("master:") {
                         self.transport(true, action)?;
                     } else if let Some(action) = command.action.strip_prefix("drums:") {
                         self.transport(false, action)?;
+                    } else if let Some(action) = command.action.strip_prefix("routing:") {
+                        self.routing_action(action)?;
                     } else if let Some(action) = command.action.strip_prefix("editor:") {
                         self.effects
                             .as_mut()
@@ -1008,6 +1202,48 @@ impl Engine {
                     }
                 }
             }
+        }
+        Ok(())
+    }
+    fn routing_action(&mut self, action: &str) -> Result<()> {
+        let routing = self.routing()?;
+        let selected = routing
+            .endpoints
+            .iter()
+            .find(|e| e.role == "input" && e.active)
+            .map(|e| e.ports.clone())
+            .unwrap_or_default();
+        let choices = routing
+            .endpoints
+            .iter()
+            .filter(|e| e.role == "input")
+            .map(|e| e.ports.clone())
+            .collect::<Vec<_>>();
+        if choices.is_empty() {
+            return Ok(());
+        }
+        let current = if self.routing_candidate.is_empty() {
+            &selected
+        } else {
+            &self.routing_candidate
+        };
+        let at = choices.iter().position(|p| p == current);
+        let index = match action {
+            "input-next" => at.map_or(0, |i| (i + 1) % choices.len()),
+            "input-previous" => at.map_or(choices.len() - 1, |i| {
+                (i + choices.len() - 1) % choices.len()
+            }),
+            "input-toggle" => at.unwrap_or(0),
+            _ => bail!("Azione routing non valida"),
+        };
+        self.routing_candidate = choices[index].clone();
+        if action == "input-toggle" {
+            let ports = if selected == self.routing_candidate {
+                vec![]
+            } else {
+                self.routing_candidate.clone()
+            };
+            self.command(json!({"kind":"routing","role":"input","ports":ports}))?;
         }
         Ok(())
     }
@@ -1029,6 +1265,10 @@ impl Engine {
                     .all(|l| !l.busy() && !matches!(l.state.state, 1..=3 | 5)),
             "Attendi la fine di REC, DUB o sfumature"
         );
+        ensure!(
+            !self.effects.as_ref().is_some_and(|c| c.view.busy),
+            "Attendi il completamento del comando effetti"
+        );
         fs::create_dir_all(folder)?;
         for l in &mut self.loops {
             l.capture(&folder.join(format!("loop-{}.slsess", l.spec.number)))?;
@@ -1037,8 +1277,16 @@ impl Engine {
             version: 1,
             instances: self.config.loops.instances,
             drums: self.settings.clone(),
-            effects: None,
-            additional: BTreeMap::new(),
+            effects: self
+                .effects
+                .as_mut()
+                .filter(|c| c.view.state.connected)
+                .map(|c| c.scene("scene-save", folder, None))
+                .transpose()?,
+            additional: BTreeMap::from([(
+                "effect_device".into(),
+                json!(self.effects.as_ref().map(|c| &c.view.device)),
+            )]),
         };
         atomic_json(&folder.join("scene.json"), &settings)
     }
@@ -1077,6 +1325,7 @@ impl Engine {
                     l.action("clear", 0.)?;
                 }
             }
+            self.restore_scene_effects(&folder, &settings)?;
             self.settings = settings.drums;
             atomic_json(&self.paths.drum_file(), &self.settings)?;
             self.configure_sync()?;
@@ -1090,6 +1339,12 @@ impl Engine {
                     failures.push(error.to_string());
                 }
             }
+            if let Ok(saved) =
+                serde_json::from_slice::<Settings>(&fs::read(recovery.join("scene.json"))?)
+                && let Err(error) = self.restore_scene_effects(&recovery, &saved)
+            {
+                failures.push(error.to_string());
+            }
             self.settings = original;
             atomic_json(&self.paths.drum_file(), &self.settings)?;
             bail!(
@@ -1100,6 +1355,23 @@ impl Engine {
                     failures.join("; ")
                 }
             );
+        }
+        Ok(())
+    }
+    fn restore_scene_effects(
+        &mut self,
+        folder: &std::path::Path,
+        settings: &Settings,
+    ) -> Result<()> {
+        if let Some(controller) = self.effects.as_mut()
+            && settings
+                .additional
+                .get("effect_device")
+                .and_then(Value::as_str)
+                == Some(controller.view.device.as_str())
+            && let Some(data) = &settings.effects
+        {
+            controller.scene("scene-load", folder, Some(data))?;
         }
         Ok(())
     }
@@ -1131,11 +1403,13 @@ pub fn physical_pairs(ports: &Ports, output: bool) -> Vec<Vec<String>> {
         .flat_map(|names| names.chunks(2).map(<[String]>::to_vec).collect::<Vec<_>>())
         .collect()
 }
-fn add_pairs(wanted: &mut BTreeSet<(String, String)>, sources: &[String], targets: &[String]) {
-    if sources.is_empty() || targets.is_empty() {
-        return;
-    }
-    for (i, target) in targets.iter().enumerate() {
-        wanted.insert((sources[i.min(sources.len() - 1)].clone(), target.clone()));
+fn target_key(target: &Value) -> Result<String> {
+    if let Some(name) = target.as_str() {
+        ensure!(name == "drums", "Rack non valido");
+        Ok(name.into())
+    } else {
+        let n = target.as_u64().context("Rack non valido")?;
+        ensure!(n > 0 && n <= u16::MAX as u64, "Rack non valido");
+        Ok(n.to_string())
     }
 }

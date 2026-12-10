@@ -26,7 +26,7 @@ Copia sul Raspberry il pacchetto ARM64 e il relativo file `.deb.sha256` da
 installa il pacchetto. Sostituisci la versione nell'esempio se usi un'altra build.
 
 ```bash
-pacchetto=fx-kit-raspberry_1.0.31~pi2_arm64.deb
+pacchetto=fx-kit-bundle_1.0.34_arm64.deb
 sha256sum -c "$pacchetto.sha256" && sudo apt install "./$pacchetto"
 ```
 
@@ -116,5 +116,4 @@ Lo script usa `sudo -n docker` per impostazione predefinita. Se il tuo utente
 può usare Docker direttamente, esegui
 `FX_KIT_BUILD_ENGINE=docker python3 packaging/build_raspberry_deb.py`.
 Il builder Debian compila per ARM64 e scrive in `dist/` il pacchetto e il
-relativo file SHA256. La versione del pacchetto è quella di `VERSION` con il
-suffisso `~pi2`.
+relativo file SHA256. La versione del pacchetto è quella di `VERSION` senza suffissi specifici della scheda.

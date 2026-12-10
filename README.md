@@ -1,13 +1,13 @@
 # FX-Kit
 
-> Branch sperimentale `rust-migration`: migrazione in corso con nuova GUI nativa Rust. Il motore Python resta operativo durante il passaggio. Stato e comandi in [rust/MIGRATION.md](rust/MIGRATION.md).
+> Il branch `rust-migration` contiene il motore Rust condiviso, la GUI nativa GTK 4 e il client Web. Architettura e verifiche in [rust/MIGRATION.md](rust/MIGRATION.md).
 
 [Guida visuale a slide](https://somotechsrl.github.io/FX-Kit-downloads/guida/)
 
 ![FX-Kit 1.0.14: batteria, Master, effetti PRE e quattro Loop e barra Chocolate a gruppi A B C D](docs/guida/immagini/panoramica.jpg)
 
 **FX-Kit GUI** apre l’interfaccia in una finestra desktop (`fx-kit-gui`).
-**FX-Kit Web** apre la stessa interfaccia nel browser (`fx-kit-web`).
+**FX-Kit Web** apre il client Web nel browser (`fx-kit-web`).
 Entrambi i client possono restare aperti e controllano lo stesso motore
 containerizzato via HTTP locale su `127.0.0.1:17890`. Il primo client avvia
 il motore se necessario. Anche `fx-kit server` può avviarlo direttamente.
@@ -19,8 +19,7 @@ disabilitati a motore fermo. Per chiudere anche il server locale usa
 `fx-kit stop-server`.
 Il server audio non crea finestre GTK e funziona anche senza una sessione
 grafica. Gli editor dei produttori si aprono sul desktop se il motore è stato
-avviato da una sessione grafica. La GUI GTK originale si avvia con
-`fx-kit tlzoom-kit` a motore fermo.
+avviato da una sessione grafica. `fx-kit tlzoom-kit` apre la stessa GUI nativa.
 FX-Kit è sviluppato e distribuito esclusivamente per Linux.
 
 Nelle interfacce desktop e Web, i nodi di **Routings** permettono di attivare
@@ -35,7 +34,7 @@ Web. Scarica il pacchetto dalle [release di FX-Kit](https://github.com/somotechs
 e installalo dalla cartella in cui lo hai salvato.
 
 ```bash
-sudo apt install ./fx-kit-bundle_1.0.33_amd64.deb
+sudo apt install ./fx-kit-bundle_1.0.34_amd64.deb
 ```
 
 Per Raspberry Pi 3 Model B+ con Raspberry Pi OS a 64 bit, consulta la
@@ -82,7 +81,7 @@ Carla usa un rack stereo isolato, prima dei loop. **Apri editor** permette di
 aggiungere plugin e modificarne i parametri. B seleziona il plugin, C lo
 attiva o disattiva; la scelta patch non è disponibile per la singola sessione
 Carla. La sessione viene salvata e ripristinata automaticamente in
-`state/native/carla/session.carxp` nella cartella dati del kit. Anche chiudendo
+`state/native-rust/carla/session.carxp` nella cartella dati del kit. Anche chiudendo
 la finestra dell'editor, il motore continua a elaborare l'audio.
 
 Carla legge i plugin del PC (LV2, LADSPA, VST2, VST3 e DSSI) da cartelle
