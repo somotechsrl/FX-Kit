@@ -19,13 +19,16 @@ class LooperCycle(Gtk.DrawingArea):
         self.connect('draw',self.draw_cycle)
         self.get_accessible().set_name('Posizione nel ciclo del loop')
 
+    def animating(self,now):
+        return self.progress.moving(now) or self.record_waiting or self.ready and self.state in (2,3)
+
     def update(self,fraction,state,ready,duration=0.):
         self.fraction=fraction;self.state=state;self.ready=ready
         now=time.monotonic()
         self.progress.update(fraction,duration,ready and state in (4,5),now)
-        if (self.progress.moving(now) or self.record_waiting) and self.animation is None:
+        if self.animating(now) and self.animation is None:
             self.animation=self.add_tick_callback(self.animate)
-        elif not self.progress.moving(now) and not self.record_waiting and self.animation is not None:
+        elif not self.animating(now) and self.animation is not None:
             self.remove_tick_callback(self.animation);self.animation=None
         self.get_accessible().set_description('REC: attesa Sync' if self.record_waiting else f'Ciclo {fraction*100:.0f}%')
         self.queue_draw()
@@ -42,7 +45,7 @@ class LooperCycle(Gtk.DrawingArea):
         now=time.monotonic()
         self.progress.advance(now)
         self.queue_draw()
-        if not self.progress.moving(now) and not self.record_waiting:
+        if not self.animating(now):
             self.animation=None
             return False
         return True
@@ -63,9 +66,15 @@ class LooperCycle(Gtk.DrawingArea):
         alpha=.35+.65*(.5+.5*math.cos(time.monotonic()*2*math.pi/1.4)) if self.record_waiting and animations else 1.
         cr.set_source_rgba(*color,alpha)
         angle=-math.pi/2+self.progress.value*2*math.pi
-        if recording or self.record_waiting:
+        if recording and animations:
+            cr.set_source_rgba(*color,.3)
             cr.arc(x,y,radius,0,2*math.pi);cr.stroke()
-        if self.ready:
+            cr.set_source_rgb(*color)
+            start=time.monotonic()*2*math.pi/1.2
+            cr.arc(x,y,radius,start,start+math.pi);cr.stroke()
+        elif recording or self.record_waiting:
+            cr.arc(x,y,radius,0,2*math.pi);cr.stroke()
+        if self.ready and not recording:
             cr.arc(x,y,radius,-math.pi/2,angle);cr.stroke()
             cr.arc(x+radius*math.cos(angle),y+radius*math.sin(angle),3,0,2*math.pi);cr.fill()
         if recording or dubbing or self.record_waiting:

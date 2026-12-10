@@ -2,7 +2,7 @@
 
 [Guida visuale a slide](https://somotechsrl.github.io/FX-Kit-downloads/guida/)
 
-![FX-Kit 1.0.14: batteria, Master, effetti PRE e sei Loop e barra Chocolate a gruppi A B C D](docs/guida/immagini/panoramica.jpg)
+![FX-Kit 1.0.14: batteria, Master, effetti PRE e quattro Loop e barra Chocolate a gruppi A B C D](docs/guida/immagini/panoramica.jpg)
 
 **FX-Kit GUI** apre l’interfaccia in una finestra desktop (`fx-kit-gui`).
 **FX-Kit Web** apre la stessa interfaccia nel browser (`fx-kit-web`).
@@ -33,13 +33,16 @@ Web. Scarica il pacchetto dalle [release di FX-Kit](https://github.com/somotechs
 e installalo dalla cartella in cui lo hai salvato.
 
 ```bash
-sudo apt install ./fx-kit-bundle_1.0.30_amd64.deb
+sudo apt install ./fx-kit-bundle_1.0.32_amd64.deb
 ```
 
 Per Raspberry Pi 3 Model B+ con Raspberry Pi OS a 64 bit, consulta la
 [guida al pacchetto ARM64](packaging/raspberry/README.md).
 
-Un'unica applicazione GTK per una performance con sei loop indipendenti,
+Per NanoPi NEO H3 con 512 MB e Debian 13 a 32 bit, consulta la
+[guida al bundle ARMHF](packaging/nanopi/README.md), con lo stesso motore Raspberry.
+
+Un'unica applicazione GTK per una performance con quattro loop indipendenti,
 master, batteria, ingressi JACK e controller effetti. La tendina Dispositivo
 sceglie **ToneLib Zoom**, **Pocket Master**, **Guitarix**, **ToneLib GFX** oppure
 **Carla**. La scelta viene conservata per l'avvio successivo.
@@ -120,7 +123,7 @@ La riga superiore contiene **Batteria** e **Master Loop Control**, con altezze u
 
 Il blocco Ingressi è sostituito dai nodi selezionabili nell’albero di **Routings**, utilizzabili con clic, touch e tastiera. Le entrate sono porte di cattura JACK, senza uscite di Ardour o degli effetti. Le destinazioni sono uscite audio fisiche, il ponte audio del PC e la traccia di ritorno «FX-Kit» di Ardour. Cambiare scelta scollega la precedente soltanto dal kit; le connessioni delle altre applicazioni restano gestite dall’utente.
 
-Effetti occupa una riga propria; seguono i sei pannelli **Loop 1…6**, affiancati sulla stessa riga desktop; sulle finestre strette si dispongono in due colonne o in una colonna. Il tempo è nell'intestazione; Undo e Cancella sono nella barra Chocolate, senza comandi duplicati nei pannelli. Il Master mostra lo stesso circolo dei loop, in basso a sinistra. La barra Chocolate segue il contesto selezionato. Le schede effetti mostrano il nome e il pulsante On/Off, cliccabile con il mouse o attivabile da tastiera e touch. La barra Chocolate controlla l’effetto selezionato. Le righe di effetti scorrono dentro uno spazio stabile, con le schede interamente visibili. Pulsanti, campi e selettori condividono le stesse dimensioni compatte.
+Effetti occupa una riga propria; seguono i quattro pannelli **Loop 1…4**, affiancati sulla stessa riga desktop; sulle finestre strette si dispongono in due colonne o in una colonna. Il tempo è nell'intestazione; Undo e Cancella sono nella barra Chocolate, senza comandi duplicati nei pannelli. Il Master mostra lo stesso circolo dei loop, in basso a sinistra. La barra Chocolate segue il contesto selezionato. Le schede effetti mostrano il nome e il pulsante On/Off, cliccabile con il mouse o attivabile da tastiera e touch. La barra Chocolate controlla l’effetto selezionato. Le righe di effetti scorrono dentro uno spazio stabile, con le schede interamente visibili. Pulsanti, campi e selettori condividono le stesse dimensioni compatte.
 
 L’header è riquadrato e, sotto il titolo FX-Kit, ospita Motore, Routings, Tuner, lingua, contatore battuta/beat e connessione FX. La barra inferiore è riquadrata, con il titolo Chocolate, il contesto attivo e la connessione Chocolate in basso a destra; contiene soltanto i comandi e lo stato operativo, senza linee di separazione.
 Routings apre una finestra indipendente, ridimensionabile e massimizzabile, con i soli flussi audio da sinistra a destra: entrate, elaborazioni e uscite, batteria compresa. I blocchi di ogni colonna sono centrati verticalmente. I canali stereo sono uniti in un flusso logico con diramazioni e linee ortogonali dagli angoli smussati. Sono visibili tutti gli ingressi fisici, anche inutilizzati, e i collegamenti effettivi del kit. I flussi convergono su una linea comune prima di ogni uscita. La batteria resta visibile anche da ferma, con bordo tratteggiato quando non ha collegamenti audio. Il popup Tuner legge il segnale
@@ -134,7 +137,7 @@ La connessione FX è nell’header; la connessione Chocolate è in basso a destr
 
 ## Loop salvati
 
-Nel **Master Loop Control** i comandi sono allineati a sinistra: **Nuovo**, **Carica**, **Salva**, **Elimina**, **Importa**, **Esporta**. Nuovo prepara un nome vuoto per il prossimo salvataggio, conservando l’audio corrente. Salva con lo stesso nome per sovrascrivere quella voce; un nome nuovo crea un nuovo salvataggio. Sono conservate fino a sei tracce WAV con le sessioni SooperLooper, le impostazioni della batteria e degli effetti PRE supportati. I routings restano indipendenti: ingressi, uscite, connessioni e livelli correnti non vengono salvati né modificati dal caricamento, anche per i vecchi loop. Concludi REC, DUB e sfumature prima di salvare; ferma il Master prima di caricare. Il caricamento verifica i WAV e conserva una copia di recupero dello stato precedente. Esporta chiede cartella e nome del file, proponendo il nome della scena, e trasferisce la voce salvata selezionata in un archivio `.fxloop` con audio e impostazioni. Importa aggiunge l’archivio alla libreria senza cambiare l’audio corrente; se il nome esiste già aggiunge un suffisso numerico. Premi Carica per usare il loop importato. I dati sono in `state/performances`. I salvataggi precedenti a quattro loop restano compatibili: caricandoli, Loop 5 e Loop 6 vengono svuotati.
+Nel **Master Loop Control** i comandi sono allineati a sinistra: **Nuovo**, **Carica**, **Salva**, **Elimina**, **Importa**, **Esporta**. Nuovo prepara un nome vuoto per il prossimo salvataggio, conservando l’audio corrente. Salva con lo stesso nome per sovrascrivere quella voce; un nome nuovo crea un nuovo salvataggio. Sono conservate fino a quattro tracce WAV con le sessioni SooperLooper, le impostazioni della batteria e degli effetti PRE supportati. I routings restano indipendenti: ingressi, uscite, connessioni e livelli correnti non vengono salvati né modificati dal caricamento, anche per i vecchi loop. Concludi REC, DUB e sfumature prima di salvare; ferma il Master prima di caricare. Il caricamento verifica i WAV e conserva una copia di recupero dello stato precedente. Esporta chiede cartella e nome del file, proponendo il nome della scena, e trasferisce la voce salvata selezionata in un archivio `.fxloop` con audio e impostazioni. Importa aggiunge l’archivio alla libreria senza cambiare l’audio corrente; se il nome esiste già aggiunge un suffisso numerico. Premi Carica per usare il loop importato. I dati sono in `state/performances`. Le scene con meno di quattro tracce restano compatibili: gli slot aggiuntivi vengono svuotati. Le scene con più tracce caricano le prime quattro; le tracce aggiuntive restano conservate negli archivi.
 
 L’archivio `.fxloop` contiene la **voce già salvata**, quindi premi **Salva** prima di esportare le modifiche correnti. Nella GUI, Esporta apre la finestra di salvataggio; nel browser supportato usa il selettore di destinazione del browser. Il nome proposto deriva dalla scena ed è modificabile. L’importazione conserva i nomi esistenti aggiungendo un suffisso numerico e richiede **Carica** per applicare la scena.
 
@@ -283,4 +286,4 @@ I parametri degli effetti si aprono in un modale con manopole, interruttori e se
 
 In Routings, **L↔R** calibra separatamente l’ordine dei canali di ciascuna uscita stereo. L’impostazione è conservata per quella destinazione e mantiene invariati i valori Pan dei loop.
 
-I loop sono indicati come L1, L2, L3… in pannelli, Chocolate, routings e avvisi. Quando REC aspetta il punto di Sync, il cerchio del loop lampeggia in rosso e la barra di stato indica «LN · attesa Sync». Il lampeggio termina all’avvio effettivo della registrazione o all’annullamento, senza spostare i controlli. Con animazioni ridotte il rosso resta fisso.
+I loop sono indicati come Loop 1, Loop 2, Loop 3… in pannelli, Chocolate, routings e avvisi. Quando REC aspetta il punto di Sync, il cerchio del loop lampeggia in rosso e la barra di stato indica «Loop N · attesa Sync». All’avvio effettivo di REC il lampeggio lascia il posto a un arco rosso in rotazione, che termina quando la registrazione si chiude. L’annullamento spegne il lampeggio. I controlli restano fermi. Con animazioni ridotte il rosso resta fisso.

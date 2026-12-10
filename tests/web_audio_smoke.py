@@ -114,14 +114,15 @@ def verify():
         while not manifest.exists() and time.monotonic()<deadline:time.sleep(.1)
         session=json.loads(manifest.read_text())
         with urlopen(session['origin']+'/',timeout=8) as response:
-            title=f"<title>FX-Kit {os.environ['FX_KIT_RUNTIME_VERSION']}</title>".encode()
+            from platform_info import application_title
+            title=f"<title>{application_title("FX-Kit "+os.environ["FX_KIT_RUNTIME_VERSION"])}</title>".encode()
             assert title in response.read()
         wait(lambda s:s.get('ready') and s['effects']['state'].get('connected'))
         wait(lambda s:s['output_levels'].get('jack')=={'buffer_frames':256,'sample_rate':48000})
         if os.environ.get('FX_KIT_TEST_CONTROLLER_ONLY'):
             check_gfx_controls(api,wait,command)
             return
-        catalog=api('catalog');assert catalog['instances']==6 and catalog['kits']
+        catalog=api('catalog');assert catalog['instances']==4 and catalog['kits']
         settings=dict(tempo=132,db=-19.25,stop_fade_seconds=0,intro=0,bars=1,quantized=False)
         command('drum-settings',settings=settings)
         wait(lambda s:all(s['drums']['settings'][k]==v for k,v in settings.items()))
@@ -206,14 +207,14 @@ def verify():
         folder=Path(os.environ['FX_KIT_ROOT'])/'state/performances'/entry['scene']
         scene_data=json.loads((folder/'scene.json').read_text())
         assert 'device' not in scene_data and not (folder/'kit.json').exists()
-        # Old four-track saves must load on six engines and clear the extra slots.
-        scene_data['instances']=4
+        # Smaller saves must load on four engines and clear the extra slots.
+        scene_data['instances']=2
         write_json(folder/'scene.json',scene_data)
-        command('loop',loop=6,action='record_play')
-        wait(lambda s:s['loops'][5]['state']==2)
+        command('loop',loop=4,action='record_play')
+        wait(lambda s:s['loops'][3]['state']==2)
         time.sleep(.25)
-        command('loop',loop=6,action='record_play')
-        wait(lambda s:s['loops'][5]['state']==4 and s['loops'][5]['loop_seconds']>.1)
+        command('loop',loop=4,action='record_play')
+        wait(lambda s:s['loops'][3]['state']==4 and s['loops'][3]['loop_seconds']>.1)
         command('master',action='stop')
         wait(lambda s:all(l['state'] in (0,14) and not l.get('transport_busy') for l in s['loops']))
         with routing_settings():
@@ -227,7 +228,19 @@ def verify():
         command('loop',loop=1,action='clear');wait(lambda s:s['loops'][0]['state']==0 and not s['loops'][0].get('transport_busy'))
         command('scene',action='load',name='Web QA')
         wait(lambda s:not s['scenes_busy'] and abs(s['loops'][0]['loop_seconds']-length)<.03,40)
-        assert all(l['loop_seconds']==0 for l in api('state')['loops'][4:])
+        wait(lambda s:not s['scenes_busy'] and all(l['loop_seconds']==0 for l in s['loops'][2:]),40)
+        # Larger legacy scenes load only available engines and retain extra audio.
+        scene_data['instances']=6
+        for number in (5,6):
+            (folder/f'loop-{number}.slsess').write_bytes((folder/'loop-1.slsess').read_bytes())
+        write_json(folder/'scene.json',scene_data)
+        extra_before={p.name:p.read_bytes() for p in folder.iterdir() if p.is_file()}
+        command('loop',loop=1,action='clear')
+        wait(lambda s:s['loops'][0]['state']==0 and not s['loops'][0].get('transport_busy'))
+        command('scene',action='load',name='Web QA')
+        wait(lambda s:not s['scenes_busy'] and abs(s['loops'][0]['loop_seconds']-length)<.03,40)
+        assert len(api('state')['loops'])==4
+        assert all((folder/name).read_bytes()==content for name,content in extra_before.items())
         with routing_settings():
             assert preferences()==current_preferences, 'Master load changed current routing preferences'
             write_json(settings_path(),previous_preferences)
@@ -359,7 +372,7 @@ def verify():
         command('engine-start')
         wait(lambda s:s.get('ready') and s['effects']['state'].get('connected'))
         assert api('state')['engine']['phase']=='running'
-        print('PASS: web HTTP, six live engines, REC/PLAY/DUB, gain precision, Guitarix parameter readback, ToneLib GFX and Guitarix On/Off, scene save/load/delete, shared routings, Carla POST FX, tuner and audio restart on the same connection.',flush=True)
+        print('PASS: web HTTP, four live engines, REC/PLAY/DUB, gain precision, Guitarix parameter readback, ToneLib GFX and Guitarix On/Off, scene save/load/delete and six-track compatibility, shared routings, Carla POST FX, tuner and audio restart on the same connection.',flush=True)
     except Exception as exc:
         import traceback
         traceback.print_exc()

@@ -17,7 +17,7 @@ class ClockTransportTests(unittest.TestCase):
    finally:transport.close()
  def test_targets_follow_shared_instance_configuration(self):
   config=json.loads((Path(__file__).resolve().parents[1]/'apps/tlzoom-kit/config/kit.json').read_text())
-  names=[instance(config,i)['config']['jack_client'] for i in (2,6)]
-  self.assertEqual(osc_targets(config,names),[{'port':config['osc_port']+1},{'port':config['osc_port']+5}])
+  names=[instance(config,i)['config']['jack_client'] for i in (2,config['instances'])]
+  self.assertEqual(osc_targets(config,names),[{'port':config['osc_port']+1},{'port':config['osc_port']+config['instances']-1}])
   with self.assertRaises(ValueError):osc_targets(config,['unknown'])
   self.assertEqual(osc_targets({'jack_client':'single','osc_port':1234},['single']),[{'port':1234}])

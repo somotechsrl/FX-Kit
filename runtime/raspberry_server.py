@@ -1,4 +1,4 @@
-"""Run FX-Kit headless with independent USB capture and HDMI playback clocks."""
+"""Run FX-Kit headless with ALSA playback and independent USB capture clocks."""
 import argparse
 from contextlib import ExitStack
 import fcntl
@@ -17,7 +17,7 @@ from hardware import ASOUND_ROOT, alsa_capture_format
 from jack_graph import JackGraph
 
 
-def audio_devices(asound=ASOUND_ROOT, sound_sys=Path('/sys/class/sound')):
+def audio_devices(asound=ASOUND_ROOT, sound_sys=Path('/sys/class/sound'), *, output_kind='hdmi'):
     """Return stable ALSA device names from the kernel's PCM inventory."""
     usb, hdmi = [], []
     try:lines=(asound / 'pcm').read_text().splitlines()
@@ -32,11 +32,14 @@ def audio_devices(asound=ASOUND_ROOT, sound_sys=Path('/sys/class/sound')):
         except OSError:continue
         address = f'hw:CARD={card_id},DEV={int(pcm)}'
         hardware = (sound_sys / card_dir / 'device').resolve()
-        if 'capture ' in description and any(
+        is_usb = any(
                 (ancestor / 'subsystem').resolve().name == 'usb'
-                for ancestor in (hardware, *hardware.parents)):
+                for ancestor in (hardware, *hardware.parents))
+        if 'capture ' in description and is_usb:
             usb.append(address)
-        if 'playback ' in description and 'hdmi' in (card_id + ' ' + description).lower():
+        is_hdmi = 'hdmi' in (card_id + ' ' + description).lower()
+        if 'playback ' in description and (output_kind == 'all' or
+                (output_kind == 'usb' and is_usb) or (output_kind == 'hdmi' and is_hdmi)):
             hdmi.append(address)
     return list(dict.fromkeys(usb)), list(dict.fromkeys(hdmi))
 
@@ -150,7 +153,10 @@ def wait_ports(process, prefix, count):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--input', default=os.environ.get('FX_KIT_PI_INPUT'), help='Dispositivo ALSA USB')
-    parser.add_argument('--output', default=os.environ.get('FX_KIT_PI_OUTPUT'), help='Dispositivo ALSA HDMI')
+    parser.add_argument('--output', default=os.environ.get('FX_KIT_PI_OUTPUT'), help='Dispositivo ALSA di uscita (USB, HDMI o analogico)')
+    parser.add_argument('--output-kind', choices=('hdmi', 'usb', 'all'),
+                        default=os.environ.get('FX_KIT_PI_OUTPUT_KIND', 'hdmi'),
+                        help='Tipo di uscita da rilevare automaticamente se --output è assente')
     parser.add_argument('--input-channels', type=int, choices=(1, 2),
                         default=os.environ.get('FX_KIT_PI_INPUT_CHANNELS', '1'))
     parser.add_argument('--input-rate', type=int, choices=(44100, 48000, 88200, 96000),
@@ -167,13 +173,13 @@ def main():
         from local_client import session
         url = session(runtime / 'web.json')
         if not url:
-            parser.error('Avvia prima il servizio FX-Kit Raspberry Pi')
+            parser.error('Avvia prima il servizio audio FX-Kit')
         print(url)
         return
     if not os.access('/dev/snd/seq', os.R_OK | os.W_OK):
         raise OSError('Sequencer ALSA non accessibile. Controlla snd-seq e i permessi di /dev/snd/seq.')
-    _,hdmi=audio_devices() if not options.output else ((),())
-    playback = choose(options.output, hdmi, '--output', 'Uscite HDMI')
+    _,outputs=audio_devices(output_kind=options.output_kind) if not options.output else ((),())
+    playback = choose(options.output, outputs, '--output', f'Uscite ALSA ({options.output_kind})')
     capture=options.input or device_settings.load().get('capture_device','')
     candidates=capture_candidates(options.input_rate,options.input_channels) if not options.input else [dict(
         device=options.input,label=device_settings.audio_device_label(options.input),
@@ -225,5 +231,5 @@ if __name__ == '__main__':
     except KeyboardInterrupt:
         pass
     except (OSError, ValueError, RuntimeError) as error:
-        print(f'FX-Kit Raspberry Pi: {error}', file=sys.stderr)
+        print(f'FX-Kit audio: {error}', file=sys.stderr)
         raise SystemExit(1)

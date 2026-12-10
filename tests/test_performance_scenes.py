@@ -153,7 +153,7 @@ class SceneArchives(unittest.TestCase):
             with self.assertRaises(ValueError):import_scene(store,archive,0)
             self.assertEqual(store.entries(),[dict(scene=ident,name='A')])
 
-    def test_import_on_smaller_rig_keeps_audio_and_rejects_populated_extra_loops(self):
+    def test_import_on_smaller_rig_preserves_all_slots_including_populated_extra_loops(self):
         import json
         from scene_archive import export_scene,import_scene
         with tempfile.TemporaryDirectory() as directory:
@@ -167,15 +167,21 @@ class SceneArchives(unittest.TestCase):
             archive=root/'scene.fxloop';export_scene(source,'Two slots',archive,2)
             imported=import_scene(target,archive,1)
             folder,data=target.validate(imported,1)
-            self.assertEqual(data['instances'],1)
+            self.assertEqual(data['instances'],2)
             self.assertEqual((folder/'loop.wav').read_bytes(),b'audio')
             self.assertEqual(source.validate(ident,2)[1]['instances'],2)
             (source.folder(ident)/'loop-2.slsess').write_bytes((source.folder(ident)/'loop-1.slsess').read_bytes())
             export_scene(source,'Two slots',archive,2)
-            before=target.entries()
-            with self.assertRaisesRegex(ValueError,'contiene audio'):
-                import_scene(target,archive,1)
-            self.assertEqual(target.entries(),before)
+            imported=import_scene(target,archive,1)
+            folder,data=target.validate(imported,1)
+            self.assertEqual(data['instances'],2)
+            self.assertTrue(session_audio(folder/'loop-2.slsess')[1])
+            from performance_scenes import EngineScenes
+            from unittest.mock import Mock
+            engines=EngineScenes(dict(instances=1),folder);engines.states=Mock(return_value=[])
+            engines.operation=Mock();engines.load(folder)
+            engines.operation.assert_called_once_with(1,'scene-load',folder/'loop-1.slsess')
+            self.assertTrue(session_audio(folder/'loop-2.slsess')[1])
 
 
 class SceneRoutingIsolation(unittest.TestCase):

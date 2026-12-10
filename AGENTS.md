@@ -32,3 +32,4 @@
 
 - FX-Kit supporta esclusivamente Linux. Non mantenere o reintrodurre porting, installer o branch Windows/macOS (`win11`, `osx`) salvo nuova richiesta esplicita.
 - Conservare i percorsi Linux AMD64 e Raspberry Pi OS ARM64 e le release storiche.
+- Supportare anche NanoPi NEO H3 (512 MB) con Debian 13 Trixie ARMHF, usando il motore headless condiviso con Raspberry e un unico bundle per architettura.

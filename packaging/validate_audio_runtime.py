@@ -29,7 +29,11 @@ mode.add_argument('--ratatouille',type=Path,metavar='LV2_BUNDLE',
 mode.add_argument('--nam',type=Path,metavar='LV2_BUNDLE',
                   help='Test NAM loading, model restore and custom UI with private JACK.')
 parser.add_argument('--nam-model',type=Path,help='Model file for --nam (copied to disposable storage).')
+parser.add_argument('--headless-target',choices=('raspberry','nanopi'),default='raspberry',
+                    help='Board profile for --raspberry headless audio validation.')
+parser.add_argument('--image',help='Use a prepared validation image, including a target ARM ABI image.')
 args=parser.parse_args()
+image=args.image or image
 container=[*ENGINE,'run','--rm','--network','host' if args.browser else 'none','--ipc','private','--env','FX_KIT_RUNTIME_VERSION='+package_version(),
            '--mount',f'type=bind,src={ROOT},dst=/work','--workdir','/work']
 if args.browser:
@@ -58,6 +62,7 @@ if args.browser:
             session.unlink(missing_ok=True)
 elif args.raspberry:
     subprocess.run([*container,'--init','--user','0','--device','/dev/snd/seq',
+                    '--env','FX_KIT_TEST_HEADLESS_TARGET='+args.headless_target,
                     '--entrypoint','/usr/bin/python3',image,'tests/raspberry_runtime_smoke.py'],
                    check=True,timeout=100)
 elif args.web or args.web_desktop or args.gfx_controllers:

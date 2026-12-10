@@ -119,6 +119,10 @@ class RaspberryAudioTests(unittest.TestCase):
                 (sound / card / 'device').symlink_to(target)
             self.assertEqual(audio_devices(asound, sound),
                              (['hw:CARD=Interface,DEV=2'], ['hw:CARD=vc4hdmi,DEV=0']))
+            self.assertEqual(audio_devices(asound, sound, output_kind='usb'),
+                             (['hw:CARD=Interface,DEV=2'], ['hw:CARD=Interface,DEV=2']))
+            self.assertEqual(audio_devices(asound, sound, output_kind='all')[1],
+                             ['hw:CARD=Headphones,DEV=0', 'hw:CARD=vc4hdmi,DEV=0', 'hw:CARD=Interface,DEV=2'])
 
     def test_multiple_candidates_require_an_explicit_device(self):
         with self.assertRaisesRegex(ValueError, '--input'):

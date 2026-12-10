@@ -90,12 +90,6 @@ def import_scene(store, archive, count):
                 if audio and (Path(audio).name != audio or '\\' in audio or audio in ('.', '..')):
                     raise ValueError('Percorso audio non valido')
             _, audio = session_audio(session)
-            if number > count and audio:
-                raise ValueError(f'Scena incompatibile: il loop {number} contiene audio oltre i {count} disponibili')
-        if data['instances'] > count:
-            # Only unused trailing engines can be omitted on a smaller rig.
-            data['instances'] = count
-            write_json(folder/'scene.json', data)
         if (data.get('effects') or {}).get('kind') == 'carla' and not (folder/'effects.carxp').is_file():
             raise ValueError('Progetto effetti mancante')
         (folder/'manifest.json').unlink()

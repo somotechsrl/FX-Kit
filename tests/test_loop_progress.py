@@ -21,7 +21,7 @@ class LoopProgressTests(unittest.TestCase):
         waiting = dict(ready=True, state=0, intro_pending=True)
         playing = dict(ready=True, state=4)
         self.assertEqual(record_wait_notice([playing, waiting, waiting]),
-                         'L2, L3 · attesa Sync')
+                         'Loop 2, Loop 3 · attesa Sync')
         self.assertEqual(record_wait_notice([playing, dict(waiting, intro_pending=False)]), '')
 
     def test_jitter_duplicates_and_wrap_keep_forward_frame_motion(self):

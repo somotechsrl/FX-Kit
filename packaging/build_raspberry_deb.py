@@ -1,5 +1,6 @@
 #!/usr/bin/python3
-"""Cross-build the native Raspberry Pi OS ARM64 package in a Debian builder."""
+"""Cross-build shared headless FX-Kit packages for Debian ARM boards."""
+import argparse
 import hashlib
 import json
 import os
@@ -16,9 +17,21 @@ VERSION = (ROOT / 'VERSION').read_text().strip() + '~pi2'
 NAME = 'fx-kit-raspberry'
 DIST = ROOT / 'dist'
 ENGINE = shlex.split(os.environ.get('FX_KIT_BUILD_ENGINE', 'sudo -n docker'))
+TARGETS = {
+    'raspberry': dict(arch='arm64', triplet='aarch64-linux-gnu', name=NAME,
+                     version=VERSION, launcher='fx-kit-pi', config='raspberry.env',
+                     title='Raspberry Pi', hostname='fx-kit-pi3', output_kind='hdmi', docs=PI / 'README.md'),
+    'nanopi': dict(arch='armhf', triplet='arm-linux-gnueabihf', name='fx-kit-bundle',
+                  version=(ROOT / 'VERSION').read_text().strip() + '~nanopi1',
+                  launcher='fx-kit-nanopi', config='nanopi.env', title='NanoPi H3',
+                  hostname='fx-kit-nanopi', output_kind='usb',
+                  docs=ROOT / 'packaging/nanopi/README.md'),
+}
 
 
-def stage(package):
+def stage(package, target='raspberry'):
+    profile = TARGETS[target]
+    name = profile['name']
     base = package / 'opt/fx-kit'
     ignore = shutil.ignore_patterns('__pycache__', '*.pyc', '*.so', 'vendor', 'state', 'log')
     shutil.copytree(ROOT / 'runtime', base / 'runtime', ignore=ignore)
@@ -33,24 +46,27 @@ def stage(package):
     config['effect_control'].update(default_device='guitarix',available_only=True)
     config_path.write_text(json.dumps(config, indent=2) + '\n')
     (base / 'apps/tlzoom-kit/vendor').mkdir()
-    for name in ('systemctl', 'systemd-run'):
-        (base / 'runtime' / name).chmod(0o755)
-    launcher = package / 'usr/bin/fx-kit-pi'
+    for helper in ('systemctl', 'systemd-run'):
+        (base / 'runtime' / helper).chmod(0o755)
+    launcher = package / 'usr/bin' / profile['launcher']
     launcher.parent.mkdir(parents=True)
-    shutil.copy2(PI / launcher.name, launcher)
+    shutil.copy2(PI / 'fx-kit-pi', launcher)
     launcher.chmod(0o755)
     units = package / 'usr/lib/systemd/user'
     units.mkdir(parents=True)
-    shutil.copy2(PI / f'{NAME}.service', units)
+    unit = (PI / f'{NAME}.service').read_text()
+    unit = unit.replace('Raspberry Pi', profile['title']).replace('raspberry.env', profile['config'])
+    unit = unit.replace('/usr/bin/fx-kit-pi', '/usr/bin/' + profile['launcher'])
+    (units / f'fx-kit-{target}.service').write_text(unit)
     limits=package/'usr/lib/systemd/system/user@.service.d'
     limits.mkdir(parents=True)
     (limits/'50-fx-kit-audio.conf').write_text('[Service]\nLimitRTPRIO=95\nLimitMEMLOCK=infinity\n')
     modules = package / 'usr/lib/modules-load.d'
     modules.mkdir(parents=True)
-    (modules / f'{NAME}.conf').write_text('snd-seq\n')
-    docs = package / 'usr/share/doc' / NAME
+    (modules / f'fx-kit-{target}.conf').write_text('snd-seq\n')
+    docs = package / 'usr/share/doc' / name
     docs.mkdir(parents=True)
-    shutil.copy2(PI / 'README.md', docs)
+    shutil.copy2(profile['docs'], docs)
     control = package / 'DEBIAN'
     control.mkdir()
     shutil.copy2(PI/'postinst',control/'postinst')
@@ -63,23 +79,30 @@ def stage(package):
         'libgcc-s1, procps, util-linux'
     )
     (control / 'control').write_text(
-        f'Package: {NAME}\nVersion: {VERSION}\nArchitecture: arm64\n'
+        f'Package: {name}\nVersion: {profile["version"]}\nArchitecture: {profile["arch"]}\n'
         'Maintainer: Somotech <noreply@github.com>\nSection: sound\nPriority: optional\n'
         f'Depends: {dependencies}\n'
-        'Description: FX-Kit headless audio engine for Raspberry Pi OS\n'
-        ' USB capture, HDMI playback and the browser interface over SSH.\n'
+        f'Description: FX-Kit headless audio engine for {profile["title"]}\n'
+        ' ALSA audio, four loopers, Guitarix and the browser interface.\n'
     )
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--target', choices=TARGETS, default='raspberry')
+    options = parser.parse_args()
+    profile = TARGETS[options.target]
     DIST.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='fx-kit-pi-') as work:
         context = Path(work)
-        stage(context / 'package')
+        stage(context / 'package', options.target)
         shutil.copy2(PI / 'Dockerfile', context)
-        subprocess.run([*ENGINE, 'build', '--network', 'host', '--output',
+        subprocess.run([*ENGINE, 'build', '--network', 'host',
+                        '--build-arg', f'TARGET_ARCH={profile["arch"]}',
+                        '--build-arg', f'TARGET_TRIPLET={profile["triplet"]}',
+                        '--build-arg', f'PACKAGE_NAME={profile["name"]}', '--output',
                         f'type=local,dest={DIST}', str(context)], check=True)
-    package = DIST / f'{NAME}_{VERSION}_arm64.deb'
+    package = DIST / f'{profile["name"]}_{profile["version"]}_{profile["arch"]}.deb'
     with package.open('rb') as stream:
         checksum = hashlib.file_digest(stream, 'sha256').hexdigest()
     package.with_suffix('.deb.sha256').write_text(f'{checksum}  {package.name}\n')

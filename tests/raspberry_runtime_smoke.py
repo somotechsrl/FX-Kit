@@ -1,4 +1,4 @@
-"""Exercise the Raspberry launcher and web engine with dummy JACK in private IPC."""
+"""Exercise shared ARM board profiles with dummy JACK in private IPC."""
 import json
 import os
 from pathlib import Path
@@ -9,6 +9,7 @@ import sys
 import tempfile
 import time
 from urllib.request import Request, urlopen
+from urllib.error import URLError
 
 
 def worker():
@@ -50,7 +51,8 @@ from build_raspberry_deb import stage
 with tempfile.TemporaryDirectory() as work:
     private = Path(work)
     staged = private / 'staged'
-    stage(staged)
+    board = os.environ.get('FX_KIT_TEST_HEADLESS_TARGET', 'raspberry')
+    stage(staged, board)
     target = Path('/opt/fx-kit')
     drivers = Path('apps/tlzoom-kit/config/Jack/Drivers.d')
     pedals = staged / 'opt/fx-kit' / drivers / 'tsmega-midi'
@@ -67,6 +69,7 @@ with tempfile.TemporaryDirectory() as work:
     (audio_inventory / 'seq').mkdir(parents=True)
     (audio_inventory / 'seq/clients').write_text('')
     env = dict(os.environ, HOME=str(home), XDG_RUNTIME_DIR=str(runtime),
+               PATH=str(target / 'runtime') + ':' + str(target / 'bin') + ':' + os.environ['PATH'],
                XDG_CONFIG_HOME=str(private / 'settings'), FX_KIT_WEB_PORT='0',
                FX_KIT_ASOUND_ROOT=str(audio_inventory), PYTHONPATH=str(target / 'runtime'))
     manifest = runtime / 'fx-kit/web.json'
@@ -85,14 +88,14 @@ with tempfile.TemporaryDirectory() as work:
 
             deadline = time.monotonic() + 24
             while time.monotonic() < deadline and process.poll() is None:
-                if manifest.exists() and api('state')['engine']['phase'] == 'running':
-                    break
+                try:
+                    if manifest.exists() and api('state')['engine']['phase'] == 'running':
+                        break
+                except (ConnectionError, TimeoutError, URLError):
+                    pass  # The manifest can appear before HTTP is ready to accept requests.
                 time.sleep(.2)
             else:
-                log.seek(0)
-                files = [file for file in private.rglob('*.log') if file.name != 'worker.log']
-                raise AssertionError(log.read() + '\n'.join(
-                    f'{file.name}: {file.read_text()[-3000:]}' for file in files))
+                raise AssertionError('Engine did not reach running state')
 
             catalog = api('catalog')
             assert catalog['instances'] == 4 and catalog['desktop_editors'] is False
@@ -110,7 +113,14 @@ with tempfile.TemporaryDirectory() as work:
                                 'output': ['system:playback_1', 'system:playback_2']}, selected
             api('command', dict(kind='shutdown'))
             assert process.wait(timeout=20) == 0
-            print('PASS: Raspberry profile, headless Web, four loopers, capture and stereo output via isolated JACK.')
+            print(f'PASS: {board} profile, headless Web, four loopers, capture and stereo output via isolated JACK.')
+        except Exception:
+            log.seek(0)
+            print(log.read()[-6000:], file=sys.stderr)
+            for file in private.rglob('*.log'):
+                if file.name != 'worker.log':
+                    print(f'{file.name}: {file.read_text()[-3000:]}', file=sys.stderr)
+            raise
         finally:
             if process.poll() is None:
                 process.terminate()

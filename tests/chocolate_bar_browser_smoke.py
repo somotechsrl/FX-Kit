@@ -37,16 +37,16 @@ with sync_playwright() as p:
             else '.loop .context-title').nth(0 if context in ('drums','editor',0) else context-1).click()
         page.wait_for_function('(context)=>state.selected===context',arg=context)
     def wait(expression):page.wait_for_function('() => '+expression,timeout=25000)
-    for context,following,preceding in [('drums','Master Loop Control','L6'),
-            (0,'Effetto','Batteria'),('editor','L1','Master Loop Control'),
-            (1,'L2','Effetto'),(6,'Batteria','L5')]:
+    for context,following,preceding in [('drums','Master Loop Control','Loop 4'),
+            (0,'Effetto','Batteria'),('editor','Loop 1','Master Loop Control'),
+            (1,'Loop 2','Effetto'),(4,'Batteria','Loop 3')]:
         select(context)
         assert gesture('D').locator('span').inner_text()==following
         assert gesture('D',True).locator('span').inner_text()==preceding
         assert bar.locator('button').count()==8
         assert page.locator('main [data-pedal], main .transport, main .loop-options button:not(.post)').count()==0
     gesture('D').click();wait('state.selected === "drums"')
-    gesture('D',True).focus();page.keyboard.press('Enter');wait('state.selected === 6')
+    gesture('D',True).focus();page.keyboard.press('Enter');wait('state.selected === 4')
     endpoint=next(e for e in api('routing')['endpoints'] if e['role']=='output' and len(e['ports'])==2)
     for reverse in (True,False):
         api('command',dict(kind='output-order',ports=endpoint['ports'],reversed=reverse))
@@ -70,6 +70,7 @@ with sync_playwright() as p:
     select(1);gesture('A',True).click();wait('state.loops[0].wait_loop === false')
     assert gesture('A',True).get_attribute('aria-pressed')=='false'
     gesture('A').click();wait('state.loops[0].state === 2');page.wait_for_timeout(450)
+    assert page.locator('#loops .cycle').first.evaluate('n=>getComputedStyle(n,"::after").animationName')=='record-spin'
     gesture('A').click();wait('state.loops[0].state === 4')
     gesture('B').click();wait('state.loops[0].state === 5');page.wait_for_timeout(200)
     gesture('B').click();wait('state.loops[0].state === 4 && state.loops[0].can_undo_dub')
@@ -184,7 +185,7 @@ with sync_playwright() as p:
           const view=loopViews[1], rect=n=>JSON.stringify(n.getBoundingClientRect().toJSON());
           const before=[rect(view.card),rect(view.ring),rect(document.querySelector('.status-bar'))];
           renderLoopState(view,{ready:true,state:0,record_waiting:true},2);
-          localNoticeUntil=0;updateDialog({...state,status:'L2 · attesa Sync'});
+          localNoticeUntil=0;updateDialog({...state,status:'Loop 2 · attesa Sync'});
           const result={stable:before.every((r,i)=>r===[rect(view.card),rect(view.ring),rect(document.querySelector('.status-bar'))][i]),
             kind:view.ring.dataset.kind,label:view.ring.getAttribute('aria-label'),
             animation:getComputedStyle(view.ring).animationName,notice:document.querySelector('#status').textContent,
@@ -192,7 +193,16 @@ with sync_playwright() as p:
           renderLoopState(view,view.data,2);updateDialog(state);return result;
         }''')
         assert waiting==dict(stable=True,kind='rec-wait',label='Ciclo loop 2 · REC: attesa Sync',
-            animation='record-wait-pulse',notice='L2 · attesa Sync',other=False),(width,waiting)
+            animation='record-wait-pulse',notice='Loop 2 · attesa Sync',other=False),(width,waiting)
+        recording=page.evaluate('''() => {
+          const view=loopViews[1], rect=n=>JSON.stringify(n.getBoundingClientRect().toJSON());
+          const before=[rect(view.card),rect(view.ring)];
+          renderLoopState(view,{ready:true,state:2},2);
+          const result={stable:before[0]===rect(view.card)&&before[1]===rect(view.ring),
+            kind:view.ring.dataset.kind,animation:getComputedStyle(view.ring,'::after').animationName};
+          renderLoopState(view,view.data,2);return result;
+        }''')
+        assert recording==dict(stable=True,kind='rec',animation='record-spin'),(width,recording)
         assert page.locator('.app-header .status-tools').count()==1
         assert page.locator('.status-bar .status-tools, .status-separator').count()==0
         assert page.locator('.chocolate-heading h2').inner_text()=='Chocolate'
@@ -233,7 +243,7 @@ with sync_playwright() as p:
         knob_sizes=page.locator('.module-controls .dial-knob').evaluate_all('(nodes)=>nodes.map(n=>{const r=n.getBoundingClientRect();return [r.width,r.height]})')
         assert len({round(w,2) for w,h in knob_sizes})==1,(width,knob_sizes)
         assert all(abs(w-h)<.1 and w>=34 for w,h in knob_sizes),(width,knob_sizes)
-        assert page.locator('.pan-label').count()==6
+        assert page.locator('.pan-label').count()==4
         assert all(text in ('C','L','R') for text in page.locator('.pan-dial').all_text_contents())
         assert page.locator('.pan-dial').evaluate_all('''nodes=>nodes.every(n=>{
           const dial=n.querySelector('.dial-knob').getBoundingClientRect(),label=n.querySelector('.pan-label').getBoundingClientRect();
@@ -244,8 +254,8 @@ with sync_playwright() as p:
           return [...n.children].filter(child=>child.getClientRects().length).every(child=>{const r=child.getBoundingClientRect();return r.left>=box.left && r.right<=box.right;});
         })'''),width
         cards=page.locator('#loops .loop')
-        assert cards.count()==6
-        assert cards.locator('.context-title').all_text_contents()==[f'L{i}' for i in range(1,7)]
+        assert cards.count()==4
+        assert cards.locator('.context-title').all_text_contents()==[f'Loop {i}' for i in range(1,5)]
         if width>1240:
             assert len({round(card.bounding_box()['y']) for card in cards.all()})==1
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),width
