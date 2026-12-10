@@ -178,7 +178,7 @@ with sync_playwright() as p:
     wait('!state.scenes_busy && Math.abs(state.loops[0].pan-10)<.01')
     print('PASS: stereo pan restored from the native scene session')
     print('PASS: export asks for a destination and proposes the scene filename')
-    for width,height in [(1500,1000),(1270,900),(1100,900),(720,1000),(600,900),(390,844),(320,780)]:
+    for width,height in [(1500,1000),(1270,900),(1180,900),(1100,900),(981,900),(720,1000),(600,900),(390,844),(320,780)]:
         page.set_viewport_size(dict(width=width,height=height));page.wait_for_timeout(150)
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'),width
         waiting=page.evaluate('''() => {
@@ -256,7 +256,7 @@ with sync_playwright() as p:
         cards=page.locator('#loops .loop')
         assert cards.count()==4
         assert cards.locator('.context-title').all_text_contents()==[f'Loop {i}' for i in range(1,5)]
-        if width>1240:
+        if width>980:
             assert len({round(card.bounding_box()['y']) for card in cards.all()})==1
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),width
         actions=page.locator('#scene-actions button')
