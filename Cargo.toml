@@ -1,0 +1,22 @@
+[workspace]
+members = ["rust/core", "rust/native", "rust/cli"]
+default-members = ["rust/core", "rust/cli"]
+resolver = "2"
+
+[workspace.package]
+version = "1.0.34-alpha.1"
+edition = "2024"
+rust-version = "1.92"
+
+[workspace.dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+clap = { version = "4", features = ["derive"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+gtk = { package = "gtk4", version = "0.11", features = ["v4_12"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

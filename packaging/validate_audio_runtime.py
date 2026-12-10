@@ -9,6 +9,7 @@ ENGINE=shlex.split(os.environ.get('FX_KIT_BUILD_ENGINE','sudo -n docker'))
 image=runtime_image()
 parser=argparse.ArgumentParser()
 mode=parser.add_mutually_exclusive_group()
+mode.add_argument('--rust-client',action='store_true',help='Test typed Rust commands against disposable loops with private JACK/IPC.')
 mode.add_argument('--browser',action='store_true',help='Test the shared Chocolate bar and effect layout in a host browser against private JACK and disposable data.')
 mode.add_argument('--gfx-controllers',action='store_true',help='Test assigned GFX controllers after inserting effects and the protected desktop editor.')
 mode.add_argument('--web',action='store_true',help='Test loopback HTTP against real isolated loop engines, effects and scenes.')
@@ -34,10 +35,10 @@ parser.add_argument('--headless-target',choices=('raspberry','nanopi'),default='
 parser.add_argument('--image',help='Use a prepared validation image, including a target ARM ABI image.')
 args=parser.parse_args()
 image=args.image or image
-container=[*ENGINE,'run','--rm','--network','host' if args.browser else 'none','--ipc','private','--env','FX_KIT_RUNTIME_VERSION='+package_version(),
+container=[*ENGINE,'run','--rm','--network','host' if args.browser or args.rust_client else 'none','--ipc','private','--env','FX_KIT_RUNTIME_VERSION='+package_version(),
            '--mount',f'type=bind,src={ROOT},dst=/work','--workdir','/work']
-if args.browser:
-    session=ROOT/'.cache-build/chocolate-bar-session.json'
+if args.browser or args.rust_client:
+    session=ROOT/('.cache-build/rust-client-session.json' if args.rust_client else '.cache-build/chocolate-bar-session.json')
     session.unlink(missing_ok=True)
     name=f'fx-kit-browser-validation-{os.getpid()}'
     with (ROOT/'.cache-build/chocolate-bar-engine.log').open('w') as log:
@@ -53,9 +54,16 @@ if args.browser:
                 time.sleep(.1)
             subprocess.run([*ENGINE,'exec',name,'chown',f'{os.getuid()}:{os.getgid()}',
                             '/work/.cache-build/'+session.name],check=True)
-            python=os.environ.get('FX_KIT_BROWSER_PYTHON',str(ROOT/'.cache-build/web-qa-venv/bin/python'))
             env=dict(os.environ,FX_KIT_QA_SESSION=str(session),FX_KIT_QA_CONTAINER=name)
-            subprocess.run([python,'-u','tests/chocolate_bar_browser_smoke.py'],env=env,check=True,timeout=150)
+            if args.rust_client:
+                private=json.loads(session.read_text());private['qa_private_ipc']=True
+                session.write_text(json.dumps(private))
+                cargo=Path.home()/'.cargo/bin/cargo'
+                subprocess.run([str(cargo),'test','--locked','-p','fx-kit-core','--test','private_engine',
+                                '--','--ignored','--nocapture'],env=env,check=True,timeout=150)
+            else:
+                python=os.environ.get('FX_KIT_BROWSER_PYTHON',str(ROOT/'.cache-build/web-qa-venv/bin/python'))
+                subprocess.run([python,'-u','tests/chocolate_bar_browser_smoke.py'],env=env,check=True,timeout=150)
         finally:
             subprocess.run([*ENGINE,'stop','--time','5',name],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
             process.wait(timeout=15)

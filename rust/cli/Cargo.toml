@@ -1,0 +1,11 @@
+[package]
+name = "fx-kit-rust"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+fx-kit-core = { path = "../core" }
+anyhow.workspace = true
+serde_json.workspace = true
+clap.workspace = true

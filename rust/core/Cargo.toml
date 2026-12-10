@@ -1,0 +1,20 @@
+[package]
+name = "fx-kit-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+reqwest.workspace = true
+crc32fast = "1"
+rustfft = "6"
+quick-xml = { version = "0.38", features = ["serialize"] }
+zip = { version = "4", default-features = false, features = ["deflate"] }
+tempfile = "3"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+proptest = "1"

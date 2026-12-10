@@ -1,5 +1,7 @@
 # FX-Kit
 
+> Branch sperimentale `rust-migration`: migrazione in corso con nuova GUI nativa Rust. Il motore Python resta operativo durante il passaggio. Stato e comandi in [rust/MIGRATION.md](rust/MIGRATION.md).
+
 [Guida visuale a slide](https://somotechsrl.github.io/FX-Kit-downloads/guida/)
 
 ![FX-Kit 1.0.14: batteria, Master, effetti PRE e quattro Loop e barra Chocolate a gruppi A B C D](docs/guida/immagini/panoramica.jpg)
