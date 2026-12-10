@@ -25,6 +25,7 @@ for name in ('fx-kit-native','fx-kit-rust'):
 install('packaging/load-image','/usr/lib/fx-kit/load-image',0o755)
 install('packaging/engine-start','/usr/lib/fx-kit/engine-start',0o755)
 install('packaging/fx-kit.apparmor','/usr/lib/fx-kit/fx-kit.apparmor')
+install('packaging/fx-kit-desktop.apparmor','/etc/apparmor.d/fx-kit-desktop')
 install('packaging/fx-kit-engine.service','/usr/lib/systemd/system/fx-kit-engine.service')
 (base/'daemon.json').write_text('{}\n')
 (base/'image-name').write_text(IMAGE+'\n')
@@ -76,6 +77,7 @@ for interface in ('gui','web'):
     icon='fx-kit-web' if interface=='web' else 'fx-kit'
     desktop.write_text('[Desktop Entry]\nType=Application\nName=FX-Kit '+title+'\nComment=Quattro loop, batteria ed effetti · '+title+'\nExec=/usr/bin/'+package+'\nIcon='+icon+'\nTerminal=false\nCategories=AudioVideo;Audio;\nStartupWMClass=fx-kit-gui\n')
 control=STAGE/'DEBIAN';control.mkdir()
+(control/'conffiles').write_text('/etc/apparmor.d/fx-kit-desktop\n')
 size=sum(p.stat().st_size for p in STAGE.rglob('*') if p.is_file())//1024
 depends=', '.join(('bash','libc6 (>= 2.39)','systemd','adduser','util-linux',*frontend_dependencies))
 legacy=('fx-kit','fx-kit-gui','fx-kit-web','tsmega-kit','tonelib-kit','tlzoom-kit','sonicmaster-kit','glzoom-kit')

@@ -1,6 +1,11 @@
 #!/bin/bash
 set -e
 if [[ $1 == configure ]]; then
+    profile=/etc/apparmor.d/fx-kit-desktop
+    if [[ -r /sys/module/apparmor/parameters/enabled && $(cat /sys/module/apparmor/parameters/enabled) == Y &&
+          -f $profile && ! -e /etc/apparmor.d/disable/fx-kit-desktop ]]; then
+        apparmor_parser -r -T -W "$profile"
+    fi
     getent group fx-kit >/dev/null || addgroup --system fx-kit
     while IFS=: read -r name _ uid _ _ homedir shell; do
         if [[ $uid -ge 1000 && $uid -lt 60000 && $shell != */nologin && $shell != */false ]]; then
