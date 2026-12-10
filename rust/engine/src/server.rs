@@ -1,0 +1,411 @@
+//! Authenticated HTTP entry point. All transports execute the same engine commands.
+use crate::engine::Engine;
+use anyhow::{Context, Result, bail, ensure};
+use fx_kit_core::scenes::atomic_json;
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::{Read, Write},
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
+use tiny_http::{Header, Request, Response, Server, StatusCode};
+
+pub struct HttpServer {
+    server: Server,
+    token: String,
+    authority: String,
+    public_authority: String,
+    manifest: PathBuf,
+    _lock: fs::File,
+    transfer_busy: Arc<AtomicBool>,
+    notices: crossbeam_channel::Receiver<String>,
+    notify: crossbeam_channel::Sender<String>,
+}
+fn header<'a>(r: &'a Request, name: &'static str) -> Option<&'a str> {
+    r.headers()
+        .iter()
+        .find(|h| h.field.equiv(name))
+        .map(|h| h.value.as_str())
+}
+fn response(bytes: Vec<u8>, status: u16, kind: &str) -> Response<std::io::Cursor<Vec<u8>>> {
+    let mut r = Response::from_data(bytes).with_status_code(StatusCode(status));
+    for (name, value) in [
+        ("Content-Type", kind),
+        ("Cache-Control", "no-store"),
+        ("X-Content-Type-Options", "nosniff"),
+        ("Referrer-Policy", "no-referrer"),
+        (
+            "Content-Security-Policy",
+            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+        ),
+    ] {
+        r.add_header(Header::from_bytes(name, value).unwrap());
+    }
+    r
+}
+fn json_reply(r: Request, status: u16, value: Value) {
+    let _ = r.respond(response(
+        serde_json::to_vec(&value).unwrap_or_default(),
+        status,
+        "application/json; charset=utf-8",
+    ));
+}
+fn body(r: &mut Request, limit: usize, kind: &str) -> Result<Vec<u8>> {
+    ensure!(
+        header(r, "Transfer-Encoding").is_none(),
+        "Trasferimento non supportato"
+    );
+    ensure!(
+        header(r, "Content-Type").unwrap_or("").split(';').next() == Some(kind),
+        "Formato richiesta non valido"
+    );
+    let length = r.body_length().context("Lunghezza richiesta mancante")?;
+    ensure!(
+        length > 0 && length <= limit,
+        "Dimensione richiesta non valida"
+    );
+    let mut bytes = Vec::with_capacity(length.min(65536));
+    r.as_reader()
+        .take(length as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    ensure!(bytes.len() == length, "Richiesta incompleta");
+    Ok(bytes)
+}
+fn equal_secret(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    a.iter()
+        .zip(b)
+        .fold(0u8, |difference, (a, b)| difference | (a ^ b))
+        == 0
+}
+impl HttpServer {
+    pub fn bind(engine: &Engine, host: &str, port: u16, manifest: Option<PathBuf>) -> Result<Self> {
+        ensure!(
+            ["127.0.0.1", "0.0.0.0"].contains(&host),
+            "Host Web non valido"
+        );
+        let manifest = manifest.unwrap_or_else(|| engine.paths.runtime.join("web.json"));
+        fs::create_dir_all(manifest.parent().context("Percorso manifest non valido")?)?;
+        let lock = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(manifest.with_extension("lock"))?;
+        lock.try_lock().context("Sessione FX-Kit già avviata")?;
+        let server = Server::http((host, port)).map_err(|e| anyhow::anyhow!("{e}"))?;
+        let port = server
+            .server_addr()
+            .to_ip()
+            .context("Indirizzo HTTP non disponibile")?
+            .port();
+        let authority = format!("127.0.0.1:{port}");
+        let public_authority = if host == "0.0.0.0" {
+            let hostname = fs::read_to_string("/proc/sys/kernel/hostname")?;
+            format!(
+                "{}.local:{port}",
+                hostname.trim().trim_end_matches(".local")
+            )
+        } else {
+            authority.clone()
+        };
+        let token_file = engine.paths.config_home.join("fx-kit/web-token-rust");
+        let token = if host == "0.0.0.0" && token_file.exists() {
+            fs::read_to_string(&token_file)?.trim().to_owned()
+        } else {
+            let mut bytes = [0u8; 32];
+            FileRandom::fill(&mut bytes)?;
+            let token = bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+            if host == "0.0.0.0" {
+                fs::create_dir_all(token_file.parent().unwrap())?;
+                use std::os::unix::fs::OpenOptionsExt;
+                let mut f = fs::OpenOptions::new()
+                    .create_new(true)
+                    .write(true)
+                    .mode(0o600)
+                    .open(&token_file)?;
+                writeln!(f, "{token}")?;
+                f.sync_all()?;
+            }
+            token
+        };
+        ensure!(
+            token.len() == 64 && token.bytes().all(|b| b.is_ascii_hexdigit()),
+            "Token Web non valido"
+        );
+        atomic_json(
+            &manifest,
+            &json!({"origin":format!("http://{authority}"),"public_origin":format!("http://{public_authority}"),"token":token,"pid":std::process::id(),"runtime":"rust"}),
+        )?;
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&manifest, fs::Permissions::from_mode(0o600))?;
+        let (notify, notices) = crossbeam_channel::unbounded();
+        Ok(Self {
+            transfer_busy: Arc::new(AtomicBool::new(false)),
+            notices,
+            notify,
+            server,
+            token,
+            authority,
+            public_authority,
+            manifest,
+            _lock: lock,
+        })
+    }
+    fn permitted(&self, r: &Request, auth: bool) -> bool {
+        let Some(host) = header(r, "Host") else {
+            return false;
+        };
+        let local = r.remote_addr().is_some_and(|a| a.ip().is_loopback());
+        let host_allowed = host == self.authority
+            || host == self.public_authority
+            || (!local
+                && host
+                    .parse::<std::net::SocketAddr>()
+                    .is_ok_and(|a| a.port() == self.server.server_addr().to_ip().unwrap().port()));
+        if !host_allowed {
+            return false;
+        }
+        if let Some(origin) = header(r, "Origin")
+            && origin != format!("http://{host}")
+        {
+            return false;
+        }
+        !auth
+            || equal_secret(
+                header(r, "Authorization").unwrap_or("").as_bytes(),
+                format!("Bearer {}", self.token).as_bytes(),
+            )
+    }
+    pub fn run(&self, engine: &mut Engine, stop: Arc<AtomicBool>) -> Result<()> {
+        while !stop.load(Ordering::Acquire) && !engine.shutdown {
+            while let Ok(message) = self.notices.try_recv() {
+                engine.notify(message);
+            }
+            if let Err(e) = engine.tick() {
+                engine.notify(e.to_string());
+            }
+            if let Some(request) = self.server.recv_timeout(Duration::from_millis(5))? {
+                self.handle(request, engine);
+            }
+        }
+        engine.stop()
+    }
+    fn handle(&self, mut request: Request, engine: &mut Engine) {
+        let path = request.url().split('?').next().unwrap_or("").to_owned();
+        let method = request.method().as_str().to_owned();
+        if !self.permitted(&request, path.starts_with("/api/")) {
+            json_reply(request, 403, json!({"error":"Accesso non consentito"}));
+            return;
+        }
+        if method == "POST" && ["/api/scene/import", "/api/scene/export"].contains(&path.as_str()) {
+            if self
+                .transfer_busy
+                .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+                .is_err()
+            {
+                json_reply(
+                    request,
+                    409,
+                    json!({"error":"Attendi il completamento del trasferimento"}),
+                );
+                return;
+            }
+            let root = engine.paths.root.clone();
+            let count = engine.config.loops.instances;
+            let busy = self.transfer_busy.clone();
+            let notify = self.notify.clone();
+            // File transfer and archive work must not block JACK supervision or transport requests.
+            std::thread::spawn(move || {
+                let _guard = TransferGuard(busy);
+                transfer(request, &path, &root, count, notify);
+            });
+            return;
+        }
+        let result = (|| -> Result<Option<Value>> {
+            if method == "GET" {
+                match path.as_str() {
+                    "/api/state" => return Ok(Some(serde_json::to_value(engine.snapshot()?)?)),
+                    "/api/catalog" => return Ok(Some(serde_json::to_value(engine.catalog()?)?)),
+                    "/api/routing" => return Ok(Some(serde_json::to_value(engine.routing()?)?)),
+                    "/locale.js" => return Ok(None),
+                    "/" | "/app.js" | "/app.css" | "/icon.png" => return Ok(None),
+                    _ => bail!("Risorsa non disponibile"),
+                }
+            }
+            ensure!(method == "POST", "Metodo non consentito");
+            match path.as_str() {
+                "/api/command" => {
+                    let value =
+                        serde_json::from_slice(&body(&mut request, 65536, "application/json")?)?;
+                    engine.command(value)?;
+                    Ok(Some(json!({"ok":true})))
+                }
+                _ => bail!("Comando non disponibile"),
+            }
+        })();
+        match result {
+            Ok(Some(value)) => json_reply(request, 200, value),
+            Ok(None) => {
+                let (name, kind) = match path.as_str() {
+                    "/" => ("web/index.html", "text/html; charset=utf-8"),
+                    "/app.js" => ("web/app.js", "text/javascript; charset=utf-8"),
+                    "/app.css" => ("web/app.css", "text/css; charset=utf-8"),
+                    "/icon.png" => ("fx-kit.png", "image/png"),
+                    _ => ("", "text/javascript; charset=utf-8"),
+                };
+                let data = if path == "/locale.js" {
+                    Ok(b"window.fxKitLocale = {language:'it',messages:{}};".to_vec())
+                } else {
+                    fs::read(engine.paths.resources.join("runtime").join(name))
+                };
+                match data {
+                    Ok(bytes) => {
+                        let _ = request.respond(response(bytes, 200, kind));
+                    }
+                    Err(_) => json_reply(request, 404, json!({"error":"Risorsa non disponibile"})),
+                }
+            }
+            Err(e) => {
+                engine.notify(e.to_string());
+                json_reply(request, 409, json!({"error":e.to_string()}));
+            }
+        }
+    }
+}
+impl Drop for HttpServer {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.manifest);
+    }
+}
+struct FileRandom;
+impl FileRandom {
+    fn fill(bytes: &mut [u8]) -> Result<()> {
+        fs::File::open("/dev/urandom")?.read_exact(bytes)?;
+        Ok(())
+    }
+}
+
+struct TransferGuard(Arc<AtomicBool>);
+impl Drop for TransferGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+fn transfer(
+    mut request: Request,
+    path: &str,
+    root: &std::path::Path,
+    count: u16,
+    notify: crossbeam_channel::Sender<String>,
+) {
+    let result = (|| -> Result<Option<tempfile::NamedTempFile>> {
+        let store = fx_kit_core::scenes::SceneStore::new(root)?;
+        if path.ends_with("/import") {
+            ensure!(
+                header(&request, "Transfer-Encoding").is_none(),
+                "Trasferimento non supportato"
+            );
+            ensure!(
+                header(&request, "Content-Type")
+                    .unwrap_or("")
+                    .split(';')
+                    .next()
+                    == Some("application/octet-stream"),
+                "Formato archivio non valido"
+            );
+            let length = request
+                .body_length()
+                .context("Lunghezza archivio mancante")?;
+            ensure!(
+                length > 0 && length as u64 <= 2 * 1024 * 1024 * 1024,
+                "Archivio troppo grande"
+            );
+            let mut upload = tempfile::NamedTempFile::new_in(&store.root)?;
+            require_space(upload.as_file(), length as u64 + 64 * 1024 * 1024)?;
+            let copied = std::io::copy(&mut request.as_reader().take(length as u64), &mut upload)?;
+            ensure!(copied == length as u64, "Trasferimento incompleto");
+            upload.flush()?;
+            store.import(upload.path(), count)?;
+            Ok(None)
+        } else {
+            let value: Value =
+                serde_json::from_slice(&body(&mut request, 65536, "application/json")?)?;
+            let name = value["name"]
+                .as_str()
+                .context("Nome salvataggio mancante")?;
+            let entry = store
+                .entries()?
+                .into_iter()
+                .find(|e| e.name == name || e.scene == name)
+                .context("Salvataggio non disponibile")?;
+            let archive = tempfile::NamedTempFile::new_in(&store.root)?;
+            store.export(&entry.scene, archive.path(), count)?;
+            Ok(Some(archive))
+        }
+    })();
+    match result {
+        Ok(Some(archive)) => {
+            let response = Response::from_file(match fs::File::open(archive.path()) {
+                Ok(file) => file,
+                Err(error) => {
+                    json_reply(request, 409, json!({"error":error.to_string()}));
+                    return;
+                }
+            })
+            .with_header(Header::from_bytes("Content-Type", "application/octet-stream").unwrap())
+            .with_header(
+                Header::from_bytes(
+                    "Content-Disposition",
+                    "attachment; filename=master-loop.fxloop",
+                )
+                .unwrap(),
+            )
+            .with_header(Header::from_bytes("Cache-Control", "no-store").unwrap());
+            let _ = request.respond(response);
+            let _ = notify.send("Esportazione completata".into());
+        }
+        Ok(None) => {
+            json_reply(request, 200, json!({"ok":true}));
+            let _ = notify.send("Importazione completata".into());
+        }
+        Err(error) => {
+            let message = error.to_string();
+            json_reply(request, 409, json!({"error":message}));
+            let _ = notify.send(message);
+        }
+    }
+}
+
+fn require_space(file: &fs::File, required: u64) -> Result<()> {
+    use std::os::fd::AsRawFd;
+    let mut info = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    ensure!(
+        unsafe { libc::fstatvfs(file.as_raw_fd(), info.as_mut_ptr()) } == 0,
+        "Impossibile verificare lo spazio disponibile"
+    );
+    let info = unsafe { info.assume_init() };
+    let available = (info.f_bavail as u128) * (info.f_frsize as u128);
+    ensure!(
+        available >= required as u128,
+        "Spazio insufficiente per il trasferimento"
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn token_comparison_checks_every_byte() {
+        assert!(equal_secret(b"abc", b"abc"));
+        assert!(!equal_secret(b"abc", b"abD"));
+        assert!(!equal_secret(b"abc", b"ab"));
+    }
+}

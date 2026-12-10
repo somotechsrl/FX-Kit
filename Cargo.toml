@@ -1,6 +1,6 @@
 [workspace]
-members = ["rust/core", "rust/native", "rust/cli"]
-default-members = ["rust/core", "rust/cli"]
+members = ["rust/core", "rust/native", "rust/cli", "rust/engine"]
+default-members = ["rust/core", "rust/cli", "rust/engine"]
 resolver = "2"
 
 [workspace.package]

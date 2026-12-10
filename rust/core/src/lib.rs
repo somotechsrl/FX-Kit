@@ -4,11 +4,13 @@
 compile_error!("FX-Kit supports Linux only");
 pub mod api;
 pub mod audio;
+pub mod clock;
 pub mod config;
 pub mod context;
 pub mod controls;
 pub mod midi;
 pub mod osc;
+pub mod parameters;
 pub mod pitch;
 pub mod pocket;
 pub mod progress;

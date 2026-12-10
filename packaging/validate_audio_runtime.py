@@ -9,6 +9,7 @@ ENGINE=shlex.split(os.environ.get('FX_KIT_BUILD_ENGINE','sudo -n docker'))
 image=runtime_image()
 parser=argparse.ArgumentParser()
 mode=parser.add_mutually_exclusive_group()
+mode.add_argument('--rust-engine',action='store_true',help='Test the Rust-owned engine against private JACK and disposable data.')
 mode.add_argument('--rust-client',action='store_true',help='Test typed Rust commands against disposable loops with private JACK/IPC.')
 mode.add_argument('--browser',action='store_true',help='Test the shared Chocolate bar and effect layout in a host browser against private JACK and disposable data.')
 mode.add_argument('--gfx-controllers',action='store_true',help='Test assigned GFX controllers after inserting effects and the protected desktop editor.')
@@ -37,7 +38,11 @@ args=parser.parse_args()
 image=args.image or image
 container=[*ENGINE,'run','--rm','--network','host' if args.browser or args.rust_client else 'none','--ipc','private','--env','FX_KIT_RUNTIME_VERSION='+package_version(),
            '--mount',f'type=bind,src={ROOT},dst=/work','--workdir','/work']
-if args.browser or args.rust_client:
+if args.rust_engine:
+    subprocess.run([*container, '--init', '--user', '0', '--device', '/dev/snd/seq', '--env', 'FX_KIT_QA_PRIVATE_IPC=1',
+                    '--entrypoint', '/usr/bin/python3', image, 'tests/rust_engine_smoke.py'],
+                   check=True, timeout=150)
+elif args.browser or args.rust_client:
     session=ROOT/('.cache-build/rust-client-session.json' if args.rust_client else '.cache-build/chocolate-bar-session.json')
     session.unlink(missing_ok=True)
     name=f'fx-kit-browser-validation-{os.getpid()}'

@@ -1,0 +1,123 @@
+//! ALSA subscriptions owned by this runtime; device discovery never changes global routes.
+use alsa::{
+    Seq,
+    seq::{Addr, ClientIter, MidiEvent, PortCap, PortIter, PortSubscribe, PortType},
+};
+use anyhow::{Result, ensure};
+use fx_kit_core::midi::MidiFrames;
+use std::{collections::BTreeSet, ffi::CString};
+pub struct Midi {
+    seq: Seq,
+    port: i32,
+    encoder: MidiEvent,
+    decoder: MidiEvent,
+    subscriptions: BTreeSet<(i32, i32)>,
+    frames: MidiFrames,
+}
+impl Midi {
+    pub fn new(name: &str) -> Result<Self> {
+        let seq = Seq::open(None, None, true)?;
+        seq.set_client_name(&CString::new(name)?)?;
+        let port = seq.create_simple_port(
+            &CString::new("FX-Kit control")?,
+            PortCap::READ | PortCap::WRITE | PortCap::SUBS_READ | PortCap::SUBS_WRITE,
+            PortType::APPLICATION,
+        )?;
+        let decoder = MidiEvent::new(65536)?;
+        decoder.enable_running_status(false);
+        Ok(Self {
+            seq,
+            port,
+            encoder: MidiEvent::new(65536)?,
+            decoder,
+            subscriptions: BTreeSet::new(),
+            frames: MidiFrames::default(),
+        })
+    }
+    pub fn devices(&self, names: &[String]) -> Vec<Addr> {
+        ClientIter::new(&self.seq)
+            .filter(|c| {
+                c.get_card().is_ok()
+                    && names
+                        .iter()
+                        .any(|name| c.get_name().is_ok_and(|n| n == name))
+            })
+            .flat_map(|c| {
+                PortIter::new(&self.seq, c.get_client())
+                    .filter(|p| {
+                        p.get_capability()
+                            .contains(PortCap::READ | PortCap::SUBS_READ)
+                    })
+                    .map(|p| p.addr())
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+    pub fn clients_present(&self, names: &[String]) -> bool {
+        ClientIter::new(&self.seq).any(|c| {
+            names
+                .iter()
+                .any(|name| c.get_name().is_ok_and(|n| n == name))
+        })
+    }
+    pub fn subscribe(&mut self, source: Addr) -> Result<()> {
+        if self.subscriptions.contains(&(source.client, source.port)) {
+            return Ok(());
+        }
+        let subscription = PortSubscribe::empty()?;
+        subscription.set_sender(source);
+        subscription.set_dest(Addr {
+            client: self.seq.client_id()?,
+            port: self.port,
+        });
+        self.seq.subscribe_port(&subscription)?;
+        self.subscriptions.insert((source.client, source.port));
+        Ok(())
+    }
+    pub fn send(&mut self, target: Addr, bytes: &[u8]) -> Result<()> {
+        ensure!(
+            !bytes.is_empty() && bytes.len() <= 65536,
+            "Messaggio MIDI non valido"
+        );
+        self.encoder.reset_encode();
+        let mut offset = 0;
+        while offset < bytes.len() {
+            let (count, event) = self.encoder.encode(&bytes[offset..])?;
+            ensure!(count > 0, "Codifica MIDI incompleta");
+            offset += count;
+            if let Some(mut event) = event {
+                event.set_source(self.port);
+                event.set_dest(target);
+                event.set_direct();
+                self.seq.event_output_direct(&mut event)?;
+            }
+        }
+        Ok(())
+    }
+    pub fn discard(&mut self) -> Result<()> {
+        let _ = self.pending()?;
+        self.frames = MidiFrames::default();
+        Ok(())
+    }
+    pub fn pending(&mut self) -> Result<Vec<(Addr, Vec<u8>)>> {
+        let mut result = vec![];
+        let mut input = self.seq.input();
+        let mut bytes = [0u8; 65536];
+        for _ in 0..256 {
+            if input.event_input_pending(true)? == 0 {
+                break;
+            }
+            let mut event = input.event_input()?;
+            let source = event.get_source();
+            let Ok(count) = self.decoder.decode(&mut bytes, &mut event) else {
+                continue;
+            };
+            if count > 0 {
+                for frame in self.frames.feed(&bytes[..count])? {
+                    result.push((source, frame));
+                }
+            }
+        }
+        Ok(result)
+    }
+}

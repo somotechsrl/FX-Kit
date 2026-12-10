@@ -5,10 +5,15 @@ sperimentale (`1.0.34-alpha.1`). Non sostituisce il pacchetto stabile installato
 
 ## Stato effettivo
 
-La conversione completa **non è conclusa**. Il nuovo desktop è un programma
-GTK 4 scritto in Rust, senza WebKit e senza interprete Python incorporato.
-Per controllare l'audio si collega ancora all'API del motore Python esistente.
-La presenza di un eseguibile Rust non rende Rust il motore che gli risponde.
+La conversione completa **non è conclusa**. Il desktop GTK e il nuovo servizio
+`fx-kit-engine` sono scritti in Rust. Il nuovo servizio controlla direttamente
+quattro processi SooperLooper tramite OSC, senza avviare script Python del
+progetto. Rimane possibile collegare esplicitamente il desktop all’API del
+motore precedente per le prove di compatibilità.
+
+Il runtime Rust è ancora di sviluppo: non sostituisce il bundle stabile.
+SooperLooper, Carla e gli editor dei produttori restano processi indipendenti,
+avviati senza shell. Questa separazione è la scelta confermata dall’utente.
 
 | Componente | Stato |
 | --- | --- |
@@ -22,12 +27,12 @@ La presenza di un eseguibile Rust non rende Rust il motore che gli risponde.
 | Selezione Chocolate e pressioni brevi/lunghe | Dispatcher e riconoscitore Rust |
 | Interpolazione della posizione e accordatore YIN | Libreria Rust |
 | Scene e archivi `.fxloop` | Lettura/scrittura Rust compatibile, con staging e recupero |
-| Supervisione SooperLooper, Sync e clock audio | Ancora da trasferire dal runtime Python |
-| Riproduzione e generazione batteria | Ancora da trasferire |
-| ALSA, JACK, mixer, livelli e matrice audio | Trasporto operativo ancora da trasferire |
-| Controlli live Zoom/Pocket/Guitarix/GFX/Carla | Parser disponibili; adapter operativi ancora da trasferire |
-| Editor desktop, POST FX e automazione X11 | Ancora da trasferire |
-| Parità completa delle schermate native | In corso: mancano parametri effetti, matrice e trasferimento scene da dialoghi nativi |
+| Supervisione SooperLooper, Sync e clock audio | Runtime Rust indipendente; REC Sync, cancellazione e sfumature provati con JACK privato |
+| Riproduzione e generazione batteria | Decodifica Ogg, rendering su worker e riproduzione JACK Rust; clock derivato dai campioni |
+| ALSA, JACK, mixer, livelli e matrice audio | Graph, gain stage, routing stereo, meter e tuner Rust; restano bridge desktop, livelli per uscita e matrice completa |
+| Controlli live Zoom/Pocket/Guitarix/GFX/Carla | Adapter Rust Zoom/Pocket/Guitarix implementati e compilati; verifica live ancora necessaria. GFX/Carla da trasferire |
+| Editor desktop, POST FX e automazione X11 | Avvio diretto e gestione processi editor Rust; POST FX e automazione/readback GFX/Carla da trasferire |
+| Parità completa delle schermate native | Dialoghi nativi import/export e avvio/arresto disponibili; mancano parametri effetti e matrice completa |
 | Bundle completo Rust AMD64, ARM64 e ARMHF | Non ancora disponibile |
 
 Le funzioni Rust sono condivise tra libreria, CLI e desktop. I file Python
@@ -96,6 +101,46 @@ python3 packaging/validate_audio_runtime.py --rust-client
 
 Gli altri test JACK continuano a usare `packaging/validate_audio_runtime.py`
 con IPC privato, come nella versione stabile.
+
+## Nuovo motore indipendente
+
+```sh
+cargo build --locked --workspace
+cargo run --locked -p fx-kit-engine -- --resources "$PWD" --port 17891
+cargo run --locked -p fx-kit-native -- --session "$XDG_RUNTIME_DIR/fx-kit-rust/web.json"
+```
+
+Il nuovo motore richiede un server JACK già disponibile e SooperLooper nel PATH.
+Non avvia o arresta il server JACK del desktop. I dati sperimentali predefiniti
+sono in `$XDG_DATA_HOME/fx-kit-rust/tlzoom-kit/kit` (in assenza della variabile,
+`~/.local/share/fx-kit-rust/tlzoom-kit/kit`); impostazioni e scene della versione
+stabile restano separate. Percorsi espliciti: `--resources`, `--root`, `--runtime`,
+`--manifest`. La porta Web si può impostare a zero per sceglierne una libera.
+`--no-start` espone l’API con audio fermo. Il desktop offre Avvia/Ferma motore.
+
+La libreria e la GUI condividono transizioni, gesti Chocolate, clock di
+visualizzazione, validazione dei parametri e compatibilità degli archivi.
+L’ALSA adapter invia i gesti fisici allo stesso dispatcher dei comandi Web.
+Zoom/Pocket e Guitarix lavorano su una coda separata e limitata, per evitare
+che una risposta USB lenta blocchi il controllo audio.
+
+Prova del motore Rust con dati temporanei e IPC JACK privato:
+
+```sh
+FX_KIT_BUILD_ENGINE='sudo -n docker -H unix:///run/fx-kit/docker.sock' \
+  python3 packaging/validate_audio_runtime.py --rust-engine
+```
+
+Questa prova verifica un segnale audio reale, quattro processi SooperLooper,
+REC/PLAY, DUB/Undo, gain/pan, salvataggio e ripristino scene, batteria PCM,
+REC Sync, sfumature, autenticazione e arresto/riavvio del servizio audio.
+Non usa i dati personali né lo spazio IPC del server JACK desktop.
+
+Restano da completare gli adapter degli editor GFX/Carla e POST FX, il routing
+avanzato e i bridge audio dei dispositivi, la parità dei pannelli nativi e i
+bundle delle tre architetture. I trasferimenti HTTP e i dialoghi nativi di
+import/export sono implementati; il roundtrip HTTP è incluso nel test isolato.
+Non installare questo runtime come sostituzione completa della versione stabile.
 
 ## Criteri di completamento
 

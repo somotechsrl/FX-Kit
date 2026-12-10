@@ -48,6 +48,8 @@ struct Args {
 enum Request {
     Command(Command),
     Routing,
+    SceneImport(PathBuf),
+    SceneExport(String, PathBuf),
 }
 enum Update {
     Catalog(Catalog),
@@ -123,6 +125,12 @@ fn network(
                         .command(&c)
                         .map(|_| Update::Notice("Comando inviato".into())),
                     Request::Routing => client.routing().map(Update::Routing),
+                    Request::SceneImport(path) => client
+                        .scene_import(&path)
+                        .map(|_| Update::Notice("Importazione completata".into())),
+                    Request::SceneExport(name, path) => client
+                        .scene_export(&name, &path)
+                        .map(|_| Update::Notice("Esportazione completata".into())),
                 };
                 let _ = events.send(result.unwrap_or_else(|e| Update::Notice(e.to_string())));
             }
@@ -237,7 +245,14 @@ fn build(app: &gtk::Application, args: Args) {
     let updating = Rc::new(Cell::new(false));
     let header = vbox(5);
     let headline = hbox(8);
-    let tools = hbox(8);
+    let tools = gtk::FlowBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .min_children_per_line(1)
+        .max_children_per_line(5)
+        .column_spacing(6)
+        .row_spacing(4)
+        .homogeneous(false)
+        .build();
     header.add_css_class("panel");
     let title = gtk::Label::new(Some("FX-Kit · Rust"));
     title.add_css_class("brand");
@@ -260,7 +275,16 @@ fn build(app: &gtk::Application, args: Args) {
         });
         tools.append(&b);
     }
-    tools.append(&help("FX-Kit Rust", "Interfaccia nativa sperimentale. In questa fase usa l’API del motore locale esistente. Chiudere la finestra lascia continuare l’audio."));
+    for (text, command) in [
+        ("Avvia motore", Command::EngineStart),
+        ("Ferma motore", Command::EngineStop),
+    ] {
+        let b = button(text);
+        let bus = bus.clone();
+        b.connect_clicked(move |_| bus.command(command.clone()));
+        tools.append(&b);
+    }
+    tools.append(&help("FX-Kit Rust", "Interfaccia nativa sperimentale. Controlla il motore tramite l’API locale autenticata. Chiudere la finestra lascia continuare l’audio."));
     header.append(&tools);
     root.append(&header);
     let scroll = gtk::ScrolledWindow::builder()
@@ -371,7 +395,13 @@ fn build(app: &gtk::Application, args: Args) {
         .build();
     master_panel.append(&label("Loop salvato"));
     master_panel.append(&scene);
-    let scene_actions = hbox(6);
+    let scene_actions = gtk::FlowBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .min_children_per_line(1)
+        .max_children_per_line(6)
+        .column_spacing(4)
+        .row_spacing(4)
+        .build();
     for (label, action) in [
         ("Nuovo", "new"),
         ("Carica", "load"),
@@ -397,6 +427,54 @@ fn build(app: &gtk::Application, args: Args) {
                     entry.set_text("");
                 }
                 bus.command(command);
+            }
+        });
+        scene_actions.append(&b);
+    }
+    for exporting in [false, true] {
+        let b = button(if exporting { "Esporta" } else { "Importa" });
+        let bus = bus.clone();
+        let entry = scene.clone();
+        let window = window.clone();
+        b.connect_clicked(move |_| {
+            if bus.read_only {
+                (bus.status)("Modalità sola lettura");
+                return;
+            }
+            let name = entry.text().to_string();
+            let bus = bus.clone();
+            let dialog = gtk::FileDialog::builder()
+                .title(if exporting {
+                    "Esporta loop"
+                } else {
+                    "Importa loop"
+                })
+                .build();
+            if exporting {
+                dialog.set_initial_name(Some(&fx_kit_core::scenes::archive_filename(&name)));
+                dialog.save(
+                    Some(&window),
+                    None::<&gtk::gio::Cancellable>,
+                    move |result| {
+                        if let Ok(file) = result
+                            && let Some(path) = file.path()
+                        {
+                            bus.send(Request::SceneExport(name, path));
+                        }
+                    },
+                );
+            } else {
+                dialog.open(
+                    Some(&window),
+                    None::<&gtk::gio::Cancellable>,
+                    move |result| {
+                        if let Ok(file) = result
+                            && let Some(path) = file.path()
+                        {
+                            bus.send(Request::SceneImport(path));
+                        }
+                    },
+                );
             }
         });
         scene_actions.append(&b);

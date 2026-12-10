@@ -97,37 +97,91 @@ impl EngineClient {
         } else {
             self.http.get(url)
         };
-        let mut response = req
-            .bearer_auth(&self.session.token)
-            .send()
-            .context("Il motore non risponde")?;
-        let status = response.status();
-        if status.is_success() {
-            let limit = if path == "catalog" {
-                128 * 1024 * 1024
-            } else {
-                16 * 1024 * 1024
-            };
-            ensure!(
-                response.content_length().is_none_or(|n| n <= limit),
-                "Engine response too large"
-            );
-            return Ok(serde_json::from_reader(std::io::BufReader::new(
-                response.take(limit),
-            ))?);
+        let response = Self::checked_response(
+            req.bearer_auth(&self.session.token)
+                .send()
+                .context("Il motore non risponde")?,
+        )?;
+        let limit = if path == "catalog" {
+            128 * 1024 * 1024
+        } else {
+            16 * 1024 * 1024
+        };
+        ensure!(
+            response.content_length().is_none_or(|n| n <= limit),
+            "Engine response too large"
+        );
+        Ok(serde_json::from_reader(std::io::BufReader::new(
+            response.take(limit),
+        ))?)
+    }
+    fn checked_response(
+        mut response: reqwest::blocking::Response,
+    ) -> Result<reqwest::blocking::Response> {
+        if response.status().is_success() {
+            return Ok(response);
         }
         let mut bytes = Vec::new();
         response.by_ref().take(65536).read_to_end(&mut bytes)?;
-        if !status.is_success() {
-            let error: Value = serde_json::from_slice(&bytes).unwrap_or_default();
-            bail!(
-                "{}",
-                error["error"]
-                    .as_str()
-                    .unwrap_or("Richiesta rifiutata dal motore")
-            );
-        }
-        Ok(serde_json::from_slice(&bytes)?)
+        let error: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+        bail!(
+            "{}",
+            error["error"]
+                .as_str()
+                .unwrap_or("Richiesta rifiutata dal motore")
+        )
+    }
+    pub fn scene_export(&self, name: &str, destination: &Path) -> Result<()> {
+        let response = self
+            .http
+            .post(format!(
+                "{}/api/scene/export",
+                self.session.origin.trim_end_matches('/')
+            ))
+            .bearer_auth(&self.session.token)
+            .json(&serde_json::json!({"name":name}))
+            .timeout(Duration::from_secs(120))
+            .send()?;
+        let response = Self::checked_response(response)?;
+        let limit = 2 * 1024 * 1024 * 1024u64;
+        ensure!(
+            response.content_length().is_none_or(|n| n <= limit),
+            "Archivio troppo grande"
+        );
+        let mut file = tempfile::NamedTempFile::new_in(
+            destination
+                .parent()
+                .context("Cartella destinazione non valida")?,
+        )?;
+        let count = std::io::copy(&mut response.take(limit + 1), &mut file)?;
+        ensure!(count <= limit, "Archivio troppo grande");
+        file.as_file().sync_all()?;
+        file.persist(destination)?;
+        Ok(())
+    }
+    pub fn scene_import(&self, source: &Path) -> Result<()> {
+        let file = std::fs::File::open(source)?;
+        let size = file.metadata()?.len();
+        ensure!(
+            size > 0 && size <= 2 * 1024 * 1024 * 1024,
+            "Dimensione archivio non valida"
+        );
+        let response = self
+            .http
+            .post(format!(
+                "{}/api/scene/import",
+                self.session.origin.trim_end_matches('/')
+            ))
+            .bearer_auth(&self.session.token)
+            .header("Content-Type", "application/octet-stream")
+            .header("Content-Length", size)
+            .body(file)
+            .timeout(Duration::from_secs(120))
+            .send()?;
+        let response = Self::checked_response(response)?;
+        let result: Value = serde_json::from_reader(response.take(65536))?;
+        ensure!(result["ok"] == true, "Importazione non confermata");
+        Ok(())
     }
     pub fn snapshot(&self) -> Result<Snapshot> {
         self.request("state", None::<&Value>)
@@ -147,6 +201,9 @@ impl EngineClient {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum Command {
+    EngineStart,
+    EngineStop,
+    Shutdown,
     Loop {
         r#loop: u16,
         action: String,
@@ -269,6 +326,8 @@ pub struct EffectState {
     pub patch_number: Option<u32>,
     pub patches: Vec<Value>,
     pub parameters: Value,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
 }
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 #[serde(default)]
