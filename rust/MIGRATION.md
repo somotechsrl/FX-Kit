@@ -16,6 +16,9 @@ Zoom e Pocket Master usano ALSA/SysEx. ToneLib Zoom e SonicMaster rimangono
 editor esterni dei produttori.
 
 GUI, Web, CLI e Chocolate usano lo stesso dispatcher e le stesse transizioni.
+Il desktop Rust GTK 4 incorpora la stessa interfaccia Web con WebKitGTK 6: layout,
+controlli e finestre condividono i sorgenti della precedente GUI Python. Il renderer
+usa accelerazione disattivata, sessione effimera e navigazione limitata al motore locale.
 I rack POST riutilizzano i controller PRE, con nomi JACK e porte propri.
 Scene e archivi `.fxloop` mantengono il formato precedente: il caricamento
 non modifica il dispositivo, i collegamenti del mixer o i rack POST.
@@ -31,7 +34,7 @@ sono condivisi con la modalità normale.
 ## Dati e installazione
 
 Il pacchetto completo è `fx-kit-bundle_<versione>_<architettura>.deb`. AMD64
-include motore, GUI nativa e lanciatore Web; ARM64 e ARMHF usano il medesimo
+include motore, desktop Rust e lanciatore Web; ARM64 e ARMHF usano il medesimo
 motore headless. Linux è l'unica piattaforma supportata.
 
 I lanciatori installati impostano `FX_KIT_NAMESPACE=fx-kit`: dati in
@@ -67,7 +70,16 @@ IPC del desktop.
 La prova audio comprende segnale reale, REC/PLAY, DUB/Undo, gain/pan, scene ed
 effetti PRE, import/export HTTP, batteria PCM, REC Sync, sfumature, selezioni
 I/O, matrice JACK, parametri e bypass Carla/Guitarix/GFX, rack POST indipendente,
-gesti MIDI brevi/lunghi e arresto/riavvio. Una richiesta HTTP incompleta deve
+gesti MIDI brevi/lunghi e arresto/riavvio. La correlazione di due registrazioni
+identiche verifica la fase audio dopo Master start, pausa/ripresa e riavvio della
+batteria Sync con loop inizialmente sfasati (`--rust-sync`).
+La patch comune `packaging/sooperlooper-sync-bounds.patch`, inclusa anche nei bundle ARM,
+protegge il buffer sync di SooperLooper da eventi clock con offset uguali o arretrati.
+Il clock prepara la griglia durante un breve silenzio iniziale. Il REC programmato
+attende conferma della disattivazione temporanea della correzione manuale dei colpi
+in ritardo; il valore precedente viene ripristinato appena parte la registrazione.
+Questo evita che un comando anticipato venga spostato sulla battuta precedente.
+ Una richiesta HTTP incompleta deve
 lasciare operativi aggiornamenti di stato e MIDI fisico.
 
 La GUI viene verificata a 320, 390, 720, 981, 1180 e 1500 pixel: controlli

@@ -35,6 +35,12 @@ impl OwnedProcess {
     pub fn id(&self) -> u32 {
         self.child.id()
     }
+    pub fn check(&mut self) -> Result<()> {
+        if let Some(status) = self.child.try_wait()? {
+            anyhow::bail!("{} si è arrestato ({status})", self.title);
+        }
+        Ok(())
+    }
     pub fn alive(&mut self) -> bool {
         matches!(self.child.try_wait(), Ok(None))
     }

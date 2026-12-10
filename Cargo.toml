@@ -4,7 +4,7 @@ default-members = ["rust/core", "rust/cli", "rust/engine"]
 resolver = "2"
 
 [workspace.package]
-version = "1.0.34"
+version = "1.0.35"
 edition = "2024"
 rust-version = "1.92"
 

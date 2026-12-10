@@ -4,7 +4,7 @@ use crate::jack_audio::{Alive, f32_load, f32_store, peak_max};
 use anyhow::{Context, Result, ensure};
 use fx_kit_core::{
     api::{Choice, DrumSettings},
-    osc::send_clock,
+    osc::{send_clock, set_global},
 };
 use serde::Deserialize;
 use std::{
@@ -477,7 +477,12 @@ pub struct Player {
     pub name: String,
 }
 impl Player {
-    pub fn new(name: &str, phrase: Phrase, ports: Vec<u16>) -> Result<Self> {
+    pub fn new(
+        name: &str,
+        mut phrase: Phrase,
+        ports: Vec<u16>,
+        retrigger_ports: Vec<u16>,
+    ) -> Result<Self> {
         ensure!(!phrase.pcm.is_empty(), "Frase vuota");
         let (client, _) = jack::Client::new(
             name,
@@ -488,6 +493,11 @@ impl Player {
             "Frequenza JACK cambiata"
         );
         let lead = client.buffer_size() as u64 * 2;
+        // Establish the native MIDI grid before arming REC or releasing held loops.
+        let warmup = (phrase.rate as f64 * 60. / phrase.tempo as f64).round() as usize;
+        let mut intro_pcm = vec![[0.; 2]; warmup];
+        intro_pcm.append(&mut phrase.intro);
+        phrase.intro = intro_pcm;
         let outputs = [
             client.register_port("output_1", jack::AudioOut::default())?,
             client.register_port("output_2", jack::AudioOut::default())?,
@@ -523,10 +533,21 @@ impl Player {
             .into_iter()
             .map(|port| SocketAddr::from(([127, 0, 0, 1], port)))
             .collect();
+        let retrigger: Vec<_> = retrigger_ports
+            .into_iter()
+            .map(|port| SocketAddr::from(([127, 0, 0, 1], port)))
+            .collect();
+        let phrase_ticks = bars as i64 * meter as i64 * 24;
+        let intro_ticks = (intro as f64 * phrase_ticks as f64 / frames as f64).round() as i64;
+        let tick_frame = move |tick: i64| {
+            (intro as f64 + tick as f64 * frames as f64 / phrase_ticks as f64)
+                .round()
+                .max(0.) as u64
+        };
         let clock = std::thread::Builder::new()
             .name("FX-Kit sample clock".into())
             .spawn(move || {
-                let mut tick = 0u64;
+                let mut tick = -intro_ticks;
                 let mut started = false;
                 let mut last_enabled = false;
                 while shared.alive.load(Ordering::Acquire) {
@@ -535,48 +556,43 @@ impl Player {
                         && !shared.paused.load(Ordering::Acquire);
                     if enabled {
                         let position = shared.frames.load(Ordering::Acquire);
-                        let phrase_ticks = bars as u64 * meter as u64 * 24;
-                        if !last_enabled {
-                            tick = if position <= intro {
-                                0
-                            } else {
-                                ((position - intro) as f64 * phrase_ticks as f64 / frames as f64)
-                                    .ceil() as u64
-                            };
-                            started = false;
+                        if !last_enabled && !started {
+                            tick = (((position as f64 - intro as f64) * phrase_ticks as f64
+                                / frames as f64)
+                                .ceil() as i64)
+                                .max(-intro_ticks);
                         }
-                        if position + lead >= intro {
-                            if !started {
-                                for target in &targets {
-                                    if send_clock(&socket, *target, 0xfa).is_err() {
-                                        shared.clock.store(false, Ordering::Release);
-                                    }
+                        while tick_frame(tick) <= position + lead {
+                            if tick == -1 {
+                                for target in &retrigger {
+                                    let _ = set_global(&socket, *target, "use_midi_start", 1.);
                                 }
-                                started = true;
                             }
-                            while intro
-                                + ((tick as f64 * frames as f64 / phrase_ticks as f64).round()
-                                    as u64)
-                                <= position + lead
-                            {
-                                for target in &targets {
-                                    if send_clock(&socket, *target, 0xf8).is_err() {
-                                        shared.clock.store(false, Ordering::Release);
-                                    }
+                            let message = if !started || tick == 0 { 0xfa } else { 0xf8 };
+                            for target in &targets {
+                                if tick == 1 {
+                                    let _ = set_global(&socket, *target, "use_midi_start", 0.);
                                 }
-                                tick += 1;
+                                if send_clock(&socket, *target, message).is_err() {
+                                    shared.clock.store(false, Ordering::Release);
+                                }
                             }
+                            started = true;
+                            tick += 1;
                         }
                     } else if last_enabled {
                         for target in &targets {
                             let _ = send_clock(&socket, *target, 0xfc);
                         }
-                        started = false;
+                        if !shared.paused.load(Ordering::Acquire) {
+                            started = false;
+                        }
                     }
                     last_enabled = enabled;
                     std::thread::sleep(Duration::from_micros(500));
                 }
                 for target in &targets {
+                    let _ = set_global(&socket, *target, "use_midi_start", 0.);
                     let _ = send_clock(&socket, *target, 0xfc);
                 }
             })?;
@@ -595,6 +611,10 @@ impl Player {
     }
     pub fn start(&self) {
         self.state.playing.store(true, Ordering::Release);
+    }
+    /// Native REC is armed half a beat ahead; SooperLooper consumes it on the grid.
+    pub fn record_arm_frame(&self, boundary: u64) -> u64 {
+        boundary.saturating_sub((self.rate as f64 * 30. / self.tempo as f64).round() as u64)
     }
     pub fn pause(&self, value: bool) {
         self.state.paused.store(value, Ordering::Release);

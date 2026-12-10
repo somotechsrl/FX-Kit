@@ -48,7 +48,7 @@ pub fn sources(ports: &Ports, config: &FullConfig) -> Vec<String> {
                 && !internal(n, config)
                 && !ardour(client)
                 && ((client == "PipeWire"
-                    && ["playback_FL", "playback_FR"].contains(&label.as_str()))
+                    && ["playback_fl", "playback_fr"].contains(&label.as_str()))
                     || (p.physical
                         || client == "FXKit_PC_in"
                         || client.starts_with("FXKit_Device_in"))
@@ -86,7 +86,7 @@ pub fn inputs(ports: &Ports, prefs: &Preferences, config: &FullConfig) -> Vec<Ve
 fn natural(a: &str, b: &str) -> std::cmp::Ordering {
     let split = |s: &str| {
         let i = s.trim_end_matches(|c: char| c.is_ascii_digit()).len();
-        (s[..i].to_owned(), s[i..].parse::<u64>().unwrap_or(0))
+        (s[..i].to_lowercase(), s[i..].parse::<u64>().unwrap_or(0))
     };
     split(a).cmp(&split(b))
 }
@@ -174,9 +174,9 @@ pub fn layout(
     let mut membership = BTreeMap::<String, String>::new();
     let mut rows = [0usize; 5];
     let mut add = |id: String, label: String, column: usize, names: Vec<String>, extra: Value| {
-        let y = 40 + rows[column] * 94;
+        let y = rows[column];
         rows[column] += 1;
-        let mut node = json!({"id":id,"client":names.first().and_then(|n|n.split_once(':')).map(|(c,_)|c).unwrap_or(""),"label":label,"x":20+column*230,"y":y,"width":200,"height":76,"connected":names.iter().any(|n|ports.get(n).is_some_and(|p|!p.connections.is_empty()))});
+        let mut node = json!({"id":id,"client":names.first().and_then(|n|n.split_once(':')).map(|(c,_)|c).unwrap_or(""),"label":label,"column":column,"order":y,"x":20+column*196,"y":y,"width":154,"height":34,"connected":names.iter().any(|n|ports.get(n).is_some_and(|p|!p.connections.is_empty()))});
         if let Some(extra) = extra.as_object() {
             for (k, v) in extra {
                 node[k] = v.clone();
@@ -188,7 +188,16 @@ pub fn layout(
         nodes.push(node);
         id
     };
-    for (i, e) in endpoints.iter().enumerate() {
+    let mut choices = endpoints.iter().collect::<Vec<_>>();
+    choices.sort_by(|a, b| {
+        a.role.cmp(&b.role).then_with(|| {
+            natural(
+                a.ports.first().map_or("", String::as_str),
+                b.ports.first().map_or("", String::as_str),
+            )
+        })
+    });
+    for (i, e) in choices.into_iter().enumerate() {
         add(
             format!("endpoint-{i}"),
             e.label.clone(),
@@ -242,14 +251,18 @@ pub fn layout(
             // Rack ports are transparent to the route tracing; the UI inserts this node before the output bus.
             add(
                 format!("post-{key}"),
-                format!("{title} POST"),
+                if key == "drums" {
+                    "Post FX".into()
+                } else {
+                    format!("Post FX {key}")
+                },
                 3,
                 vec![],
                 json!({"post_fx":{"target":if key=="drums"{json!(key)}else{json!(key.parse::<u16>().unwrap_or(0))},"source":client,"enabled":rack["enabled"]}}),
             );
         }
     }
-    let height = rows.into_iter().max().unwrap_or(1) * 94 + 60;
+
     let mut edges = BTreeSet::<(String, String)>::new();
     for (source, id) in &membership {
         if !ports.get(source).is_some_and(|p| p.output) {
@@ -279,10 +292,120 @@ pub fn layout(
             }
         }
     }
-    if monitor {
-        nodes.push(json!({"id":"monitor","client":"FXKit_Monitor","label":"Monitor PRE","x":250,"y":40+rows[1]*94,"width":200,"height":76,"connected":true}));
+    // The monitor occupies the same stage as loops, including when switched off.
+    if config.direct_pre_monitor {
+        nodes.push(json!({"id":"monitor","client":"FXKit_Monitor","label":"Monitor","column":2,"order":0,"width":154,"height":34,"connected":false}));
     }
-    json!({"width":1170,"height":height.max(40+(rows[1]+1)*94),"nodes":nodes,"edges":edges.into_iter().map(|(a,b)|json!([a,b,true,null])).collect::<Vec<_>>(),"headings":{"0":"INGRESSI","1":"EFFETTI PRE","2":"LOOP / BATTERIA","3":"POST FX","4":"USCITE"},"column_x":{"0":20,"1":250,"2":480,"3":710,"4":940}})
+    for node in &mut nodes {
+        if node["column"] == 2 {
+            node["order"] = json!(node["order"].as_u64().unwrap_or(0) + 1);
+        }
+        if node["id"] == "monitor" {
+            node["order"] = json!(0);
+        }
+        node["height"] = json!(match node["role"].as_str() {
+            Some("input") => 48,
+            Some("output") => 78,
+            _ => 34,
+        });
+    }
+    if monitor {
+        // Split PRE-to-output monitoring from the loop path in the display graph.
+        let outputs = nodes
+            .iter()
+            .filter(|n| n["role"] == "output")
+            .filter_map(|n| n["id"].as_str())
+            .collect::<BTreeSet<_>>();
+        let live_sources = nodes
+            .iter()
+            .filter(|n| n["column"].as_u64().unwrap_or(4) < 2)
+            .filter_map(|n| n["id"].as_str())
+            .collect::<BTreeSet<_>>();
+        let monitor_edges = edges
+            .iter()
+            .filter(|(a, b)| live_sources.contains(a.as_str()) && outputs.contains(b.as_str()))
+            .cloned()
+            .collect::<Vec<_>>();
+        for (a, b) in monitor_edges {
+            edges.remove(&(a.clone(), b.clone()));
+            edges.insert((a, "monitor".into()));
+            edges.insert(("monitor".into(), b));
+        }
+    }
+    let mut stacks = [0u64; 5];
+    for (column, stack) in stacks.iter_mut().enumerate() {
+        let mut group = nodes.iter_mut().filter(|n| n["column"] == column);
+        for n in &mut group {
+            *stack += n["height"].as_u64().unwrap() + 7;
+        }
+        *stack = stack.saturating_sub(7);
+    }
+    let content = stacks.into_iter().max().unwrap_or(144).max(144);
+    let mut position = stacks.map(|height| 29 + (content - height) / 2);
+    nodes.sort_by_key(|n| (n["column"].as_u64().unwrap(), n["order"].as_u64().unwrap()));
+    for node in &mut nodes {
+        let col = node["column"].as_u64().unwrap() as usize;
+        node["x"] = json!(20 + col * 196 - if col >= 3 { 30 } else { 0 });
+        node["y"] = json!(position[col]);
+        position[col] += node["height"].as_u64().unwrap() + 7;
+        let id = node["id"].as_str().unwrap();
+        node["connected"] = json!(edges.iter().any(|(a, b)| a == id || b == id));
+    }
+    let sources = nodes
+        .iter()
+        .filter(|n| n["column"] == 2)
+        .map(|n| {
+            (
+                n["client"].as_str().unwrap_or("").to_owned(),
+                n["y"].clone(),
+            )
+        })
+        .collect::<BTreeMap<_, _>>();
+    for node in &mut nodes {
+        if let Some(client) = node["post_fx"]["source"].as_str()
+            && let Some(y) = sources.get(client)
+        {
+            node["y"] = y.clone();
+        }
+        if node["post_fx"].is_object() {
+            let owner = node["id"].as_str().unwrap().replacen("post-", "source-", 1);
+            node["connected"] = json!(
+                node["post_fx"]["enabled"] == true
+                    && edges
+                        .iter()
+                        .any(|(a, b)| a == &owner && b.starts_with("endpoint-"))
+            );
+        }
+    }
+    let bypass_y = nodes
+        .iter()
+        .filter(|n| matches!(n["column"].as_u64(), Some(1..=3)))
+        .map(|n| n["y"].as_u64().unwrap() + n["height"].as_u64().unwrap())
+        .max()
+        .unwrap_or(29)
+        + 18;
+    let index = nodes
+        .iter()
+        .map(|n| (n["id"].as_str().unwrap(), n))
+        .collect::<BTreeMap<_, _>>();
+    let lines = edges
+        .iter()
+        .map(|(a, b)| {
+            let from = index[a.as_str()];
+            let to = index[b.as_str()];
+            let lane = if to["column"].as_u64().unwrap() > from["column"].as_u64().unwrap() + 1 {
+                if a == "monitor" {
+                    json!(from["y"].as_u64().unwrap() + 17)
+                } else {
+                    json!(bypass_y + from["column"].as_u64().unwrap() * 10)
+                }
+            } else {
+                Value::Null
+            };
+            json!([a, b, true, lane])
+        })
+        .collect::<Vec<_>>();
+    json!({"width":948,"height":content+101,"nodes":nodes,"edges":lines,"headings":{"0":"ENTRATE","1":"EFFETTI PRE","2":"LOOP / BATTERIA","3":"POST FX","4":"USCITE"},"column_x":{"0":20,"1":216,"2":412,"3":578,"4":774}})
 }
 
 pub fn selected_input(prefs: &Preferences, ports: &Ports, config: &FullConfig) -> Vec<String> {
@@ -481,7 +604,7 @@ pub fn endpoints(
             };
             endpoints.push(Endpoint {
                 role: role.into(),
-                label: names.join(" / "),
+                label: crate::routing_labels::endpoint_label(&names, preferences),
                 active,
                 db: if role == "output" {
                     Some(crate::outputs::db(preferences, &names))
@@ -570,5 +693,98 @@ mod tests {
                 .flatten()
                 .any(|n| n.contains("Other") || n.contains("FXKit_Carla"))
         );
+    }
+    #[test]
+    fn compact_layout_aligns_post_and_keeps_geometry_when_monitor_changes() {
+        let config = config();
+        let mut ports = graph();
+        let prefs = Preferences::default();
+        let endpoints = endpoints(&ports, &prefs, &config);
+        let client = config.loops.instance(1).unwrap().client;
+        ports.insert(
+            format!("{client}:common_out_1"),
+            PortInfo {
+                audio: true,
+                output: true,
+                physical: false,
+                dummy: false,
+                connections: vec!["USB:playback_1".into()],
+            },
+        );
+        let racks = BTreeMap::from([("1".into(), serde_json::json!({"enabled":false}))]);
+        let before = layout(&ports, &endpoints, &config, "carla", false, &racks);
+        let after = layout(&ports, &endpoints, &config, "carla", true, &racks);
+        assert_eq!(before["width"], 948);
+        let geometry = |view: &serde_json::Value| {
+            view["nodes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|n| {
+                    (
+                        n["id"].clone(),
+                        n["x"].clone(),
+                        n["y"].clone(),
+                        n["height"].clone(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(geometry(&before), geometry(&after));
+        let nodes = before["nodes"].as_array().unwrap();
+        let source = nodes.iter().find(|n| n["id"] == "source-1").unwrap();
+        let post = nodes.iter().find(|n| n["id"] == "post-1").unwrap();
+        assert_eq!(source["y"], post["y"]);
+        assert_eq!(
+            post["x"].as_u64().unwrap() - source["x"].as_u64().unwrap() - 154,
+            12
+        );
+        for column in [0, 1, 2, 4] {
+            let group = nodes
+                .iter()
+                .filter(|n| n["column"] == column)
+                .collect::<Vec<_>>();
+            for pair in group.windows(2) {
+                assert!(
+                    pair[0]["y"].as_u64().unwrap() + pair[0]["height"].as_u64().unwrap() + 7
+                        <= pair[1]["y"].as_u64().unwrap()
+                );
+            }
+        }
+    }
+    #[test]
+    fn pipewire_pair_is_selectable_with_canonical_channel_case() {
+        let config = config();
+        let mut ports = graph();
+        let mut prefs = Preferences::default();
+        let pair = vec![
+            "PipeWire:playback_FL".to_owned(),
+            "PipeWire:playback_FR".to_owned(),
+        ];
+        for name in &pair {
+            ports.insert(
+                name.clone(),
+                PortInfo {
+                    audio: true,
+                    output: true,
+                    physical: false,
+                    dummy: false,
+                    connections: vec![],
+                },
+            );
+        }
+        assert!(inputs(&ports, &prefs, &config).contains(&pair));
+        change(
+            &mut prefs,
+            &ports,
+            &config,
+            fx_kit_core::api::Command::Routing {
+                ports: pair.clone(),
+                role: "input".into(),
+                enabled: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(selected_input(&prefs, &ports, &config), pair);
     }
 }

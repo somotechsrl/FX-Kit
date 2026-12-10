@@ -109,6 +109,7 @@ def main():
         context = Path(work)
         stage(context / 'package', options.target)
         shutil.copy2(PI / 'Dockerfile', context)
+        shutil.copy2(ROOT/'packaging/sooperlooper-sync-bounds.patch',context)
         subprocess.run([*ENGINE, 'build', '--network', 'host',
                         '--build-arg', f'TARGET_ARCH={profile["arch"]}',
                         '--build-arg', f'TARGET_TRIPLET={profile["triplet"]}',

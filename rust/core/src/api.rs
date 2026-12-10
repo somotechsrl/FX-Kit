@@ -27,6 +27,9 @@ impl std::fmt::Debug for Session {
     }
 }
 impl Session {
+    pub fn local_browser_url(&self) -> String {
+        format!("{}/#{}", self.origin.trim_end_matches('/'), self.token)
+    }
     pub fn browser_url(&self) -> String {
         format!(
             "{}/#{}",
@@ -280,7 +283,9 @@ pub enum Command {
     },
     Scene {
         action: String,
+        #[serde(default)]
         name: String,
+        #[serde(default)]
         confirmed: bool,
     },
     InputPair {
@@ -507,6 +512,15 @@ pub struct Endpoint {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn web_scene_fields_are_optional_without_authorizing_deletion() {
+        for action in ["new", "save", "load", "delete"] {
+            let command: Command =
+                serde_json::from_value(serde_json::json!({"kind":"scene","action":action}))
+                    .unwrap();
+            assert!(matches!(command,Command::Scene{name,confirmed:false,..} if name.is_empty()));
+        }
+    }
     #[test]
     fn credentials_are_redacted() {
         let s: Session =

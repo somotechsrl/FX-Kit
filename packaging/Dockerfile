@@ -5,10 +5,12 @@ RUN apt-get update -qq && apt-get install -y --no-install-recommends \
     libjack-jackd2-dev libasound2-dev libsigc++-2.0-dev libsndfile1-dev libsamplerate0-dev \
     liblo-dev librubberband-dev libfftw3-dev libxml2-dev libncurses-dev
 WORKDIR /src
+COPY sooperlooper-sync-bounds.patch /src/
 # This revision corrects late REC commands at the preceding MIDI sync boundary.
 RUN curl -fsSL --retry 3 https://codeload.github.com/abarker/sooperlooper-mods/tar.gz/5d4f322bb9e8817d81886ae466ac37646540cdee -o sooperlooper-source.tar.gz \
     && echo 'ce6fa1150218351c0fae5934507f2672ca4d2d86118f41ee8ab5d03fbf1c5fd3  sooperlooper-source.tar.gz' | sha256sum -c \
     && tar -xzf sooperlooper-source.tar.gz --strip-components=1 \
+    && patch -p1 < sooperlooper-sync-bounds.patch \
     && bash ./autogen.sh && ./configure --without-gui && make -j4
 
 FROM ubuntu:24.04
@@ -20,7 +22,7 @@ RUN apt-get update -qq && apt-get install -y --no-install-recommends guitarix ca
 COPY audio-plugin-libraries.txt /tmp/fx-kit-audio-plugin-libraries.txt
 RUN apt-get update -qq && sed '/^#/d; /^$/d' /tmp/fx-kit-audio-plugin-libraries.txt | xargs apt-get install -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
 COPY --from=sooperlooper-build /src/src/sooperlooper /usr/local/bin/sooperlooper
-COPY --from=sooperlooper-build /src/sooperlooper-source.tar.gz /src/COPYING /usr/share/doc/sooperlooper/
+COPY --from=sooperlooper-build /src/sooperlooper-source.tar.gz /src/COPYING /src/sooperlooper-sync-bounds.patch /usr/share/doc/sooperlooper/
 COPY native /opt/fx-kit/native
 COPY legacy /opt/fx-kit/legacy
 COPY apps /opt/fx-kit/apps

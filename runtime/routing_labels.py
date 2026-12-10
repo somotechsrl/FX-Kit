@@ -1,15 +1,13 @@
 """Human-readable labels for the audio ports in the JACK matrix."""
 import re
+import json
+from pathlib import Path
 
 from app_resources import routing_modules
 from device_settings import playback_label
 
 
-CLIENT_LABELS = {
-    'system': 'Scheda audio JACK',
-    'U192k': 'Behringer UMC202HD',
-    'PCH': 'Audio integrato (PCH)',
-}
+CLIENT_LABELS = json.loads(Path(__file__).with_name('audio_device_labels.json').read_text())
 
 CHANNEL_PORT = re.compile(
     r'(?:common_|audio[ _-])?(?:input|output|capture|playback|in|out|send|receive)'

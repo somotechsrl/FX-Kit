@@ -5,6 +5,8 @@ import ctypes as C
 import math
 import shutil
 import socket
+from collections import deque
+import numpy as np
 from urllib.parse import urlsplit
 import os
 from pathlib import Path
@@ -43,10 +45,15 @@ def main():
     binary=os.environ.get('FX_KIT_QA_RUST_BINARY','/work/target/debug/fx-kit-engine')
     with tempfile.TemporaryDirectory(prefix='fx-kit-rust-') as tmp, ExitStack() as stack:
         root = Path(tmp)
+        def preserve_logs():
+            for name in ("audio.log","kit/log/looper-rust.log"):
+                source=root/name
+                if source.exists():shutil.copyfile(source,Path("/work/.cache-build")/("sync-"+source.name))
+        stack.callback(preserve_logs)
         env = dict(os.environ, HOME=tmp, XDG_CONFIG_HOME=str(root/'config'),
                    XDG_DATA_HOME=str(root/'data'), XDG_RUNTIME_DIR=str(root/'run'))
         log = stack.enter_context((root/'audio.log').open('w+'))
-        jack = subprocess.Popen(['jackd', '--no-realtime', '-d', 'dummy', '-r', '48000', '-p', '256'], env=env,
+        jack = subprocess.Popen(['jackd', '--no-realtime', '--timeout', '5000', '-d', 'dummy', '-r', '48000', '-p', '256'], env=env,
                                 stdout=log, stderr=log)
         stack.callback(close, jack)
         wait(lambda: subprocess.run(['jack_lsp'], env=env, stdout=subprocess.DEVNULL,
@@ -73,7 +80,10 @@ def main():
         peaks=[]
         matrix_peaks=[]
         matrix_capture=lib.jack_port_register(probe.client,b'matrix/in',b'32 bit float mono audio',1,0)
+        phase_ports=[lib.jack_port_register(probe.client,name,b'32 bit float mono audio',1|4,0) for name in (b'phase/capture_1',b'phase/capture_2')]
+        phase_samples=[deque(maxlen=96000),deque(maxlen=96000)]
         phase=[0]
+        signal=np.asarray(np.random.default_rng(42).uniform(-.1,.1,48000),dtype=np.float32)
         @callback_type
         def process(frames,_):
             generated=lib.jack_port_get_buffer(tone,frames)
@@ -81,8 +91,13 @@ def main():
             peaks.append(max(abs(received[i]) for i in range(frames)))
             matrix_received=lib.jack_port_get_buffer(matrix_capture,frames)
             matrix_peaks.append(max(abs(matrix_received[i]) for i in range(frames)))
-            for i in range(frames):
-                generated[i]=.1*math.sin(2*math.pi*440*(phase[0]+i)/48000)
+            at=phase[0]%len(signal)
+            first=min(frames,len(signal)-at)
+            C.memmove(generated,signal.ctypes.data+at*4,first*4)
+            if first<frames:C.memmove(C.addressof(generated.contents)+first*4,signal.ctypes.data,(frames-first)*4)
+            for port,samples in zip(phase_ports,phase_samples):
+                values=lib.jack_port_get_buffer(port,frames)
+                samples.extend(values[i] for i in range(frames))
             phase[0]+=frames
             return 0
         probe.callback=process
@@ -206,31 +221,32 @@ def main():
             assert error.code == 403
         else:
             raise AssertionError('Anonymous API accepted')
-        command('device',device='gfx',target='pre')
-        wait(lambda: state()['effects']['device']=='gfx' and state()['effects']['state']['connected'],seconds=35)
-        if desktop:
-            command('native-editor',target='pre')
-            wait(lambda: not state()['effects']['busy'])
-            assert state()['effects']['error'] is None,state()['effects']['error']
-            windows=subprocess.run(['wmctrl','-lp'],env=env,capture_output=True,text=True).stdout
-            assert 'GFX' in windows,windows
-        native=state()['effects']['state']
-        effect=next(e for e in native['effects'] if e.get('toggle_available'))
-        command('effect',target='pre',command={'op':'toggle','slot':effect['slot'],'effect_id':effect['id'],'patch':native['patch_number']})
-        wait(lambda: not state()['effects']['busy'] and next(e for e in state()['effects']['state']['effects'] if e['slot']==effect['slot'])['enabled']!=effect['enabled'])
-        command('effect',target='pre',command={'op':'patch-next'})
-        wait(lambda: not state()['effects']['busy'] and state()['effects']['state']['patch_number']==native['patch_number']+1)
-        command('device',device='carla',target='pre')
-        wait(lambda: state()['effects']['device']=='carla' and state()['effects']['state']['connected'])
-        command('device',device='guitarix',target='pre')
-        wait(lambda: state()['effects']['device']=='guitarix' and state()['effects']['state']['connected'],seconds=25)
-        guitarix=state()['effects']['state']
-        if guitarix['effects']:
-            effect=guitarix['effects'][0]
-            command('effect',target='pre',command={'op':'toggle','slot':effect['slot'],'effect_id':effect['id']})
-            wait(lambda: not state()['effects']['busy'] and next(e for e in state()['effects']['state']['effects'] if e['id']==effect['id'])['enabled']!=effect['enabled'])
-        command('device',device='carla',target='pre')
-        wait(lambda: state()['effects']['device']=='carla' and state()['effects']['state']['connected'])
+        if os.environ.get('FX_KIT_QA_SYNC_ONLY')!='1':
+            command('device',device='gfx',target='pre')
+            wait(lambda: state()['effects']['device']=='gfx' and state()['effects']['state']['connected'],seconds=35)
+            if desktop:
+                command('native-editor',target='pre')
+                wait(lambda: not state()['effects']['busy'])
+                assert state()['effects']['error'] is None,state()['effects']['error']
+                windows=subprocess.run(['wmctrl','-lp'],env=env,capture_output=True,text=True).stdout
+                assert 'GFX' in windows,windows
+            native=state()['effects']['state']
+            effect=next(e for e in native['effects'] if e.get('toggle_available'))
+            command('effect',target='pre',command={'op':'toggle','slot':effect['slot'],'effect_id':effect['id'],'patch':native['patch_number']})
+            wait(lambda: not state()['effects']['busy'] and next(e for e in state()['effects']['state']['effects'] if e['slot']==effect['slot'])['enabled']!=effect['enabled'])
+            command('effect',target='pre',command={'op':'patch-next'})
+            wait(lambda: not state()['effects']['busy'] and state()['effects']['state']['patch_number']==native['patch_number']+1)
+            command('device',device='carla',target='pre')
+            wait(lambda: state()['effects']['device']=='carla' and state()['effects']['state']['connected'])
+            command('device',device='guitarix',target='pre')
+            wait(lambda: state()['effects']['device']=='guitarix' and state()['effects']['state']['connected'],seconds=25)
+            guitarix=state()['effects']['state']
+            if guitarix['effects']:
+                effect=guitarix['effects'][0]
+                command('effect',target='pre',command={'op':'toggle','slot':effect['slot'],'effect_id':effect['id']})
+                wait(lambda: not state()['effects']['busy'] and next(e for e in state()['effects']['state']['effects'] if e['id']==effect['id'])['enabled']!=effect['enabled'])
+            command('device',device='carla',target='pre')
+            wait(lambda: state()['effects']['device']=='carla' and state()['effects']['state']['connected'])
         command('post-fx',target=1,enabled=True)
         wait(lambda: state()['post_fx']['1']['effects'] and state()['post_fx']['1']['effects']['connected'],seconds=20)
         assert len(state()['post_fx']['1']['effects']['effects'])==1
@@ -306,7 +322,7 @@ def main():
         wait(lambda: not state()['effects']['busy'] and state()['effects']['error'] is None)
         command('master', action='stop')
         wait(lambda: all(item['state'] in (0, 14) and not item['transport_busy'] for item in state()['loops']))
-        command('scene', action='save', name='Rust audio QA', confirmed=False)
+        command('scene', action='save', name='Rust audio QA')
         assert state()['scenes'][0]['name'] == 'Rust audio QA'
         headers={'Authorization':'Bearer '+session['token'],'Content-Type':'application/json'}
         with urllib.request.urlopen(urllib.request.Request(session['origin']+'/api/scene/export',json.dumps({'name':'Rust audio QA'}).encode(),headers),timeout=30) as reply:
@@ -316,19 +332,77 @@ def main():
         with urllib.request.urlopen(urllib.request.Request(session['origin']+'/api/scene/import',archive,headers),timeout=30) as reply:
             assert json.load(reply)['ok']
         assert len(state()['scenes'])==2
+        saved=root/'kit/state/performances'/state()['scenes'][0]['scene']
+        shutil.copyfile(saved/'loop-1.slsess',saved/'loop-2.slsess')
         command('loop', loop=1, action='clear')
         wait(lambda: state()['loops'][0]['state'] == 0)
         command('effect',target='pre',command={'op':'toggle','slot':0,'patch':1})
         wait(lambda: not state()['effects']['busy'] and not state()['effects']['state']['effects'][0]['enabled'])
-        command('scene', action='load', name='Rust audio QA', confirmed=False)
+        command('scene', action='load', name='Rust audio QA')
         wait(lambda: state()['effects']['state']['effects'][0]['enabled'])
         wait(lambda: abs(state()['loops'][0]['loop_seconds']-length) < .03)
         wait(lambda: abs(state()['loops'][0]['pan']+50) < .01)
+        wait(lambda: abs(state()['loops'][1]['loop_seconds']-length)<.03)
+        command('loop',loop=3,action='clear')
+        wait(lambda: state()['loops'][2]['state']==0 and not state()['loops'][2]['transport_busy'])
+        command('loop-pan',loop=1,pan=-100)
+        command('loop-pan',loop=2,pan=100)
+        command('loop-volume',loop=1,db=0)
+        command('loop-volume',loop=2,db=0)
+        wait(lambda: state()['loops'][0]['pan']==-100 and state()['loops'][1]['pan']==100)
+        command('bypass',client='TLZoom_Drums',enabled=True)
+        command('routing',ports=['RustProbe:phase/capture_1','RustProbe:phase/capture_2'],role='output',enabled=True)
+        def aligned(expected=True):
+            count=round(state()['loops'][0]['loop_seconds']*48000)
+            for samples in phase_samples:samples.clear()
+            wait(lambda: min(map(len,phase_samples))>=count+512,seconds=8)
+            a,b=(np.asarray(list(samples)[-count:]) for samples in phase_samples)
+            assert min(np.std(a),np.std(b))>.001,('Silent phase capture',np.std(a),np.std(b))
+            correlation=np.fft.irfft(np.fft.rfft(a)*np.conj(np.fft.rfft(b)),n=count)
+            lag=int(np.argmax(correlation));lag=min(lag,count-lag)
+            print('Master audio phase lag:',lag,'frames',flush=True)
+            assert (lag<=256) if expected else (lag>256),(lag,count,expected)
+        for cycle in range(3):
+            command('drum-settings',settings=dict(intro=cycle))
+            command('loop',loop=2,action='record_play')
+            wait(lambda: state()['loops'][1]['state']==4)
+            time.sleep(.13)
+            command('loop',loop=2,action='pause')
+            wait(lambda: state()['loops'][1]['state']==14 and not state()['loops'][1]['transport_busy'])
+            command('master',action='start')
+            if cycle:
+                wait(lambda: state()['drums']['activity']=='playing',seconds=35)
+                assert all(l['state']==14 for l in state()['loops'][:2])
+            wait(lambda: all(l['state']==4 for l in state()['loops'][:2]),seconds=35)
+            aligned()
+            command('master',action='pause')
+            wait(lambda: all(l['state']==14 for l in state()['loops'][:2]))
+            command('master',action='pause')
+            wait(lambda: all(l['state']==4 for l in state()['loops'][:2]))
+            aligned()
+            command('master',action='stop')
+            wait(lambda: all(l['state'] in (0,14) and not l['transport_busy'] for l in state()['loops']))
+        # Restarting Sync drums must also align peers that were already playing at different phases.
+        command('drum-settings',settings=dict(quantized=False,intro=0))
+        command('loop',loop=1,action='restart')
+        wait(lambda: state()['loops'][0]['state']==4)
+        time.sleep(.13)
+        command('loop',loop=2,action='restart')
+        wait(lambda: state()['loops'][1]['state']==4)
+        aligned(False)
+        command('drum-settings',settings=dict(quantized=True))
+        command('drums',action='start')
+        wait(lambda: all(l['state']==4 for l in state()['loops'][:2]) and state()['drums']['activity']=='playing',seconds=35)
+        aligned()
+        command('master',action='stop')
+        wait(lambda: all(l['state'] in (0,14) and not l['transport_busy'] for l in state()['loops']))
+        command('bypass',client='TLZoom_Drums',enabled=False)
+        command('loop',loop=2,action='clear')
+        wait(lambda: state()['loops'][1]['state']==0)
         command('drums', action='start')
         wait(lambda: state()['drums']['activity'] == 'playing', seconds=30)
         first = state()['drums']['clock']['fraction']
-        time.sleep(.15)
-        assert state()['drums']['clock']['fraction'] != first
+        wait(lambda: state()['drums']['clock']['fraction'] != first,seconds=5)
         command('drums', action='stop')
         wait(lambda: state()['drums']['activity'] == 'stopped')
         command('drum-settings', settings=dict(quantized=True,intro=0,bars=1,tempo=240))
@@ -337,6 +411,30 @@ def main():
         wait(lambda: state()['loops'][1]['state']==2,seconds=60)
         command('loop',loop=2,action='record_play')
         wait(lambda: state()['loops'][1]['state']==4)
+        for intro in (0,1):
+            # Record two Sync takes at separate live boundaries, then compare actual audio.
+            command('master',action='stop')
+            wait(lambda: all(l['state'] in (0,14) and not l['transport_busy'] for l in state()['loops']))
+            for number in (1,2):command('loop',loop=number,action='clear')
+            wait(lambda: all(l['state']==0 and not l['transport_busy'] for l in state()['loops'][:2]))
+            command('drum-settings',settings=dict(quantized=True,intro=intro,bars=1,tempo=240))
+            command('bypass',client='TLZoom_Drums',enabled=True)
+            command('loop-record-mode',loop=2,enabled=True)
+            for number in (1,2):
+                command('loop',loop=number,action='record_play')
+                wait(lambda: state()['loops'][number-1]['state']==2,seconds=35)
+                time.sleep(2.15)
+                command('loop',loop=number,action='record_play')
+                wait(lambda: state()['loops'][number-1]['state']==4)
+            phase_state=state()['loops'][:2]
+            print('Sync recorded lengths:',[l['loop_seconds'] for l in phase_state],flush=True)
+            assert abs(phase_state[0]['loop_seconds']-phase_state[1]['loop_seconds'])<.02
+            duration=phase_state[0]['loop_seconds']
+            difference=abs(phase_state[0]['loop_pos']-phase_state[1]['loop_pos'])%duration
+            phase_error=min(difference,duration-difference)
+            print('Sync REC phase error:',phase_error,'seconds',flush=True)
+            assert duration>1.5 and phase_error<.08,phase_state
+            command('bypass',client='TLZoom_Drums',enabled=False)
         command('drum-settings',settings=dict(stop_fade_seconds=.2))
         command('master',action='stop')
         wait(lambda: all(item['state'] in (0,14) and not item['transport_busy'] for item in state()['loops']))

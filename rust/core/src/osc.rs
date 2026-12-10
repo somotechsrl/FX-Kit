@@ -108,6 +108,17 @@ impl Message {
         Ok(Self { path, args })
     }
 }
+pub fn set_global(socket: &UdpSocket, target: SocketAddr, name: &str, value: f64) -> Result<()> {
+    socket.send_to(
+        &Message::new(
+            "/set",
+            vec![Argument::String(name.into()), Argument::Float(value as f32)],
+        )
+        .encode()?,
+        target,
+    )?;
+    Ok(())
+}
 pub fn send_clock(socket: &UdpSocket, target: SocketAddr, message: u8) -> Result<()> {
     let path = match message {
         0xfa => "/sl/midi_start",

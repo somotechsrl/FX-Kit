@@ -45,5 +45,6 @@ for app in APPS:
     if (source/'VERSION').exists():shutil.copy2(source/'VERSION',dest/'VERSION')
 shutil.copy2(ROOT/'apps.json',STAGE/'apps.json')
 shutil.copy2(ROOT/'packaging/Dockerfile',STAGE/'Dockerfile')
+shutil.copy2(ROOT/'packaging/sooperlooper-sync-bounds.patch',STAGE/'sooperlooper-sync-bounds.patch')
 shutil.copy2(ROOT/'packaging/audio-plugin-libraries.txt',STAGE/'audio-plugin-libraries.txt')
 print(STAGE)

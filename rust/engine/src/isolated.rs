@@ -230,7 +230,7 @@ pub fn public(paths: Paths, dir: PathBuf) -> Result<()> {
                     .iter()
                     .map(|(n, p)| Ok((n.clone(), serde_json::to_value(p)?)))
                     .collect::<Result<_>>()?,
-                matrix: serde_json::to_value(matrix_ports)?,
+                matrix: crate::routing_labels::matrix(matrix_ports, &config, &prefs),
                 matrix_volumes: matrix.volumes(),
                 ..Routing::default()
             };

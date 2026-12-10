@@ -1,0 +1,22 @@
+--- a/src/engine.cpp
++++ b/src/engine.cpp
+@@ -3372,7 +3372,9 @@
+ 					//	continue;
+ 				}
+ 				
+-				doframes = fragpos - usedframes;
++				// OSC clock events can share a sample offset or arrive out of order.
++				// Keep the clear range bounded without dropping MIDI tick counters.
++				doframes = fragpos > usedframes ? fragpos - usedframes : 0;
+ 
+ 				//------ albBegin ----------------------------------
+ 				// ALB_MIDI_SYNC_CLEAR_FIX (top of file): clear up to every
+@@ -3471,7 +3473,7 @@
+ 					// mark it high
+ 					_internal_sync_buf[fragpos] = 2.0f;
+ 
+-					doframes += 1;
++					if (fragpos >= usedframes) doframes += 1;
+ 					
+ 					//_midi_ticks = 0;
+ 				}

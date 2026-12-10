@@ -42,6 +42,9 @@ pub struct Looper {
     undo_pending: bool,
     undo_pause: u8,
     was_playing: bool,
+    late_hit_window: f64,
+    record_arm: Option<(f64, Instant)>,
+    record_arm_waiting: bool,
     pans: [f64; 2],
     sync_enabled: bool,
     operation_error: Option<String>,
@@ -136,6 +139,9 @@ impl Looper {
             undo_pending: false,
             undo_pause: 0,
             was_playing: false,
+            late_hit_window: 500.,
+            record_arm: None,
+            record_arm_waiting: false,
             pans: [0., 1.],
             sync_enabled: false,
             operation_error: None,
@@ -148,7 +154,7 @@ impl Looper {
         Ok(())
     }
     pub fn global(&self, name: &str, value: f64) -> Result<()> {
-        self.send("/set", vec![s(name), f(value)])
+        fx_kit_core::osc::set_global(&self.socket, self.address, name, value)
     }
     pub fn set(&self, name: &str, value: f64) -> Result<()> {
         self.send("/sl/0/set", vec![s(name), f(value)])
@@ -195,6 +201,10 @@ impl Looper {
         Ok(())
     }
     fn subscribe(&self) -> Result<()> {
+        self.send(
+            "/get",
+            vec![s("late_hit_window_ms"), s(&self.url), s(&self.callback)],
+        )?;
         for name in [
             "state",
             "loop_len",
@@ -271,10 +281,29 @@ impl Looper {
         self.save_at = Some(Instant::now() + Duration::from_millis(700));
     }
     pub fn busy(&self) -> bool {
-        self.fade.is_some()
+        self.record_arm.is_some()
+            || self.fade.is_some()
             || self.confirmation.is_some()
             || self.undo_pause > 0
             || self.state.record_waiting
+    }
+    pub fn arm_record(&mut self) -> Result<()> {
+        ensure!(self.record_arm.is_none(), "REC già in preparazione");
+        self.record_arm = Some((self.late_hit_window, Instant::now()));
+        self.record_arm_waiting = true;
+        // Scheduled REC must await the next boundary, without the manual late-hit correction.
+        self.global("late_hit_window_ms", 0.)?;
+        self.send(
+            "/get",
+            vec![s("late_hit_window_ms"), s(&self.url), s(&self.callback)],
+        )
+    }
+    fn cancel_record_arm(&mut self) -> Result<()> {
+        self.record_arm_waiting = false;
+        if let Some((value, _)) = self.record_arm.take() {
+            self.global("late_hit_window_ms", value)?;
+        }
+        Ok(())
     }
     pub fn action(&mut self, action: &str, seconds: f64) -> Result<()> {
         ensure!(
@@ -295,6 +324,13 @@ impl Looper {
             .contains(&action),
             "Comando loop non valido"
         );
+        if self.record_arm.is_some() {
+            self.cancel_record_arm()?;
+            if self.state.state == 1 {
+                self.hit("record")?;
+            }
+            return Ok(());
+        }
         if self.fade.is_some() || self.confirmation.is_some() {
             self.after_fade = Some(action.into());
             return Ok(());
@@ -353,6 +389,7 @@ impl Looper {
         Ok(())
     }
     pub fn begin_fade(&mut self, action: &str, seconds: f64) -> Result<()> {
+        self.cancel_record_arm()?;
         ensure!(
             seconds.is_finite() && (0. ..=10.).contains(&seconds),
             "Sfumatura non valida"
@@ -372,6 +409,7 @@ impl Looper {
         Ok(())
     }
     pub fn master_pause(&mut self) -> Result<()> {
+        self.cancel_record_arm()?;
         self.was_playing = matches!(self.state.state, 1..=5);
         self.state.record_waiting = false;
         self.state.intro_pending = false;
@@ -393,13 +431,23 @@ impl Looper {
     }
     pub fn master_resume(&mut self) -> Result<()> {
         if self.was_playing && self.state.state == 14 {
+            self.set("quantize", 0.)?;
+            self.set("mute_quantized", 0.)?;
             self.hit("pause_off")?;
         }
         self.was_playing = false;
         Ok(())
     }
     pub fn tick(&mut self) -> Result<()> {
-        ensure!(self.process.alive(), "{} si è arrestato", self.spec.client);
+        self.process.check()?;
+        ensure!(
+            !self.record_arm_waiting
+                || self
+                    .record_arm
+                    .as_ref()
+                    .is_none_or(|(_, at)| at.elapsed() < Duration::from_secs(5)),
+            "REC Sync: armamento non confermato"
+        );
         if self.last_ping.elapsed() >= Duration::from_secs(1) {
             self.send("/ping", vec![s(&self.url), s("/pong")])?;
             self.last_ping = Instant::now();
@@ -424,7 +472,7 @@ impl Looper {
                 self.last_update = Instant::now();
             } else if m.path == self.callback
                 && m.args.len() >= 3
-                && numeric(&m.args[0]) == Some(0.)
+                && matches!(numeric(&m.args[0]), Some(0.) | Some(-2.))
             {
                 let (A::String(name), Some(v)) = (&m.args[1], numeric(&m.args[2])) else {
                     continue;
@@ -434,8 +482,19 @@ impl Looper {
                 }
                 self.last_update = Instant::now();
                 match name.as_str() {
+                    "late_hit_window_ms" => {
+                        if self.record_arm_waiting && v == 0. {
+                            self.record_arm_waiting = false;
+                            self.apply("record")?;
+                        } else if self.record_arm.is_none() {
+                            self.late_hit_window = v;
+                        }
+                    }
                     "state" => {
                         self.state.state = v as i32;
+                        if matches!(self.state.state, 2 | 3) && !self.record_arm_waiting {
+                            self.cancel_record_arm()?;
+                        }
                         if self.state.state == 5 {
                             self.dub_active = true;
                         } else if matches!(self.state.state, 4 | 14) && self.dub_active {
@@ -624,6 +683,7 @@ impl Looper {
         bail!("Caricamento scena: pausa non confermata")
     }
     pub fn shutdown(&mut self) -> Result<()> {
+        self.cancel_record_arm()?;
         if self.state.ready && !matches!(self.state.state, 1..=3 | 5) {
             self.global("wet", 1.)?;
             self.save_session(&self.session)?;

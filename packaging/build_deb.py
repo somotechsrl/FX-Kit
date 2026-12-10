@@ -66,7 +66,7 @@ install('docs/images/fx-kit-gui-demo.png','/usr/share/doc/fx-kit/images/fx-kit-g
 install('docs/manuale-fx-kit.pdf','/usr/share/doc/fx-kit/manuale-fx-kit.pdf')
 # One complete installer owns the runtime and both desktop launchers.
 frontend_dependencies=(
-    'libgtk-4-1 (>= 4.12)','xdg-utils',
+    'libgtk-4-1 (>= 4.12)','libwebkitgtk-6.0-4','xdg-utils',
 )
 for interface in ('gui','web'):
     package='fx-kit-'+interface

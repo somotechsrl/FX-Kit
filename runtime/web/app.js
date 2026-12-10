@@ -199,6 +199,7 @@ async function api(path, payload) {
   return data;
 }
 async function command(payload) {
+  if (payload.kind === "scene") payload = { name: "", confirmed: false, ...payload };
   try {
     await api("command", payload);
     return true;

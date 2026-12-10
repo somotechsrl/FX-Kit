@@ -551,7 +551,7 @@ dependencies = [
 
 [[package]]
 name = "fx-kit-core"
-version = "1.0.34"
+version = "1.0.35"
 dependencies = [
  "anyhow",
  "crc32fast",
@@ -568,7 +568,7 @@ dependencies = [
 
 [[package]]
 name = "fx-kit-engine"
-version = "1.0.34"
+version = "1.0.35"
 dependencies = [
  "alsa",
  "anyhow",
@@ -593,18 +593,19 @@ dependencies = [
 
 [[package]]
 name = "fx-kit-native"
-version = "1.0.34"
+version = "1.0.35"
 dependencies = [
  "anyhow",
  "clap",
  "fx-kit-core",
  "gtk4",
+ "libloading 0.8.9",
  "serde_json",
 ]
 
 [[package]]
 name = "fx-kit-rust"
-version = "1.0.34"
+version = "1.0.35"
 dependencies = [
  "anyhow",
  "clap",

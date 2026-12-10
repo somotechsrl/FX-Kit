@@ -55,6 +55,8 @@ pub struct Engine {
     fade: Option<(Instant, f64)>,
     render_job: Option<RenderJob>,
     after_render: Vec<(u16, String)>,
+    realign: BTreeSet<u16>,
+    hold_deadline: Option<Instant>,
     audible: Option<DrumSettings>,
     master_active: bool,
     master_paused: bool,
@@ -99,6 +101,8 @@ impl Engine {
             fade: None,
             render_job: None,
             after_render: vec![],
+            realign: BTreeSet::new(),
+            hold_deadline: None,
             audible: None,
             master_active: false,
             master_paused: false,
@@ -208,6 +212,8 @@ impl Engine {
             let _ = thread.join();
         }
         self.after_render.clear();
+        self.realign.clear();
+        self.hold_deadline = None;
         self.audible = None;
         self.player = None;
         self.pending.clear();
@@ -350,10 +356,23 @@ impl Engine {
             self.route()?;
             self.next_route = Instant::now() + Duration::from_millis(100);
         }
-        if self
-            .render_job
-            .as_ref()
-            .is_some_and(|(rx, _)| !rx.is_empty())
+        let held = self
+            .loops
+            .iter()
+            .all(|l| !self.realign.contains(&l.spec.number) || matches!(l.state.state, 0 | 14));
+        if !held && self.hold_deadline.is_some_and(|at| Instant::now() >= at) {
+            self.cancel_pending();
+            if let Some((_, thread)) = self.render_job.take() {
+                let _ = thread.join();
+            }
+            self.audible = None;
+            self.notify("Sincronizzazione interrotta: un loop non ha confermato la pausa");
+        }
+        if held
+            && self
+                .render_job
+                .as_ref()
+                .is_some_and(|(rx, _)| !rx.is_empty())
         {
             let (rx, thread) = self.render_job.take().unwrap();
             let phrase = rx.recv()?;
@@ -364,16 +383,28 @@ impl Engine {
                         "TLZoom_Drums",
                         phrase,
                         self.loops.iter().map(|l| l.spec.osc_port).collect(),
+                        self.loops
+                            .iter()
+                            .filter(|l| self.realign.contains(&l.spec.number))
+                            .map(|l| l.spec.osc_port)
+                            .collect(),
                     )?;
                     player.gain(fx_kit_core::audio::db_gain(self.settings.db));
                     self.player = Some(player);
                     self.route()?;
                     self.configure_sync()?;
+                    self.realign.clear();
+                    self.hold_deadline = None;
                     let frame = self.player.as_ref().unwrap().intro;
                     for (number, action) in std::mem::take(&mut self.after_render) {
+                        let at = if action == "record" {
+                            self.player.as_ref().unwrap().record_arm_frame(frame)
+                        } else {
+                            frame
+                        };
                         self.pending.push(Pending {
                             number,
-                            frame,
+                            frame: at,
                             action,
                         });
                     }
@@ -399,7 +430,11 @@ impl Engine {
                     let looper = self.looper(job.number)?;
                     looper.state.record_waiting = false;
                     looper.state.intro_pending = false;
-                    looper.apply(&job.action)?;
+                    if job.action == "record" {
+                        looper.arm_record()?;
+                    } else {
+                        looper.apply(&job.action)?;
+                    }
                 } else {
                     remaining.push(job);
                 }
@@ -464,6 +499,18 @@ impl Engine {
             "Attendi la preparazione della batteria"
         );
         self.cancel_pending();
+        let realign = self.master_active || (self.settings.quantized && self.loops.len() > 1);
+        if realign {
+            for l in &mut self.loops {
+                if l.state.loop_seconds > 0.
+                    && (self.master_active || matches!(l.state.state, 1..=5))
+                {
+                    self.realign.insert(l.spec.number);
+                    l.master_pause()?;
+                }
+            }
+            self.hold_deadline = Some(Instant::now() + Duration::from_secs(3));
+        }
         self.player = None;
         self.fade = None;
         let rate = self.graph.as_ref().context("JACK non disponibile")?.rate();
@@ -480,6 +527,8 @@ impl Engine {
         Ok(())
     }
     fn cancel_pending(&mut self) {
+        self.realign.clear();
+        self.hold_deadline = None;
         self.after_render.clear();
         self.pending.clear();
         for l in &mut self.loops {
@@ -504,7 +553,7 @@ impl Engine {
         self.cancel_pending();
         match action {
             "start" => {
-                if master && self.master_paused {
+                if master && self.master_paused && self.player.is_some() {
                     self.master_paused = false;
                     for l in &mut self.loops {
                         l.master_resume()?;
@@ -517,21 +566,13 @@ impl Engine {
                 }
                 self.master_active = master;
                 self.master_paused = false;
-                if master {
-                    for l in &mut self.loops {
-                        l.master_pause()?;
-                    }
-                }
                 self.start_drums()?;
-                if master {
-                    for l in &self.loops {
-                        if l.state.loop_seconds > 0. {
-                            self.after_render.push((l.spec.number, "restart".into()));
-                        }
-                    }
-                }
             }
             "pause" => {
+                if let Some((_, thread)) = self.render_job.take() {
+                    let _ = thread.join();
+                    self.audible = None;
+                }
                 if master {
                     self.master_paused = !self.master_paused;
                     for l in &mut self.loops {
@@ -618,6 +659,11 @@ impl Engine {
                         (p.rate as f64 * 60. / p.tempo as f64 * p.meter as f64).round() as u64
                     };
                     p.intro + (position + lead - p.intro).div_ceil(cycle) * cycle
+                };
+                let frame = if empty {
+                    p.record_arm_frame(frame).max(position)
+                } else {
+                    frame
                 };
                 self.pending.push(Pending {
                     number,
@@ -897,18 +943,11 @@ impl Engine {
                 .iter()
                 .map(|(n, p)| Ok((n.clone(), serde_json::to_value(p)?)))
                 .collect::<Result<_>>()?,
-            matrix: serde_json::to_value(
-                self.matrix
-                    .view(&ports)
-                    .into_iter()
-                    .filter(|(n, _)| !crate::routing::internal(n, &self.config))
-                    .map(|(n, mut p)| {
-                        p.connections
-                            .retain(|n| !crate::routing::internal(n, &self.config));
-                        (n, p)
-                    })
-                    .collect::<Ports>(),
-            )?,
+            matrix: crate::routing_labels::matrix(
+                self.matrix.view(&ports),
+                &self.config,
+                &self.preferences,
+            ),
             layout: crate::routing::layout(
                 &ports,
                 &endpoints,

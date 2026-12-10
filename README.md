@@ -1,6 +1,6 @@
 # FX-Kit
 
-> Il branch `rust-migration` contiene il motore Rust condiviso, la GUI nativa GTK 4 e il client Web. Architettura e verifiche in [rust/MIGRATION.md](rust/MIGRATION.md).
+> Il branch `rust-migration` contiene il motore Rust condiviso, il desktop Rust GTK 4 con interfaccia condivisa WebKitGTK 6 e il client Web. Architettura e verifiche in [rust/MIGRATION.md](rust/MIGRATION.md).
 
 [Guida visuale a slide](https://somotechsrl.github.io/FX-Kit-downloads/guida/)
 

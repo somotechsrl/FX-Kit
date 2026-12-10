@@ -15,5 +15,6 @@ pub mod paths;
 pub mod pedals;
 pub mod processes;
 pub mod routing;
+pub mod routing_labels;
 pub mod runtime;
 pub mod server;
