@@ -1,12 +1,15 @@
 //! Only processes started by this runtime are signalled or reaped.
 use anyhow::{Context, Result};
+#[cfg(unix)]
+use std::time::{Duration, Instant};
 use std::{
     path::Path,
     process::{Child, Command, Stdio},
-    time::{Duration, Instant},
 };
 pub struct OwnedProcess {
     child: Child,
+    #[cfg(windows)]
+    job: std::os::windows::io::OwnedHandle,
     pub title: String,
 }
 impl OwnedProcess {
@@ -19,13 +22,36 @@ impl OwnedProcess {
             .stdin(Stdio::null())
             .stdout(output.try_clone()?)
             .stderr(output);
-        use std::os::unix::process::CommandExt;
-        command.process_group(0);
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            command.process_group(0);
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
         let child = command
             .spawn()
             .with_context(|| format!("Cannot start {title}"))?;
+        #[cfg(windows)]
+        let (child, job) = {
+            let mut child = child;
+            match process_job(&child) {
+                Ok(job) => (child, job),
+                Err(error) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(error).with_context(|| format!("Cannot supervise {title}"));
+                }
+            }
+        };
         Ok(Self {
             child,
+            #[cfg(windows)]
+            job,
             title: title.into(),
         })
     }
@@ -44,6 +70,7 @@ impl OwnedProcess {
     pub fn alive(&mut self) -> bool {
         matches!(self.child.try_wait(), Ok(None))
     }
+    #[cfg(unix)]
     pub fn terminate(&mut self) -> Result<()> {
         if !self.alive() {
             return Ok(());
@@ -64,6 +91,49 @@ impl OwnedProcess {
         }
         Ok(())
     }
+    #[cfg(windows)]
+    pub fn terminate(&mut self) -> Result<()> {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::System::JobObjects::TerminateJobObject;
+        if self.child.try_wait()?.is_none() {
+            if unsafe { TerminateJobObject(self.job.as_raw_handle(), 1) } == 0 {
+                return Err(std::io::Error::last_os_error().into());
+            }
+            self.child.wait()?;
+        }
+        Ok(())
+    }
+}
+#[cfg(windows)]
+fn process_job(child: &Child) -> std::io::Result<std::os::windows::io::OwnedHandle> {
+    use std::{
+        os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
+        ptr::null,
+    };
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+        SetInformationJobObject,
+    };
+    let handle = unsafe { CreateJobObjectW(null(), null()) };
+    if handle.is_null() {
+        return Err(std::io::Error::last_os_error());
+    }
+    let job = unsafe { OwnedHandle::from_raw_handle(handle) };
+    let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if unsafe {
+        SetInformationJobObject(
+            handle,
+            JobObjectExtendedLimitInformation,
+            std::ptr::from_ref(&limits).cast(),
+            std::mem::size_of_val(&limits) as u32,
+        ) == 0
+            || AssignProcessToJobObject(handle, child.as_raw_handle()) == 0
+    } {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(job)
 }
 impl Drop for OwnedProcess {
     fn drop(&mut self) {
@@ -71,6 +141,11 @@ impl Drop for OwnedProcess {
     }
 }
 pub fn program(name: &str) -> bool {
+    let file = if cfg!(windows) && !name.ends_with(".exe") {
+        format!("{name}.exe")
+    } else {
+        name.into()
+    };
     std::env::var_os("PATH")
-        .is_some_and(|p| std::env::split_paths(&p).any(|p| p.join(name).is_file()))
+        .is_some_and(|p| std::env::split_paths(&p).any(|p| p.join(&file).is_file()))
 }

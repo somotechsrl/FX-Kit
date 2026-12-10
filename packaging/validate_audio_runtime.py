@@ -25,6 +25,8 @@ mode.add_argument('--gui-paint',action='store_true',help='Verify GUI drawing sur
 mode.add_argument('--device-switch',action='store_true',help='Verify real Carla shutdown preserves JACK peer processing.')
 mode.add_argument('--isolated-jack',action='store_true',help='Test the private JACK audio bridge.')
 mode.add_argument('--carla',action='store_true',help='Verify Carla bypass and project restore with private JACK and X11.')
+mode.add_argument('--carla-gfx',type=Path,metavar='VST3_BUNDLE',
+                  help='Test the installed ToneLib GFX VST3 with private JACK and X11.')
 mode.add_argument('--wait-loop',action='store_true',help='Test queued REC on the next live loop boundary, without restarting audio.')
 mode.add_argument('--rec-play',action='store_true',help='Test REC/PLAY restarting recorded loops with and without Sync.')
 mode.add_argument('--native-windows',action='store_true',help='Verify standalone native editor window controls and embedded editor regression.')
@@ -122,6 +124,17 @@ elif args.gui_paint:
 elif args.isolated_jack:
     subprocess.run([*container,'--init','--shm-size','256m','--entrypoint','/usr/bin/python3',image,
                     'tests/jack_isolated_smoke.py'],check=True,timeout=30)
+elif args.carla_gfx:
+    bundle=args.carla_gfx.resolve()
+    if not bundle.is_dir():
+        parser.error('--carla-gfx requires the ToneLib GFX VST3 bundle directory.')
+    subprocess.run([*container,'--init','--user','0',
+                    '--env','FX_KIT_QA_RUST_BINARY='+('/opt/fx-kit/bin/fx-kit-engine' if args.packaged else '/work/target/debug/fx-kit-engine'),
+                    '--mount',f'type=bind,src={bundle},dst=/usr/lib/vst3/ToneLib-GFX.vst3,readonly',
+                    '--entrypoint','/usr/bin/xvfb-run',image,
+                    '-a','-s','-screen 0 1280x1024x24 -nolisten tcp','bash','-c','openbox --sm-disable >/tmp/openbox.log 2>&1 & '
+                    'while ! xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id"; do sleep .1; done; '
+                    'exec python3 -u tests/carla_gfx_smoke.py'],check=True,timeout=60)
 elif args.carla:
     subprocess.run([*container,'--init','--entrypoint','/usr/bin/xvfb-run',image,
                     '-a','python3','tests/carla_live_smoke.py'],check=True,timeout=45)

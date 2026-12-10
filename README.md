@@ -55,11 +55,11 @@ supportati di Zoom, Pocket Master e Guitarix; editor originale per ToneLib GFX e
 Le modifiche vengono validate e rilette dal dispositivo. Il controller non invia
 comandi di salvataggio dei preset alle pedaliere.
 
-Il pulsante **Apri editor** incorpora in una finestra dedicata **ToneLib Zoom**,
-**SonicMaster**, **Guitarix**, **ToneLib GFX** o **Carla**. Gli editor Linux sono inclusi nel
-bundle; Wine e Guitar Lab sono esclusi. L'interfaccia nativa di Guitarix si
-collega allo stesso motore audio del controller. Preset e impostazioni dei
-motori software del kit sono isolati da quelli delle applicazioni esterne.
+**Apri editor** apre Guitarix, Carla o la finestra del VST3 ToneLib GFX.
+Con il profilo **ToneLib GFX**, Carla carica il plug-in installato e collega le
+sue porte a JACK. Installa e attiva ToneLib GFX con l’installer ufficiale.
+ToneLib Zoom e SonicMaster si possono avviare separatamente. FX-Kit controlla
+Zoom e Pocket Master direttamente via USB MIDI.
 
 L'audio rimane locale: JACK, SooperLooper e GStreamer; nessun Web Audio.
 Pocket Master usa il proprio ingresso USB a 44,1 kHz, adattato ai 48 kHz del
@@ -197,8 +197,10 @@ integrate in `debian`.
 La matrice in `packaging/targets.json` contiene soltanto Debian / Linux AMD64.
 Per Raspberry Pi OS a 64 bit rimane disponibile il percorso Linux ARM64
 separato descritto nella [guida Raspberry Pi](packaging/raspberry/README.md).
-Il porting per Windows e macOS è stato abbandonato; i branch `win11` e `osx`
-sono stati rimossi. Ogni architettura Linux usa un unico pacchetto completo.
+Windows 11 x64 usa il motore Rust condiviso e un unico MSI con JACK2,
+SooperLooper e interfaccia Web. La [guida di build Windows](packaging/windows/README.md)
+descrive le funzioni del profilo e il confezionamento. Ogni architettura
+Linux usa un unico pacchetto completo.
 
 ## Release Linux
 
@@ -212,9 +214,8 @@ i pacchetti locali non vengono caricati automaticamente su GitHub.
 Un solo motore comune in `runtime/`; le differenze fra dispositivi sono profili
 espliciti e adapter MIDI. La sorgente del bundle è `apps/tlzoom-kit`; le altre
 sorgenti storiche non vengono incluse nel pacchetto. La build parte da Ubuntu
-24.04 pulito. Gli editor Linux locali si preparano da `.cache-build/vendor`
-(ToneLib-GFX, SonicMaster e librerie del vecchio ToneLib Zoom); non servono Wine
-o Guitar Lab. I binari dei produttori non entrano nel repository.
+24.04 pulito. I plug-in installati sul sistema rimangono accessibili al runtime
+tramite i montaggi VST3 in sola lettura.
 
 ```bash
 python3 packaging/prepare.py

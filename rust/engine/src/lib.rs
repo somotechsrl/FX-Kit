@@ -1,7 +1,8 @@
-//! Linux audio runtime: owned processes, JACK DSP, hardware and authenticated API.
+//! FX-Kit audio runtime: owned processes, JACK DSP, hardware and authenticated API.
 #![deny(unsafe_op_in_unsafe_fn)]
-#[cfg(not(target_os = "linux"))]
-compile_error!("FX-Kit supports Linux only");
+#[cfg(not(any(target_os = "linux", windows)))]
+compile_error!("FX-Kit supports Linux and Windows");
+#[cfg(unix)]
 pub mod bridges;
 pub mod drums;
 pub mod effects;

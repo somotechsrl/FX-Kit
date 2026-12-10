@@ -13,11 +13,32 @@ const translateStatus = (text) => {
 };
 const languagePicker = document.getElementById("language");
 languagePicker.value = language;
-languagePicker.addEventListener("change", () => {
+function openLanguage(code) {
   const url = new URL(location.href);
-  url.searchParams.set("lang", languagePicker.value);
-  location.assign(url);
+  url.searchParams.set("lang", code);
+  location.replace(url);
+}
+languagePicker.addEventListener("change", () => {
+  localStorage.setItem("fx-kit-language", languagePicker.value);
+  openLanguage(languagePicker.value);
 });
+const preferredLanguage = localStorage.getItem("fx-kit-language");
+if (!new URLSearchParams(location.search).has("lang") &&
+    ["it", "en"].includes(preferredLanguage) && preferredLanguage !== language) {
+  openLanguage(preferredLanguage);
+}
+const labels = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+while (labels.nextNode()) {
+  const node = labels.currentNode;
+  const label = node.data.trim();
+  if (label && Object.hasOwn(messages, label)) node.data = node.data.replace(label, t(label));
+}
+for (const node of document.querySelectorAll("[aria-label], [title], [placeholder]")) {
+  for (const attr of ["aria-label", "title", "placeholder"]) {
+    const label = node.getAttribute(attr);
+    if (label && Object.hasOwn(messages, label)) node.setAttribute(attr, t(label));
+  }
+}
 let activeDialog = document.getElementById("modal");
 const dialogTemplate = activeDialog.cloneNode(true);
 const dialogStack = [];
@@ -31,8 +52,10 @@ document.body.classList.toggle("tool-window", !!panelKind);
 if (panelKind) document.querySelector(".status-bar").append($("status"));
 let panelInitialized = false;
 const panelWindows = new Map();
+const popupSizes = new Map([["routing", [1040, 760]], ["tuner", [480, 340]]]);
 function openPanel(kind, values = {}) {
-  if (panelKind || kind !== "routing") return false;
+  const size = popupSizes.get(kind);
+  if (panelKind || !size) return false;
   const url = new URL(location.href);
   url.searchParams.set("panel", kind);
   for (const [key, value] of Object.entries(values)) url.searchParams.set(key, value);
@@ -40,7 +63,8 @@ function openPanel(kind, values = {}) {
   const name = "fx-kit-" + kind + "-" + Object.values(values).join("-");
   let child = panelWindows.get(name);
   if (!child || child.closed) {
-    child = window.open(url, name, "popup,width=1040,height=760,resizable=yes,scrollbars=yes");
+    const [width, height] = size;
+    child = window.open(url, name, `popup,width=${width},height=${height},resizable=yes,scrollbars=yes`);
     if (child) panelWindows.set(name, child);
     else notice(t("Consenti l’apertura delle finestre di FX-Kit nel browser."));
   }
@@ -130,7 +154,7 @@ const maxGainDb = 6;
 const periodFormat = new Intl.NumberFormat(language, { maximumFractionDigits: 2 });
 function renderJackTiming(timing) {
   const output = $("jack-timing");
-  const frames = timing?.buffer_frames;
+  const frames = timing?.buffer_size ?? timing?.buffer_frames;
   const rate = timing?.sample_rate;
   output.hidden = !(frames > 0 && rate > 0);
   output.textContent = output.hidden ? "" :
@@ -230,7 +254,7 @@ function showDialog(title, kind, nested = false) {
   $("modal-title").textContent = title;
   $("modal-body").replaceChildren();
   if (!activeDialog.open) {
-    if (panelKind === "routing" && kind === "routing" && !dialogStack.length) activeDialog.show();
+    if (panelKind === kind && popupSizes.has(kind) && !dialogStack.length) activeDialog.show();
     else activeDialog.showModal();
   }
   if (panelKind && !dialogStack.length) document.title = title + " · FX-Kit";
@@ -560,9 +584,13 @@ function drawEffectLinks(container) {
       const middle = (y1 + y2) / 2;
       points = [[x1, y1], [x1, middle], [x2, middle], [x2, y2]];
     }
-    const line = document.createElementNS(ns, "polyline");
-    line.setAttribute("points", points.map((point) => point.join(",")).join(" "));
-    links.append(line);
+    const [x, y] = points.at(-1);
+    const arrow = from.offsetTop === to.offsetTop
+      ? [[x - 7, y - 4], [x, y], [x - 7, y + 4]]
+      : [[x - 4, y - 7], [x, y], [x + 4, y - 7]];
+    const link = document.createElementNS(ns, "path");
+    link.setAttribute("d", [points, arrow].map(line => "M" + line.join(" L")).join(" "));
+    links.append(link);
   }
 }
 const effectResize = new ResizeObserver(() =>
@@ -571,13 +599,13 @@ const effectResize = new ResizeObserver(() =>
 effectResize.observe(document.querySelector("main"));
 effectResize.observe($("modal"));
 
-function renderEffects(container, data, target = "pre", error = null, emptyText = "") {
+function renderEffects(container, data, target = "pre", emptyText = "") {
   container.replaceChildren();
   if (!data.effects?.length) {
     container.append(
       make(
         "p",
-        translateStatus(error) || t(emptyText) || (data.connected ? t("Nessun effetto nel preset.") : t("Nessun effetto disponibile. Collega il dispositivo oppure apri l’editor desktop.")),
+        t(emptyText) || (data.connected ? t("Nessun effetto nel preset.") : t("Nessun effetto disponibile. Collega il dispositivo oppure apri l’editor desktop.")),
         "muted",
       ),
     );
@@ -799,7 +827,7 @@ function postDialog(target) {
   const chain = make("div", undefined, "effect-chain");
   chain.id = "post-chain";
   $("modal-body").append(controls, chain);
-  renderEffects(chain, owner.effects, target, owner.error);
+  renderEffects(chain, owner.effects, target);
 }
 $("post-drums").onclick = () => postDialog("drums");
 function update(data) {
@@ -846,6 +874,8 @@ function update(data) {
   options($("device"), deviceOptions(catalog.devices.filter(device => availableDevices.has(device.id))),
     fx.pending || fx.device);
   const deviceProfile = catalog.devices.find((device) => device.id === fx.device);
+  const patchSelector = deviceProfile?.patch_selector !== false;
+  $("patch").closest("label").hidden = !patchSelector;
   $("native-editor").disabled = deviceProfile?.native_editor === false;
   options(
     $("patch"),
@@ -857,8 +887,8 @@ function update(data) {
   );
   $("patch").disabled = !fx.state.connected || !!fx.pending;
   $("patch-name").textContent =
-    (fx.device === "carla" ? t(fx.state.patch_name) : fx.state.patch_name) ||
-    catalog.devices.find((d) => d.id === fx.device)?.label ||
+    (patchSelector && (fx.device === "carla" ? t(fx.state.patch_name) : fx.state.patch_name)) ||
+    deviceProfile?.label ||
     "—";
   const key = JSON.stringify([
     fx.device,
@@ -870,7 +900,7 @@ function update(data) {
   ]);
   if (key !== effectKey) {
     effectKey = key;
-    renderEffects($("effect-chain"), fx.state, "pre", fx.error, deviceProfile?.empty_text);
+    renderEffects($("effect-chain"), fx.state, "pre", deviceProfile?.empty_text);
   }
   const sceneList = JSON.stringify(data.scenes);
   if (sceneKey !== sceneList) {
@@ -965,7 +995,7 @@ function updateDialog(data) {
     $("post-device").disabled = !owner.enabled;
     const next = JSON.stringify([owner.effects, owner.error]);
     if ($("post-chain").dataset.state !== next) {
-      renderEffects($("post-chain"), owner.effects, effectTarget, owner.error);
+      renderEffects($("post-chain"), owner.effects, effectTarget);
       $("post-chain").dataset.state = next;
     }
   }
@@ -1002,8 +1032,8 @@ function renderLoopState(view, loop, number) {
 const centsFormat = new Intl.NumberFormat(language, {
   maximumFractionDigits: 1, minimumFractionDigits: 1, signDisplay: "exceptZero",
 });
-function renderTuner(tuner = {}) {
-  const { pitch } = tuner;
+function renderTuner(tuner) {
+  const pitch = tuner?.pitch;
   const cents = pitch?.cents ?? 0;
   const direction = cents < -5 ? "low" : cents > 5 ? "high" : "center";
   $("tuner-reading").dataset.pitch = pitch ? direction : "idle";
@@ -1014,7 +1044,7 @@ function renderTuner(tuner = {}) {
   $("tuner-value").textContent = pitch ? `${fixed(pitch.frequency)} Hz · ${centsFormat.format(cents)} cent` : "";
   const status = pitch
     ? { low: t("Alza l’intonazione"), center: t("Accordata"), high: t("Abbassa l’intonazione") }[direction]
-    : translateStatus(tuner.error) || (tuner.selected === false ? t("Attiva PLAY su un ingresso") : t("Suona una corda"));
+    : tuner?.selected === false ? t("Attiva PLAY su un ingresso") : t("Suona una corda");
   if ($("tuner-status").textContent !== status) $("tuner-status").textContent = status;
 }
 
@@ -1045,6 +1075,7 @@ $("tuner-open").onclick = async () => {
   box.append(face, scale, status, value);
   $("modal-body").append(box);
   renderTuner();
+  leaseLast = Date.now();
   await command({ kind: "tuner", client: tunerClient, enabled: true });
 };
 let routes,
@@ -1597,7 +1628,7 @@ async function poll() {
     if (panelKind && !panelInitialized) {
       panelInitialized = true;
       const target = context(panelOptions.get("target") || "pre");
-      if (panelKind === "routing") await $("routing-open").onclick();
+      if (panelKind === "routing") await refreshRouting();
       else if (panelKind === "tuner") await $("tuner-open").onclick();
       else if (panelKind === "post" && data.post_fx[target]) postDialog(target);
       else if (panelKind === "help" && helpers[panelOptions.get("help")]) info(panelOptions.get("help"));
@@ -1627,4 +1658,6 @@ async function poll() {
     setTimeout(poll, 150);
   }
 }
+// Render the popup frame before fetching the engine state and the JACK graph.
+if (panelKind === "routing") showDialog("Routings", "routing");
 poll();

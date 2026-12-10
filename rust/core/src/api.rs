@@ -227,6 +227,10 @@ impl EngineClient {
         Ok(())
     }
 }
+fn pre_effect_target() -> Value {
+    Value::String("pre".into())
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum Command {
@@ -268,13 +272,16 @@ pub enum Command {
     },
     Device {
         device: String,
+        #[serde(default = "pre_effect_target")]
         target: Value,
     },
     Effect {
         command: Value,
+        #[serde(default = "pre_effect_target")]
         target: Value,
     },
     NativeEditor {
+        #[serde(default = "pre_effect_target")]
         target: Value,
     },
     PostFx {
@@ -461,6 +468,12 @@ pub struct Device {
     pub label: String,
     #[serde(default)]
     pub native_editor: bool,
+    #[serde(default = "device_patch_selector")]
+    pub patch_selector: bool,
+}
+
+fn device_patch_selector() -> bool {
+    true
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ContextItem {

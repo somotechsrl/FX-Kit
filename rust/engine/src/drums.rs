@@ -438,7 +438,11 @@ impl jack::ProcessHandler for Processor {
         let right = b.as_mut_slice(scope);
         let running = self.state.playing.load(Ordering::Acquire)
             && !self.state.paused.load(Ordering::Acquire);
-        let target = f32_load(&self.state.gain);
+        let target = if running {
+            f32_load(&self.state.gain)
+        } else {
+            0.
+        };
         let step = 1. / (self.phrase.rate as f32 * 0.02);
         let mut peak = 0f32;
         for i in 0..left.len() {
@@ -539,6 +543,10 @@ impl Player {
             .collect();
         let phrase_ticks = bars as i64 * meter as i64 * 24;
         let intro_ticks = (intro as f64 * phrase_ticks as f64 / frames as f64).round() as i64;
+        // The global switch and MIDI Start travel through different SooperLooper
+        // queues. Keep the switch armed across audio callbacks on both sides of
+        // the downbeat, while excluding the MIDI Start at the start of warmup.
+        let retrigger_guard = ((lead * phrase_ticks as u64).div_ceil(frames) as i64).clamp(2, 12);
         let tick_frame = move |tick: i64| {
             (intro as f64 + tick as f64 * frames as f64 / phrase_ticks as f64)
                 .round()
@@ -563,14 +571,14 @@ impl Player {
                                 .max(-intro_ticks);
                         }
                         while tick_frame(tick) <= position + lead {
-                            if tick == -1 {
+                            if tick == -retrigger_guard {
                                 for target in &retrigger {
                                     let _ = set_global(&socket, *target, "use_midi_start", 1.);
                                 }
                             }
                             let message = if !started || tick == 0 { 0xfa } else { 0xf8 };
                             for target in &targets {
-                                if tick == 1 {
+                                if tick == retrigger_guard {
                                     let _ = set_global(&socket, *target, "use_midi_start", 0.);
                                 }
                                 if send_clock(&socket, *target, message).is_err() {

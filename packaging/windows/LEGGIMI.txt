@@ -1,0 +1,21 @@
+FX-Kit per Windows 11 x64
+
+Apri FX-Kit dal menu Start. Il motore Rust avvia JACK con
+l'audio predefinito e apre l'interfaccia condivisa in Edge.
+
+Per scegliere un'interfaccia audio o regolare frequenza e buffer,
+apri FX-Kit - Configura JACK dal menu Start. Avvia JACK da QjackCtl
+prima di aprire FX-Kit se vuoi usare quella configurazione.
+
+Le scene, le registrazioni e le preferenze si trovano in
+%LOCALAPPDATA%\FX-Kit e rimangono disponibili dopo la disinstallazione.
+
+FX-Kit controlla le pedaliere Zoom G Series e Pocket Master via MIDI.
+Gli editor ToneLib Zoom e SonicMaster si installano a parte.
+https://tonelib.net/downloads.html
+https://github.com/Skyggedans/SonicMaster/releases
+
+Seleziona ToneLib GFX per caricare il VST3 installato in Program Files\
+Common Files\VST3. Apri editor mostra la finestra del plug-in.
+Il setup di FX-Kit può scaricare e aprire l'installer ufficiale di
+ToneLib GFX. L'attivazione si esegue nell'interfaccia ToneLib.

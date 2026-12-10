@@ -1,0 +1,42 @@
+--- a/src/plugin.cc
++++ b/src/plugin.cc
+@@ -3164,4 +3164,11 @@
+ //------ albEnd ----------------------------------
+ 
++// Allow a short playback ramp when restarting from silence at any sample rate.
++static float resumeFadeDelta(const SooperLooperI *pLS, int xfadeSamples)
++{
++   const int minimum = (int) (pLS->fSampleRate * 0.008f + 0.5f);
++   return 1.0f / (xfadeSamples < minimum ? minimum : xfadeSamples);
++}
++
+ static LoopChunk * transitionToNext(SooperLooperI *pLS, LoopChunk *loop, int nextstate)
+ {
+@@ -3191,5 +3198,6 @@
+ 	      pLS->fLoopFadeDelta = -1.0f / (xfadeSamples);
+ 	      pLS->fLoopSrcFadeDelta = -1.0f / xfadeSamples;
+-	      pLS->fPlayFadeDelta = 1.0f / xfadeSamples;
++	      pLS->fPlayFadeDelta = (pLS->state == STATE_PAUSED)
++		      ? resumeFadeDelta(pLS, xfadeSamples) : 1.0f / xfadeSamples;
+ 	      pLS->fFeedFadeDelta = 1.0f / xfadeSamples;
+ 	      pLS->fFeedSrcFadeDelta = 1.0f / xfadeSamples;
+@@ -3259,5 +3267,6 @@
+       case STATE_TRIGGER_PLAY:
+ 	      pLS->fLoopFadeDelta = -1.0f / (xfadeSamples);
+-	      pLS->fPlayFadeDelta = 1.0f / xfadeSamples;
++	      pLS->fPlayFadeDelta = (pLS->state == STATE_PAUSED)
++		      ? resumeFadeDelta(pLS, xfadeSamples) : 1.0f / xfadeSamples;
+ 	      pLS->fLoopSrcFadeDelta = -1.0f / xfadeSamples;
+ 	      pLS->fFeedSrcFadeDelta = 1.0f / xfadeSamples;
+@@ -5632,8 +5641,10 @@
+ 			       }
+ 			       else {
++				       const bool resuming = pLS->state == STATE_PAUSED;
+ 				       pLS->state = STATE_PLAY;
+ 				       pLS->wasMuted = false;
+ 				       DBG(fprintf(stderr,"%u:%u  Entering PLAY state continuous\n", pLS->lLoopIndex, pLS->lChannelIndex));
+-				       pLS->fPlayFadeDelta = 1.0f / xfadeSamples;
++				       pLS->fPlayFadeDelta = resuming
++					       ? resumeFadeDelta(pLS, xfadeSamples) : 1.0f / xfadeSamples;
+ 				       
+ 				       if (lMultiCtrl == MULTI_PAUSE && loop) {

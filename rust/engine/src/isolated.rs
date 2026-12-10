@@ -14,16 +14,19 @@ use fx_kit_core::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+#[cfg(unix)]
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     io::{BufRead, BufReader, Read, Write},
-    os::unix::net::{UnixListener, UnixStream},
     path::{Path, PathBuf},
     process::Command,
     sync::atomic::Ordering,
     time::{Duration, Instant},
 };
+#[cfg(windows)]
+use uds_windows::{UnixListener, UnixStream};
 #[derive(Default, Serialize, Deserialize)]
 pub struct Snapshot {
     pub routing: Routing,

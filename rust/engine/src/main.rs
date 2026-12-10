@@ -1,10 +1,7 @@
 use anyhow::Result;
 use clap::{Parser, ValueEnum};
 use fx_kit_engine::{engine::Engine, paths::Paths, server::HttpServer};
-use std::{
-    path::PathBuf,
-    sync::{Arc, atomic::AtomicBool},
-};
+use std::path::PathBuf;
 #[derive(Clone, ValueEnum)]
 enum Action {
     Web,
@@ -13,7 +10,7 @@ enum Action {
     SelfTest,
 }
 #[derive(Parser)]
-#[command(version, about = "FX-Kit Linux Rust audio engine")]
+#[command(version, about = "FX-Kit Rust audio engine")]
 struct Args {
     #[arg(value_enum)]
     action: Option<Action>,
@@ -55,6 +52,9 @@ struct Args {
     manifest: Option<PathBuf>,
     #[arg(long)]
     no_start: bool,
+    #[cfg(windows)]
+    #[arg(long)]
+    start_jack: bool,
     #[arg(long, hide = true)]
     carla_host: bool,
     #[arg(long, hide = true)]
@@ -63,6 +63,10 @@ struct Args {
     carla_socket: Option<PathBuf>,
     #[arg(long, hide = true, default_value = "FXKit_Carla")]
     carla_name: String,
+    #[arg(long, hide = true)]
+    carla_vst3: Option<PathBuf>,
+    #[arg(long, hide = true)]
+    carla_runtime: Option<PathBuf>,
 }
 fn main() -> Result<()> {
     let args = Args::parse();
@@ -72,6 +76,9 @@ fn main() -> Result<()> {
         return Ok(());
     }
     if args.headless && !args.audio_child {
+        #[cfg(windows)]
+        anyhow::bail!("Modalità ALSA headless disponibile su Linux");
+        #[cfg(unix)]
         return fx_kit_engine::runtime::headless(fx_kit_engine::runtime::HeadlessOptions {
             input: args.input.or_else(|| std::env::var("FX_KIT_PI_INPUT").ok()),
             output: args
@@ -104,6 +111,8 @@ fn main() -> Result<()> {
             args.carla_socket
                 .ok_or_else(|| anyhow::anyhow!("Missing Carla socket"))?,
             args.carla_name,
+            args.carla_vst3,
+            args.carla_runtime,
         );
     }
     let inspection = if matches!(args.action, Some(Action::SelfTest)) {
@@ -135,10 +144,13 @@ fn main() -> Result<()> {
     lock.try_lock()?;
     let mut engine = Engine::new(paths)?;
     let server = HttpServer::bind(&engine, &args.host, args.port, args.manifest)?;
-    let stop = Arc::new(AtomicBool::new(false));
-    for signal in [signal_hook::consts::SIGTERM, signal_hook::consts::SIGINT] {
-        signal_hook::flag::register(signal, stop.clone())?;
-    }
+    let stop = fx_kit_engine::runtime::stop_flag()?;
+    #[cfg(windows)]
+    let _jack = if args.start_jack && !args.no_start {
+        fx_kit_engine::runtime::windows_jack(&engine.paths)?
+    } else {
+        None
+    };
     if !args.no_start
         && let Err(e) = engine.start()
     {

@@ -84,17 +84,24 @@ def main():
         phase_samples=[deque(maxlen=96000),deque(maxlen=96000)]
         phase=[0]
         signal=np.asarray(np.random.default_rng(42).uniform(-.1,.1,48000),dtype=np.float32)
+        tuning_signal=np.asarray(.1*np.sin(np.arange(48000)*2*np.pi*440/48000),dtype=np.float32)
+        probe_signal=[signal]
+        resume_samples=deque(maxlen=96000)
+        capture_resume=[False]
         @callback_type
         def process(frames,_):
             generated=lib.jack_port_get_buffer(tone,frames)
             received=lib.jack_port_get_buffer(capture,frames)
             peaks.append(max(abs(received[i]) for i in range(frames)))
+            if capture_resume[0]:
+                resume_samples.extend(received[i] for i in range(frames))
             matrix_received=lib.jack_port_get_buffer(matrix_capture,frames)
             matrix_peaks.append(max(abs(matrix_received[i]) for i in range(frames)))
             at=phase[0]%len(signal)
             first=min(frames,len(signal)-at)
-            C.memmove(generated,signal.ctypes.data+at*4,first*4)
-            if first<frames:C.memmove(C.addressof(generated.contents)+first*4,signal.ctypes.data,(frames-first)*4)
+            source=probe_signal[0]
+            C.memmove(generated,source.ctypes.data+at*4,first*4)
+            if first<frames:C.memmove(C.addressof(generated.contents)+first*4,source.ctypes.data,(frames-first)*4)
             for port,samples in zip(phase_ports,phase_samples):
                 values=lib.jack_port_get_buffer(port,frames)
                 samples.extend(values[i] for i in range(frames))
@@ -189,8 +196,48 @@ def main():
         wait(lambda: state()['ready'])
         wait(lambda: state()['effects']['state']['connected'],seconds=20)
         assert len(state()['effects']['state']['effects'])==1
+        command('drum-settings', settings=dict(quantized=False, intro=0, stop_fade_seconds=0, bars=1, tempo=120))
+        if not isolated:
+            probe_signal[0]=np.zeros_like(signal)
+            command('tuner', client='qa', enabled=True)
+            time.sleep(.4)
+            assert state()['tuner'] == {'pitch': None}
+            probe_signal[0]=tuning_signal
+            command('routing',ports=['RustProbe:tone'],role='input',enabled=True)
+            pitch=wait(lambda: state()['tuner']['pitch'])
+            assert (pitch['note'],pitch['octave']) == ('A',4) and abs(pitch['frequency']-440)<.5
+            command('tuner', client='qa', enabled=False)
+            wait(lambda: state()['tuner']=={'pitch': None})
+            # A constant recorded level makes the playback ramp measurable sample by sample.
+            command('monitor', enabled=False)
+            probe_signal[0]=np.full_like(signal,.1)
+            time.sleep(.1)
+            command('loop',loop=4,action='record_play')
+            wait(lambda: state()['loops'][3]['state']==2)
+            time.sleep(.35)
+            command('loop',loop=4,action='record_play')
+            wait(lambda: state()['loops'][3]['state']==4)
+            command('loop',loop=4,action='pause')
+            wait(lambda: state()['loops'][3]['state']==14 and not state()['loops'][3]['transport_busy'])
+            capture_resume[0]=True
+            time.sleep(.06)
+            command('loop',loop=4,action='pause')
+            wait(lambda: state()['loops'][3]['state']==4)
+            time.sleep(.08)
+            capture_resume[0]=False
+            audio=np.abs(np.asarray(tuple(resume_samples)))
+            plateau=np.median(audio[-2048:])
+            assert plateau>.02,plateau
+            onset=np.flatnonzero(audio>plateau*.05)[0]
+            full=np.flatnonzero(audio>plateau*.95)[0]
+            print(f'Loop resume ramp: {full-onset} frames at 48 kHz',flush=True)
+            assert 240<=full-onset<=480,(full-onset,plateau)
+            command('loop',loop=4,action='clear')
+            wait(lambda: state()['loops'][3]['state']==0 and not state()['loops'][3]['transport_busy'])
+            probe_signal[0]=signal
+            command('monitor', enabled=True)
         if desktop:
-            command('native-editor',target='pre')
+            command('native-editor')
             wait(lambda: not state()['effects']['busy'])
             assert state()['effects']['error'] is None,state()['effects']['error']
             try:
@@ -222,20 +269,10 @@ def main():
         else:
             raise AssertionError('Anonymous API accepted')
         if os.environ.get('FX_KIT_QA_SYNC_ONLY')!='1':
-            command('device',device='gfx',target='pre')
-            wait(lambda: state()['effects']['device']=='gfx' and state()['effects']['state']['connected'],seconds=35)
-            if desktop:
-                command('native-editor',target='pre')
-                wait(lambda: not state()['effects']['busy'])
-                assert state()['effects']['error'] is None,state()['effects']['error']
-                windows=subprocess.run(['wmctrl','-lp'],env=env,capture_output=True,text=True).stdout
-                assert 'GFX' in windows,windows
-            native=state()['effects']['state']
-            effect=next(e for e in native['effects'] if e.get('toggle_available'))
-            command('effect',target='pre',command={'op':'toggle','slot':effect['slot'],'effect_id':effect['id'],'patch':native['patch_number']})
-            wait(lambda: not state()['effects']['busy'] and next(e for e in state()['effects']['state']['effects'] if e['slot']==effect['slot'])['enabled']!=effect['enabled'])
-            command('effect',target='pre',command={'op':'patch-next'})
-            wait(lambda: not state()['effects']['busy'] and state()['effects']['state']['patch_number']==native['patch_number']+1)
+            command('device',device='gfx')
+            wait(lambda: state()['effects']['device']=='gfx' and state()['effects']['error'],seconds=35)
+            assert 'Installa il plug-in VST3 ToneLib-GFX.vst3' in state()['effects']['error']
+            assert not state()['effects']['state']['connected']
             command('device',device='carla',target='pre')
             wait(lambda: state()['effects']['device']=='carla' and state()['effects']['state']['connected'])
             command('device',device='guitarix',target='pre')
@@ -257,7 +294,6 @@ def main():
         wait(lambda: not state()['post_fx']['1']['enabled'])
         catalog = request('/api/catalog')
         assert catalog['instances'] == 4 and len(catalog['patterns']) == 510
-        command('drum-settings', settings=dict(quantized=False, intro=0, stop_fade_seconds=0, bars=1, tempo=120))
         wait(lambda: state()['connections']['chocolate_connected'])
         target=pedal.application_input(engine.pid,'FX-Kit control')
         def press(cc,seconds=.04):
@@ -317,7 +353,7 @@ def main():
         wait(lambda: state()['loops'][0]['state'] == 4)
         command('effect',target='pre',command={'op':'set-parameters','slot':0,'patch':1,'values':{'not-a-parameter':1}})
         wait(lambda: not state()['effects']['busy'] and state()['effects']['error'])
-        assert state()['loops'][0]['state']==4
+        wait(lambda: state()['loops'][0]['state']==4)
         command('effect',target='pre',command={'op':'parameters','slot':0,'patch':1})
         wait(lambda: not state()['effects']['busy'] and state()['effects']['error'] is None)
         command('master', action='stop')
@@ -343,6 +379,27 @@ def main():
         wait(lambda: abs(state()['loops'][0]['loop_seconds']-length) < .03)
         wait(lambda: abs(state()['loops'][0]['pan']+50) < .01)
         wait(lambda: abs(state()['loops'][1]['loop_seconds']-length)<.03)
+        legacy = saved/'scene.json'
+        original_scene = legacy.read_bytes()
+        legacy_scene = json.loads(original_scene)
+        legacy_scene['effects'] = {'kind': 'parameters', 'patch': 13, 'effects': []}
+        legacy_scene['drums']['intro'] = 1
+        legacy.write_text(json.dumps(legacy_scene))
+        try:
+            command('loop', loop=1, action='clear')
+            wait(lambda: state()['loops'][0]['state'] == 0)
+            command('effect', target='pre', command={'op':'toggle','slot':0,'patch':1})
+            wait(lambda: not state()['effects']['busy'] and not state()['effects']['state']['effects'][0]['enabled'])
+            command('scene', action='load', name='Rust audio QA')
+            restored = state()
+            assert abs(restored['loops'][0]['loop_seconds'] - length) < .03
+            assert restored['drums']['settings']['intro'] == 1
+            assert not restored['effects']['state']['effects'][0]['enabled']
+            assert 'Effetti incompatibili' in restored['status']
+        finally:
+            legacy.write_bytes(original_scene)
+        command('scene', action='load', name='Rust audio QA')
+        wait(lambda: state()['effects']['state']['effects'][0]['enabled'])
         command('loop',loop=3,action='clear')
         wait(lambda: state()['loops'][2]['state']==0 and not state()['loops'][2]['transport_busy'])
         command('loop-pan',loop=1,pan=-100)

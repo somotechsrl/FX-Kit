@@ -1,10 +1,16 @@
 pub mod carla;
+#[cfg(unix)]
 pub mod gfx;
 pub mod guitarix;
 pub mod hardware;
+#[cfg(windows)]
+#[path = "midi_windows.rs"]
+pub mod midi;
+#[cfg(unix)]
 pub mod midi;
 pub mod native;
 pub mod rack;
+#[cfg(unix)]
 mod x11;
 
 use crate::paths::{Paths, Profile};
@@ -30,14 +36,17 @@ struct Update {
     completed: bool,
 }
 enum Backend {
+    Direct,
     Hardware(Box<hardware::Hardware>),
     Guitarix(Box<guitarix::Guitarix>),
     Carla(carla::Carla),
+    #[cfg(unix)]
     Gfx(Box<gfx::Gfx>),
 }
 impl Backend {
     fn new(paths: &Paths, profile: &Profile) -> Result<Self> {
         match profile.backend.as_str() {
+            "direct" => Ok(Self::Direct),
             "zoom-g-series" | "pocket-master" => Ok(Self::Hardware(Box::new(
                 hardware::Hardware::connect(profile.clone(), &paths.resources)?,
             ))),
@@ -45,19 +54,25 @@ impl Backend {
                 paths, profile,
             )?))),
             "carla" => Ok(Self::Carla(carla::Carla::start(paths, profile)?)),
+            #[cfg(unix)]
             "tonelib-gfx" => Ok(Self::Gfx(Box::new(gfx::Gfx::start(paths, profile)?))),
             backend => bail!("Adapter Rust ancora da completare: {backend}"),
         }
     }
     fn alive(&mut self) -> bool {
         match self {
+            Self::Direct => true,
             Self::Hardware(b) => b.alive(),
             Self::Guitarix(b) => b.alive(),
             Self::Carla(b) => b.alive(),
+            #[cfg(unix)]
             Self::Gfx(b) => b.alive(),
         }
     }
     fn scene(&mut self, command: &Value) -> Result<Value> {
+        if matches!(self, Self::Direct) {
+            return Ok(Value::Null);
+        }
         let folder = std::path::Path::new(
             command["folder"]
                 .as_str()
@@ -74,7 +89,7 @@ impl Backend {
             let mut rows = Vec::new();
             for mut effect in state["effects"].as_array().cloned().unwrap_or_default() {
                 let mut values = serde_json::Map::new();
-                if !matches!(self, Self::Gfx(_)) {
+                if self.has_parameter_api() {
                     let result = self.execute(Some(serde_json::json!({"op":"parameters","slot":effect["slot"],"effect_id":effect["id"]})))?;
                     for p in result["parameter_editor"]["parameters"]
                         .as_array()
@@ -91,10 +106,10 @@ impl Backend {
                         }
                     }
                 }
-                effect["parameters"] = if matches!(self, Self::Gfx(_)) {
-                    Value::Null
-                } else {
+                effect["parameters"] = if self.has_parameter_api() {
                     Value::Object(values)
+                } else {
+                    Value::Null
                 };
                 rows.push(effect);
             }
@@ -155,11 +170,23 @@ impl Backend {
     }
     fn execute(&mut self, command: Option<Value>) -> Result<Value> {
         match self {
+            Self::Direct => {
+                ensure!(command.is_none(), "Nessun processore PRE selezionato");
+                Ok(serde_json::json!({"connected":true,"effects":[]}))
+            }
             Self::Hardware(b) => b.execute(command),
             Self::Guitarix(b) => b.execute(command),
             Self::Carla(b) => b.execute(command),
+            #[cfg(unix)]
             Self::Gfx(b) => b.execute(command),
         }
+    }
+    fn has_parameter_api(&self) -> bool {
+        #[cfg(unix)]
+        if matches!(self, Self::Gfx(_)) {
+            return false;
+        }
+        true
     }
 }
 /// A bounded queue prevents slow USB devices from starving audio and HTTP refreshes.
@@ -219,6 +246,7 @@ impl Controller {
                             if backend.is_none()&&worker_profiles[&device].native_engine {
                                 match Backend::new(&paths,&worker_profiles[&device]){Ok(b)=>backend=Some(b),Err(e)=>{let _=updates.send(Update{device:device.clone(),state:None,error:Some(e.to_string()),completed:true});continue;}}
                             }
+                            #[cfg(unix)]
                             if let Some(Backend::Gfx(gfx))=&mut backend{let result=gfx.execute(Some(serde_json::json!({"op":"native-editor"})));let _=updates.send(Update{device:device.clone(),state:result.as_ref().ok().cloned(),error:result.err().map(|e|e.to_string()),completed:true});continue;}
                             if let Some(Backend::Carla(carla))=&mut backend{let result=carla.execute(Some(serde_json::json!({"op":"native-editor"})));let _=updates.send(Update{device:device.clone(),state:result.as_ref().ok().cloned(),error:result.err().map(|e|e.to_string()),completed:true});continue;}
                             let profile=&worker_profiles[&device];
@@ -297,6 +325,17 @@ impl Controller {
         ))?;
         rx.recv_timeout(Duration::from_secs(60))?
             .map_err(anyhow::Error::msg)
+    }
+    pub fn restore_scene(&mut self, folder: &std::path::Path, data: &Value) -> Result<bool> {
+        let project_backend = self.profiles[&self.view.device].backend == "carla";
+        if matches!(
+            (data["kind"].as_str(), project_backend),
+            (Some("parameters"), true) | (Some("carla"), false)
+        ) {
+            return Ok(false);
+        }
+        self.scene("scene-load", folder, Some(data))?;
+        Ok(true)
     }
     pub fn select(&mut self, id: &str) -> Result<()> {
         ensure!(self.profiles.contains_key(id), "Dispositivo non valido");

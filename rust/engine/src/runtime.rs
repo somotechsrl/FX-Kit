@@ -1,4 +1,4 @@
-//! Container entry modes and dependency checks shared by every Linux bundle.
+//! Runtime entry modes and dependency checks.
 use crate::{
     drums::Library,
     paths::Paths,
@@ -15,13 +15,50 @@ use std::{
 };
 pub fn stop_flag() -> Result<Arc<AtomicBool>> {
     let stop = Arc::new(AtomicBool::new(false));
+    #[cfg(unix)]
     for signal in [signal_hook::consts::SIGTERM, signal_hook::consts::SIGINT] {
         signal_hook::flag::register(signal, stop.clone())?;
+    }
+    #[cfg(windows)]
+    {
+        let flag = stop.clone();
+        ctrlc::set_handler(move || flag.store(true, Ordering::Release))?;
     }
     Ok(stop)
 }
 pub fn jack_probe() -> bool {
     jack::Client::new("FXKit_Probe", jack::ClientOptions::NO_START_SERVER).is_ok()
+}
+#[cfg(windows)]
+pub fn windows_jack(paths: &Paths) -> Result<Option<OwnedProcess>> {
+    if jack_probe() {
+        return Ok(None);
+    }
+    let mut command = Command::new(paths.resources.join("bin/bash.exe"));
+    command.current_dir(paths.resources.join("jack")).args([
+        "--noprofile",
+        "--norc",
+        "./jack-start.sh",
+        "-S",
+        "-d",
+        "portaudio",
+        "-r",
+        "48000",
+        "-p",
+        "256",
+    ]);
+    let mut process = OwnedProcess::spawn(&mut command, "JACK", &paths.root.join("log/jack.log"))?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while std::time::Instant::now() < deadline {
+        process
+            .check()
+            .context("Avvio JACK non riuscito: consulta il log audio")?;
+        if jack_probe() {
+            return Ok(Some(process));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    anyhow::bail!("JACK non risponde: consulta log/jack.log oppure configura l’audio con QjackCtl")
 }
 pub fn jack_server() -> Result<()> {
     ensure!(!jack_probe(), "JACK è già attivo");
@@ -48,19 +85,32 @@ pub fn self_test(paths: &Paths) -> Result<()> {
     config.loops.validate()?;
     let library = Library::read(&paths.drum_assets())?;
     ensure!(!library.patterns.is_empty(), "Libreria batteria assente");
-    for name in ["sooperlooper", "jackd", "zita-a2j", "zita-j2a"] {
+    let programs = if cfg!(windows) {
+        &["sooperlooper", "jackd"][..]
+    } else {
+        &["sooperlooper", "jackd", "zita-a2j", "zita-j2a"][..]
+    };
+    for name in programs {
         ensure!(program(name), "Dipendenza mancante: {name}");
     }
-    for name in ["libjack.so.0", "libasound.so.2", "libgstreamer-1.0.so.0"] {
+    let libraries = if cfg!(windows) {
+        &["libjack64.dll"][..]
+    } else {
+        &["libjack.so.0", "libasound.so.2", "libgstreamer-1.0.so.0"][..]
+    };
+    for name in libraries {
         unsafe {
             libloading::Library::new(name)?;
         }
     }
-    ensure!(
-        paths.resources.join("runtime/loopback-bind.so").is_file(),
-        "Binding loopback mancante"
-    );
-    crate::bridges::self_test()?;
+    #[cfg(unix)]
+    {
+        ensure!(
+            paths.resources.join("runtime/loopback-bind.so").is_file(),
+            "Binding loopback mancante"
+        );
+        crate::bridges::self_test()?;
+    }
     println!(
         "FX-Kit Rust: configurazione, protocolli, libreria batteria e dipendenze audio verificati; nessun dispositivo audio o MIDI aperto."
     );
@@ -77,6 +127,7 @@ pub struct HeadlessOptions {
     pub periods: u32,
     pub realtime: bool,
 }
+#[cfg(unix)]
 pub fn headless(options: HeadlessOptions) -> Result<()> {
     ensure!(
         [1, 2].contains(&options.channels)

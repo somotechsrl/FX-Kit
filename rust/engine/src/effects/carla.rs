@@ -5,20 +5,20 @@ use anyhow::{Context, Result, bail, ensure};
 use fx_kit_core::{parameters, scenes::atomic_json};
 use libloading::Library;
 use serde_json::{Value, json};
+#[cfg(unix)]
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::{
     collections::BTreeMap,
     ffi::{CStr, CString, c_char, c_void},
     fs,
     io::{Read, Write},
-    os::unix::net::{UnixListener, UnixStream},
     path::{Path, PathBuf},
     process::Command,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::atomic::Ordering,
     time::{Duration, Instant},
 };
+#[cfg(windows)]
+use uds_windows::{UnixListener, UnixStream};
 macro_rules! api {($this:expr,$name:literal,$signature:ty $(,$argument:expr)* $(,)?)=>{{let function=unsafe{$this.library.get::<$signature>(concat!($name,"\0").as_bytes())?};unsafe{function($this.handle $(,$argument)*)}}};}
 #[repr(C)]
 struct PluginInfo {
@@ -80,8 +80,15 @@ fn text(pointer: *const c_char) -> String {
     }
 }
 fn cpath(path: &Path) -> Result<CString> {
-    use std::os::unix::ffi::OsStrExt;
-    Ok(CString::new(path.as_os_str().as_bytes())?)
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        Ok(CString::new(path.as_os_str().as_bytes())?)
+    }
+    #[cfg(windows)]
+    Ok(CString::new(
+        path.to_str().context("Percorso Carla non valido")?,
+    )?)
 }
 struct Host {
     library: Library,
@@ -90,12 +97,26 @@ struct Host {
     selected: usize,
     wet: BTreeMap<String, f64>,
     editor: Option<OwnedProcess>,
+    vst3: Option<PathBuf>,
     initialized: bool,
 }
 impl Host {
-    fn new(root: &Path, name: &str) -> Result<Self> {
+    fn new(root: &Path, name: &str, vst3: Option<PathBuf>, runtime: Option<&Path>) -> Result<Self> {
         fs::create_dir_all(root)?;
-        let library = unsafe { Library::new("/usr/lib/carla/libcarla_standalone2.so") }?;
+        let (binaries, resources, library_name) = if let Some(runtime) = runtime {
+            (
+                runtime.into(),
+                runtime.join("resources"),
+                runtime.join("libcarla_standalone2.dll"),
+            )
+        } else {
+            (
+                PathBuf::from("/usr/lib/carla"),
+                PathBuf::from("/usr/share/carla/resources"),
+                PathBuf::from("/usr/lib/carla/libcarla_standalone2.so"),
+            )
+        };
+        let library = unsafe { Library::new(library_name) }?;
         let handle = unsafe {
             library.get::<unsafe extern "C" fn() -> *mut c_void>(b"carla_standalone_host_init\0")?()
         };
@@ -107,6 +128,7 @@ impl Host {
             selected: 0,
             wet: BTreeMap::new(),
             editor: None,
+            vst3,
             initialized: false,
         };
         for (option, value, contents) in [
@@ -115,8 +137,18 @@ impl Host {
             (15, 1, ""),
             (16, 0, ""),
             (17, 0, ""),
-            (20, 0, "/usr/lib/carla"),
-            (21, 0, "/usr/share/carla/resources"),
+            (
+                20,
+                0,
+                binaries.to_str().context("Percorso Carla non valido")?,
+            ),
+            (
+                21,
+                0,
+                resources
+                    .to_str()
+                    .context("Percorso risorse Carla non valido")?,
+            ),
         ] {
             let contents = CString::new(contents)?;
             api!(
@@ -142,6 +174,48 @@ impl Host {
         let project = root.join("session.carxp");
         if project.is_file() {
             this.load(&project)?;
+        }
+        if this.count()? == 0
+            && let Some(path) = this.vst3.as_deref()
+        {
+            const VST3: i32 = 6;
+            let binary = if cfg!(windows) {
+                4
+            } else if cfg!(target_pointer_width = "64") {
+                2
+            } else {
+                1
+            };
+            let filename = CString::new(path.to_str().context("Percorso VST3 non valido")?)?;
+            let added = api!(
+                this,
+                "carla_add_plugin",
+                unsafe extern "C" fn(
+                    *mut c_void,
+                    i32,
+                    i32,
+                    *const c_char,
+                    *const c_char,
+                    *const c_char,
+                    i64,
+                    *const c_void,
+                    u32,
+                ) -> bool,
+                binary,
+                VST3,
+                filename.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                0,
+                std::ptr::null(),
+                0
+            );
+            ensure!(
+                added,
+                "Carla non riesce a caricare il VST3: {}",
+                this.last_error()?
+            );
+            this.save(&project)?;
         }
         this.wet = fs::read(root.join("session.wet-mix.json"))
             .ok()
@@ -471,7 +545,19 @@ impl Host {
                 return Ok(state);
             }
             "native-editor" => {
-                if !self.editor.as_mut().is_some_and(|p| p.alive()) {
+                if self.vst3.is_some() {
+                    ensure!(
+                        self.count()? == 1,
+                        "Il profilo richiede un solo plug-in VST3"
+                    );
+                    api!(
+                        self,
+                        "carla_show_custom_ui",
+                        unsafe extern "C" fn(*mut c_void, u32, bool),
+                        0,
+                        true
+                    );
+                } else if !self.editor.as_mut().is_some_and(|p| p.alive()) {
                     let mut command = Command::new("carla-control");
                     command
                         .arg(self.osc_url()?)
@@ -553,17 +639,25 @@ impl Drop for Host {
     }
 }
 
-pub fn serve(root: PathBuf, socket: PathBuf, name: String) -> Result<()> {
-    let mut host = Host::new(&root, &name)?;
+pub fn serve(
+    root: PathBuf,
+    socket: PathBuf,
+    name: String,
+    vst3: Option<PathBuf>,
+    runtime: Option<PathBuf>,
+) -> Result<()> {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    let _vst3_module = vst3.as_deref().map(load_vst3_module).transpose()?;
+    let mut host = Host::new(&root, &name, vst3, runtime.as_deref())?;
     ensure!(!socket.exists(), "Socket Carla già presente");
     let listener = UnixListener::bind(&socket)?;
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(&socket, fs::Permissions::from_mode(0o600))?;
-    listener.set_nonblocking(true)?;
-    let stop = Arc::new(AtomicBool::new(false));
-    for signal in [signal_hook::consts::SIGTERM, signal_hook::consts::SIGINT] {
-        signal_hook::flag::register(signal, stop.clone())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&socket, fs::Permissions::from_mode(0o600))?;
     }
+    listener.set_nonblocking(true)?;
+    let stop = crate::runtime::stop_flag()?;
     let result = (|| -> Result<()> {
         while !stop.load(Ordering::Acquire) {
             host.idle()?;
@@ -608,10 +702,35 @@ pub struct Carla {
 }
 impl Carla {
     pub fn start(paths: &Paths, profile: &crate::paths::Profile) -> Result<Self> {
+        let client_name = profile
+            .extra
+            .get("client_name")
+            .and_then(Value::as_str)
+            .unwrap_or("FXKit_Carla");
+        let vst3 = profile
+            .extra
+            .get("vst3")
+            .and_then(Value::as_str)
+            .map(find_vst3)
+            .transpose()?;
         let root = paths.root.join("state/native-rust/carla");
-        super::native::migrate_profile(&paths.root.join("state/native/carla"), &root)?;
+        let root = if vst3.is_some() {
+            ensure!(
+                client_name
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || c == b'_'),
+                "Nome client Carla non valido"
+            );
+            root.join(client_name)
+        } else {
+            super::native::migrate_profile(&paths.root.join("state/native/carla"), &root)?;
+            root
+        };
         fs::create_dir_all(&root)?;
+        #[cfg(unix)]
         let socket = root.join("control.sock");
+        #[cfg(windows)]
+        let socket = paths.runtime.join(format!("carla-{client_name}.sock"));
         if socket.exists() {
             ensure!(UnixStream::connect(&socket).is_err(), "Carla già attivo");
             fs::remove_file(&socket)?;
@@ -623,21 +742,25 @@ impl Carla {
             .arg("--carla-socket")
             .arg(&socket)
             .arg("--carla-name")
-            .arg(
-                profile
-                    .extra
-                    .get("client_name")
-                    .and_then(Value::as_str)
-                    .unwrap_or("FXKit_Carla"),
-            );
+            .arg(client_name);
+        if let Some(vst3) = vst3 {
+            command.arg("--carla-vst3").arg(vst3);
+        }
+        #[cfg(windows)]
+        command
+            .arg("--carla-runtime")
+            .arg(paths.resources.join("carla"));
+        #[cfg(unix)]
         paths.bind_locally(&mut command)?;
-        let process = OwnedProcess::spawn(&mut command, "Carla", &root.join("engine.log"))?;
+        let log = root.join("engine.log");
+        let process = OwnedProcess::spawn(&mut command, "Carla", &log)?;
         let mut this = Self { process, socket };
         let deadline = Instant::now() + Duration::from_secs(10);
         while !this.socket.exists() {
             ensure!(
                 this.process.alive(),
-                "Carla non avviato: consulta engine.log"
+                "Carla non avviato: consulta {}",
+                log.display()
             );
             ensure!(Instant::now() < deadline, "Avvio Carla scaduto");
             std::thread::sleep(Duration::from_millis(30));
@@ -663,4 +786,52 @@ impl Carla {
         }
         Ok(reply["state"].clone())
     }
+}
+
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn load_vst3_module(path: &Path) -> Result<libloading::os::unix::Library> {
+    let module = if path.is_dir() {
+        let arch = match std::env::consts::ARCH {
+            "x86" => "i386",
+            "arm" => "armv7l",
+            arch => arch,
+        };
+        let mut filename = path.file_stem().context("Nome VST3 non valido")?.to_owned();
+        filename.push(".so");
+        path.join("Contents")
+            .join(format!("{arch}-linux"))
+            .join(filename)
+    } else {
+        path.to_owned()
+    };
+    // Load the module before Carla opens it. A plug-in with its own libstdc++
+    // must resolve its C++ locale symbols together (e.g. while reading a NAM model).
+    unsafe {
+        libloading::os::unix::Library::open(
+            Some(&module),
+            libc::RTLD_NOW | libc::RTLD_LOCAL | libc::RTLD_DEEPBIND,
+        )
+    }
+    .with_context(|| format!("Impossibile caricare il modulo VST3 {}", module.display()))
+}
+
+fn find_vst3(name: &str) -> Result<PathBuf> {
+    ensure!(
+        Path::new(name).file_name().and_then(|part| part.to_str()) == Some(name),
+        "Nome VST3 non valido"
+    );
+    #[cfg(windows)]
+    let roots = [PathBuf::from(r"C:\Program Files\Common Files\VST3")];
+    #[cfg(unix)]
+    let roots = [
+        PathBuf::from("/usr/lib/vst3"),
+        PathBuf::from("/usr/local/lib/vst3"),
+    ];
+    roots
+        .into_iter()
+        .map(|root| root.join(name))
+        .find(|path| path.exists())
+        .with_context(|| {
+            format!("Installa il plug-in VST3 {name} con l’installer ufficiale e riavvia FX-Kit.")
+        })
 }

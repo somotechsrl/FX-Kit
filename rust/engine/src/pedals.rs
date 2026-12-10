@@ -1,5 +1,5 @@
 //! Physical MIDI controls feed the same shared gesture recognizer as the UI.
-use crate::effects::midi::Midi;
+use crate::effects::midi::{Addr, Midi};
 use anyhow::Result;
 use fx_kit_core::context::{PedalGestures, Selection};
 use std::time::{Duration, Instant};
@@ -9,7 +9,7 @@ pub struct Pedals {
     next_discovery: Instant,
     epoch: Instant,
     names: Vec<String>,
-    sources: Vec<alsa::seq::Addr>,
+    sources: Vec<Addr>,
     allow_virtual: bool,
 }
 impl Pedals {
@@ -34,6 +34,8 @@ impl Pedals {
             let sources = midi.sources(&self.names, self.allow_virtual);
             if sources != self.sources {
                 self.gestures.reset();
+                #[cfg(windows)]
+                midi.retain_sources(&sources);
                 for source in &sources {
                     midi.subscribe(*source)?;
                 }

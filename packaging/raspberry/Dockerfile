@@ -13,11 +13,12 @@ RUN dpkg --add-architecture "$TARGET_ARCH" && apt-get update -qq \
 
 FROM toolchain AS looper
 WORKDIR /src
-COPY sooperlooper-sync-bounds.patch /src/
+COPY sooperlooper-sync-bounds.patch sooperlooper-resume-fade.patch /src/
 RUN curl -fsSL --retry 3 https://codeload.github.com/abarker/sooperlooper-mods/tar.gz/5d4f322bb9e8817d81886ae466ac37646540cdee -o sooperlooper-source.tar.gz \
     && echo 'ce6fa1150218351c0fae5934507f2672ca4d2d86118f41ee8ab5d03fbf1c5fd3  sooperlooper-source.tar.gz' | sha256sum -c \
     && tar -xzf sooperlooper-source.tar.gz --strip-components=1 \
     && patch -p1 < sooperlooper-sync-bounds.patch \
+    && patch -p1 < sooperlooper-resume-fade.patch \
     && bash ./autogen.sh \
     && ac_cv_file__System_Library_Frameworks_CoreMIDI_framework=no \
       PKG_CONFIG_LIBDIR=/usr/lib/${TARGET_TRIPLET}/pkgconfig:/usr/share/pkgconfig \
@@ -28,7 +29,7 @@ FROM toolchain AS build
 ARG PACKAGE_NAME=fx-kit-bundle
 COPY package /package
 COPY --from=looper /src/src/sooperlooper /package/opt/fx-kit/bin/sooperlooper
-COPY --from=looper /src/sooperlooper-source.tar.gz /src/COPYING /src/sooperlooper-sync-bounds.patch /package/usr/share/doc/${PACKAGE_NAME}/
+COPY --from=looper /src/sooperlooper-source.tar.gz /src/COPYING /src/sooperlooper-*.patch /package/usr/share/doc/${PACKAGE_NAME}/
 RUN set -eux; cd /package/opt/fx-kit/runtime; \
     ${TARGET_TRIPLET}-gcc -shared -fPIC -O2 loopback-bind.c -ldl -o loopback-bind.so; \
     mkdir /artifact; \

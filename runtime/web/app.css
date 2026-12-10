@@ -389,7 +389,7 @@ button[aria-pressed="true"] {
   position: relative;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 0.6rem;
+  gap: 1.25rem;
   align-items: start;
   align-content: start;
   padding: 0.2rem 0;
@@ -406,8 +406,9 @@ button[aria-pressed="true"] {
   height: 100%;
   pointer-events: none;
   fill: none;
-  stroke: #70a59c;
+  stroke: #78c5b8;
   stroke-width: 2;
+  stroke-linecap: round;
   stroke-linejoin: round;
 }
 .effect-card {
@@ -456,6 +457,9 @@ button[aria-pressed="true"] {
 }
 .effect-footer .patch-field {
   width: min(100%, 12rem);
+}
+.effect-footer .patch-field[hidden] {
+  display: none;
 }
 .effect-footer > button {
   font-size: 0.8rem;
@@ -690,6 +694,13 @@ dialog::backdrop {
   background: #1a2429;
   padding: 0.6rem 0;
   z-index: 2;
+}
+.dialog-heading.window-drag-handle {
+  cursor: grab;
+  user-select: none;
+}
+.dialog-heading.window-drag-handle:active {
+  cursor: grabbing;
 }
 [data-dialog-part="modal-body"] {
   min-width: 0;

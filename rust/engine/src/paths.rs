@@ -138,9 +138,13 @@ impl Paths {
         root: Option<PathBuf>,
         runtime: Option<PathBuf>,
     ) -> Result<Self> {
-        let home = std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .context("HOME is not set")?;
+        let home = std::env::var_os(if cfg!(windows) {
+            "LOCALAPPDATA"
+        } else {
+            "HOME"
+        })
+        .map(PathBuf::from)
+        .context("Directory utente non disponibile")?;
         let resources = resources
             .or_else(|| std::env::var_os("FX_KIT_RESOURCE_ROOT").map(PathBuf::from))
             .or_else(|| {
@@ -157,7 +161,13 @@ impl Paths {
         );
         let config_home = std::env::var_os("XDG_CONFIG_HOME")
             .map(PathBuf::from)
-            .unwrap_or_else(|| home.join(".config"));
+            .unwrap_or_else(|| {
+                if cfg!(windows) {
+                    home.join("FX-Kit/config")
+                } else {
+                    home.join(".config")
+                }
+            });
         let app = std::env::var("FX_KIT_APP").unwrap_or_else(|_| "tlzoom-kit".into());
         ensure!(app == "tlzoom-kit", "Unsupported application ID");
         let root = root
@@ -165,7 +175,13 @@ impl Paths {
             .unwrap_or_else(|| {
                 std::env::var_os("XDG_DATA_HOME")
                     .map(PathBuf::from)
-                    .unwrap_or_else(|| home.join(".local/share"))
+                    .unwrap_or_else(|| {
+                        if cfg!(windows) {
+                            home.join("FX-Kit/data")
+                        } else {
+                            home.join(".local/share")
+                        }
+                    })
                     .join(namespace())
                     .join(&app)
                     .join("kit")
@@ -174,7 +190,14 @@ impl Paths {
             std::env::var_os("XDG_RUNTIME_DIR")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| {
-                    PathBuf::from(format!("/run/user/{}", unsafe { libc::getuid() }))
+                    #[cfg(unix)]
+                    {
+                        PathBuf::from(format!("/run/user/{}", unsafe { libc::getuid() }))
+                    }
+                    #[cfg(windows)]
+                    {
+                        home.join("fx-kit/run")
+                    }
                 })
                 .join(namespace())
         });
@@ -187,8 +210,11 @@ impl Paths {
         ] {
             fs::create_dir_all(folder)?;
         }
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700))?;
+        }
         Ok(Self {
             resources,
             root,
@@ -239,6 +265,7 @@ impl Paths {
         atomic_json(&target, &data)?;
         Ok(config)
     }
+    #[cfg(unix)]
     pub fn bind_locally(&self, command: &mut std::process::Command) -> Result<()> {
         let library = self.resources.join("runtime/loopback-bind.so");
         ensure!(

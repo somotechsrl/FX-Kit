@@ -209,6 +209,7 @@
   "Risorsa non disponibile": "Resource unavailable",
   "Risposta Guitarix eccessiva": "Guitarix response too large",
   "Runtime locale Guitarix incompleto": "Incomplete local Guitarix runtime",
+  "Scena caricata. Effetti incompatibili, mantenuti quelli correnti.": "Scene loaded. Incompatible effects skipped, current effects kept.",
   "Salva": "Save",
   "Salvataggio loop…": "Saving loop…",
   "Salvataggio progetto Carla non riuscito": "Could not save the Carla project",

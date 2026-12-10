@@ -11,16 +11,25 @@ serde.workspace = true
 serde_json.workspace = true
 clap.workspace = true
 jack = "0.13.5"
-alsa = "0.12.1"
 tiny_http = "0.12"
 flate2 = "1"
 symphonia = { version = "0.5", default-features = false, features = ["ogg", "vorbis", "wav", "pcm"] }
 crossbeam-channel = "0.5"
 rtrb = "0.3"
-signal-hook = "0.3"
 uuid = { version = "1", features = ["v4"] }
 tempfile = "3"
 libc = "0.2"
 libloading = "0.8"
-x11rb = { version = "0.13", features = ["xtest"] }
 regex = "1"
+getrandom = "0.4"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+alsa = "0.12.1"
+signal-hook = "0.3"
+x11rb = { version = "0.13", features = ["xtest"] }
+
+[target.'cfg(windows)'.dependencies]
+ctrlc = "3"
+midir = "0.11.2"
+uds_windows = "1"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Networking_WinSock", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_JobObjects", "Win32_System_Threading"] }

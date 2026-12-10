@@ -5,12 +5,13 @@ RUN apt-get update -qq && apt-get install -y --no-install-recommends \
     libjack-jackd2-dev libasound2-dev libsigc++-2.0-dev libsndfile1-dev libsamplerate0-dev \
     liblo-dev librubberband-dev libfftw3-dev libxml2-dev libncurses-dev
 WORKDIR /src
-COPY sooperlooper-sync-bounds.patch /src/
+COPY sooperlooper-sync-bounds.patch sooperlooper-resume-fade.patch /src/
 # This revision corrects late REC commands at the preceding MIDI sync boundary.
 RUN curl -fsSL --retry 3 https://codeload.github.com/abarker/sooperlooper-mods/tar.gz/5d4f322bb9e8817d81886ae466ac37646540cdee -o sooperlooper-source.tar.gz \
     && echo 'ce6fa1150218351c0fae5934507f2672ca4d2d86118f41ee8ab5d03fbf1c5fd3  sooperlooper-source.tar.gz' | sha256sum -c \
     && tar -xzf sooperlooper-source.tar.gz --strip-components=1 \
     && patch -p1 < sooperlooper-sync-bounds.patch \
+    && patch -p1 < sooperlooper-resume-fade.patch \
     && bash ./autogen.sh && ./configure --without-gui && make -j4
 
 FROM ubuntu:24.04
@@ -22,16 +23,14 @@ RUN apt-get update -qq && apt-get install -y --no-install-recommends guitarix ca
 COPY audio-plugin-libraries.txt /tmp/fx-kit-audio-plugin-libraries.txt
 RUN apt-get update -qq && sed '/^#/d; /^$/d' /tmp/fx-kit-audio-plugin-libraries.txt | xargs apt-get install -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
 COPY --from=sooperlooper-build /src/src/sooperlooper /usr/local/bin/sooperlooper
-COPY --from=sooperlooper-build /src/sooperlooper-source.tar.gz /src/COPYING /src/sooperlooper-sync-bounds.patch /usr/share/doc/sooperlooper/
+COPY --from=sooperlooper-build /src/sooperlooper-source.tar.gz /src/COPYING /src/sooperlooper-*.patch /usr/share/doc/sooperlooper/
 COPY native /opt/fx-kit/native
-COPY legacy /opt/fx-kit/legacy
 COPY apps /opt/fx-kit/apps
 COPY runtime /opt/fx-kit/runtime
 RUN cc -std=c11 -O2 -Wall -Wextra /opt/fx-kit/runtime/jack_isolated_bridge.c -ljack -lm -o /opt/fx-kit/runtime/jack-isolated-bridge
 RUN cc -shared -fPIC -std=c11 -O2 -Wall -Wextra /opt/fx-kit/runtime/jack_client_name.c -ldl -o /opt/fx-kit/runtime/jack-client-name.so
 COPY apps.json /opt/fx-kit/apps.json
 COPY bin /opt/fx-kit/bin
-RUN --network=none chmod +x /opt/fx-kit/runtime/ToneLib-Zoom && ln -s /opt/fx-kit/native/ToneLib-GFX /usr/local/bin/ToneLib-GFX && ln -s /opt/fx-kit/native/sonicmaster/sonicmaster /usr/local/bin/sonicmaster
 ENV PATH=/opt/fx-kit/runtime:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin PYTHONPATH=/opt/fx-kit/runtime GDK_BACKEND=x11 FX_KIT_NAMESPACE=fx-kit
 RUN if getent passwd 1000 >/dev/null; then userdel -r ubuntu; fi && useradd --uid 1000 --create-home kit
 WORKDIR /home/kit

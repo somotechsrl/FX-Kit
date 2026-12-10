@@ -1,7 +1,6 @@
 //! Live Zoom/Pocket edits. No stored preset, firmware or flash writes are exposed.
-use super::midi::Midi;
+use super::midi::{Addr, Midi};
 use crate::paths::Profile;
-use alsa::seq::Addr;
 use anyhow::{Context, Result, bail, ensure};
 use fx_kit_core::{parameters, pocket, zoom};
 use serde_json::{Value, json};

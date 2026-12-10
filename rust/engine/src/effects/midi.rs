@@ -1,7 +1,8 @@
 //! ALSA subscriptions owned by this runtime; device discovery never changes global routes.
+pub use alsa::seq::Addr;
 use alsa::{
     Seq,
-    seq::{Addr, ClientIter, MidiEvent, PortCap, PortIter, PortSubscribe, PortType},
+    seq::{ClientIter, MidiEvent, PortCap, PortIter, PortSubscribe, PortType},
 };
 use anyhow::{Result, ensure};
 use fx_kit_core::midi::MidiFrames;

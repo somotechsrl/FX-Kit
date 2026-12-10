@@ -1,0 +1,14 @@
+--- a/src/server.c
++++ b/src/server.c
+@@ -587,7 +587,10 @@
+         if (ai)
+             freeaddrinfo(ai);
+ 
+-        ret = getaddrinfo(NULL, service, &hints, &ai);
++        /* FX-Kit uses a private IPv4 OSC channel on Windows. */
++        hints.ai_family = PF_INET;
++        hints.ai_flags = AI_NUMERICHOST;
++        ret = getaddrinfo("127.0.0.1", service, &hints, &ai);
+ 
+         s->ai = ai;
+         s->sockets[0].fd = -1;

@@ -45,6 +45,7 @@ pub fn atomic_write(path: &Path, data: &[u8]) -> Result<()> {
     staged.write_all(data)?;
     staged.as_file().sync_all()?;
     staged.persist(path)?;
+    #[cfg(unix)]
     File::open(parent)?.sync_all()?;
     Ok(())
 }

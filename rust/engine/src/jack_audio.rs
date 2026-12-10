@@ -31,25 +31,26 @@ impl Graph {
         let marker = std::env::var_os("XDG_RUNTIME_DIR")
             .map(std::path::PathBuf::from)
             .is_some_and(|p| p.join("fx-kit/jack-dummy").is_file());
-        let dbus = std::process::Command::new("gdbus")
-            .args([
-                "call",
-                "--session",
-                "--dest",
-                "org.jackaudio.service",
-                "--object-path",
-                "/org/jackaudio/Controller",
-                "--method",
-                "org.jackaudio.Configure.GetParameterValue",
-                "['engine', 'driver']",
-                "--timeout",
-                "1",
-            ])
-            .output()
-            .ok()
-            .is_some_and(|o| {
-                o.status.success() && String::from_utf8_lossy(&o.stdout).contains("'dummy'")
-            });
+        let dbus = cfg!(unix)
+            && std::process::Command::new("gdbus")
+                .args([
+                    "call",
+                    "--session",
+                    "--dest",
+                    "org.jackaudio.service",
+                    "--object-path",
+                    "/org/jackaudio/Controller",
+                    "--method",
+                    "org.jackaudio.Configure.GetParameterValue",
+                    "['engine', 'driver']",
+                    "--timeout",
+                    "1",
+                ])
+                .output()
+                .ok()
+                .is_some_and(|o| {
+                    o.status.success() && String::from_utf8_lossy(&o.stdout).contains("'dummy'")
+                });
         Ok(Self {
             client,
             dummy: marker || dbus || crate::isolated::directory().is_some(),
@@ -109,6 +110,24 @@ impl Graph {
         }
         Ok(())
     }
+    fn reconcile_edge(&self, source: &str, target: &str, connected: bool) -> Result<()> {
+        let change = if connected {
+            self.connect(source, target)
+        } else {
+            self.disconnect(source, target)
+        };
+        if let Err(error) = change
+            && let (Some(port), Some(_)) = (
+                self.client.port_by_name(source),
+                self.client.port_by_name(target),
+            )
+            && port.is_connected_to(target) != Ok(connected)
+        {
+            return Err(error);
+        }
+        // A disappearing endpoint can be picked up again on the next pass.
+        Ok(())
+    }
     /// Only explicitly owned inputs and outputs may lose stale edges.
     pub fn reconcile(
         &self,
@@ -125,13 +144,13 @@ impl Graph {
                 if (outputs.contains(name) || inputs.contains(target))
                     && !wanted.contains(&(name.clone(), target.clone()))
                 {
-                    self.disconnect(name, target)?;
+                    self.reconcile_edge(name, target, false)?;
                 }
             }
         }
         for (s, t) in wanted {
             if graph.contains_key(s) && graph.contains_key(t) {
-                self.connect(s, t)?;
+                self.reconcile_edge(s, t, true)?;
             }
         }
         Ok(())

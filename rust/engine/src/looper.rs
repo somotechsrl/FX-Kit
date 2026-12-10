@@ -21,6 +21,35 @@ use std::{
 };
 use uuid::Uuid;
 
+#[cfg(windows)]
+fn ignore_icmp_unreachable(socket: &UdpSocket) -> std::io::Result<()> {
+    use std::{os::windows::io::AsRawSocket, ptr::null_mut};
+    use windows_sys::Win32::Networking::WinSock::{SIO_UDP_CONNRESET, WSAGetLastError, WSAIoctl};
+
+    // Pings may reach the local port before SooperLooper binds it.
+    let enabled = 0i32;
+    let mut returned = 0;
+    let result = unsafe {
+        WSAIoctl(
+            socket.as_raw_socket() as usize,
+            SIO_UDP_CONNRESET,
+            std::ptr::from_ref(&enabled).cast(),
+            size_of::<i32>() as u32,
+            null_mut(),
+            0,
+            &mut returned,
+            null_mut(),
+            None,
+        )
+    };
+    if result != 0 {
+        return Err(std::io::Error::from_raw_os_error(unsafe {
+            WSAGetLastError()
+        }));
+    }
+    Ok(())
+}
+
 pub struct Looper {
     process: OwnedProcess,
     socket: UdpSocket,
@@ -33,6 +62,7 @@ pub struct Looper {
     options: PathBuf,
     last_update: Instant,
     last_ping: Instant,
+    startup_deadline: Option<Instant>,
     save_at: Option<Instant>,
     fade: Option<(Instant, f64, String)>,
     confirmation: Option<(String, i32, Instant, Instant)>,
@@ -83,6 +113,8 @@ impl Looper {
             .and_then(|v| v["wait_loop"].as_bool())
             .unwrap_or(true);
         let socket = UdpSocket::bind("127.0.0.1:0")?;
+        #[cfg(windows)]
+        ignore_icmp_unreachable(&socket)?;
         socket.set_nonblocking(true)?;
         let url = format!("osc.udp://{}/", socket.local_addr()?);
         // Reserve the OSC port before spawning, rather than accidentally controlling an existing engine.
@@ -108,6 +140,7 @@ impl Looper {
             command.arg("-L").arg(&session);
         }
         drop(reservation);
+        #[cfg(unix)]
         paths.bind_locally(&mut command)?;
         let process = OwnedProcess::spawn(
             &mut command,
@@ -130,6 +163,7 @@ impl Looper {
             options,
             last_update: Instant::now(),
             last_ping: Instant::now() - Duration::from_secs(2),
+            startup_deadline: None,
             save_at: None,
             fade: None,
             confirmation: None,
@@ -440,6 +474,11 @@ impl Looper {
     }
     pub fn tick(&mut self) -> Result<()> {
         self.process.check()?;
+        if !self.state.ready {
+            self.startup_deadline.get_or_insert_with(|| {
+                Instant::now() + Duration::from_secs(if cfg!(windows) { 40 } else { 20 })
+            });
+        }
         ensure!(
             !self.record_arm_waiting
                 || self
@@ -468,6 +507,7 @@ impl Looper {
             if m.path == "/pong" {
                 if !self.state.ready {
                     self.setup()?;
+                    self.startup_deadline = None;
                 }
                 self.last_update = Instant::now();
             } else if m.path == self.callback
@@ -583,7 +623,10 @@ impl Looper {
             }
         }
         ensure!(
-            self.last_update.elapsed() < Duration::from_secs(5),
+            self.startup_deadline.map_or_else(
+                || self.last_update.elapsed() < Duration::from_secs(5),
+                |deadline| Instant::now() < deadline,
+            ),
             "{} non risponde",
             self.spec.client
         );

@@ -1,7 +1,7 @@
 //! Shared Linux engine primitives. No Python runtime is used by this crate.
 #![forbid(unsafe_code)]
-#[cfg(not(target_os = "linux"))]
-compile_error!("FX-Kit supports Linux only");
+#[cfg(not(any(target_os = "linux", windows)))]
+compile_error!("FX-Kit supports Linux and Windows");
 pub mod api;
 pub mod audio;
 pub mod clock;

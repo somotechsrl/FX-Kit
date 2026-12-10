@@ -124,7 +124,10 @@ impl HttpServer {
             .port();
         let authority = format!("127.0.0.1:{port}");
         let public_authority = if host == "0.0.0.0" {
+            #[cfg(unix)]
             let hostname = fs::read_to_string("/proc/sys/kernel/hostname")?;
+            #[cfg(windows)]
+            let hostname = std::env::var("COMPUTERNAME")?;
             format!(
                 "{}.local:{port}",
                 hostname.trim().trim_end_matches(".local")
@@ -137,16 +140,18 @@ impl HttpServer {
             fs::read_to_string(&token_file)?.trim().to_owned()
         } else {
             let mut bytes = [0u8; 32];
-            FileRandom::fill(&mut bytes)?;
+            getrandom::fill(&mut bytes).context("Generazione token Web non riuscita")?;
             let token = bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
             if host == "0.0.0.0" {
                 fs::create_dir_all(token_file.parent().unwrap())?;
-                use std::os::unix::fs::OpenOptionsExt;
-                let mut f = fs::OpenOptions::new()
-                    .create_new(true)
-                    .write(true)
-                    .mode(0o600)
-                    .open(&token_file)?;
+                let mut options = fs::OpenOptions::new();
+                options.create_new(true).write(true);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::OpenOptionsExt;
+                    options.mode(0o600);
+                }
+                let mut f = options.open(&token_file)?;
                 writeln!(f, "{token}")?;
                 f.sync_all()?;
             }
@@ -163,8 +168,11 @@ impl HttpServer {
             &manifest,
             &json!({"origin":format!("http://{authority}"),"public_origin":format!("http://{public_authority}"),"token":token,"pid":std::process::id(),"runtime":"rust"}),
         )?;
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&manifest, fs::Permissions::from_mode(0o600))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&manifest, fs::Permissions::from_mode(0o600))?;
+        }
         let (notify, notices) = crossbeam_channel::unbounded();
         let (command_uploads, uploads) = crossbeam_channel::bounded::<Request>(16);
         let (parsed, commands) = crossbeam_channel::bounded(16);
@@ -372,14 +380,6 @@ impl Drop for HttpServer {
         let _ = fs::remove_file(&self.manifest);
     }
 }
-struct FileRandom;
-impl FileRandom {
-    fn fill(bytes: &mut [u8]) -> Result<()> {
-        fs::File::open("/dev/urandom")?.read_exact(bytes)?;
-        Ok(())
-    }
-}
-
 struct TransferGuard(Arc<AtomicBool>);
 impl Drop for TransferGuard {
     fn drop(&mut self) {
@@ -416,7 +416,7 @@ fn transfer(
                 "Archivio troppo grande"
             );
             let mut upload = tempfile::NamedTempFile::new_in(&store.root)?;
-            require_space(upload.as_file(), length as u64 + 64 * 1024 * 1024)?;
+            require_space(&upload, length as u64 + 64 * 1024 * 1024)?;
             let copied = std::io::copy(&mut request.as_reader().take(length as u64), &mut upload)?;
             ensure!(copied == length as u64, "Trasferimento incompleto");
             upload.flush()?;
@@ -471,17 +471,41 @@ fn transfer(
     }
 }
 
-fn require_space(file: &fs::File, required: u64) -> Result<()> {
+#[cfg(unix)]
+fn require_space(file: &tempfile::NamedTempFile, required: u64) -> Result<()> {
     use std::os::fd::AsRawFd;
     let mut info = std::mem::MaybeUninit::<libc::statvfs>::uninit();
     ensure!(
-        unsafe { libc::fstatvfs(file.as_raw_fd(), info.as_mut_ptr()) } == 0,
+        unsafe { libc::fstatvfs(file.as_file().as_raw_fd(), info.as_mut_ptr()) } == 0,
         "Impossibile verificare lo spazio disponibile"
     );
     let info = unsafe { info.assume_init() };
     let available = (info.f_bavail as u128) * (info.f_frsize as u128);
     ensure!(
         available >= required as u128,
+        "Spazio insufficiente per il trasferimento"
+    );
+    Ok(())
+}
+#[cfg(windows)]
+fn require_space(file: &tempfile::NamedTempFile, required: u64) -> Result<()> {
+    use std::{os::windows::ffi::OsStrExt, ptr::null_mut};
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let path: Vec<u16> = file
+        .path()
+        .parent()
+        .context("Cartella temporanea mancante")?
+        .as_os_str()
+        .encode_wide()
+        .chain([0])
+        .collect();
+    let mut available = 0;
+    if unsafe { GetDiskFreeSpaceExW(path.as_ptr(), &mut available, null_mut(), null_mut()) } == 0 {
+        return Err(std::io::Error::last_os_error())
+            .context("Impossibile verificare lo spazio disponibile");
+    }
+    ensure!(
+        available >= required,
         "Spazio insufficiente per il trasferimento"
     );
     Ok(())

@@ -31,6 +31,86 @@ fn local(uri: &str, origin: &str) -> bool {
             .strip_prefix(origin)
             .is_some_and(|p| p.starts_with('/') || p.starts_with('#'))
 }
+fn disable_x11_frame_sync(surface: &gtk::gdk::Surface) {
+    let Some(x11_surface) = glib::Type::from_name("GdkX11Surface") else {
+        return;
+    };
+    if !surface.type_().is_a(x11_surface) {
+        return;
+    }
+    // GTK exports this only on builds with the X11 backend.
+    unsafe {
+        let gtk = libloading::os::unix::Library::this();
+        if let Ok(set_frame_sync) = gtk
+            .get::<unsafe extern "C" fn(*mut gtk::gdk::ffi::GdkSurface, glib::ffi::gboolean)>(
+                b"gdk_x11_surface_set_frame_sync_enabled\0",
+            )
+        {
+            set_frame_sync(surface.as_ptr(), false.into_glib());
+        }
+    }
+}
+fn enable_window_drag(win: &gtk::ApplicationWindow, view: &gtk::Widget) {
+    use gtk::gdk::prelude::*;
+
+    let bounds = Rc::new(Cell::new(None::<[f64; 4]>));
+    let measured = Rc::new(Cell::new((0, 0)));
+    let hitbox = bounds.clone();
+    let source = view.downgrade();
+    glib::timeout_add_local(Duration::from_millis(150), move || {
+        let Some(view) = source.upgrade() else {
+            return glib::ControlFlow::Break;
+        };
+        let size = (view.width(), view.height());
+        if size != measured.get() || hitbox.get().is_none() {
+            let hitbox = hitbox.clone();
+            let measured = measured.clone();
+            webkit::evaluate(
+                &view,
+                r#"(() => {
+                const heading = document.querySelector('#modal[open] > .dialog-heading');
+                if (!heading) return null;
+                heading.classList.add('window-drag-handle');
+                const { left, top, right, bottom } = heading.getBoundingClientRect();
+                const close = heading.querySelector('button').getBoundingClientRect();
+                return JSON.stringify([left, top, Math.min(right, close.left), bottom]);
+            })()"#,
+                move |result| {
+                    if let Ok(value) = result
+                        && let Ok(rect) = serde_json::from_str::<[f64; 4]>(&value)
+                    {
+                        hitbox.set(Some(rect));
+                        measured.set(size);
+                    }
+                },
+            );
+        }
+        glib::ControlFlow::Continue
+    });
+
+    let controller = gtk::EventControllerLegacy::new();
+    controller.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let weak = win.downgrade();
+    controller.connect_event(move |_, event| {
+        if event.event_type() == gtk::gdk::EventType::ButtonPress
+            && event
+                .downcast_ref::<gtk::gdk::ButtonEvent>()
+                .is_some_and(|button| button.button() == 1)
+            && let Some([left, top, right, bottom]) = bounds.get()
+            && let Some((x, y)) = event.position()
+            && (left..right).contains(&x)
+            && (top..bottom).contains(&y)
+            && let Some(device) = event.device()
+            && let Some(surface) = weak.upgrade().and_then(|win| win.surface())
+            && let Ok(toplevel) = surface.downcast::<gtk::gdk::Toplevel>()
+        {
+            toplevel.begin_move(&device, 1, x, y, event.time());
+            return glib::Propagation::Stop;
+        }
+        glib::Propagation::Proceed
+    });
+    win.add_controller(controller);
+}
 fn window(
     app: &gtk::Application,
     session: &glib::Object,
@@ -54,7 +134,28 @@ fn window(
     if let Some((parent, _)) = parent {
         win.set_transient_for(Some(parent));
         win.set_destroy_with_parent(true);
-        win.set_default_size(1040, 760);
+        // A lost X11 compositor acknowledgement can otherwise stall popup paints.
+        win.connect_realize(|win| {
+            if let Some(surface) = win.surface() {
+                disable_x11_frame_sync(&surface);
+            }
+        });
+        let panel = uri.split('#').next().and_then(|url| {
+            url.split_once('?')?
+                .1
+                .split('&')
+                .find_map(|param| param.strip_prefix("panel="))
+        });
+        if matches!(panel, Some("routing" | "tuner")) {
+            win.set_decorated(false);
+            enable_window_drag(&win, &view);
+        }
+        let (width, height) = if panel == Some("tuner") {
+            (480, 340)
+        } else {
+            (1040, 760)
+        };
+        win.set_default_size(width, height);
     }
     let origin = origin.to_owned();
     let allowed = origin.clone();
@@ -153,7 +254,7 @@ fn window(
         let finished = Rc::new(Cell::new(false));
         let weak = view.downgrade();
         let tries = Rc::new(Cell::new(0));
-        let stage = Rc::new(Cell::new(if args.smoke_popups { 0u8 } else { 2u8 }));
+        let stage = Rc::new(Cell::new(if args.smoke_popups { 0 } else { 9 }));
         glib::timeout_add_local(Duration::from_millis(500), move || {
             if finished.get() {
                 return glib::ControlFlow::Break;
@@ -191,37 +292,65 @@ fn window(
                     if value["ready"] != true || done.get() {
                         return;
                     }
-                    if stage.get() == 0 {
-                        stage.set(1);
-                        webkit::evaluate(
-                            &snapshot,
-                            "document.querySelector('#routing-open').click()",
-                            |_| {},
-                        );
-                        return;
-                    }
-                    if stage.get() == 1 {
+                    let step = stage.get();
+                    if step < 9 {
                         let children = app
                             .windows()
                             .into_iter()
                             .filter(|w| w.child().is_some_and(|v| v != snapshot))
                             .collect::<Vec<_>>();
-                        if children.is_empty() {
-                            return;
+                        let routing = step % 4 < 2;
+                        if step % 2 == 0 && children.is_empty() {
+                            stage.set(step + 1);
+                            if step == 8 {
+                                println!(
+                                    "Desktop: frameless Routings and Tuner rendered, closed and reopened"
+                                );
+                                unsafe {
+                                    (api().webkit_web_view_terminate_web_process)(ptr(&snapshot))
+                                };
+                            } else {
+                                let id = if routing {
+                                    "routing-open"
+                                } else {
+                                    "tuner-open"
+                                };
+                                webkit::evaluate(
+                                    &snapshot,
+                                    &format!("document.getElementById('{id}').click()"),
+                                    |_| {},
+                                );
+                            }
+                        } else if step % 2 == 1
+                            && let [child] = children.as_slice()
+                            && child.is_mapped()
+                            && let Some(view) = child.child()
+                        {
+                            assert!(
+                                !child.is_modal()
+                                    && !child.is_decorated()
+                                    && child.transient_for().is_some()
+                            );
+                            let panel = if routing {
+                                ".routing-views"
+                            } else {
+                                "#tuner-reading"
+                            };
+                            let confirmation = format!(
+                                "Boolean(document.querySelector('#modal[open] {panel}')?.getClientRects().length)"
+                            );
+                            let popup = view.clone();
+                            webkit::evaluate(&view, &confirmation, move |result| {
+                                if result.as_deref() == Ok("true") && stage.get() == step {
+                                    stage.set(step + 1);
+                                    webkit::evaluate(
+                                        &popup,
+                                        "document.getElementById('modal-close').click()",
+                                        |_| {},
+                                    );
+                                }
+                            });
                         }
-                        assert!(
-                            children
-                                .iter()
-                                .all(|w| !w.is_modal() && w.transient_for().is_some())
-                        );
-                        for child in children {
-                            child.close();
-                        }
-                        stage.set(2);
-                        println!(
-                            "Desktop: independent routing window passed; testing renderer recovery"
-                        );
-                        unsafe { (api().webkit_web_view_terminate_web_process)(ptr(&snapshot)) };
                         return;
                     }
                     done.set(true);
@@ -249,10 +378,18 @@ fn window(
             glib::ControlFlow::Continue
         });
     }
-    win.present();
-    // Related views receive their first navigation from WebKit itself.
     if parent.is_none() {
+        win.present();
         webkit::load(&view, uri);
+    } else {
+        // A mapped surface lets WebKit deliver the first frame while the popup loads.
+        let weak = win.downgrade();
+        view.connect_local("ready-to-show", false, move |_| {
+            if let Some(win) = weak.upgrade() {
+                win.present();
+            }
+            None
+        });
     }
     view
 }

@@ -11,6 +11,7 @@ use anyhow::{Context as _, Result, bail, ensure};
 use fx_kit_core::{
     api::*,
     context::{Context, Selection},
+    pitch::Pitch,
     scenes::{SceneStore, Settings, atomic_json},
 };
 use serde_json::{Value, json};
@@ -32,6 +33,7 @@ type RenderJob = (
 );
 pub struct Engine {
     effects: Option<crate::effects::Controller>,
+    #[cfg(unix)]
     bridges: Option<crate::bridges::Bridges>,
     pedals: Option<crate::pedals::Pedals>,
     racks: BTreeMap<String, crate::effects::rack::Rack>,
@@ -65,7 +67,7 @@ pub struct Engine {
     tuner: Option<Capture>,
     tuner_leases: BTreeMap<String, Instant>,
     tuner_samples: Vec<f64>,
-    pitch: Value,
+    pitch: Option<Pitch>,
     routing_candidate: Vec<String>,
 }
 impl Engine {
@@ -80,6 +82,7 @@ impl Engine {
             effects: None,
             pedals: None,
             racks: BTreeMap::new(),
+            #[cfg(unix)]
             bridges: None,
             paths,
             config,
@@ -112,7 +115,7 @@ impl Engine {
             tuner_leases: BTreeMap::new(),
             tuner_samples: vec![],
             routing_candidate: vec![],
-            pitch: json!({}),
+            pitch: None,
         })
     }
     pub fn start(&mut self) -> Result<()> {
@@ -159,6 +162,7 @@ impl Engine {
                 self.config.effect_control.devices.clone(),
                 device,
             )?);
+            #[cfg(unix)]
             if crate::isolated::directory().is_none() {
                 self.bridges = Some(crate::bridges::Bridges::new(
                     &self.config,
@@ -189,7 +193,13 @@ impl Engine {
                 );
             }
 
-            for n in 1..=self.config.loops.instances {
+            // Windows JACK registers the looper clients one at a time during startup.
+            let initial = if cfg!(windows) {
+                1
+            } else {
+                self.config.loops.instances
+            };
+            for n in 1..=initial {
                 self.loops
                     .push(Looper::start(&self.paths, &self.config, n)?);
             }
@@ -205,7 +215,10 @@ impl Engine {
     pub fn stop(&mut self) -> Result<()> {
         self.phase = "stopping".into();
         self.racks.clear();
-        self.bridges = None;
+        #[cfg(unix)]
+        {
+            self.bridges = None;
+        }
         self.effects = None;
         self.pedals = None;
         if let Some((_, thread)) = self.render_job.take() {
@@ -219,7 +232,9 @@ impl Engine {
         self.pending.clear();
         self.fade = None;
         self.tuner = None;
-        self.pitch = json!({});
+        self.tuner_leases.clear();
+        self.tuner_samples.clear();
+        self.pitch = None;
         self.master_active = false;
         self.master_paused = false;
         let mut errors = vec![];
@@ -283,6 +298,7 @@ impl Engine {
         if let Some(notice) = notice {
             self.notify(notice);
         }
+        #[cfg(unix)]
         if let Some(bridges) = &mut self.bridges
             && let Some(graph) = &self.graph
         {
@@ -349,12 +365,28 @@ impl Engine {
                 .iter()
                 .all(|l| l.state.ready && l.state.state >= 0)
         {
-            self.phase = "running".into();
-            self.configure_sync()?;
+            if self.loops.len() == usize::from(self.config.loops.instances) {
+                self.phase = "running".into();
+                self.configure_sync()?;
+            } else {
+                #[cfg(windows)]
+                {
+                    let number = self.loops.len() as u16 + 1;
+                    match Looper::start(&self.paths, &self.config, number) {
+                        Ok(looper) => self.loops.push(looper),
+                        Err(error) => {
+                            let _ = self.stop();
+                            self.phase = "error".into();
+                            self.error = Some(error.to_string());
+                            return Err(error);
+                        }
+                    }
+                }
+            }
         }
         if Instant::now() >= self.next_route {
-            self.route()?;
             self.next_route = Instant::now() + Duration::from_millis(100);
+            self.route()?;
         }
         let held = self
             .loops
@@ -460,7 +492,8 @@ impl Engine {
             .retain(|_, expiry| *expiry > Instant::now());
         if self.tuner_leases.is_empty() {
             self.tuner = None;
-            self.pitch = json!({});
+            self.tuner_samples.clear();
+            self.pitch = None;
         }
         if let Some(tuner) = &mut self.tuner {
             while let Ok(sample) = tuner.samples.pop() {
@@ -468,12 +501,12 @@ impl Engine {
             }
             if self.tuner_samples.len() >= 8192 {
                 let start = self.tuner_samples.len() - 8192;
-                self.pitch = serde_json::to_value(fx_kit_core::pitch::detect(
+                self.pitch = fx_kit_core::pitch::detect(
                     &self.tuner_samples[start..],
                     tuner.rate as f64,
                     55.,
                     1400.,
-                ))?;
+                );
                 self.tuner_samples.clear();
             }
         }
@@ -782,7 +815,7 @@ impl Engine {
         }
         if self.tuner.is_some() {
             let ins = client_ports(&ports, "FXKit_Rust_Tuner", false);
-            add_pairs(&mut wanted, &processed, &ins);
+            add_pairs(&mut wanted, &input, &ins);
             owned_inputs.extend(ins);
         }
         owned_inputs.extend(mix);
@@ -863,7 +896,7 @@ impl Engine {
                 .iter()
                 .map(|(k, r)| (k.clone(), r.snapshot()))
                 .collect(),
-            tuner: self.pitch.clone(),
+            tuner: json!({"pitch": self.pitch}),
             matrix_levels: external.as_ref().map(|s|s.matrix_levels.clone()).unwrap_or_else(||self.matrix.levels()),
             output_levels: external.as_ref().map(|s|s.levels.clone()).unwrap_or_else(||json!({"ready":self.phase=="running","outputs":self.output_stages.iter().map(|(ports,stage)|json!({"ports":ports,"peaks":stage.peaks(),"db":output_db(&self.preferences,ports)})).collect::<Vec<_>>(),"jack":self.graph.as_ref().map(|g|json!({"sample_rate":g.rate(),"buffer_size":g.buffer()}))})),
             connections: json!({"audio_ready":self.phase=="running","chocolate_connected":self.pedals.as_ref().is_some_and(|p|p.connected())}),
@@ -895,6 +928,11 @@ impl Engine {
                     id: id.clone(),
                     label: p.label.clone(),
                     native_editor: !p.native_editor.is_null(),
+                    patch_selector: p
+                        .extra
+                        .get("patch_selector")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(true),
                 })
                 .collect(),
             fills: vec![0, 2, 4, 8, 12, 16],
@@ -1072,7 +1110,15 @@ impl Engine {
                 "save" => {
                     self.capture_scene(&name)?;
                 }
-                "load" => self.load_scene(&name)?,
+                "load" => {
+                    let effects_compatible = self.load_scene(&name)?;
+                    self.notify(if effects_compatible {
+                        "Comando eseguito"
+                    } else {
+                        "Scena caricata. Effetti incompatibili, mantenuti quelli correnti."
+                    });
+                    return Ok(());
+                }
                 "delete" => {
                     ensure!(confirmed, "Conferma l’eliminazione");
                     let id = self.scene_id(&name)?;
@@ -1335,7 +1381,7 @@ impl Engine {
         self.capture_to(staging.path())?;
         store.publish(name, staging.path())
     }
-    fn load_scene(&mut self, name: &str) -> Result<()> {
+    fn load_scene(&mut self, name: &str) -> Result<bool> {
         ensure!(
             self.player.is_none()
                 && self.render_job.is_none()
@@ -1356,7 +1402,7 @@ impl Engine {
             .join(format!("pre-load-{}", uuid::Uuid::new_v4().simple()));
         self.capture_to(&recovery)?;
         let original = self.settings.clone();
-        let result = (|| -> Result<()> {
+        let result = (|| -> Result<bool> {
             for l in &mut self.loops {
                 if l.spec.number <= settings.instances {
                     l.load(&folder.join(format!("loop-{}.slsess", l.spec.number)))?;
@@ -1364,11 +1410,11 @@ impl Engine {
                     l.action("clear", 0.)?;
                 }
             }
-            self.restore_scene_effects(&folder, &settings)?;
+            let effects_compatible = self.restore_scene_effects(&folder, &settings)?;
             self.settings = settings.drums;
             atomic_json(&self.paths.drum_file(), &self.settings)?;
             self.configure_sync()?;
-            Ok(())
+            Ok(effects_compatible)
         })();
         if let Err(e) = result {
             let mut failures = vec![];
@@ -1395,13 +1441,13 @@ impl Engine {
                 }
             );
         }
-        Ok(())
+        result
     }
     fn restore_scene_effects(
         &mut self,
         folder: &std::path::Path,
         settings: &Settings,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         if let Some(controller) = self.effects.as_mut()
             && settings
                 .additional
@@ -1410,9 +1456,9 @@ impl Engine {
                 == Some(controller.view.device.as_str())
             && let Some(data) = &settings.effects
         {
-            controller.scene("scene-load", folder, Some(data))?;
+            return controller.restore_scene(folder, data);
         }
-        Ok(())
+        Ok(true)
     }
     pub fn export(&self, name: &str, path: &std::path::Path) -> Result<()> {
         let id = self.scene_id(name)?;
