@@ -10,8 +10,10 @@ image=runtime_image()
 parser=argparse.ArgumentParser()
 mode=parser.add_mutually_exclusive_group()
 mode.add_argument('--rust-desktop',action='store_true',help='Test Rust-owned vendor editors in a private desktop X server.')
+mode.add_argument('--rust-carla-editor',action='store_true',help='Test Carla editor reopening and project import with private JACK and X11.')
 mode.add_argument('--rust-isolated',action='store_true',help='Run the Rust engine and public bridge against two private JACK servers.')
 mode.add_argument('--rust-sync',action='store_true',help='Measure loop alignment on private JACK without switching vendor editors.')
+mode.add_argument('--rust-pan',action='store_true',help='Measure Rust loop panning and resume fade on private JACK.')
 mode.add_argument('--rust-engine',action='store_true',help='Test the Rust-owned engine against private JACK and disposable data.')
 mode.add_argument('--rust-client',action='store_true',help='Test typed Rust commands against disposable loops with private JACK/IPC.')
 mode.add_argument('--browser',action='store_true',help='Test the shared Chocolate bar and effect layout in a host browser against private JACK and disposable data.')
@@ -44,11 +46,13 @@ args=parser.parse_args()
 image=args.image or image
 container=[*ENGINE,'run','--rm','--network','host' if args.browser or args.rust_client else 'none','--ipc','private','--env','FX_KIT_RUNTIME_VERSION='+package_version(),
            '--mount',f'type=bind,src={ROOT},dst=/work','--workdir','/work']
-if args.rust_engine or args.rust_sync or args.rust_isolated or args.rust_desktop:
+if args.rust_engine or args.rust_sync or args.rust_pan or args.rust_isolated or args.rust_desktop or args.rust_carla_editor:
+    desktop = args.rust_desktop or args.rust_carla_editor
     subprocess.run([*container, '--init', '--shm-size', '256m', '--user', '0', '--device', '/dev/snd/seq', '--env', 'FX_KIT_QA_RUST_BINARY='+('/opt/fx-kit/bin/fx-kit-engine' if args.packaged else '/work/target/debug/fx-kit-engine'), '--env', 'PYTHONPATH=/work/runtime', '--env', 'FX_KIT_QA_PRIVATE_IPC=1', '--env', 'FX_KIT_QA_RUST_ISOLATED='+str(int(args.rust_isolated)), '--env','FX_KIT_QA_SYNC_ONLY='+str(int(args.rust_sync)),
-                    '--env', 'FX_KIT_QA_RUST_DESKTOP='+str(int(args.rust_desktop)),
-                    '--entrypoint', '/usr/bin/xvfb-run' if args.rust_desktop else '/usr/bin/python3', image,
-                    *(['-a','python3'] if args.rust_desktop else []), 'tests/rust_engine_smoke.py'],
+                    '--env', 'FX_KIT_QA_RUST_DESKTOP='+str(int(desktop)), '--env', 'FX_KIT_QA_PAN_ONLY='+str(int(args.rust_pan)),
+                    '--env', 'FX_KIT_QA_CARLA_EDITOR='+str(int(args.rust_carla_editor)),
+                    '--entrypoint', '/usr/bin/xvfb-run' if desktop else '/usr/bin/python3', image,
+                    *(['-a','python3'] if desktop else []), 'tests/rust_engine_smoke.py'],
                    check=True, timeout=150)
 elif args.browser or args.rust_client:
     session=ROOT/('.cache-build/rust-client-session.json' if args.rust_client else '.cache-build/chocolate-bar-session.json')

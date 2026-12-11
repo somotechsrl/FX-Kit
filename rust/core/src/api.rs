@@ -567,6 +567,8 @@ pub struct Choice {
     pub label: String,
     pub title: String,
     pub genre: String,
+    #[serde(rename = "genreLabel", skip_serializing_if = "String::is_empty")]
+    pub genre_label: String,
     pub tempo: u32,
     pub meter: u32,
 }

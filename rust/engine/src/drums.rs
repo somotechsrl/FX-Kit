@@ -31,6 +31,8 @@ pub struct Pattern {
     pub id: String,
     pub title: String,
     pub genre: String,
+    #[serde(default, rename = "genreLabel")]
+    pub genre_label: String,
     pub tempo: u32,
     pub meter: u32,
     pub variants: BTreeMap<String, Vec<Note>>,
@@ -129,6 +131,7 @@ impl Library {
                         Choice {
                             title: p.title.clone(),
                             genre: p.genre.clone(),
+                            genre_label: p.genre_label.clone(),
                             tempo: p.tempo,
                             meter: p.meter,
                             ..Choice::default()
@@ -669,6 +672,7 @@ mod tests {
             id: "p".into(),
             title: "".into(),
             genre: "".into(),
+            genre_label: "".into(),
             tempo: 100,
             meter: 4,
             variants: BTreeMap::from([

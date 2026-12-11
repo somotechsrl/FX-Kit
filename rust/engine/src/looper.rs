@@ -393,6 +393,7 @@ impl Looper {
         }
         // Retain actual audio state until its next OSC acknowledgement.
         if action == "clear" {
+            self.was_playing = false;
             self.dub_active = false;
             self.dub_undo = false;
             self.undo_pending = false;

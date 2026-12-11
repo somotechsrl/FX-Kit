@@ -2,6 +2,7 @@
 <html lang="it">
   <head>
     <meta charset="utf-8" />
+    <meta name="color-scheme" content="dark" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>FX-Kit Web</title>
     <link rel="icon" href="/icon.png" />
@@ -14,7 +15,7 @@
     <header class="app-header panel">
       <div class="header-title">
         <img src="/icon.png" width="32" height="32" alt="" />
-      <h1>FX-Kit</h1>
+      <h1>FX-Kit <small id="app-version" hidden></small></h1>
       <output id="jack-timing" title="Durata di un periodo JACK. La latenza audio totale richiede una misura separata." hidden></output>
       </div>
       <div class="status-tools">
@@ -137,12 +138,15 @@
           <label>Dispositivo<select id="device"></select></label
           ><label class="patch-field">Patch<select id="patch"></select></label
           ><button id="native-editor">Apri editor desktop</button>
+          <button id="carla-project" type="button" hidden>Carica progetto…</button>
+          <button id="carla-save" type="button" hidden>Salva progetto…</button>
         </div>
       </section>
       <div class="loops" id="loops"></div>
       </fieldset>
     </main>
     </div>
+    <input id="carla-project-file" type="file" accept=".carxp" hidden />
     <footer class="status-bar">
       <div class="chocolate-bar panel">
         <div class="chocolate-heading">

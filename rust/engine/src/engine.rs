@@ -63,6 +63,7 @@ pub struct Engine {
     master_active: bool,
     master_paused: bool,
     next_route: Instant,
+    routing_error: Option<String>,
     notice_until: Instant,
     tuner: Option<Capture>,
     tuner_leases: BTreeMap<String, Instant>,
@@ -110,6 +111,7 @@ impl Engine {
             master_active: false,
             master_paused: false,
             next_route: Instant::now(),
+            routing_error: None,
             notice_until: Instant::now(),
             tuner: None,
             tuner_leases: BTreeMap::new(),
@@ -214,6 +216,7 @@ impl Engine {
     }
     pub fn stop(&mut self) -> Result<()> {
         self.phase = "stopping".into();
+        self.routing_error = None;
         self.racks.clear();
         #[cfg(unix)]
         {
@@ -384,9 +387,9 @@ impl Engine {
                 }
             }
         }
-        if Instant::now() >= self.next_route {
+        if self.phase == "running" && Instant::now() >= self.next_route {
             self.next_route = Instant::now() + Duration::from_millis(100);
-            self.route()?;
+            self.routing_error = self.route().err().map(|error| error.to_string());
         }
         let held = self
             .loops
@@ -889,7 +892,11 @@ impl Engine {
                 .map(|e| e.view.clone())
                 .unwrap_or_default(),
             scenes: SceneStore::new(&self.paths.root)?.entries()?,
-            status: self.status.clone(),
+            status: if Instant::now() < self.notice_until {
+                self.status.clone()
+            } else {
+                self.routing_error.as_ref().unwrap_or(&self.status).clone()
+            },
             engine: json!({"phase":self.phase,"error":self.error,"runtime":"rust"}),
             post_fx: self
                 .racks
@@ -928,11 +935,7 @@ impl Engine {
                     id: id.clone(),
                     label: p.label.clone(),
                     native_editor: !p.native_editor.is_null(),
-                    patch_selector: p
-                        .extra
-                        .get("patch_selector")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(true),
+                    patch_selector: p.patch_selector(),
                 })
                 .collect(),
             fills: vec![0, 2, 4, 8, 12, 16],
@@ -1021,8 +1024,9 @@ impl Engine {
             ]
             .contains(&value["kind"].as_str().unwrap_or(""))
         {
+            let command: Command = serde_json::from_value(value.clone())?;
             crate::isolated::relay(&dir, &value)?;
-            self.notify("Comando eseguito");
+            self.notify(routing_notice(&command));
             return Ok(());
         }
         match value["kind"].as_str() {
@@ -1036,24 +1040,41 @@ impl Engine {
         }
         ensure!(self.phase == "running", "Il motore audio non è attivo");
         let command: Command = serde_json::from_value(value)?;
-        match command {
+        let routing_message = routing_notice(&command);
+        let message = match command {
             Command::Loop { r#loop, action } => {
-                self.loop_action(r#loop, &action)?;
+                self.request_loop_action(r#loop, &action)?;
                 self.selection.selected = Context::Number(r#loop);
+                return Ok(());
             }
-            Command::LoopVolume { r#loop, db } => self.looper(r#loop)?.set_volume(db)?,
-            Command::LoopPan { r#loop, pan } => self.looper(r#loop)?.set_pan(pan)?,
+            Command::LoopVolume { r#loop, db } => {
+                self.looper(r#loop)?.set_volume(db)?;
+                format!("Loop {loop} · Volume regolato", loop = r#loop)
+            }
+            Command::LoopPan { r#loop, pan } => {
+                self.looper(r#loop)?.set_pan(pan)?;
+                format!("Loop {loop} · Pan regolato", loop = r#loop)
+            }
             Command::LoopRecordMode { r#loop, enabled } => {
-                self.looper(r#loop)?.record_mode(enabled)?
+                self.looper(r#loop)?.record_mode(enabled)?;
+                loop_record_notice(r#loop, enabled)
             }
-            Command::Master { action } => self.transport(true, &action)?,
-            Command::Drums { action } => self.transport(false, &action)?,
+            Command::Master { action } => {
+                self.transport(true, &action)?;
+                action_notice("Master", &format!("master:{action}"))
+            }
+            Command::Drums { action } => {
+                self.transport(false, &action)?;
+                action_notice("Batteria", &format!("drums:{action}"))
+            }
             Command::Context { context } => {
                 ensure!(
                     self.selection.contexts.contains(&context),
                     "Contesto non valido"
                 );
+                let message = format!("Contesto Chocolate · {}", context.label());
                 self.selection.selected = context;
+                message
             }
             Command::Chocolate {
                 letter,
@@ -1073,6 +1094,7 @@ impl Engine {
                 if let Some(action) = binding.action {
                     self.dispatch(&action)?;
                 }
+                return Ok(());
             }
             Command::DrumSettings { settings } => {
                 let object = settings.as_object().context("Impostazioni non valide")?;
@@ -1100,33 +1122,48 @@ impl Engine {
                     p.gain(fx_kit_core::audio::db_gain(self.settings.db));
                 }
                 self.configure_sync()?;
+                "Impostazioni batteria aggiornate".into()
             }
             Command::Scene {
                 action,
                 name,
                 confirmed,
             } => match action.as_str() {
-                "new" => {}
+                "new" => {
+                    ensure!(confirmed, "Conferma l’azzeramento dei loop");
+                    self.clear_current_loops()?;
+                    self.notify("Loop correnti azzerati");
+                    return Ok(());
+                }
                 "save" => {
                     self.capture_scene(&name)?;
+                    format!("Scena salvata · {name}")
                 }
                 "load" => {
                     let effects_compatible = self.load_scene(&name)?;
-                    self.notify(if effects_compatible {
-                        "Comando eseguito"
+                    if effects_compatible {
+                        format!("Scena caricata · {name}")
                     } else {
-                        "Scena caricata. Effetti incompatibili, mantenuti quelli correnti."
-                    });
-                    return Ok(());
+                        "Scena caricata. Effetti incompatibili, mantenuti quelli correnti.".into()
+                    }
                 }
                 "delete" => {
                     ensure!(confirmed, "Conferma l’eliminazione");
                     let id = self.scene_id(&name)?;
                     SceneStore::new(&self.paths.root)?.delete(&id)?;
+                    format!("Scena eliminata · {name}")
                 }
                 _ => bail!("Comando salvataggio non valido"),
             },
             Command::Device { device, target } => {
+                let profile = self
+                    .config
+                    .effect_control
+                    .devices
+                    .get(&device)
+                    .context("Dispositivo non valido")?
+                    .label
+                    .clone();
                 if target == "pre" {
                     self.effects
                         .as_mut()
@@ -1141,12 +1178,18 @@ impl Engine {
                         .context("Rack non disponibile")?
                         .select(&device)?;
                 }
+                format!("Selezione dispositivo · {profile}")
             }
             Command::Effect { command, target } => {
+                let message = effect_notice(&command);
                 self.effect_controller(&target)?.enqueue(command)?;
+                message
             }
             Command::NativeEditor { target } => {
-                self.effect_controller(&target)?.open_native()?;
+                let rack = self.effect_controller(&target)?;
+                let device = rack.device_label().to_owned();
+                rack.open_native()?;
+                format!("Apertura editor desktop · {device}")
             }
             Command::PostFx { target, enabled } => {
                 let key = target_key(&target)?;
@@ -1156,10 +1199,17 @@ impl Engine {
                     .enable(enabled)?;
                 self.route()?;
                 self.racks.get_mut(&key).unwrap().retire();
+                post_fx_notice(enabled).into()
             }
             Command::Monitor { enabled } => {
                 self.preferences.monitor_enabled = enabled;
                 self.save_routing()?;
+                if enabled {
+                    "Monitor attivo"
+                } else {
+                    "Monitor disattivato"
+                }
+                .into()
             }
             command @ (Command::Routing { .. }
             | Command::InputPair { .. }
@@ -1168,16 +1218,19 @@ impl Engine {
                 let ports = self.graph.as_ref().context("JACK non disponibile")?.read();
                 crate::routing::change(&mut self.preferences, &ports, &self.config, command)?;
                 self.save_routing()?;
+                routing_message.into()
             }
             Command::JackConnection { pairs, enabled } => {
                 let pairs = self.matrix_pairs(pairs)?;
                 let graph = self.graph.as_ref().unwrap();
                 self.matrix.change(graph, &pairs, Some(enabled), None)?;
+                routing_message.into()
             }
             Command::MatrixVolume { pairs, db } => {
                 let pairs = self.matrix_pairs(pairs)?;
                 let graph = self.graph.as_ref().unwrap();
                 self.matrix.change(graph, &pairs, None, Some(db))?;
+                routing_message.into()
             }
             Command::Bypass { client, enabled } => {
                 ensure!(client == "TLZoom_Drums", "Modulo non disponibile");
@@ -1186,6 +1239,12 @@ impl Engine {
                     self.preferences.bypassed_sources.push(client);
                 }
                 self.save_routing()?;
+                if enabled {
+                    "Batteria esclusa dal mix"
+                } else {
+                    "Batteria reinserita nel mix"
+                }
+                .into()
             }
             Command::Tuner { client, enabled } => {
                 ensure!(
@@ -1202,13 +1261,17 @@ impl Engine {
                 } else {
                     self.tuner_leases.remove(&client);
                 }
+                return Ok(());
             }
             _ => bail!("Adapter Rust per questo comando ancora da completare"),
-        }
-        self.notify("Comando eseguito");
+        };
+        self.notify(message);
         Ok(())
     }
-    fn effect_controller(&mut self, target: &Value) -> Result<&mut crate::effects::Controller> {
+    pub(crate) fn effect_controller(
+        &mut self,
+        target: &Value,
+    ) -> Result<&mut crate::effects::Controller> {
         if target == "pre" {
             self.effects.as_mut().context("Effetti non disponibili")
         } else {
@@ -1251,37 +1314,67 @@ impl Engine {
         self.paths.save_preferences(&self.preferences)?;
         self.route()
     }
+    fn request_loop_action(&mut self, number: u16, action: &str) -> Result<()> {
+        let waiting = self.looper(number)?.state.record_waiting;
+        self.loop_action(number, action)?;
+        let context = Context::Number(number).label();
+        let message = if self.looper(number)?.state.record_waiting {
+            format!("{context} · attesa Sync")
+        } else if waiting {
+            format!("{context} · Attesa Sync annullata")
+        } else {
+            action_notice(&context, action)
+        };
+        self.notify(message);
+        Ok(())
+    }
     pub fn dispatch(&mut self, text: &str) -> Result<()> {
+        let previous = self.selection.selected.clone();
         let commands = self.selection.dispatch(text)?;
+        if self.selection.selected != previous {
+            self.notify(format!(
+                "Contesto Chocolate · {}",
+                self.selection.selected.label()
+            ));
+        }
         for command in commands {
             match command.target {
                 Context::Number(n) if n > 0 => {
                     if command.action == "loop-record-toggle" {
                         let enabled = !self.looper(n)?.state.wait_loop;
                         self.looper(n)?.record_mode(enabled)?;
+                        self.notify(loop_record_notice(n, enabled));
                     } else {
-                        self.loop_action(n, &command.action)?;
+                        self.request_loop_action(n, &command.action)?;
                     }
                 }
                 Context::Name(ref name) if name.starts_with("post-fx-") => {
                     let key = name.trim_start_matches("post-fx-");
                     let rack = self.racks.get_mut(key).context("POST FX non disponibile")?;
-                    rack.enable(!rack.enabled)?;
+                    let enabled = !rack.enabled;
+                    rack.enable(enabled)?;
                     self.route()?;
                     self.racks.get_mut(key).unwrap().retire();
+                    self.notify(post_fx_notice(enabled));
                 }
                 _ => {
                     if let Some(action) = command.action.strip_prefix("master:") {
                         self.transport(true, action)?;
+                        self.notify(action_notice("Master", &command.action));
                     } else if let Some(action) = command.action.strip_prefix("drums:") {
                         self.transport(false, action)?;
+                        self.notify(action_notice("Batteria", &command.action));
                     } else if let Some(action) = command.action.strip_prefix("routing:") {
                         self.routing_action(action)?;
+                        self.notify(action_notice("Routings", &command.action));
                     } else if let Some(action) = command.action.strip_prefix("editor:") {
+                        let effect = json!({"op":action});
+                        let message = effect_notice(&effect);
                         self.effects
                             .as_mut()
                             .context("Effetti non disponibili")?
-                            .enqueue(json!({"op":action}))?;
+                            .enqueue(effect)?;
+                        self.notify(message);
                     } else {
                         bail!("Adapter comando non disponibile: {}", command.action);
                     }
@@ -1339,6 +1432,40 @@ impl Engine {
             .find(|e| e.name == name || e.scene == name)
             .map(|e| e.scene)
             .context("Salvataggio non disponibile")
+    }
+    fn clear_current_loops(&mut self) -> Result<()> {
+        ensure!(
+            self.loops
+                .iter()
+                .all(|l| l.state.ready && l.state.state >= 0),
+            "Looper non ancora pronto"
+        );
+        ensure!(
+            self.loops.iter().all(|l| !l.busy()),
+            "Attendi il completamento del trasporto"
+        );
+        self.cancel_pending();
+        for l in &mut self.loops {
+            if l.state.state != 0 || l.state.loop_seconds > 0. {
+                l.begin_fade("clear", 0.)?;
+            }
+        }
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while self
+            .loops
+            .iter()
+            .any(|l| l.state.state != 0 || l.state.loop_seconds > 0. || l.busy())
+        {
+            ensure!(
+                Instant::now() < deadline,
+                "Azzeramento dei loop non confermato"
+            );
+            for l in &mut self.loops {
+                l.tick()?;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        Ok(())
     }
     fn capture_to(&mut self, folder: &std::path::Path) -> Result<()> {
         ensure!(
@@ -1487,6 +1614,58 @@ pub fn physical_pairs(ports: &Ports, output: bool) -> Vec<Vec<String>> {
         .into_values()
         .flat_map(|names| names.chunks(2).map(<[String]>::to_vec).collect::<Vec<_>>())
         .collect()
+}
+fn action_notice(context: &str, action: &str) -> String {
+    format!(
+        "{context} · {}",
+        fx_kit_core::context::command_label(action)
+    )
+}
+fn loop_record_notice(number: u16, enabled: bool) -> String {
+    let mode = if enabled {
+        "Attesa prossimo giro attiva"
+    } else {
+        "Attesa prossimo giro disattivata"
+    };
+    format!("Loop {number} · {mode}")
+}
+fn post_fx_notice(enabled: bool) -> &'static str {
+    if enabled {
+        "POST FX attivo"
+    } else {
+        "POST FX disattivato"
+    }
+}
+fn effect_notice(command: &Value) -> String {
+    match command["op"].as_str() {
+        Some("parameters") => "Lettura parametri effetto",
+        Some("set-parameters") => "Aggiornamento parametri effetto",
+        Some("plugin-editor") => "Apertura GUI del plugin",
+        Some("patch-select") => "Selezione patch",
+        Some("select-effect") => "Selezione effetto",
+        Some("toggle") => "Effetto · On/Off",
+        Some("patch-next" | "patch-previous" | "effect-next" | "effect-previous") => {
+            return action_notice(
+                "Effetto",
+                &format!("editor:{}", command["op"].as_str().unwrap()),
+            );
+        }
+        _ => "Richiesta effetto inviata",
+    }
+    .into()
+}
+fn routing_notice(command: &Command) -> &'static str {
+    match command {
+        Command::Routing { role, .. } if role == "input" => "Ingresso audio aggiornato",
+        Command::Routing { .. } => "Uscita audio aggiornata",
+        Command::InputPair { .. } => "Coppia ingressi aggiornata",
+        Command::OutputVolume { .. } => "Volume uscita regolato",
+        Command::OutputOrder { .. } => "Ordine canali aggiornato",
+        Command::JackConnection { enabled: true, .. } => "Collegamento JACK attivato",
+        Command::JackConnection { enabled: false, .. } => "Collegamento JACK rimosso",
+        Command::MatrixVolume { .. } => "Volume collegamento JACK regolato",
+        _ => "Routings aggiornati",
+    }
 }
 fn target_key(target: &Value) -> Result<String> {
     if let Some(name) = target.as_str() {

@@ -41,5 +41,6 @@ shutil.copy2(ROOT/'apps.json',STAGE/'apps.json')
 shutil.copy2(ROOT/'packaging/Dockerfile',STAGE/'Dockerfile')
 for patch in sorted((ROOT/'packaging').glob('sooperlooper-*.patch')):
     shutil.copy2(patch,STAGE)
+shutil.copy2(ROOT/'packaging/carla-lv2-dry-wet.patch',STAGE)
 shutil.copy2(ROOT/'packaging/audio-plugin-libraries.txt',STAGE/'audio-plugin-libraries.txt')
 print(STAGE)

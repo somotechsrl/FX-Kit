@@ -34,7 +34,7 @@ Web. Scarica il pacchetto dalle [release di FX-Kit](https://github.com/somotechs
 e installalo dalla cartella in cui lo hai salvato.
 
 ```bash
-sudo apt install ./fx-kit-bundle_1.0.34_amd64.deb
+sudo apt install ./fx-kit-bundle_1.0.63_amd64.deb
 ```
 
 Per Raspberry Pi 3 Model B+ con Raspberry Pi OS a 64 bit, consulta la
@@ -57,7 +57,8 @@ comandi di salvataggio dei preset alle pedaliere.
 
 **Apri editor** apre Guitarix, Carla o la finestra del VST3 ToneLib GFX.
 Con il profilo **ToneLib GFX**, Carla carica il plug-in installato e collega le
-sue porte a JACK. Installa e attiva ToneLib GFX con l’installer ufficiale.
+sue porte a JACK. I preset si selezionano nell’editor del plug-in. Installa e
+attiva ToneLib GFX con l’installer ufficiale.
 ToneLib Zoom e SonicMaster si possono avviare separatamente. FX-Kit controlla
 Zoom e Pocket Master direttamente via USB MIDI.
 
@@ -80,7 +81,10 @@ compatibile) oppure ad ALSA. Non si avvia Ardour automaticamente.
 Carla usa un rack stereo isolato, prima dei loop. **Apri editor** permette di
 aggiungere plugin e modificarne i parametri. B seleziona il plugin, C lo
 attiva o disattiva; la scelta patch non è disponibile per la singola sessione
-Carla. La sessione viene salvata e ripristinata automaticamente in
+Carla. Nei parametri di un plugin compatibile, **Apri GUI** apre la sua finestra
+originale sul desktop. Usa **Carica progetto…** nel pannello PRE o POST per sostituire il progetto
+del rack selezionato con un file `.carxp` e **Salva progetto…** per esportare il rack corrente.
+La sessione viene salvata e ripristinata automaticamente in
 `state/native-rust/carla/session.carxp` nella cartella dati del kit. Anche chiudendo
 la finestra dell'editor, il motore continua a elaborare l'audio.
 
@@ -138,7 +142,7 @@ La connessione FX è nell’header; la connessione Chocolate è in basso a destr
 
 ## Loop salvati
 
-Nel **Master Loop Control** i comandi sono allineati a sinistra: **Nuovo**, **Carica**, **Salva**, **Elimina**, **Importa**, **Esporta**. Nuovo prepara un nome vuoto per il prossimo salvataggio, conservando l’audio corrente. Salva con lo stesso nome per sovrascrivere quella voce; un nome nuovo crea un nuovo salvataggio. Sono conservate fino a quattro tracce WAV con le sessioni SooperLooper, le impostazioni della batteria e degli effetti PRE supportati. I routings restano indipendenti: ingressi, uscite, connessioni e livelli correnti non vengono salvati né modificati dal caricamento, anche per i vecchi loop. Concludi REC, DUB e sfumature prima di salvare; ferma il Master prima di caricare. Il caricamento verifica i WAV e conserva una copia di recupero dello stato precedente. Esporta chiede cartella e nome del file, proponendo il nome della scena, e trasferisce la voce salvata selezionata in un archivio `.fxloop` con audio e impostazioni. Importa aggiunge l’archivio alla libreria senza cambiare l’audio corrente; se il nome esiste già aggiunge un suffisso numerico. Premi Carica per usare il loop importato. I dati sono in `state/performances`. Le scene con meno di quattro tracce restano compatibili: gli slot aggiuntivi vengono svuotati. Le scene con più tracce caricano le prime quattro; le tracce aggiuntive restano conservate negli archivi.
+Nel **Master Loop Control** i comandi sono allineati a sinistra: **Nuovo**, **Carica**, **Salva**, **Elimina**, **Importa**, **Esporta**. Nuovo chiede conferma, azzera tutte le tracce correnti e svuota il nome. I loop salvati restano disponibili. Salva con lo stesso nome per sovrascrivere quella voce; un nome nuovo crea un nuovo salvataggio. Sono conservate fino a quattro tracce WAV con le sessioni SooperLooper, le impostazioni della batteria e degli effetti PRE supportati. I routings restano indipendenti: ingressi, uscite, connessioni e livelli correnti non vengono salvati né modificati dal caricamento, anche per i vecchi loop. Concludi REC, DUB e sfumature prima di salvare; ferma il Master prima di caricare. Il caricamento verifica i WAV e conserva una copia di recupero dello stato precedente. Esporta chiede cartella e nome del file, proponendo il nome della scena, e trasferisce la voce salvata selezionata in un archivio `.fxloop` con audio e impostazioni. Importa aggiunge l’archivio alla libreria senza cambiare l’audio corrente; se il nome esiste già aggiunge un suffisso numerico. Premi Carica per usare il loop importato. I dati sono in `state/performances`. Le scene con meno di quattro tracce restano compatibili: gli slot aggiuntivi vengono svuotati. Le scene con più tracce caricano le prime quattro; le tracce aggiuntive restano conservate negli archivi.
 
 L’archivio `.fxloop` contiene la **voce già salvata**, quindi premi **Salva** prima di esportare le modifiche correnti. Nella GUI, Esporta apre la finestra di salvataggio; nel browser supportato usa il selettore di destinazione del browser. Il nome proposto deriva dalla scena ed è modificabile. L’importazione conserva i nomi esistenti aggiungendo un suffisso numerico e richiede **Carica** per applicare la scena.
 
@@ -194,12 +198,15 @@ le modifiche comuni e contiene l’integrazione Linux. `main` conserva la versio
 stabile verificata. Le correzioni condivise vanno sviluppate in `common` e
 integrate in `debian`.
 
-La matrice in `packaging/targets.json` contiene soltanto Debian / Linux AMD64.
+La matrice in `packaging/targets.json` contiene Debian / Linux AMD64 e Windows 11 x64.
 Per Raspberry Pi OS a 64 bit rimane disponibile il percorso Linux ARM64
 separato descritto nella [guida Raspberry Pi](packaging/raspberry/README.md).
 Windows 11 x64 usa il motore Rust condiviso e un unico MSI con JACK2,
 SooperLooper e interfaccia Web. La [guida di build Windows](packaging/windows/README.md)
-descrive le funzioni del profilo e il confezionamento. Ogni architettura
+descrive le funzioni del profilo e il confezionamento. Nel menu Start,
+**FX-Kit - Plug-in audio** spiega come installare i plug-in x64 e importare
+i progetti Carla. I collegamenti di avvio aprono FX-Kit senza mostrare la
+console PowerShell. Ogni architettura
 Linux usa un unico pacchetto completo.
 
 ## Release Linux

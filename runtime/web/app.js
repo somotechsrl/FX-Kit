@@ -1,5 +1,10 @@
 "use strict";
-const { language, messages } = window.fxKitLocale;
+const { language, messages, version } = window.fxKitLocale;
+const versionLabel = document.getElementById("app-version");
+if (version) {
+  versionLabel.textContent = version;
+  versionLabel.hidden = false;
+}
 const t = (text) => messages[text] ?? text;
 const deviceOrder = new Intl.Collator(language, { sensitivity: "base" });
 const deviceOptions = (devices) => [...devices]
@@ -7,9 +12,10 @@ const deviceOptions = (devices) => [...devices]
   .map(({ id, label }) => [id, label]);
 const translateStatus = (text) => {
   if (!text) return "";
+  if (Object.hasOwn(messages, text)) return t(text);
   if (text.endsWith(" · attesa Sync")) return text.slice(0, -"attesa Sync".length) + t("attesa Sync");
   const prefix = ["Ingresso audio: ", "Audio della scena mancante: "].find((item) => text.startsWith(item));
-  return prefix ? t(prefix) + t(text.slice(prefix.length)) : t(text);
+  return prefix ? t(prefix) + t(text.slice(prefix.length)) : text.split(" · ").map(t).join(" · ");
 };
 const languagePicker = document.getElementById("language");
 languagePicker.value = language;
@@ -86,6 +92,10 @@ const button = (text, fn, cls) => {
 function contextLabel(context) {
   return t(catalog.contexts.find(item => item.id === context)?.label || "Loop");
 }
+function patchSelectionAvailable(deviceProfile, effects) {
+  return deviceProfile?.patch_selector !== false &&
+    (effects.patch_count ?? effects.patches?.length ?? 0) > 1;
+}
 function renderChocolate(context) {
   const legend = $("chocolate-legend");
   const gestures = catalog?.chocolate?.find(item => item.context === context)?.gestures || [];
@@ -133,9 +143,10 @@ function renderChocolate(context) {
       }
       if (item.action.startsWith("editor:")) {
         const fx = state.effects;
+        const profile = catalog.devices.find(device => device.id === fx.device);
         return !fx.state.connected || !!fx.pending ||
           (item.action === "editor:toggle" && fx.state.effects?.find(effect => effect.slot === fx.state.effect_slot)?.toggle_available === false) ||
-          (item.action.startsWith("editor:patch-") && !(fx.state.patch_count > 1)) ||
+          (item.action.startsWith("editor:patch-") && !patchSelectionAvailable(profile, fx.state)) ||
           (item.action.startsWith("editor:effect-") && !(fx.state.effect_count > 1));
       }
       return false;
@@ -189,7 +200,7 @@ const helpers = {
   ],
   master: [
     "Master Loop Control",
-    t("Play avvia o riprende la performance. Pausa sospende batteria e loop; Stop applica la sfumatura. I salvataggi conservano tracce WAV, batteria e impostazioni degli effetti supportati. Ferma il Master prima di caricare. Nuovo conserva l’audio e prepara un altro nome. I routings correnti restano invariati durante salvataggio e caricamento."),
+    t("Play avvia o riprende la performance. Pausa sospende batteria e loop; Stop applica la sfumatura. I salvataggi conservano tracce WAV, batteria e impostazioni degli effetti supportati. Ferma il Master prima di caricare. Nuovo azzera tutti i loop correnti dopo la conferma. I routings correnti restano invariati durante salvataggio e caricamento."),
   ],
   effects: [
     t("Effetti PRE"),
@@ -239,10 +250,11 @@ function wireDialog(dialog) {
     closeDialog();
   });
 }
-function showDialog(title, kind, nested = false) {
+function showDialog(title, kind, nested = false, ...content) {
+  pendingParameters = null;
   if (parameterSession && kind !== "parameters") { parameterSession.close(); parameterSession = null; }
   if (nested) {
-    dialogStack.push({ dialog: activeDialog, kind: modalKind, target: effectTarget, baseline: parameterBaseline });
+    dialogStack.push({ dialog: activeDialog, kind: modalKind, target: effectTarget });
     activeDialog = dialogTemplate.cloneNode(true);
     activeDialog.id = "detail-dialog-" + ++dialogSequence;
     for (const node of activeDialog.querySelectorAll("[id]")) node.id = activeDialog.id + "-" + node.id;
@@ -252,7 +264,7 @@ function showDialog(title, kind, nested = false) {
   }
   modalKind = kind;
   $("modal-title").textContent = title;
-  $("modal-body").replaceChildren();
+  $("modal-body").replaceChildren(...content);
   if (!activeDialog.open) {
     if (panelKind === kind && popupSizes.has(kind) && !dialogStack.length) activeDialog.show();
     else activeDialog.showModal();
@@ -260,6 +272,7 @@ function showDialog(title, kind, nested = false) {
   if (panelKind && !dialogStack.length) document.title = title + " · FX-Kit";
 }
 function closeDialog() {
+  pendingParameters = null;
   if (parameterSession) { parameterSession.close(); parameterSession = null; }
   if (modalKind === "tuner") command({ kind: "tuner", client: tunerClient, enabled: false });
   activeDialog.close();
@@ -269,7 +282,6 @@ function closeDialog() {
     activeDialog = parent.dialog;
     modalKind = parent.kind;
     effectTarget = parent.target;
-    parameterBaseline = parent.baseline;
     return;
   }
   modalKind = null;
@@ -383,15 +395,91 @@ $("patch").onchange = () =>
     command: { op: "patch-select", number: Number($("patch").value) },
   });
 $("native-editor").onclick = () => command({ kind: "native-editor" });
+$("carla-project").onclick = () => pickCarlaProject("pre");
+$("carla-save").onclick = () => saveCarlaProject("pre");
+let carlaProjectBusy = false;
+function pickCarlaProject(target) {
+  const chooser = $("carla-project-file");
+  chooser.value = "";
+  chooser.onchange = () => {
+    const file = chooser.files[0];
+    if (file) void loadCarlaProject(target, file);
+  };
+  chooser.click();
+}
+async function loadCarlaProject(target, file) {
+  if (carlaProjectBusy) return;
+  if (!file.name.toLowerCase().endsWith(".carxp")) {
+    notice(t("Scegli un progetto Carla (.carxp)"));
+    return;
+  }
+  carlaProjectBusy = true;
+  notice(t("Caricamento progetto Carla…"));
+  try {
+    const response = await fetch("/api/carla/project/" + target, {
+      method: "POST",
+      headers: { Authorization: "Bearer " + token, "Content-Type": "application/octet-stream" },
+      body: file,
+    });
+    if (!response.ok) throw Error(translateStatus((await response.json()).error));
+    notice(t("Progetto Carla caricato") + " · " + file.name);
+  } catch (error) {
+    notice(error.message);
+  } finally {
+    carlaProjectBusy = false;
+  }
+}
+function chooseExportDestination(filename, description, extension) {
+  return window.showSaveFilePicker?.({ suggestedName: filename,
+    types: [{ description, accept: { "application/octet-stream": [extension] } }] });
+}
+async function saveDownload(blob, filename, destination) {
+  if (destination) {
+    const output = await destination.createWritable();
+    try { await output.write(blob); await output.close(); }
+    catch (error) { await output.abort().catch(() => {}); throw error; }
+    return;
+  }
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url; link.download = filename;
+  document.body.append(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+async function saveCarlaProject(target) {
+  if (carlaProjectBusy) return;
+  carlaProjectBusy = true;
+  const filename = `carla-${target}.carxp`;
+  try {
+    const destination = await chooseExportDestination(filename, t("Progetto Carla"), ".carxp");
+    notice(t("Salvataggio progetto Carla…"));
+    const response = await fetch("/api/carla/project/" + target, {
+      headers: { Authorization: "Bearer " + token },
+    });
+    if (!response.ok) throw Error(translateStatus((await response.json()).error));
+    await saveDownload(await response.blob(), filename, destination);
+    notice(t(destination ? "Progetto Carla salvato" : "Progetto Carla pronto per il download") +
+      " · " + (destination?.name || filename));
+  } catch (error) {
+    if (error.name !== "AbortError") notice(error.message);
+  } finally {
+    carlaProjectBusy = false;
+  }
+}
+function syncCarlaProjects(owner, effects, ...controls) {
+  for (const control of controls) {
+    control.hidden = owner.device !== "carla";
+    control.disabled = carlaProjectBusy || owner.busy || !effects?.connected;
+  }
+}
 let sceneTransferBusy = false;
 async function transferScene(action, file) {
   if (sceneTransferBusy) return;
   const filename = state?.scenes.find(s => s.name === $("scene-name").value.trim())?.export_name || "master-loop.fxloop";
   let destination;
-  if (action === "export" && window.showSaveFilePicker) {
+  if (action === "export") {
     try {
-      destination = await window.showSaveFilePicker({ suggestedName: filename,
-        types: [{ description: "FX-Kit Master Loop", accept: { "application/octet-stream": [".fxloop"] } }] });
+      destination = await chooseExportDestination(filename, "FX-Kit Master Loop", ".fxloop");
     } catch (error) {
       if (error.name !== "AbortError") notice(error.message);
       return;
@@ -409,19 +497,8 @@ async function transferScene(action, file) {
     });
     if (!response.ok) throw Error(translateStatus((await response.json()).error));
     if (action === "export") {
-      const blob = await response.blob();
-      if (destination) {
-        const output = await destination.createWritable();
-        try { await output.write(blob); await output.close(); }
-        catch (error) { await output.abort().catch(() => {}); throw error; }
-        notice(t("Loop esportato"));
-      } else {
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = url; link.download = filename;
-        document.body.append(link); link.click(); link.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 60000);
-      }
+      await saveDownload(await response.blob(), filename, destination);
+      if (destination) notice(t("Loop esportato"));
     } else {
       // Let the shared engine status report validation and the import result.
       localNoticeUntil = 0;
@@ -443,8 +520,12 @@ $("scene-actions").addEventListener("click", (event) => {
   if (action === "import") { $("scene-import").click(); return; }
   if (action === "export") { transferScene(action); return; }
   if (action === "new") {
-    $("scene-name").value = "";
-    command({ kind: "scene", action });
+    confirmDialog(t("Azzerare tutti i loop?"), t("Le registrazioni correnti di tutti i loop verranno cancellate. I loop salvati restano disponibili."), async () => {
+      if (await command({ kind: "scene", action, confirmed: true })) {
+        $("scene-name").value = "";
+        closeDialog();
+      }
+    });
     return;
   }
   const name = $("scene-name").value.trim();
@@ -658,14 +739,10 @@ async function requestParameters(target, data, effect) {
     return;
   }
   if (openPanel("parameters", { target, slot: effect.slot })) return;
-  parameterBaseline =
-    (target === "pre"
-      ? state.effects.revision
-      : state.post_fx[target]?.revision) || 0;
-  effectTarget = target;
-  showDialog(effect.name, "parameters-wait", modalKind === "post");
-  $("modal-body").append(make("p", ""));
-  await command({
+  const pending = { target, device: panel.device, revision: panel.revision,
+    patch: data.patch_number, slot: effect.slot, effectId: effect.id };
+  pendingParameters = pending;
+  const accepted = await command({
     kind: "effect",
     target,
     command: {
@@ -675,13 +752,13 @@ async function requestParameters(target, data, effect) {
       effect_id: effect.id,
     },
   });
+  if (!accepted && pendingParameters === pending) pendingParameters = null;
 }
+let pendingParameters = null;
 let parameterSession = null;
-function parameterDialog(definition) {
+function parameterDialog(definition, target = effectTarget) {
   parameterSession?.close();
-  showDialog(definition.name, "parameters");
   const grid = make("div", undefined, "parameter-grid");
-  const target = effectTarget;
   const panel = target === "pre" ? state.effects : state.post_fx[target];
   const device = panel.device;
   const controls = new Map();
@@ -689,6 +766,18 @@ function parameterDialog(definition) {
   let baseline = panel.revision;
   const context = { op: "set-parameters", patch: definition.patch, slot: definition.slot,
     effect_id: definition.effect_id, device };
+  let guiRevision = null;
+  const nativeGui = catalog.desktop_editors !== false && definition.has_native_ui === true
+    ? button(t("Apri GUI"), async () => {
+        const owner = target === "pre" ? state.effects : state.post_fx[target];
+        guiRevision = owner.revision;
+        nativeGui.disabled = true;
+        if (!await command({ kind: "effect", target, command: { ...context, op: "plugin-editor" } })) {
+          guiRevision = null;
+          nativeGui.disabled = false;
+        }
+      }, "plugin-gui")
+    : null;
   async function send() {
     if (sending || !Object.keys(dirty).length) return;
     if (timer !== null) clearTimeout(timer);
@@ -784,15 +873,23 @@ function parameterDialog(definition) {
   }
   parameterSession = { definition, target, device,
     close() { if (timer !== null) clearTimeout(timer); timer = null; closed = true; void send(); },
+    syncGui(owner, effect) {
+      if (!nativeGui) return;
+      if (guiRevision !== null && !owner.busy && owner.revision > guiRevision) {
+        guiRevision = null;
+        if (owner.error) notice(translateStatus(owner.error));
+      }
+      nativeGui.disabled = owner.busy || guiRevision !== null || effect?.has_native_ui !== true;
+    },
     sync(next, owner) {
       if (closed || sending || timer !== null || Object.keys(dirty).length || owner.busy || owner.revision <= baseline) return;
       baseline = owner.revision;
       for (const parameter of next.parameters) controls.get(String(parameter.id))?.sync(parameter.value);
     }
   };
-  $("modal-body").append(grid);
+  showDialog(definition.name, "parameters", modalKind === "post", ...(nativeGui ? [nativeGui, grid] : [grid]));
+  effectTarget = target;
 }
-let parameterBaseline = null;
 function postDialog(target) {
   if (openPanel("post", { target })) return;
   effectTarget = target;
@@ -824,6 +921,12 @@ function postDialog(target) {
   controls.append(power, label);
   if (catalog.desktop_editors !== false)
     controls.append(button(t("Apri editor desktop"), () => command({ kind: "native-editor", target })));
+  const project = button(t("Carica progetto…"), () => pickCarlaProject(target));
+  const save = button(t("Salva progetto…"), () => saveCarlaProject(target));
+  project.dataset.dialogPart = "modal-carla-project";
+  save.dataset.dialogPart = "modal-carla-save";
+  syncCarlaProjects(owner, owner.effects, project, save);
+  controls.append(project, save);
   const chain = make("div", undefined, "effect-chain");
   chain.id = "post-chain";
   $("modal-body").append(controls, chain);
@@ -843,7 +946,7 @@ function update(data) {
         .classList.toggle("selected", context(node.dataset.context) === active),
     );
   const genres = new Map(
-    Object.values(catalog.patterns).map((p) => [p.genre, p.genreLabel]),
+    Object.values(catalog.patterns).map((p) => [p.genre, p.genreLabel || p.genre]),
   );
   const selectedPattern = catalog.patterns[settings.pattern];
   options($("genre"), [...genres], selectedPattern.genre);
@@ -877,6 +980,7 @@ function update(data) {
   const patchSelector = deviceProfile?.patch_selector !== false;
   $("patch").closest("label").hidden = !patchSelector;
   $("native-editor").disabled = deviceProfile?.native_editor === false;
+  syncCarlaProjects(fx, fx.state, $("carla-project"), $("carla-save"));
   options(
     $("patch"),
     (fx.state.patches || []).map((p) => [
@@ -885,7 +989,8 @@ function update(data) {
     ]),
     fx.state.patch_number,
   );
-  $("patch").disabled = !fx.state.connected || !!fx.pending;
+  $("patch").disabled = !fx.state.connected || !!fx.pending ||
+    !patchSelectionAvailable(deviceProfile, fx.state);
   $("patch-name").textContent =
     (patchSelector && (fx.device === "carla" ? t(fx.state.patch_name) : fx.state.patch_name)) ||
     deviceProfile?.label ||
@@ -926,7 +1031,7 @@ function update(data) {
     renderLoopState(view, loop, index + 1);
     view.volume.knob.disabled = !loop.ready || !("wet" in loop);
     view.volume.sync(loop.volume_db ?? 0);
-    view.pan.knob.disabled = !loop.ready || !("pan_1" in loop && "pan_2" in loop);
+    view.pan.knob.disabled = !loop.ready || !Number.isFinite(loop.pan);
     view.pan.sync(loop.pan ?? 0);
     view.volume.peak(loop.output_db);
     pressed(view.post, data.post_fx[index + 1]?.enabled);
@@ -978,14 +1083,31 @@ function updateDialog(data) {
     if (panel?.device !== session.device || current?.patch_number !== session.definition.patch) {
       closeDialog(); notice(t("Patch cambiata: riapri i parametri"));
     } else {
+      const effect = current?.effects?.find(item =>
+        item.slot === session.definition.slot && item.id === session.definition.effect_id);
+      session.syncGui(panel, effect);
       const next = current?.parameter_editor;
       if (next && next.patch === session.definition.patch && next.slot === session.definition.slot &&
           next.effect_id === session.definition.effect_id) session.sync(next, panel);
     }
   }
-  if (modalKind === "parameters-wait" && panel?.revision > parameterBaseline) {
-    if (panel.error) notice(translateStatus(panel.error));
-    else if (current?.parameter_editor) parameterDialog(current.parameter_editor);
+  if (pendingParameters) {
+    const request = pendingParameters;
+    const owner = request.target === "pre" ? fx : data.post_fx[request.target];
+    const effects = request.target === "pre" ? owner.state : owner?.effects;
+    const definition = effects?.parameter_editor;
+    if (owner?.device !== request.device || effects?.patch_number !== request.patch) {
+      pendingParameters = null;
+      notice(t("Patch cambiata: riapri i parametri"));
+    } else if (!owner.busy && owner.revision > request.revision) {
+      if (owner.error) {
+        pendingParameters = null;
+        notice(translateStatus(owner.error));
+      } else if (definition?.patch === request.patch && definition.slot === request.slot &&
+                 String(definition.effect_id) === String(request.effectId)) {
+        parameterDialog(definition, request.target);
+      }
+    }
   }
   if (modalKind === "post") {
     const owner = data.post_fx[effectTarget];
@@ -993,6 +1115,7 @@ function updateDialog(data) {
     pressed($("post-power"), owner.enabled);
     syncValue($("post-device"), owner.device);
     $("post-device").disabled = !owner.enabled;
+    syncCarlaProjects(owner, owner.effects, $("modal-carla-project"), $("modal-carla-save"));
     const next = JSON.stringify([owner.effects, owner.error]);
     if ($("post-chain").dataset.state !== next) {
       renderEffects($("post-chain"), owner.effects, effectTarget);

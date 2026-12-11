@@ -312,8 +312,10 @@ impl PedalGestures {
     }
 }
 
-fn command_label(action: &str) -> &str {
+pub fn command_label(action: &str) -> &str {
     match action {
+        "record" => "REC",
+        "restart" => "Ripartenza loop",
         "record_play" => "REC/PLAY",
         "record_in_place" => "REC senza intro",
         "overdub" => "DUB",

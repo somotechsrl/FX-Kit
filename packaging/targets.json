@@ -9,6 +9,12 @@
       ],
       "package": "deb",
       "release_prefix": "debian/v"
+    },
+    {
+      "system": "windows",
+      "architectures": ["x86_64"],
+      "package": "msi",
+      "versions": ["11"]
     }
   ]
 }

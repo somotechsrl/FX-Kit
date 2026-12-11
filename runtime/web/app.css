@@ -25,14 +25,16 @@
 * {
   box-sizing: border-box;
 }
-html { height: 100%; }
+html {
+  height: 100%;
+  background: var(--bg);
+}
 body {
   height: 100dvh;
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
   overflow: hidden;
   margin: 0;
-  background: var(--bg);
   color: var(--text);
 }
 button,
@@ -139,6 +141,12 @@ output {
   align-items: center;
   gap: 0.7rem;
   min-width: 0;
+}
+#app-version {
+  color: var(--muted);
+  font-size: 0.72em;
+  font-weight: normal;
+  font-variant-numeric: tabular-nums;
 }
 
 .workspace {
@@ -538,8 +546,8 @@ button[data-pedal][aria-pressed="true"] {
 }
 #chocolate-connection {
   justify-self: end;
-  font-size: 0.75rem;
-  line-height: 0.95rem;
+  font-size: 0.8rem;
+  line-height: 1rem;
   white-space: nowrap;
   color: var(--muted);
 }
@@ -648,6 +656,8 @@ button[data-pedal][aria-pressed="true"] {
   margin-left: auto;
 }
 #status {
+  display: grid;
+  align-content: safe end;
   min-width: 0;
   height: var(--status-height);
   min-height: var(--status-height);
@@ -657,7 +667,7 @@ button[data-pedal][aria-pressed="true"] {
   white-space: pre-wrap;
   font-size: 0.8rem;
   color: #c5d5da;
-  line-height: 1.2;
+  line-height: 1rem;
   padding: 0;
 }
 #status:empty { visibility: hidden; }
@@ -711,6 +721,9 @@ dialog::backdrop {
 }
 [data-dialog-part="modal-body"] .actions {
   margin-top: 1rem;
+}
+.plugin-gui {
+  margin-bottom: .65rem;
 }
 .parameter-grid {
   --parameter-label-height: 2.4rem;

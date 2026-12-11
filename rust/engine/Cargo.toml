@@ -3,6 +3,15 @@ name = "fx-kit-engine"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+default-run = "fx-kit-engine"
+
+[features]
+windows-launcher = []
+
+[[bin]]
+name = "fx-kit-launcher"
+path = "src/bin/fx-kit-launcher.rs"
+required-features = ["windows-launcher"]
 
 [dependencies]
 fx-kit-core = { path = "../core" }
@@ -21,6 +30,7 @@ tempfile = "3"
 libc = "0.2"
 libloading = "0.8"
 regex = "1"
+quick-xml = "0.38"
 getrandom = "0.4"
 
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -32,4 +42,4 @@ x11rb = { version = "0.13", features = ["xtest"] }
 ctrlc = "3"
 midir = "0.11.2"
 uds_windows = "1"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Networking_WinSock", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_JobObjects", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Networking_WinSock", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_JobObjects", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }

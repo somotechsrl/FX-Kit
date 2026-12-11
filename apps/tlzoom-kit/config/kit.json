@@ -170,6 +170,7 @@
       "carla": {
         "label": "Carla",
         "backend": "carla",
+        "patch_selector": false,
         "audio_mode": "processor",
         "native_engine": true,
         "parameter_mode": "api",

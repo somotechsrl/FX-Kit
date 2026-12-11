@@ -36,9 +36,11 @@ impl Editor {
         }
         let home = paths.root.join("state/native-rust").join(device);
         migrate_profile(&paths.root.join("state/native").join(device), &home)?;
-        std::fs::create_dir_all(&home)?;
+        let config_home = home.join(".config");
+        // Some editors create their own subdirectory but expect the XDG base to exist.
+        std::fs::create_dir_all(&config_home)?;
         if profile.backend == "tonelib-gfx" {
-            let destination = home.join(".config/Gadwin");
+            let destination = config_home.join("Gadwin");
             if !destination.exists() {
                 let candidates = [
                     paths.resources.join("native/gfx-profile/Gadwin"),
@@ -53,7 +55,7 @@ impl Editor {
         }
         command
             .env("HOME", &home)
-            .env("XDG_CONFIG_HOME", home.join(".config"))
+            .env("XDG_CONFIG_HOME", config_home)
             .env("XDG_DATA_HOME", home.join(".local/share"));
         if let Some(environment) = definition["env"].as_object() {
             for (key, value) in environment {

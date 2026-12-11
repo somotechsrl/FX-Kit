@@ -1,0 +1,37 @@
+--- a/source/backend/plugin/CarlaPluginLV2.cpp
++++ b/source/backend/plugin/CarlaPluginLV2.cpp
+@@ -3425,13 +3425,15 @@
+         }
+ 
+         // done, let's get the value
+-        if (const uint32_t latency = getLatencyInFrames())
+-        {
++        const uint32_t latency = getLatencyInFrames();
++        if (latency != 0)
+             pData->client->setLatency(latency);
+ #ifndef BUILD_BRIDGE
+-            pData->latency.recreateBuffers(std::max(aIns, aOuts), latency);
++        // Keep the channel count when the plugin reports latency only after state restore.
++        const uint32_t channels = std::max(aIns, aOuts);
++        if (channels != pData->latency.channels || latency != pData->latency.frames)
++            pData->latency.recreateBuffers(channels, latency);
+ #endif
+-        }
+     }
+ 
+     void reloadPrograms(const bool doInit) override
+@@ -4644,10 +4646,11 @@
+                     for (uint32_t k=0; k < frames; ++k)
+                     {
+ # ifndef BUILD_BRIDGE
+-                        if (k < pData->latency.frames && pData->latency.buffers != nullptr)
++                        const uint32_t latency = pData->latency.frames;
++                        if (k < latency && pData->latency.buffers != nullptr)
+                             bufValue = pData->latency.buffers[c][k];
+-                        else if (pData->latency.frames < frames)
+-                            bufValue = fAudioInBuffers[c][k-pData->latency.frames];
++                        else if (k >= latency && latency < frames)
++                            bufValue = fAudioInBuffers[c][k-latency];
+                         else
+ # endif
+                             bufValue = fAudioInBuffers[c][k];

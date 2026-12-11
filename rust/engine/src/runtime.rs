@@ -31,11 +31,32 @@ pub fn jack_probe() -> bool {
 }
 #[cfg(windows)]
 pub fn windows_jack(paths: &Paths) -> Result<Option<OwnedProcess>> {
+    use std::os::windows::process::CommandExt;
+
     if jack_probe() {
         return Ok(None);
     }
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let jack_dir = paths.resources.join("jack");
+    // JACK's device-list mode prints the endpoints before exiting.
+    let devices = Command::new(jack_dir.join("jackd.exe"))
+        .args(["-d", "portaudio", "-l"])
+        .current_dir(&jack_dir)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()?;
+    let devices = String::from_utf8_lossy(&devices.stdout);
+    let playback = ["[ Default Windows WASAPI Output ]", "[ Default Output ]"]
+        .into_iter()
+        .find_map(|heading| {
+            let (_, details) = devices.split_once(heading)?;
+            let (key, device) = details.lines().nth(1)?.split_once('=')?;
+            (key.trim() == "Name")
+                .then(|| device.trim())
+                .filter(|name| !name.is_empty())
+        })
+        .context("Uscita audio predefinita di Windows non disponibile")?;
     let mut command = Command::new(paths.resources.join("bin/bash.exe"));
-    command.current_dir(paths.resources.join("jack")).args([
+    command.current_dir(jack_dir).args([
         "--noprofile",
         "--norc",
         "./jack-start.sh",
@@ -45,7 +66,13 @@ pub fn windows_jack(paths: &Paths) -> Result<Option<OwnedProcess>> {
         "-r",
         "48000",
         "-p",
-        "256",
+        "512",
+        "-i",
+        "0",
+        "-o",
+        "2",
+        "-P",
+        playback,
     ]);
     let mut process = OwnedProcess::spawn(&mut command, "JACK", &paths.root.join("log/jack.log"))?;
     let deadline = std::time::Instant::now() + Duration::from_secs(20);
@@ -102,6 +129,20 @@ pub fn self_test(paths: &Paths) -> Result<()> {
         unsafe {
             libloading::Library::new(name)?;
         }
+    }
+    #[cfg(windows)]
+    for (relative, argument) in [
+        ("bin/bash.exe", "--version"),
+        ("jack/jackd.exe", "--version"),
+    ] {
+        let output = Command::new(paths.resources.join(relative))
+            .arg(argument)
+            .output()?;
+        ensure!(
+            output.status.success(),
+            "Impossibile avviare {relative}: {}",
+            output.status
+        );
     }
     #[cfg(unix)]
     {

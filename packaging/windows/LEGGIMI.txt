@@ -1,7 +1,7 @@
 FX-Kit per Windows 11 x64
 
 Apri FX-Kit dal menu Start. Il motore Rust avvia JACK con
-l'audio predefinito e apre l'interfaccia condivisa in Edge.
+l'audio predefinito. Il lanciatore apre Edge senza mostrare la console.
 
 Per scegliere un'interfaccia audio o regolare frequenza e buffer,
 apri FX-Kit - Configura JACK dal menu Start. Avvia JACK da QjackCtl
@@ -19,3 +19,8 @@ Seleziona ToneLib GFX per caricare il VST3 installato in Program Files\
 Common Files\VST3. Apri editor mostra la finestra del plug-in.
 Il setup di FX-Kit può scaricare e aprire l'installer ufficiale di
 ToneLib GFX. L'attivazione si esegue nell'interfaccia ToneLib.
+
+Seleziona Carla negli effetti PRE per aprire Carla Control e caricare o
+salvare i progetti .carxp.
+Per installare i plug-in e preparare un rack, apri FX-Kit - Plug-in audio
+dal menu Start.

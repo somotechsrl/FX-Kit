@@ -2,7 +2,7 @@
 //! Its C API stays inside that process; plugin failures cannot unwind into the coordinator.
 use crate::{paths::Paths, processes::OwnedProcess};
 use anyhow::{Context, Result, bail, ensure};
-use fx_kit_core::{parameters, scenes::atomic_json};
+use fx_kit_core::{osc, parameters, scenes::atomic_json};
 use libloading::Library;
 use serde_json::{Value, json};
 #[cfg(unix)]
@@ -12,6 +12,7 @@ use std::{
     ffi::{CStr, CString, c_char, c_void},
     fs,
     io::{Read, Write},
+    net::{Ipv4Addr, SocketAddr, TcpStream, UdpSocket},
     path::{Path, PathBuf},
     process::Command,
     sync::atomic::Ordering,
@@ -20,6 +21,50 @@ use std::{
 #[cfg(windows)]
 use uds_windows::{UnixListener, UnixStream};
 macro_rules! api {($this:expr,$name:literal,$signature:ty $(,$argument:expr)* $(,)?)=>{{let function=unsafe{$this.library.get::<$signature>(concat!($name,"\0").as_bytes())?};unsafe{function($this.handle $(,$argument)*)}}};}
+pub const PROJECT_LIMIT: usize = 4 * 1024 * 1024;
+const PLUGIN_HAS_CUSTOM_UI: u32 = 0x08;
+
+fn project_plugins(project: &str) -> Result<u32> {
+    use quick_xml::{Reader, events::Event};
+    let mut reader = Reader::from_str(project);
+    reader.config_mut().trim_text(true);
+    let (mut depth, mut count, mut root) = (0, 0, false);
+    loop {
+        let event = reader.read_event().context("Progetto Carla non valido")?;
+        match event {
+            Event::Start(ref tag) | Event::Empty(ref tag) => {
+                if depth == 0 {
+                    ensure!(
+                        !root && tag.name().as_ref() == b"CARLA-PROJECT",
+                        "Progetto Carla non valido"
+                    );
+                    root = true;
+                } else if depth == 1 && tag.name().as_ref() == b"Plugin" {
+                    count += 1;
+                }
+                if matches!(event, Event::Start(_)) {
+                    depth += 1;
+                }
+            }
+            Event::End(_) => {
+                ensure!(depth > 0, "Progetto Carla non valido");
+                depth -= 1;
+            }
+            Event::DocType(ref value) => ensure!(
+                value.as_ref() == b"CARLA-PROJECT" && !root,
+                "Progetto Carla non valido"
+            ),
+            Event::Text(_) | Event::CData(_) | Event::GeneralRef(_) if depth == 0 => {
+                bail!("Progetto Carla non valido");
+            }
+            Event::Eof => {
+                ensure!(root && depth == 0, "Progetto Carla non valido");
+                return Ok(count);
+            }
+            _ => {}
+        }
+    }
+}
 #[repr(C)]
 struct PluginInfo {
     kind: i32,
@@ -97,6 +142,7 @@ struct Host {
     selected: usize,
     wet: BTreeMap<String, f64>,
     editor: Option<OwnedProcess>,
+    editor_executable: PathBuf,
     vst3: Option<PathBuf>,
     initialized: bool,
 }
@@ -128,15 +174,38 @@ impl Host {
             selected: 0,
             wet: BTreeMap::new(),
             editor: None,
+            editor_executable: runtime.map_or_else(
+                || PathBuf::from("carla-control"),
+                |path| path.join("control/Carla-Control.exe"),
+            ),
             vst3,
             initialized: false,
         };
+        #[cfg(windows)]
+        let osc_port = if this.vst3.is_none() {
+            // Carla Control derives its TCP and UDP addresses from one URL.
+            (20_000..30_000)
+                .find(|&port| {
+                    if let Ok(_listener) = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port))
+                    {
+                        UdpSocket::bind((Ipv4Addr::LOCALHOST, port)).is_ok()
+                    } else {
+                        false
+                    }
+                })
+                .map(i32::from)
+                .context("Nessuna porta disponibile per Carla Control")?
+        } else {
+            0
+        };
+        #[cfg(not(windows))]
+        let osc_port = 0;
         for (option, value, contents) in [
             (1, 2, ""),
             (2, 0, ""),
             (15, 1, ""),
-            (16, 0, ""),
-            (17, 0, ""),
+            (16, osc_port, ""),
+            (17, osc_port, ""),
             (
                 20,
                 0,
@@ -231,6 +300,25 @@ impl Host {
         )))
     }
     fn idle(&self) -> Result<()> {
+        // Native plug-in windows belong to the Carla host thread. Service its
+        // Win32 queue before calling Carla, with a bound to leave time for IPC.
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::UI::WindowsAndMessaging::{
+                DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, TranslateMessage,
+            };
+            let mut message = MSG::default();
+            for _ in 0..64 {
+                // SAFETY: message is writable, and a null HWND selects the current thread's queue.
+                unsafe {
+                    if PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, PM_REMOVE) == 0 {
+                        break;
+                    }
+                    TranslateMessage(&message);
+                    DispatchMessageW(&message);
+                }
+            }
+        }
         api!(self, "carla_engine_idle", unsafe extern "C" fn(*mut c_void));
         Ok(())
     }
@@ -366,7 +454,7 @@ impl Host {
             } else {
                 active
             };
-            effects.push(json!({"slot":slot,"id":format!("{label}|{name}"),"name":name,"enabled":enabled,"toggle_available":enable.is_some()||hints&0x10!=0,"enable_parameter":enable}));
+            effects.push(json!({"slot":slot,"id":format!("{label}|{name}"),"name":name,"enabled":enabled,"toggle_available":enable.is_some()||hints&0x10!=0,"enable_parameter":enable,"has_native_ui":hints&PLUGIN_HAS_CUSTOM_UI!=0}));
         }
         self.selected = self.selected.min(effects.len().saturating_sub(1));
         let selected = effects.get(self.selected).cloned().unwrap_or(Value::Null);
@@ -541,8 +629,22 @@ impl Host {
                     }
                     self.save(&self.root.join("session.carxp"))?;
                 }
-                state["parameter_editor"] = json!({"patch":1,"slot":slot,"effect_id":state["effects"][self.selected]["id"],"name":state["effect_name"],"parameters":params});
+                let effect = &state["effects"][self.selected];
+                state["parameter_editor"] = json!({"patch":1,"slot":slot,"effect_id":effect["id"],"name":state["effect_name"],"parameters":params,"has_native_ui":effect["has_native_ui"]});
                 return Ok(state);
+            }
+            "plugin-editor" => {
+                let slot = command["slot"].as_u64().context("Plugin non disponibile")?;
+                let effect = &state["effects"][self.selected];
+                ensure!(
+                    command["effect_id"].is_string() && command["effect_id"] == effect["id"],
+                    "Plugin cambiato"
+                );
+                ensure!(
+                    effect["has_native_ui"] == true,
+                    "Il plugin non ha una GUI nativa"
+                );
+                self.show_plugin_ui(slot as u32)?;
             }
             "native-editor" => {
                 if self.vst3.is_some() {
@@ -550,18 +652,23 @@ impl Host {
                         self.count()? == 1,
                         "Il profilo richiede un solo plug-in VST3"
                     );
-                    api!(
-                        self,
-                        "carla_show_custom_ui",
-                        unsafe extern "C" fn(*mut c_void, u32, bool),
-                        0,
-                        true
-                    );
+                    self.show_plugin_ui(0)?;
                 } else if !self.editor.as_mut().is_some_and(|p| p.alive()) {
-                    let mut command = Command::new("carla-control");
+                    if self.editor.is_some() && self.has_legacy_osc_unregister() {
+                        self.release_editor_registration()?;
+                    }
+                    let mut command = Command::new(&self.editor_executable);
+                    #[cfg(windows)]
+                    if let Some(directory) = self.editor_executable.parent() {
+                        command.current_dir(directory);
+                    }
                     command
                         .arg(self.osc_url()?)
                         .env("XDG_CONFIG_HOME", self.root.join(".config"));
+                    // This editor talks to the rack over OSC. Prevent Qt from
+                    // aborting on the sandboxed desktop's session bus.
+                    #[cfg(target_os = "linux")]
+                    command.env("DBUS_SESSION_BUS_ADDRESS", "disabled:");
                     self.editor = Some(OwnedProcess::spawn(
                         &mut command,
                         "Carla editor",
@@ -577,6 +684,41 @@ impl Host {
                 let path = command["path"].as_str().context("Percorso mancante")?;
                 self.load(Path::new(path))?;
             }
+            "import-project" => {
+                ensure!(
+                    self.vst3.is_none(),
+                    "Seleziona Carla per caricare un progetto"
+                );
+                let path = command["path"].as_str().context("Percorso mancante")?;
+                let expected = command["plugins"]
+                    .as_u64()
+                    .context("Numero plugin mancante")?;
+                let session = self.root.join("session.carxp");
+                self.save(&session)?;
+                let backup = tempfile::tempdir_in(&self.root)?;
+                let previous = backup.path().join("previous.carxp");
+                fs::copy(&session, &previous)?;
+                fs::copy(
+                    session.with_extension("wet-mix.json"),
+                    previous.with_extension("wet-mix.json"),
+                )?;
+                let result = (|| -> Result<()> {
+                    self.load(Path::new(path))?;
+                    ensure!(
+                        u64::from(self.count()?) == expected,
+                        "Alcuni plugin del progetto Carla non sono disponibili"
+                    );
+                    self.save(&session)
+                })();
+                if let Err(error) = result {
+                    self.load(&previous)
+                        .and_then(|_| self.save(&session))
+                        .with_context(|| {
+                            format!("{error} · Ripristino del progetto precedente non riuscito")
+                        })?;
+                    return Err(error);
+                }
+            }
             "patch-next" | "patch-previous" | "patch-select" => {
                 ensure!(
                     command.get("number").is_none_or(|v| *v == 1),
@@ -586,6 +728,24 @@ impl Host {
             _ => bail!("Comando Carla non valido"),
         }
         self.snapshot()
+    }
+
+    fn show_plugin_ui(&self, slot: u32) -> Result<()> {
+        #[cfg(target_os = "linux")]
+        ensure!(
+            ["DISPLAY", "WAYLAND_DISPLAY"]
+                .iter()
+                .any(|name| { std::env::var_os(name).is_some_and(|display| !display.is_empty()) }),
+            "Sessione grafica non disponibile"
+        );
+        api!(
+            self,
+            "carla_show_custom_ui",
+            unsafe extern "C" fn(*mut c_void, u32, bool),
+            slot,
+            true
+        );
+        Ok(())
     }
     fn osc_url(&self) -> Result<String> {
         let raw = text(api!(
@@ -603,6 +763,50 @@ impl Host {
             .filter(|p| *p > 0)
             .context("Porta OSC Carla non valida")?;
         Ok(format!("osc.tcp://127.0.0.1:{port}/{tail}"))
+    }
+
+    fn release_editor_registration(&self) -> Result<()> {
+        // Carla 2.5.8 compares the unregister argument with the source hostname.
+        // Once the editor has exited, release any stale localhost registration.
+        let argument = osc::Argument::String(Ipv4Addr::LOCALHOST.to_string());
+        let message = osc::Message::new("/unregister", vec![argument]).encode()?;
+        let url = self.osc_url()?;
+        let target: SocketAddr = url
+            .trim_start_matches("osc.tcp://")
+            .split('/')
+            .next()
+            .context("Indirizzo OSC Carla non valido")?
+            .parse()?;
+        let timeout = Duration::from_secs(1);
+        let mut tcp = TcpStream::connect_timeout(&target, timeout)?;
+        tcp.set_write_timeout(Some(timeout))?;
+        tcp.write_all(&(message.len() as u32).to_be_bytes())?;
+        tcp.write_all(&message)?;
+        let raw_udp = text(api!(
+            self,
+            "carla_get_host_osc_url_udp",
+            unsafe extern "C" fn(*mut c_void) -> *const c_char
+        ));
+        if let Some(port) = raw_udp
+            .strip_prefix("osc.udp://")
+            .and_then(|url| url.split('/').next())
+            .and_then(|address| address.rsplit_once(':'))
+            .and_then(|(_, port)| port.parse::<u16>().ok())
+        {
+            UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?
+                .send_to(&message, (Ipv4Addr::LOCALHOST, port))?;
+        }
+        self.idle()
+    }
+
+    fn has_legacy_osc_unregister(&self) -> bool {
+        Command::new("dpkg-query")
+            .args(["-W", "-f=${Version}", "carla"])
+            .output()
+            .is_ok_and(|output| {
+                output.status.success()
+                    && (output.stdout == b"2.5.8" || output.stdout.starts_with(b"2.5.8-"))
+            })
     }
 
     fn close(&mut self) -> Result<()> {
@@ -699,6 +903,7 @@ pub fn serve(
 pub struct Carla {
     process: OwnedProcess,
     socket: PathBuf,
+    root: PathBuf,
 }
 impl Carla {
     pub fn start(paths: &Paths, profile: &crate::paths::Profile) -> Result<Self> {
@@ -754,7 +959,11 @@ impl Carla {
         paths.bind_locally(&mut command)?;
         let log = root.join("engine.log");
         let process = OwnedProcess::spawn(&mut command, "Carla", &log)?;
-        let mut this = Self { process, socket };
+        let mut this = Self {
+            process,
+            socket,
+            root,
+        };
         let deadline = Instant::now() + Duration::from_secs(10);
         while !this.socket.exists() {
             ensure!(
@@ -771,9 +980,41 @@ impl Carla {
         self.process.alive()
     }
     pub fn execute(&mut self, command: Option<Value>) -> Result<Value> {
+        self.request(command, Duration::from_secs(5))
+    }
+
+    pub fn import_project(&mut self, project: &str) -> Result<Value> {
+        let plugins = project_plugins(project)?;
+        let mut staged = tempfile::Builder::new()
+            .suffix(".carxp")
+            .tempfile_in(&self.root)?;
+        staged.write_all(project.as_bytes())?;
+        staged.flush()?;
+        self.request(
+            Some(json!({"op":"import-project","path":staged.path(),"plugins":plugins})),
+            Duration::from_secs(30),
+        )
+    }
+
+    pub fn export_project(&mut self) -> Result<Vec<u8>> {
+        let staged = tempfile::tempdir_in(&self.root)?;
+        let project = staged.path().join("export.carxp");
+        self.request(
+            Some(json!({"op":"save-project","path":project})),
+            Duration::from_secs(30),
+        )?;
+        let mut bytes = Vec::new();
+        fs::File::open(project)?
+            .take(PROJECT_LIMIT as u64 + 1)
+            .read_to_end(&mut bytes)?;
+        ensure!(bytes.len() <= PROJECT_LIMIT, "Progetto Carla troppo grande");
+        Ok(bytes)
+    }
+
+    fn request(&mut self, command: Option<Value>, timeout: Duration) -> Result<Value> {
         ensure!(self.process.alive(), "Carla si è arrestato");
         let mut socket = UnixStream::connect(&self.socket)?;
-        socket.set_read_timeout(Some(Duration::from_secs(5)))?;
+        socket.set_read_timeout(Some(timeout))?;
         socket.set_write_timeout(Some(Duration::from_secs(2)))?;
         let mut bytes = serde_json::to_vec(&command)?;
         bytes.push(b'\n');

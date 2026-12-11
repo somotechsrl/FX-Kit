@@ -89,8 +89,19 @@ with sync_playwright() as p:
     page.locator('#effect-chain .toggle').first.focus();page.keyboard.press('Enter')
     page.wait_for_function('(before)=>state.effects.state.effects.find(e=>e.slot===before.slot)?.enabled===before.enabled',arg=before)
     print('PASS: PRE On/Off mouse and keyboard commands with device readback from a loop context')
+    page.evaluate('''() => {
+        const dialog=document.querySelector('#modal');
+        window.emptyParametersDialog=false;
+        const observer=new MutationObserver(() => {
+            if (!dialog.open) return;
+            window.emptyParametersDialog=!dialog.querySelector('.parameter-grid');
+            observer.disconnect();
+        });
+        observer.observe(dialog,{attributeFilter:['open']});
+    }''')
     page.locator('#effect-chain .effect-name').first.click()
     page.wait_for_selector('.parameter-grid .dial-knob')
+    assert not page.evaluate('window.emptyParametersDialog')
     assert page.locator('#modal').evaluate('n=>n.matches(":modal")')
     knob=page.locator('.parameter-grid .dial-knob:not(:disabled)').first
     ident=knob.locator('..').get_attribute('data-parameter')
@@ -273,6 +284,16 @@ with sync_playwright() as p:
             status=page.locator('#status').bounding_box()
             assert status['y']>=current['y'] and status['y']+status['height']<=current['y']+current['height'],(width,status,current)
             assert page.locator('.chocolate-footer #status').count()==1
+        alignment = page.evaluate('''() => {
+          const status=document.querySelector('#status'), connection=document.querySelector('#chocolate-connection');
+          const textBottom=node=>{ const range=document.createRange(); range.selectNodeContents(node); return range.getBoundingClientRect().bottom; };
+          status.textContent='Progetto salvato';
+          const offset=textBottom(status)-textBottom(connection);
+          status.textContent='Errore: '+ 'dettagli lunghi '.repeat(150);
+          status.scrollTop=status.scrollHeight;
+          return {offset,scrollable:status.scrollHeight>status.clientHeight && status.scrollTop>0};
+        }''')
+        assert abs(alignment['offset'])<.5 and alignment['scrollable'],(width,alignment)
         checks=page.evaluate('''() => {
           const panel=document.querySelector('#effects-panel'),chain=document.querySelector('#effect-chain');
           const box=()=>[panel.getBoundingClientRect().height,document.querySelector('#loops').getBoundingClientRect().y];

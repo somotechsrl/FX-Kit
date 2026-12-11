@@ -131,6 +131,7 @@ fn window(
         .default_height(860)
         .child(&view)
         .build();
+    win.add_css_class("fx-kit-window");
     if let Some((parent, _)) = parent {
         win.set_transient_for(Some(parent));
         win.set_destroy_with_parent(true);
@@ -445,6 +446,17 @@ fn main() -> Result<()> {
         .build();
     app.connect_activate(move |app| {
         gtk::Window::set_default_icon_name("fx-kit");
+        let display = gtk::gdk::Display::default().expect("GTK display");
+        let style = gtk::CssProvider::new();
+        style.load_from_string(&format!(
+            ".fx-kit-window {{ background-color: {}; }}",
+            webkit::BACKGROUND
+        ));
+        gtk::style_context_add_provider_for_display(
+            &display,
+            &style,
+            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        );
         let session = webkit::session();
         downloads(&session);
         window(app, &session, &origin, &uri, &args, None);

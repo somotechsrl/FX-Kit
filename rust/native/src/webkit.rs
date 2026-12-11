@@ -10,6 +10,7 @@ use std::{
     sync::OnceLock,
 };
 pub type Ptr = *mut c_void;
+pub const BACKGROUND: &str = "#14191c";
 type Callback = unsafe extern "C" fn(Ptr, Ptr, Ptr);
 macro_rules! api {
     ($($name:ident: $ty:ty),* $(,)?) => {
@@ -25,6 +26,7 @@ api! {
     webkit_web_view_get_type: unsafe extern "C" fn()->usize,
     webkit_network_session_new_ephemeral: unsafe extern "C" fn()->Ptr,
     webkit_web_view_load_uri: unsafe extern "C" fn(Ptr,*const c_char),
+    webkit_web_view_set_background_color: unsafe extern "C" fn(Ptr,*const gtk::gdk::ffi::GdkRGBA),
     webkit_web_view_get_settings: unsafe extern "C" fn(Ptr)->Ptr,
     webkit_settings_set_hardware_acceleration_policy: unsafe extern "C" fn(Ptr,i32),
     webkit_web_view_get_title: unsafe extern "C" fn(Ptr)->*const c_char,
@@ -92,6 +94,8 @@ pub fn view(session: &glib::Object, parent: Option<&gtk::Widget>, read_only: boo
         .downcast::<gtk::Widget>()
         .expect("WebKit is a GTK widget");
     unsafe {
+        let background = gtk::gdk::RGBA::parse(BACKGROUND).expect("valid FX-Kit background");
+        (api().webkit_web_view_set_background_color)(ptr(&widget), background.to_glib_none().0);
         let settings = (api().webkit_web_view_get_settings)(ptr(&widget));
         (api().webkit_settings_set_hardware_acceleration_policy)(settings, 1);
         // Popups open the shared routing surface in a related view.

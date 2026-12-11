@@ -43,6 +43,14 @@ pub struct Profile {
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
+impl Profile {
+    pub fn patch_selector(&self) -> bool {
+        self.extra
+            .get("patch_selector")
+            .and_then(Value::as_bool)
+            .unwrap_or(true)
+    }
+}
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct EffectConfig {
     #[serde(default)]

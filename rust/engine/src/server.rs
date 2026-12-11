@@ -1,5 +1,5 @@
 //! Authenticated HTTP entry point. All transports execute the same engine commands.
-use crate::engine::Engine;
+use crate::{effects::CarlaProject, engine::Engine};
 use anyhow::{Context, Result, bail, ensure};
 use fx_kit_core::scenes::atomic_json;
 use serde_json::{Value, json};
@@ -15,6 +15,14 @@ use std::{
 };
 use tiny_http::{Header, Request, Response, Server, StatusCode};
 
+const CARLA_PROJECT_ROUTE: &str = "/api/carla/project/";
+enum CommandBody {
+    Json(Value),
+    CarlaProject {
+        target: Value,
+        transfer: CarlaProject,
+    },
+}
 pub struct HttpServer {
     server: Server,
     token: String,
@@ -26,7 +34,7 @@ pub struct HttpServer {
     notices: crossbeam_channel::Receiver<String>,
     notify: crossbeam_channel::Sender<String>,
     command_uploads: crossbeam_channel::Sender<Request>,
-    commands: crossbeam_channel::Receiver<(Request, std::result::Result<Value, String>)>,
+    commands: crossbeam_channel::Receiver<(Request, Result<CommandBody, String>)>,
 }
 fn header<'a>(r: &'a Request, name: &'static str) -> Option<&'a str> {
     r.headers()
@@ -57,6 +65,18 @@ fn json_reply(r: Request, status: u16, value: Value) {
         "application/json; charset=utf-8",
     ));
 }
+fn attachment<R: Read>(response: Response<R>, filename: &str) -> Response<R> {
+    response
+        .with_header(Header::from_bytes("Content-Type", "application/octet-stream").unwrap())
+        .with_header(
+            Header::from_bytes(
+                "Content-Disposition",
+                format!("attachment; filename=\"{filename}\""),
+            )
+            .unwrap(),
+        )
+        .with_header(Header::from_bytes("Cache-Control", "no-store").unwrap())
+}
 fn body(r: &mut Request, limit: usize, kind: &str) -> Result<Vec<u8>> {
     ensure!(
         header(r, "Transfer-Encoding").is_none(),
@@ -77,6 +97,34 @@ fn body(r: &mut Request, limit: usize, kind: &str) -> Result<Vec<u8>> {
         .read_to_end(&mut bytes)?;
     ensure!(bytes.len() == length, "Richiesta incompleta");
     Ok(bytes)
+}
+fn command_body(request: &mut Request) -> Result<CommandBody> {
+    let path = request.url().split('?').next().unwrap_or("");
+    if let Some(target) = path.strip_prefix(CARLA_PROJECT_ROUTE) {
+        let target = match target {
+            "pre" | "drums" => json!(target),
+            n => json!(n.parse::<u16>().context("Rack non valido")?),
+        };
+        let transfer = if request.method().as_str() == "GET" {
+            CarlaProject::Export
+        } else {
+            CarlaProject::Import(
+                String::from_utf8(body(
+                    request,
+                    crate::effects::carla::PROJECT_LIMIT,
+                    "application/octet-stream",
+                )?)
+                .context("Progetto Carla non valido")?,
+            )
+        };
+        Ok(CommandBody::CarlaProject { target, transfer })
+    } else {
+        Ok(CommandBody::Json(serde_json::from_slice(&body(
+            request,
+            65536,
+            "application/json",
+        )?)?))
+    }
 }
 fn language(url: &str) -> String {
     let requested = url
@@ -180,14 +228,7 @@ impl HttpServer {
             .name("FX-Kit HTTP bodies".into())
             .spawn(move || {
                 while let Ok(mut request) = uploads.recv() {
-                    let value = (|| -> Result<Value> {
-                        Ok(serde_json::from_slice(&body(
-                            &mut request,
-                            65536,
-                            "application/json",
-                        )?)?)
-                    })()
-                    .map_err(|e| e.to_string());
+                    let value = command_body(&mut request).map_err(|e| e.to_string());
                     if parsed.send((request, value)).is_err() {
                         break;
                     }
@@ -238,9 +279,46 @@ impl HttpServer {
                 let Ok((request, value)) = self.commands.try_recv() else {
                     break;
                 };
-                let result = value
-                    .map_err(anyhow::Error::msg)
-                    .and_then(|value| engine.command(value));
+                let result = match value {
+                    Ok(CommandBody::CarlaProject { target, transfer }) => {
+                        match engine
+                            .effect_controller(&target)
+                            .and_then(|rack| rack.carla_project(transfer))
+                        {
+                            Ok(result) => {
+                                std::thread::spawn(move || {
+                                    match result.recv_timeout(Duration::from_secs(35)) {
+                                        Ok(Ok(Some(bytes))) => {
+                                            let slot = target
+                                                .as_str()
+                                                .map_or_else(|| target.to_string(), str::to_owned);
+                                            let filename = format!("carla-{slot}.carxp");
+                                            let _ = request.respond(attachment(
+                                                Response::from_data(bytes),
+                                                &filename,
+                                            ));
+                                        }
+                                        Ok(Ok(None)) => {
+                                            json_reply(request, 200, json!({"ok":true}))
+                                        }
+                                        Ok(Err(error)) => {
+                                            json_reply(request, 409, json!({"error":error}))
+                                        }
+                                        Err(_) => json_reply(
+                                            request,
+                                            503,
+                                            json!({"error":"Trasferimento progetto Carla non confermato"}),
+                                        ),
+                                    }
+                                });
+                                continue;
+                            }
+                            Err(error) => Err(error),
+                        }
+                    }
+                    Ok(CommandBody::Json(value)) => engine.command(value),
+                    Err(error) => Err(anyhow::Error::msg(error)),
+                };
                 match result {
                     Ok(()) => json_reply(request, 200, json!({"ok":true})),
                     Err(e) => {
@@ -271,7 +349,9 @@ impl HttpServer {
             json_reply(request, 403, json!({"error":"Accesso non consentito"}));
             return;
         }
-        if method == "POST" && path == "/api/command" {
+        if (method == "POST" && path == "/api/command")
+            || (matches!(method.as_str(), "GET" | "POST") && path.starts_with(CARLA_PROJECT_ROUTE))
+        {
             if let Err(error) = self.command_uploads.try_send(request) {
                 json_reply(
                     error.into_inner(),
@@ -341,10 +421,16 @@ impl HttpServer {
                     .and_then(|b| {
                         serde_json::from_slice::<Value>(&b).map_err(std::io::Error::other)
                     });
+                    let version = std::env::var("FX_KIT_RUNTIME_VERSION")
+                        .ok()
+                        .filter(|value| !value.trim().is_empty())
+                        .or_else(|| {
+                            fs::read_to_string(engine.paths.resources.join("VERSION")).ok()
+                        });
                     messages.map(|messages| {
                         format!(
                             "window.fxKitLocale = {};",
-                            json!({"language":lang,"messages":messages})
+                            json!({"language":lang,"messages":messages,"version":version.as_deref().map(str::trim)})
                         )
                         .into_bytes()
                     })
@@ -446,17 +532,8 @@ fn transfer(
                     json_reply(request, 409, json!({"error":error.to_string()}));
                     return;
                 }
-            })
-            .with_header(Header::from_bytes("Content-Type", "application/octet-stream").unwrap())
-            .with_header(
-                Header::from_bytes(
-                    "Content-Disposition",
-                    "attachment; filename=master-loop.fxloop",
-                )
-                .unwrap(),
-            )
-            .with_header(Header::from_bytes("Cache-Control", "no-store").unwrap());
-            let _ = request.respond(response);
+            });
+            let _ = request.respond(attachment(response, "master-loop.fxloop"));
             let _ = notify.send("Esportazione completata".into());
         }
         Ok(None) => {

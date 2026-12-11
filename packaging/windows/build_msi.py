@@ -38,7 +38,7 @@ def installer_ui(msi,work):
           ['Dialog_','Control','Type','X','Y','Width','Height','Attributes','Property','Text','Control_Next','Help'],
           ['s72','s50','s20','i2','i2','i2','i2','i4','S72','L0','S50','L50'],['Dialog_','Control'],
           [('ConfirmInstall','Heading','Text',15,15,340,25,3,'','Installare FX-Kit per Windows 11?','',''),
-           ('ConfirmInstall','Details','Text',15,50,340,68,3,'','Motore Rust, interfaccia FX-Kit, JACK e SooperLooper. I dati personali restano nella cartella utente.','',''),
+           ('ConfirmInstall','Details','Text',15,50,340,68,3,'','Include FX-Kit, JACK, SooperLooper e Carla. I dati personali restano nella cartella utente. Installa i plug-in di terze parti separatamente. La guida Plug-in audio è disponibile nel menu Start.','',''),
            ('ConfirmInstall','Destination','Text',15,120,340,25,3,'','Destinazione: [INSTALLDIR]','',''),
            ('ConfirmInstall','ToneLib','CheckBox',15,153,340,24,3,'INSTALLTONELIB','Scarica e avvia l\'installer ufficiale di ToneLib GFX','Install',''),
            ('ConfirmInstall','Install','PushButton',180,202,80,20,3,'','Installa','Cancel',''),
@@ -62,8 +62,7 @@ def installer_ui(msi,work):
     for name in ('Dialog','Control','ControlEvent','CheckBox','EventMapping'):
         subprocess.run(['msibuild',str(msi),'-i',str(work/(name+'.idt'))],check=True)
     # Type 34 (executable with directory) plus the asynchronous, no-wait flags.
-    command = ('"[System64Folder]WindowsPowerShell\\v1.0\\powershell.exe" '
-               '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "[INSTALLDIR]install-tonelib.ps1"')
+    command = '"[INSTALLDIR]fx-kit-launcher.exe" --install-tonelib'
     subprocess.run(['msibuild',str(msi),'-q',
                     "INSERT INTO `CustomAction` (`Action`, `Type`, `Source`, `Target`) "
                     f"VALUES ('StartToneLibSetup', 226, 'INSTALLDIR', '{command}')"],check=True)
@@ -72,12 +71,23 @@ def installer_ui(msi,work):
                     '-q',"INSERT INTO `InstallUISequence` (`Action`, `Sequence`) VALUES ('Complete', -1)"],check=True)
 
 
+def schedule_upgrade(msi):
+    # Keep shared components in place until the new product has registered them.
+    # wixl schedules RemoveExistingProducts before InstallInitialize by default.
+    subprocess.run(['msibuild', str(msi),
+                    '-q', "INSERT INTO `InstallExecuteSequence` (`Action`, `Sequence`) "
+                          "VALUES ('InstallExecute', 6500)",
+                    '-q', "UPDATE `InstallExecuteSequence` SET `Sequence` = 6550 "
+                          "WHERE `Action` = 'RemoveExistingProducts'"], check=True)
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--payload',type=Path,required=True)
     parser.add_argument('--version',default=(ROOT/'VERSION').read_text().strip())
     args=parser.parse_args();payload=args.payload.resolve()
-    for name in ('launch.ps1','install-tonelib.ps1','carla/libcarla_standalone2.dll','bin/fx-kit-engine.exe',
+    for name in ('launch.ps1','install-tonelib.ps1','fx-kit-launcher.exe','PLUG-IN.html','carla/libcarla_standalone2.dll',
+                 'carla/control/Carla-Control.exe','carla/control/platforms/qwindows.dll','bin/fx-kit-engine.exe',
                  'bin/cygwin1.dll','bin/bash.exe','bin/sooperlooper.exe','bin/cyglo-7.dll',
                  'jack/jackd.exe','jack/jack-start.sh','jack/libjack64.dll','jack/jack/jack_portaudio.dll',
                  'jack/qjackctl/qjackctl.exe','runtime/web/index.html','runtime/locales/it.json',
@@ -114,11 +124,12 @@ def main():
         add(component,'File',Id=identity('f',rel),Source=str(file),Name=file.name,KeyPath='yes',DiskId=1)
     menu=add(add(target,'Directory',Id='ProgramMenuFolder'),'Directory',Id='AppMenu',Name='FX-Kit')
     component=add(menu,'Component',Id='Menu',Guid=str(uuid.uuid5(UPGRADE,'menu')).upper(),Win64='yes');components.append('Menu')
-    add(component,'Shortcut',Id='Launch',Name='FX-Kit per Windows 11',Target='[System64Folder]WindowsPowerShell\\v1.0\\powershell.exe',
-        Arguments='-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "[INSTALLDIR]launch.ps1"',WorkingDirectory='INSTALLDIR')
-    add(component,'Shortcut',Id='Jack',Name='FX-Kit - Configura JACK',Target='[System64Folder]WindowsPowerShell\\v1.0\\powershell.exe',
-        Arguments='-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "[INSTALLDIR]launch.ps1" -ConfigureAudio',WorkingDirectory='INSTALLDIR')
+    add(component,'Shortcut',Id='Launch',Name='FX-Kit per Windows 11',Target='[INSTALLDIR]fx-kit-launcher.exe',
+        WorkingDirectory='INSTALLDIR')
+    add(component,'Shortcut',Id='Jack',Name='FX-Kit - Configura JACK',Target='[INSTALLDIR]fx-kit-launcher.exe',
+        Arguments='--configure-audio',WorkingDirectory='INSTALLDIR')
     add(component,'Shortcut',Id='Guide',Name='FX-Kit - Leggimi Windows',Target='[INSTALLDIR]LEGGIMI.txt',WorkingDirectory='INSTALLDIR')
+    add(component,'Shortcut',Id='PluginGuide',Name='FX-Kit - Plug-in audio',Target='[INSTALLDIR]PLUG-IN.html',WorkingDirectory='INSTALLDIR')
     add(component,'Shortcut',Id='Manual',Name='FX-Kit - Manuale',Target='[INSTALLDIR]docs\\manuale-fx-kit.pdf',WorkingDirectory='INSTALLDIR')
     add(component,'RemoveFolder',Id='MenuRemove',On='uninstall')
     add(component,'RegistryValue',Root='HKLM',Key='Software\\Somotech\\FX-Kit',Name='Version',Type='string',Value=args.version,KeyPath='yes')
@@ -127,6 +138,7 @@ def main():
     wxs=work/'bundle.wxs';ET.ElementTree(wix).write(wxs,encoding='utf-8',xml_declaration=True)
     candidate=work/msi.name
     subprocess.run(['wixl','-a','x64','-o',str(candidate),str(wxs)],check=True)
+    schedule_upgrade(candidate)
     installer_ui(candidate,work)
     with candidate.open('rb') as binary:
         checksum=hashlib.file_digest(binary,'sha256').hexdigest()

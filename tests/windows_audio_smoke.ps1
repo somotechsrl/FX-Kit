@@ -2,7 +2,9 @@ param(
     [Parameter(Mandatory=$true)][string]$Bundle,
     [Parameter(Mandatory=$true)][string]$Probe,
     [string]$AudioRoot = $Bundle,
-    [switch]$ReuseJack
+    [switch]$ReuseJack,
+    [switch]$CheckEditor,
+    [switch]$CheckPluginEditor
 )
 $ErrorActionPreference = 'Stop'
 $Bundle = (Resolve-Path $Bundle).Path
@@ -110,6 +112,11 @@ try {
     }
     Write-Output 'PASS: motore Rust e quattro SooperLooper su Windows'
 
+    Api command @{kind='context';context=1} | Out-Null
+    if ((Api state).status -ne "Contesto Chocolate $([char]0xB7) Loop 1") {
+        throw 'Messaggio operativo del motore inatteso'
+    }
+
     Api command @{kind='drum-settings';settings=@{quantized=$false;intro=0;stop_fade_seconds=0}} | Out-Null
     Api command @{kind='routing';role='input';ports=@('Audio_Test:capture_1','Audio_Test:capture_2')} | Out-Null
     Api command @{kind='routing';role='output';ports=@('Audio_Test:playback_1','Audio_Test:playback_2');enabled=$true} | Out-Null
@@ -140,6 +147,88 @@ try {
     Api command @{kind='drums';action='stop'} | Out-Null
     Wait-State {param($s) $s.drums.activity -eq 'stopped'} | Out-Null
     Write-Output 'PASS: arresto della batteria'
+
+    Api command @{kind='device';device='carla';target='pre'} | Out-Null
+    Wait-State {param($s) $s.effects.device -eq 'carla' -and $s.effects.state.connected} | Out-Null
+    $project = Join-Path $base 'carla.carxp'
+    $projectUrl = "$($session.origin)/api/carla/project/pre"
+    $headers = @{ Authorization = "Bearer $($session.token)" }
+    Invoke-WebRequest $projectUrl -UseBasicParsing -Headers $headers -OutFile $project -TimeoutSec 30
+    if (-not (Select-String -LiteralPath $project -SimpleMatch '<CARLA-PROJECT')) {
+        throw 'Progetto Carla esportato non valido'
+    }
+    $upload = @{
+        Method = 'Post'
+        Headers = $headers
+        ContentType = 'application/octet-stream'
+        InFile = $project
+        TimeoutSec = 30
+    }
+    $reply = Invoke-RestMethod $projectUrl @upload
+    if (-not $reply.ok) { throw 'Ripristino del progetto Carla non riuscito' }
+    Write-Output 'PASS: rack PRE Carla e salvataggio/ricaricamento del progetto'
+
+    if ($CheckEditor) {
+        $editorPath = Join-Path $Bundle 'carla\control\Carla-Control.exe'
+        foreach ($opening in 1..3) {
+            Api command @{kind='native-editor';target='pre'} | Out-Null
+            $deadline = (Get-Date).AddSeconds(20)
+            do {
+                $editor = Get-Process Carla-Control -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Path -ieq $editorPath -and $_.MainWindowTitle -match '^Carla' } |
+                    Select-Object -First 1
+                if (-not $editor) { Start-Sleep -Milliseconds 250 }
+            } until ($editor -or (Get-Date) -ge $deadline)
+            if (-not $editor) { throw "Finestra Carla assente all apertura $opening" }
+            if (-not $editor.CloseMainWindow() -or -not $editor.WaitForExit(10000)) {
+                throw "Chiusura della finestra Carla non riuscita"
+            }
+        }
+        Write-Output 'PASS: tre aperture e chiusure consecutive di Carla Control'
+    }
+
+    if ($CheckPluginEditor) {
+        Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class FxKitPluginWindow {
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern IntPtr SendMessageTimeoutW(IntPtr window, uint message, UIntPtr wParam,
+        IntPtr lParam, uint flags, uint timeout, out UIntPtr result);
+    [DllImport("user32.dll")]
+    public static extern bool IsWindowVisible(IntPtr window);
+}
+'@
+        Api command @{kind='device';device='gfx';target='pre'} | Out-Null
+        Wait-State {param($s) $s.effects.device -eq 'gfx' -and $s.effects.state.connected} | Out-Null
+        foreach ($opening in 1..2) {
+            Api command @{kind='native-editor';target='pre'} | Out-Null
+            $deadline = (Get-Date).AddSeconds(20)
+            do {
+                $editor = Get-Process fx-kit-engine -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Path -ieq $enginePath -and $_.MainWindowTitle -match 'ToneLib.*GFX' } |
+                    Select-Object -First 1
+                if (-not $editor) { Start-Sleep -Milliseconds 100 }
+            } until ($editor -or (Get-Date) -ge $deadline)
+            if (-not $editor) { throw "Finestra VST3 assente all apertura $opening" }
+            $window = $editor.MainWindowHandle
+            $result = [UIntPtr]::Zero
+            # WM_NULL must be handled by the window thread even when it has no input.
+            $reply = [FxKitPluginWindow]::SendMessageTimeoutW($window, 0,
+                [UIntPtr]::Zero, [IntPtr]::Zero, 2, 2000, [ref]$result)
+            if ($reply -eq [IntPtr]::Zero) { throw "Finestra VST3 non risponde all apertura $opening" }
+            $reply = [FxKitPluginWindow]::SendMessageTimeoutW($window, 0x0010,
+                [UIntPtr]::Zero, [IntPtr]::Zero, 2, 2000, [ref]$result)
+            if ($reply -eq [IntPtr]::Zero) { throw 'Chiusura della finestra VST3 non riuscita' }
+            $deadline = (Get-Date).AddSeconds(5)
+            while ([FxKitPluginWindow]::IsWindowVisible($window) -and (Get-Date) -lt $deadline) {
+                Start-Sleep -Milliseconds 100
+            }
+            if ([FxKitPluginWindow]::IsWindowVisible($window)) { throw 'La finestra VST3 e ancora aperta' }
+            if ($editor.HasExited -or -not (Api state).effects.state.connected) { throw 'Rack VST3 disconnesso' }
+        }
+        Write-Output 'PASS: due aperture e chiusure della finestra VST3 ToneLib GFX con rack attivo'
+    }
 } finally {
     if ($session -and $engine -and -not $engine.HasExited) {
         try { Api command @{kind='shutdown'} | Out-Null } catch {}

@@ -22,10 +22,17 @@ use std::{
     collections::BTreeMap,
     time::{Duration, Instant},
 };
+pub(crate) enum CarlaProject {
+    Import(String),
+    Export,
+}
+pub(crate) type CarlaProjectResult = Result<Option<Vec<u8>>, String>;
+
 enum Work {
     Select(String),
     Execute(Value),
     Open,
+    CarlaProject(CarlaProject, Sender<CarlaProjectResult>),
     Call(Value, Sender<std::result::Result<Value, String>>),
     Stop,
 }
@@ -199,6 +206,10 @@ pub struct Controller {
     profiles: BTreeMap<String, Profile>,
 }
 impl Controller {
+    pub fn device_label(&self) -> &str {
+        &self.profiles[&self.view.device].label
+    }
+
     pub fn new(paths: Paths, profiles: BTreeMap<String, Profile>, device: String) -> Result<Self> {
         ensure!(profiles.contains_key(&device), "Dispositivo non valido");
         let (tx, commands) = crossbeam_channel::bounded(16);
@@ -242,6 +253,24 @@ impl Controller {
                             let _=reply.send(result.map_err(|e|e.to_string()));
                             next=Instant::now();continue;
                         }
+                        Ok(Work::CarlaProject(transfer, reply)) => {
+                            let result = match &mut backend {
+                                Some(Backend::Carla(carla)) if device == "carla" => match transfer {
+                                    CarlaProject::Import(project) => carla.import_project(&project).map(|state| (Some(state), None)),
+                                    CarlaProject::Export => carla.export_project().map(|bytes| (None, Some(bytes))),
+                                },
+                                _ => Err(anyhow::anyhow!("Carla non è pronto")),
+                            };
+                            let (state, result) = match result {
+                                Ok((state, bytes)) => (state, Ok(bytes)),
+                                Err(error) => (None, Err(error.to_string())),
+                            };
+                            let error = result.as_ref().err().cloned();
+                            let _ = updates.send(Update { device: device.clone(), state, error, completed: true });
+                            let _ = reply.send(result);
+                            next = Instant::now() + Duration::from_secs(1);
+                            continue;
+                        }
                         Ok(Work::Open)=>{
                             if backend.is_none()&&worker_profiles[&device].native_engine {
                                 match Backend::new(&paths,&worker_profiles[&device]){Ok(b)=>backend=Some(b),Err(e)=>{let _=updates.send(Update{device:device.clone(),state:None,error:Some(e.to_string()),completed:true});continue;}}
@@ -264,6 +293,11 @@ impl Controller {
                     if let Some(expected)=action.as_ref().and_then(|a|a.get("device")).and_then(Value::as_str)&&expected!=device{let _=updates.send(Update{device:device.clone(),state:None,error:Some("Dispositivo cambiato: ripeti il comando".into()),completed:true});continue;}
 
                     let result = (|| -> Result<Value> {
+                        if let Some("patch-next" | "patch-previous" | "patch-select") =
+                            action.as_ref().and_then(|command| command["op"].as_str())
+                        {
+                            ensure!(worker_profiles[&device].patch_selector(), "Selezione patch non disponibile");
+                        }
                         ensure!(!(worker_profiles[&device].external_device&&editors.get_mut(&device).is_some_and(|e|e.alive())),"Controllo affidato all’editor: chiudilo per riprendere i controlli diretti");
                         if backend.is_none() {
                             backend = Some(Backend::new(&paths, &worker_profiles[&device])?);
@@ -352,10 +386,31 @@ impl Controller {
     }
     pub fn enqueue(&mut self, command: Value) -> Result<()> {
         ensure!(command.is_object(), "Comando effetto non valido");
+        ensure!(
+            !matches!(
+                command["op"].as_str(),
+                Some("save-project" | "load-project" | "import-project")
+            ),
+            "Comando riservato al motore"
+        );
         self.tx.try_send(Work::Execute(command))?;
         self.pending += 1;
         self.view.busy = true;
         Ok(())
+    }
+    pub(crate) fn carla_project(
+        &mut self,
+        transfer: CarlaProject,
+    ) -> Result<Receiver<CarlaProjectResult>> {
+        ensure!(
+            self.view.device == "carla" && self.view.state.connected && !self.view.busy,
+            "Carla non è pronto"
+        );
+        let (reply, result) = crossbeam_channel::bounded(1);
+        self.tx.try_send(Work::CarlaProject(transfer, reply))?;
+        self.pending += 1;
+        self.view.busy = true;
+        Ok(result)
     }
     pub fn poll(&mut self) -> Result<()> {
         while let Ok(update) = self.rx.try_recv() {

@@ -43,10 +43,14 @@ def close(process):
 def main():
     assert os.environ.get('FX_KIT_QA_PRIVATE_IPC') == '1', 'Use the private IPC validator'
     binary=os.environ.get('FX_KIT_QA_RUST_BINARY','/work/target/debug/fx-kit-engine')
+    carla_editor_test = os.environ.get('FX_KIT_QA_CARLA_EDITOR')=='1'
     with tempfile.TemporaryDirectory(prefix='fx-kit-rust-') as tmp, ExitStack() as stack:
         root = Path(tmp)
         def preserve_logs():
-            for name in ("audio.log","kit/log/looper-rust.log"):
+            names = ["audio.log","kit/log/looper-rust.log"]
+            if carla_editor_test:
+                names.extend(f"kit/state/native-rust/carla/{log}" for log in ('engine.log', 'editor.log'))
+            for name in names:
                 source=root/name
                 if source.exists():shutil.copyfile(source,Path("/work/.cache-build")/("sync-"+source.name))
         stack.callback(preserve_logs)
@@ -62,6 +66,38 @@ def main():
         if desktop:
             wm=subprocess.Popen(['openbox','--sm-disable'],env=env,stdout=log,stderr=log)
             stack.callback(close,wm)
+        if carla_editor_test:
+            editor = root/'carla-control'
+            editor.write_text("""#!/usr/bin/python3
+import os, runpy, sys
+from pathlib import Path
+sys.path.insert(0, '/usr/share/carla')
+sys.argv[1:1] = ['--with-appname=/usr/bin/carla-control', '--with-libprefix=/usr']
+import carla_host_control as control
+from PyQt5.QtCore import QTimer
+class ObservedWindow(control.HostWindowOSC):
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.observer = QTimer(self)
+        self.observer.timeout.connect(self.report)
+        self.observer.start(100)
+    def report(self):
+        Path(os.environ['FX_KIT_QA_CARLA_COUNTS'], str(os.getpid())).write_text(str(self.fPluginCount))
+control.HostWindowOSC = ObservedWindow
+runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
+""")
+            editor.chmod(0o755)
+            counts = root/'editor-counts'
+            counts.mkdir()
+            env.update(PATH=f'{root}:/usr/lib/carla:{env["PATH"]}', FX_KIT_QA_CARLA_COUNTS=str(counts))
+            fixtures = Path(__file__).resolve().parent
+            lv2_root = root/'lv2'
+            latency_bundle = lv2_root/'latency.lv2'
+            latency_bundle.mkdir(parents=True)
+            shutil.copyfile(fixtures/'carla_latency_fixture.ttl', latency_bundle/'manifest.ttl')
+            subprocess.run(['cc','-shared','-fPIC',str(fixtures/'carla_latency_fixture.c'),
+                            '-o',str(latency_bundle/'latency.so')],check=True)
+            os.environ['LV2_PATH'] = env['LV2_PATH'] = str(lv2_root) + ':/usr/lib/lv2'
         # Real tone input and capture exercise the Rust routing/gain path, not only OSC states.
         from jack_graph import JackGraph
         probe=JackGraph('RustProbe')
@@ -137,7 +173,7 @@ def main():
         # Seed an actual native Carla plugin using its vendor API; this Python code is test fixture only.
         import sys
         sys.path.insert(0,'/usr/share/carla')
-        from carla_backend import CarlaHostDLL, ENGINE_OPTION_PROCESS_MODE, ENGINE_PROCESS_MODE_CONTINUOUS_RACK, PLUGIN_INTERNAL, BINARY_NATIVE
+        from carla_backend import CarlaHostDLL, ENGINE_OPTION_PROCESS_MODE, ENGINE_PROCESS_MODE_CONTINUOUS_RACK, PLUGIN_INTERNAL, PLUGIN_LV2, BINARY_NATIVE
         seed=CarlaHostDLL('/usr/lib/carla/libcarla_standalone2.so',False)
         seed.set_engine_option(ENGINE_OPTION_PROCESS_MODE,ENGINE_PROCESS_MODE_CONTINUOUS_RACK,'')
         assert seed.engine_init('JACK','RustCarlaSeed'),seed.get_last_error()
@@ -149,6 +185,19 @@ def main():
         rack_project=root/'kit/state/post-fx/1/state/native-rust/carla/session.carxp'
         rack_project.parent.mkdir(parents=True)
         shutil.copyfile(project,rack_project)
+        original_project = project.read_bytes()
+        if carla_editor_test:
+            assert seed.add_plugin(BINARY_NATIVE, PLUGIN_LV2, None, 'FX-Kit Test Tuner',
+                                   'http://guitarix.sourceforge.net/plugins/gxtuner#tuner',
+                                   0, None, 0), seed.get_last_error()
+            ui_project = root/'plugin-gui.carxp'
+            assert seed.save_project(str(ui_project))
+            assert seed.remove_all_plugins()
+            assert seed.add_plugin(BINARY_NATIVE, PLUGIN_LV2, None, 'Latency Test',
+                                   'urn:fx-kit:latency-test', 0, None, 0), seed.get_last_error()
+            seed.set_drywet(0,.37)
+            latency_project = root/'latency.carxp'
+            assert seed.save_project(str(latency_project))
         seed.set_engine_about_to_close()
         assert seed.engine_close()
         isolated=os.environ.get('FX_KIT_QA_RUST_ISOLATED')=='1'
@@ -193,9 +242,177 @@ def main():
         def command(kind, **kwargs):
             assert request('/api/command', dict(kind=kind, **kwargs))['ok']
 
+        def check_new_master():
+            command('drum-settings', settings=dict(quantized=False, stop_fade_seconds=0))
+            for number in range(1, len(state()['loops']) + 1):
+                command('loop', loop=number, action='clear')
+            wait(lambda: all(item['state']==0 and not item['transport_busy'] for item in state()['loops']))
+            for number in range(1, len(state()['loops']) + 1):
+                command('loop', loop=number, action='record_play')
+                wait(lambda: state()['loops'][number-1]['state']==2)
+                time.sleep(.15)
+                command('loop', loop=number, action='record_play')
+                wait(lambda: state()['loops'][number-1]['state']==4)
+            command('loop', loop=1, action='pause')
+            wait(lambda: state()['loops'][0]['state']==14 and not state()['loops'][0]['transport_busy'])
+            name='Master prima di Nuovo'
+            command('scene', action='save', name=name)
+            before=state()
+            lengths=[item['loop_seconds'] for item in before['loops']]
+            assert all(length>0 for length in lengths)
+            try:
+                command('scene', action='new')
+            except urllib.error.HTTPError as error:
+                assert error.code==409
+            else:
+                raise AssertionError('Master New accepted without confirmation')
+            assert [item['loop_seconds'] for item in state()['loops']]==lengths
+            command('scene', action='new', confirmed=True)
+            after=state()
+            assert all(item['state']==0 and item['loop_seconds']==0 and not item['transport_busy'] for item in after['loops'])
+            assert after['scenes']==before['scenes']
+            assert after['drums']['settings']==before['drums']['settings']
+            command('scene', action='load', name=name)
+            assert [item['loop_seconds'] for item in state()['loops']]==lengths
+            print('PASS: Master New requires confirmation, clears all active tracks and preserves saved loops', flush=True)
+
         wait(lambda: state()['ready'])
         wait(lambda: state()['effects']['state']['connected'],seconds=20)
         assert len(state()['effects']['state']['effects'])==1
+        if carla_editor_test:
+            command('context', context=1)
+            assert state()['status']=='Contesto Chocolate · Loop 1'
+            wait_loop = state()['loops'][0]['wait_loop']
+            command('chocolate', context=1, letter='A', held=True)
+            expected = 'disattivata' if wait_loop else 'attiva'
+            assert state()['status']==f'Loop 1 · Attesa prossimo giro {expected}'
+            command('loop-record-mode', loop=1, enabled=wait_loop)
+            profiles = {device['id']: device for device in request('/api/catalog')['devices']}
+            assert not profiles['carla']['patch_selector'] and not profiles['gfx']['patch_selector']
+            assert profiles['guitarix']['patch_selector']
+            command('effect', target='pre', command={'op':'patch-select','number':1})
+            wait(lambda: state()['effects']['error']=='Selezione patch non disponibile')
+            command('context', context='editor')
+            revision = state()['effects']['revision']
+            command('chocolate', context='editor', letter='A', held=False)
+            wait(lambda: (fx:=state()['effects'])['revision']>revision and
+                 fx['error']=='Selezione patch non disponibile')
+            def editor_window():
+                lines = subprocess.check_output(['wmctrl','-lp'], env=env, text=True).splitlines()
+                return next((line.split() for line in lines if 'Carla' in line), None)
+            for _ in range(3):
+                command('native-editor')
+                window = wait(editor_window)
+                count = counts/window[2]
+                wait(lambda: count.read_text()=='1')
+                assert len(state()['effects']['state']['effects']) == 1
+                subprocess.run(['wmctrl','-ic',window[0]], env=env, check=True)
+                wait(lambda: not editor_window())
+                executable = Path('/proc')/window[2]/'cmdline'
+                wait(lambda: not executable.exists() or not executable.read_bytes())
+            print('PASS: Carla registered the editor and sent the rack on three consecutive openings', flush=True)
+
+            def upload(project_bytes, target='pre'):
+                headers = {'Authorization': 'Bearer '+session['token'],
+                           'Content-Type': 'application/octet-stream'}
+                req = urllib.request.Request(session['origin']+'/api/carla/project/'+target,
+                                             project_bytes, headers)
+                with urllib.request.urlopen(req,timeout=40) as response:
+                    return json.load(response)
+            def export(target='pre', authorized=True):
+                headers = {'Authorization': 'Bearer '+session['token']} if authorized else {}
+                req = urllib.request.Request(session['origin']+'/api/carla/project/'+target, headers=headers)
+                with urllib.request.urlopen(req,timeout=40) as response:
+                    assert response.headers['Content-Type']=='application/octet-stream'
+                    assert response.headers['Content-Disposition']==f'attachment; filename="carla-{target}.carxp"'
+                    assert response.headers['Cache-Control']=='no-store'
+                    return response.read()
+            try:
+                export(authorized=False)
+            except urllib.error.HTTPError as error:
+                assert error.code==403, error.read()
+            else:
+                raise AssertionError('Anonymous Carla project export accepted')
+            imported = original_project.replace(b'Test Gain', b'Imported Gain')
+            assert upload(imported)['ok']
+            wait(lambda: not state()['effects']['busy'] and
+                 state()['effects']['state']['effects'][0]['name']=='Imported Gain')
+            assert b'Imported Gain' in project.read_bytes()
+            for invalid in (b'<CARLA-PROJECT><Plugin>', imported.replace(b'audiogain_s', b'fxkit_missing_plugin')):
+                try:
+                    upload(invalid)
+                except urllib.error.HTTPError as error:
+                    assert error.code == 409, error.read()
+                else:
+                    raise AssertionError('Invalid Carla project accepted')
+                wait(lambda: not state()['effects']['busy'])
+                assert state()['effects']['state']['effects'][0]['name']=='Imported Gain'
+                assert b'Imported Gain' in project.read_bytes()
+            command('post-fx',target=1,enabled=True)
+            wait(lambda: (state()['post_fx']['1']['effects'] or {}).get('connected'))
+            assert upload(original_project.replace(b'Test Gain',b'Post Gain'),target='1')['ok']
+            wait(lambda: b'Post Gain' in rack_project.read_bytes())
+            assert b'Imported Gain' in project.read_bytes()
+            pre_export = export()
+            post_export = export('1')
+            assert b'Imported Gain' in pre_export and b'Post Gain' in post_export
+            assert b'<DryWet>0.37' in pre_export and b'<DryWet>0.37' in post_export
+            wait(lambda: not state()['effects']['busy'])
+            assert upload(pre_export)['ok']
+            wait(lambda: state()['effects']['state']['effects'][0]['name']=='Imported Gain')
+            print('PASS: authenticated PRE and POST Carla project downloads, with PRE round trip', flush=True)
+
+            def windows():
+                lines = subprocess.check_output(['wmctrl','-lp'], env=env, text=True).splitlines()
+                return {line.split()[0]: line for line in lines}
+
+            for target in ('pre', 1):
+                assert upload(ui_project.read_bytes(), str(target))['ok']
+                def owner():
+                    snapshot = state()
+                    return snapshot['effects'] if target == 'pre' else snapshot['post_fx'][str(target)]
+                section = 'state' if target == 'pre' else 'effects'
+                rack = wait(lambda: not (value:=owner())['busy'] and len(value[section]['effects']) == 2 and value)
+                simple, custom = rack[section]['effects']
+                assert not simple['has_native_ui'] and custom['has_native_ui']
+                args = dict(device='carla', patch=1, slot=custom['slot'], effect_id=custom['id'])
+                command('effect', target=target, command=dict(args, op='parameters'))
+                wait(lambda: (editor:=owner()[section].get('parameter_editor')) and editor['has_native_ui'])
+                before = windows()
+                command('effect', target=target, command=dict(args, op='plugin-editor', effect_id='stale id'))
+                wait(lambda: owner()['error']=='Plugin cambiato')
+                assert windows().keys() == before.keys()
+                command('effect', target=target, command=dict(args, op='plugin-editor'))
+                opened = wait(lambda: next(iter(windows().keys() - before.keys()), None))
+                assert 'Tuner' in windows()[opened], windows()[opened]
+                subprocess.run(['wmctrl','-ic',opened], env=env, check=True)
+                wait(lambda: opened not in windows())
+            print('PASS: native LV2 GUI opens for the requested PRE and POST plugins; stale plugin ID rejected', flush=True)
+
+            assert upload(latency_project.read_bytes())['ok']
+            effect = wait(lambda: next((e for e in state()['effects']['state']['effects']
+                                       if e['name']=='Latency Test'), None))
+            args = dict(device='carla', patch=1, slot=effect['slot'], effect_id=effect['id'])
+            command('effect', target='pre', command=dict(args, op='parameters'))
+            editor = wait(lambda: state()['effects']['state'].get('parameter_editor'))
+            delay = next(p['id'] for p in editor['parameters'] if p['symbol']=='delay')
+            revision = state()['effects']['revision']
+            command('effect', target='pre', command=dict(args, op='set-parameters', values={delay:64}))
+            wait(lambda: (fx:=state()['effects'])['revision']>revision and not fx['busy'])
+            # Keep JACK processing while Carla's idle loop picks up the new latency.
+            later = phase[0] + 96000
+            wait(lambda: phase[0]>=later)
+            fx = state()['effects']
+            assert fx['state']['connected'] and not fx['error'], fx
+            command('effect', target='pre', command=dict(args, op='parameters'))
+            editor = wait(lambda: (fx:=state()['effects'])['state']['connected'] and
+                          not fx['busy'] and not fx['error'] and fx['state'].get('parameter_editor'))
+            assert next(p['value'] for p in editor['parameters'] if p['symbol']=='delay')==64
+            print('PASS: bypass mix survives latency changing from zero to 64 samples', flush=True)
+            command('shutdown')
+            assert engine.wait(timeout=10)==0
+            print('PASS: Carla project import for PRE and POST, persisted changes, rejected files and rollback', flush=True)
+            return
         command('drum-settings', settings=dict(quantized=False, intro=0, stop_fade_seconds=0, bars=1, tempo=120))
         if not isolated:
             probe_signal[0]=np.zeros_like(signal)
@@ -232,6 +449,24 @@ def main():
             full=np.flatnonzero(audio>plateau*.95)[0]
             print(f'Loop resume ramp: {full-onset} frames at 48 kHz',flush=True)
             assert 240<=full-onset<=480,(full-onset,plateau)
+            stereo = ['RustProbe:phase/capture_1', 'RustProbe:phase/capture_2']
+            command('routing', ports=stereo, role='output', enabled=True)
+            def stereo_pan_matches(expected):
+                if min(map(len, phase_samples)) < 1024:
+                    return False
+                levels = [max(map(abs, list(samples)[-1024:])) for samples in phase_samples]
+                return all(level > .02 if audible else level < .001
+                           for level, audible in zip(levels, expected))
+            for pan, expected in ((-100, (True, False)), (100, (False, True)), (0, (True, True))):
+                command('loop-pan', loop=4, pan=pan)
+                wait(lambda: state()['loops'][3]['pan']==pan)
+                wait(lambda: stereo_pan_matches(expected), seconds=4)
+            command('routing', ports=stereo, role='output', enabled=False)
+            print('PASS: loop pan left, right and centre measured on stereo JACK output', flush=True)
+            if os.environ.get('FX_KIT_QA_PAN_ONLY')=='1':
+                command('shutdown')
+                assert engine.wait(timeout=10)==0
+                return
             command('loop',loop=4,action='clear')
             wait(lambda: state()['loops'][3]['state']==0 and not state()['loops'][3]['transport_busy'])
             probe_signal[0]=signal
@@ -277,6 +512,12 @@ def main():
             wait(lambda: state()['effects']['device']=='carla' and state()['effects']['state']['connected'])
             command('device',device='guitarix',target='pre')
             wait(lambda: state()['effects']['device']=='guitarix' and state()['effects']['state']['connected'],seconds=25)
+            if desktop:
+                editor_home=root/'kit/state/native-rust/guitarix'
+                assert not (editor_home/'.config').exists()
+                command('native-editor')
+                wait(lambda: '127.0.0.1:19873' in subprocess.run(['wmctrl','-lp'],env=env,capture_output=True,text=True).stdout,seconds=15)
+                assert (editor_home/'.config/guitarix').is_dir()
             guitarix=state()['effects']['state']
             if guitarix['effects']:
                 effect=guitarix['effects'][0]
@@ -293,6 +534,7 @@ def main():
         command('post-fx',target=1,enabled=False)
         wait(lambda: not state()['post_fx']['1']['enabled'])
         catalog = request('/api/catalog')
+        assert catalog['patterns']['waltz-pocket']['genreLabel'] == 'Jazz waltz · 3/4'
         assert catalog['instances'] == 4 and len(catalog['patterns']) == 510
         wait(lambda: state()['connections']['chocolate_connected'])
         target=pedal.application_input(engine.pid,'FX-Kit control')
@@ -505,6 +747,7 @@ def main():
         command('jack-connection',pairs=pair,enabled=False)
         matrix_peaks.clear()
         wait(lambda: len(matrix_peaks)>=10 and max(matrix_peaks[-10:])<1e-5)
+        check_new_master()
         command('engine-stop')
         wait(lambda: state()['engine']['phase'] == 'stopped')
         command('engine-start')
