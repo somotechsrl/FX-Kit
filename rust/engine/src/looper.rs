@@ -684,10 +684,13 @@ impl Looper {
                         }
                     }
                 }
-                Err(e) if e.kind() != std::io::ErrorKind::WouldBlock => return Err(e.into()),
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    // Drain queued meter and transport updates before waiting for more packets.
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(e) => return Err(e.into()),
                 _ => {}
             }
-            std::thread::sleep(Duration::from_millis(5));
         }
         bail!("SooperLooper: conferma sessione scaduta")
     }
