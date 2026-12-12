@@ -7,8 +7,7 @@ app=${1:-tlzoom-kit}
 base=${FX_KIT_BASE:-/usr/lib/fx-kit}
 message() { printf '%s\n' "$1"; }
 [[ $app != folder ]] || app=tlzoom-kit
-[[ $app != quad-looper-kit ]] || app=triple-looper-kit
-case "$app" in folder|server|server-isolated|stop-server|web|self-test|tsmega-kit|tonelib-kit|tlzoom-kit|sonicmaster-kit|triple-looper-kit|guitarix-kit) ;; *) message 'Applicazione FX-Kit sconosciuta' >&2; exit 2;; esac
+case "$app" in folder|server|server-isolated|stop-server|web|self-test|tlzoom-kit) ;; *) message 'Applicazione FX-Kit sconosciuta' >&2; exit 2;; esac
 engine_run=${FX_KIT_ENGINE_RUN:-/run/fx-kit}
 launcher=${FX_KIT_LAUNCHER:-/usr/bin/fx-kit}
 engine_service=${FX_KIT_ENGINE_SERVICE:-fx-kit-engine.service}
@@ -75,10 +74,8 @@ if [[ -d /proc/asound ]]; then
     args+=(--mount type=bind,src=/proc/asound,dst=/run/fx-kit-asound,readonly -e FX_KIT_ASOUND_ROOT=/run/fx-kit-asound)
 fi
 case "$app" in
-    server|server-isolated|web|tsmega-kit|tonelib-kit|sonicmaster-kit|tlzoom-kit)
+    server|server-isolated|web|tlzoom-kit)
         if [[ -d /dev/snd ]]; then args+=(--mount type=bind,src=/dev/snd,dst=/dev/snd --device-cgroup-rule "c 116:* rwm"); fi;;
-    guitarix-kit|triple-looper-kit)
-        if [[ -c /dev/snd/seq ]]; then args+=(--device /dev/snd/seq); fi;;
 esac
 display=${DISPLAY:-}
 if [[ $app != server && $app != server-isolated && $app != web ]]; then display=${display:-:0}; fi
@@ -134,7 +131,7 @@ if [[ $app == server-isolated ]]; then
     exit 0
 fi
 args+=(--ipc host)
-case "$app" in server|web|tsmega-kit|tonelib-kit|tlzoom-kit|sonicmaster-kit|guitarix-kit|triple-looper-kit)
+case "$app" in server|web|tlzoom-kit)
     if ! "${docker[@]}" "${args[@]}" "$image" jack-probe; then
         server="fx-kit-jack-$uid"
         if "${docker[@]}" container inspect "$server" >/dev/null 2>&1; then

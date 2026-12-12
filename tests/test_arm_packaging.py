@@ -25,7 +25,7 @@ class ArmPackagingTests(unittest.TestCase):
                 self.assertIn(f'Package: {profile["name"]}\n', control)
                 launcher = package / 'usr/bin' / profile['launcher']
                 self.assertTrue(launcher.stat().st_mode & 0o111)
-                self.assertIn('raspberry_server.py', launcher.read_text())
+                self.assertIn('/opt/fx-kit/bin/fx-kit-engine --headless', launcher.read_text())
                 service = (package / f'usr/lib/systemd/user/fx-kit-{target}.service').read_text()
                 self.assertIn(f'ExecStart=/usr/bin/{profile["launcher"]}\n', service)
                 self.assertIn(f'.config/fx-kit/{profile["config"]}\n', service)

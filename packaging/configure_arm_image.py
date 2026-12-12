@@ -79,10 +79,6 @@ def configure(root, target, username, archive, public_key):
     for service in ('ssh.service', 'avahi-daemon.service'):
         subprocess.run(['systemctl', '--root', str(root), 'enable', service], check=True)
     run('chown', '-R', '--no-dereference', f'{username}:{username}', f'/home/{username}')
-    # Rebuild per-user drivers from the installed target ABI; retain scenes and audio.
-    run('runuser', '-u', username, '--', 'env', f'HOME=/home/{username}',
-        'PYTHONPATH=/opt/fx-kit/runtime', 'python3', '-c',
-        'import entry; entry.prepare("tlzoom-kit")')
     for key in (root / 'etc/ssh').glob('ssh_host_*'):
         if key.is_file():
             key.unlink()
