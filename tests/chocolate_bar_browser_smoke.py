@@ -37,16 +37,16 @@ with sync_playwright() as p:
             else '.loop .context-title').nth(0 if context in ('drums','editor',0) else context-1).click()
         page.wait_for_function('(context)=>state.selected===context',arg=context)
     def wait(expression):page.wait_for_function('() => '+expression,timeout=25000)
-    for context,following,preceding in [('drums','Master Loop Control','Loop 6'),
+    for context,following,preceding in [('drums','Master Loop Control','Loop 4'),
             (0,'Effetto','Batteria'),('editor','Loop 1','Master Loop Control'),
-            (1,'Loop 2','Effetto'),(6,'Batteria','Loop 5')]:
+            (1,'Loop 2','Effetto'),(4,'Batteria','Loop 3')]:
         select(context)
         assert gesture('D').locator('span').inner_text()==following
         assert gesture('D',True).locator('span').inner_text()==preceding
         assert bar.locator('button').count()==8
         assert page.locator('main [data-pedal], main .transport, main .loop-options button:not(.post)').count()==0
     gesture('D').click();wait('state.selected === "drums"')
-    gesture('D',True).focus();page.keyboard.press('Enter');wait('state.selected === 6')
+    gesture('D',True).focus();page.keyboard.press('Enter');wait('state.selected === 4')
     endpoint=next(e for e in api('routing')['endpoints'] if e['role']=='output' and len(e['ports'])==2)
     for reverse in (True,False):
         api('command',dict(kind='output-order',ports=endpoint['ports'],reversed=reverse))
@@ -70,6 +70,7 @@ with sync_playwright() as p:
     select(1);gesture('A',True).click();wait('state.loops[0].wait_loop === false')
     assert gesture('A',True).get_attribute('aria-pressed')=='false'
     gesture('A').click();wait('state.loops[0].state === 2');page.wait_for_timeout(450)
+    assert page.locator('#loops .cycle').first.evaluate('n=>getComputedStyle(n,"::after").animationName')=='record-spin'
     gesture('A').click();wait('state.loops[0].state === 4')
     gesture('B').click();wait('state.loops[0].state === 5');page.wait_for_timeout(200)
     gesture('B').click();wait('state.loops[0].state === 4 && state.loops[0].can_undo_dub')
@@ -88,8 +89,19 @@ with sync_playwright() as p:
     page.locator('#effect-chain .toggle').first.focus();page.keyboard.press('Enter')
     page.wait_for_function('(before)=>state.effects.state.effects.find(e=>e.slot===before.slot)?.enabled===before.enabled',arg=before)
     print('PASS: PRE On/Off mouse and keyboard commands with device readback from a loop context')
+    page.evaluate('''() => {
+        const dialog=document.querySelector('#modal');
+        window.emptyParametersDialog=false;
+        const observer=new MutationObserver(() => {
+            if (!dialog.open) return;
+            window.emptyParametersDialog=!dialog.querySelector('.parameter-grid');
+            observer.disconnect();
+        });
+        observer.observe(dialog,{attributeFilter:['open']});
+    }''')
     page.locator('#effect-chain .effect-name').first.click()
     page.wait_for_selector('.parameter-grid .dial-knob')
+    assert not page.evaluate('window.emptyParametersDialog')
     assert page.locator('#modal').evaluate('n=>n.matches(":modal")')
     knob=page.locator('.parameter-grid .dial-knob:not(:disabled)').first
     ident=knob.locator('..').get_attribute('data-parameter')
@@ -177,9 +189,31 @@ with sync_playwright() as p:
     wait('!state.scenes_busy && Math.abs(state.loops[0].pan-10)<.01')
     print('PASS: stereo pan restored from the native scene session')
     print('PASS: export asks for a destination and proposes the scene filename')
-    for width,height in [(1500,1000),(1270,900),(1100,900),(720,1000),(600,900),(390,844),(320,780)]:
+    for width,height in [(1500,1000),(1270,900),(1180,900),(1100,900),(981,900),(720,1000),(600,900),(390,844),(320,780)]:
         page.set_viewport_size(dict(width=width,height=height));page.wait_for_timeout(150)
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'),width
+        waiting=page.evaluate('''() => {
+          const view=loopViews[1], rect=n=>JSON.stringify(n.getBoundingClientRect().toJSON());
+          const before=[rect(view.card),rect(view.ring),rect(document.querySelector('.status-bar'))];
+          renderLoopState(view,{ready:true,state:0,record_waiting:true},2);
+          localNoticeUntil=0;updateDialog({...state,status:'Loop 2 · attesa Sync'});
+          const result={stable:before.every((r,i)=>r===[rect(view.card),rect(view.ring),rect(document.querySelector('.status-bar'))][i]),
+            kind:view.ring.dataset.kind,label:view.ring.getAttribute('aria-label'),
+            animation:getComputedStyle(view.ring).animationName,notice:document.querySelector('#status').textContent,
+            other:loopViews[0].card.classList.contains('record-waiting')};
+          renderLoopState(view,view.data,2);updateDialog(state);return result;
+        }''')
+        assert waiting==dict(stable=True,kind='rec-wait',label='Ciclo loop 2 · REC: attesa Sync',
+            animation='record-wait-pulse',notice='Loop 2 · attesa Sync',other=False),(width,waiting)
+        recording=page.evaluate('''() => {
+          const view=loopViews[1], rect=n=>JSON.stringify(n.getBoundingClientRect().toJSON());
+          const before=[rect(view.card),rect(view.ring)];
+          renderLoopState(view,{ready:true,state:2},2);
+          const result={stable:before[0]===rect(view.card)&&before[1]===rect(view.ring),
+            kind:view.ring.dataset.kind,animation:getComputedStyle(view.ring,'::after').animationName};
+          renderLoopState(view,view.data,2);return result;
+        }''')
+        assert recording==dict(stable=True,kind='rec',animation='record-spin'),(width,recording)
         assert page.locator('.app-header .status-tools').count()==1
         assert page.locator('.status-bar .status-tools, .status-separator').count()==0
         assert page.locator('.chocolate-heading h2').inner_text()=='Chocolate'
@@ -220,7 +254,7 @@ with sync_playwright() as p:
         knob_sizes=page.locator('.module-controls .dial-knob').evaluate_all('(nodes)=>nodes.map(n=>{const r=n.getBoundingClientRect();return [r.width,r.height]})')
         assert len({round(w,2) for w,h in knob_sizes})==1,(width,knob_sizes)
         assert all(abs(w-h)<.1 and w>=34 for w,h in knob_sizes),(width,knob_sizes)
-        assert page.locator('.pan-label').count()==6
+        assert page.locator('.pan-label').count()==4
         assert all(text in ('C','L','R') for text in page.locator('.pan-dial').all_text_contents())
         assert page.locator('.pan-dial').evaluate_all('''nodes=>nodes.every(n=>{
           const dial=n.querySelector('.dial-knob').getBoundingClientRect(),label=n.querySelector('.pan-label').getBoundingClientRect();
@@ -231,9 +265,9 @@ with sync_playwright() as p:
           return [...n.children].filter(child=>child.getClientRects().length).every(child=>{const r=child.getBoundingClientRect();return r.left>=box.left && r.right<=box.right;});
         })'''),width
         cards=page.locator('#loops .loop')
-        assert cards.count()==6
-        assert cards.locator('.context-title').all_text_contents()==[f'Loop {i}' for i in range(1,7)]
-        if width>1240:
+        assert cards.count()==4
+        assert cards.locator('.context-title').all_text_contents()==[f'Loop {i}' for i in range(1,5)]
+        if width>980:
             assert len({round(card.bounding_box()['y']) for card in cards.all()})==1
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),width
         actions=page.locator('#scene-actions button')
@@ -250,6 +284,16 @@ with sync_playwright() as p:
             status=page.locator('#status').bounding_box()
             assert status['y']>=current['y'] and status['y']+status['height']<=current['y']+current['height'],(width,status,current)
             assert page.locator('.chocolate-footer #status').count()==1
+        alignment = page.evaluate('''() => {
+          const status=document.querySelector('#status'), connection=document.querySelector('#chocolate-connection');
+          const textBottom=node=>{ const range=document.createRange(); range.selectNodeContents(node); return range.getBoundingClientRect().bottom; };
+          status.textContent='Progetto salvato';
+          const offset=textBottom(status)-textBottom(connection);
+          status.textContent='Errore: '+ 'dettagli lunghi '.repeat(150);
+          status.scrollTop=status.scrollHeight;
+          return {offset,scrollable:status.scrollHeight>status.clientHeight && status.scrollTop>0};
+        }''')
+        assert abs(alignment['offset'])<.5 and alignment['scrollable'],(width,alignment)
         checks=page.evaluate('''() => {
           const panel=document.querySelector('#effects-panel'),chain=document.querySelector('#effect-chain');
           const box=()=>[panel.getBoundingClientRect().height,document.querySelector('#loops').getBoundingClientRect().y];

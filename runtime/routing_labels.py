@@ -1,14 +1,13 @@
 """Human-readable labels for the audio ports in the JACK matrix."""
 import re
+import json
+from pathlib import Path
 
 from app_resources import routing_modules
+from device_settings import playback_label
 
 
-CLIENT_LABELS = {
-    'system': 'Scheda audio JACK',
-    'U192k': 'Behringer UMC202HD',
-    'PCH': 'Audio integrato (PCH)',
-}
+CLIENT_LABELS = json.loads(Path(__file__).with_name('audio_device_labels.json').read_text())
 
 CHANNEL_PORT = re.compile(
     r'(?:common_|audio[ _-])?(?:input|output|capture|playback|in|out|send|receive)'
@@ -28,7 +27,7 @@ def external_matrix(ports):
             continue
         client, _, port = name.partition(':')
         device_name = re.sub(r'_(?:in|out)$', '', client, flags=re.I)
-        label = CLIENT_LABELS.get(device_name, device_name.replace('_', ' '))
+        label = (playback_label() if device_name == 'system' else None) or CLIENT_LABELS.get(device_name, device_name.replace('_', ' '))
         track, _, terminal = port.rpartition('/')
         channel = CHANNEL_PORT.fullmatch(terminal)
         stereo = None

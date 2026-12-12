@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Plug-in audio per FX-Kit</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { font: 1rem/1.55 system-ui, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1rem; }
+    code { overflow-wrap: anywhere; }
+    li + li { margin-top: .5rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Plug-in audio per FX-Kit</h1>
+    <p>FX-Kit include Carla e Carla Control. Installa i plug-in di terze parti dai siti dei
+      produttori, scegliendo le versioni per Windows x64 e attivando le eventuali licenze.</p>
+
+    <h2>Dove installarli</h2>
+    <ul>
+      <li><strong>VST3</strong> · lascia all’installer del produttore il percorso
+        <code>C:\Program Files\Common Files\VST3</code>.</li>
+      <li><strong>VST2</strong> · conserva la cartella scelta durante l’installazione e
+        aggiungila ai percorsi VST2 in Carla, se necessario.</li>
+      <li><strong>LV2</strong> · usa il bundle <code>.lv2</code> completo per Windows e
+        installalo in <code>%APPDATA%\LV2</code> o
+        <code>C:\Program Files\Common Files\LV2</code>.</li>
+    </ul>
+
+    <h2>Creare o aprire un rack</h2>
+    <ol>
+      <li>Apri <a href="https://kx.studio/Applications%3ACarla">Carla completo per Windows x64</a>.
+        Usa <strong>Plugin → Add New</strong> e avvia <strong>Refresh</strong> per cercare i
+        plug-in installati. Per i VST2 in cartelle personalizzate controlla i percorsi nelle impostazioni.</li>
+      <li>Aggiungi gli effetti, poi salva il progetto come <code>.carxp</code>.</li>
+      <li>In FX-Kit seleziona <strong>Carla</strong> negli effetti PRE e scegli
+        <strong>Carica progetto…</strong>. <strong>Apri editor desktop</strong> apre
+        Carla Control per regolare gli effetti del rack.</li>
+    </ol>
+
+    <h2>Se alcuni plug-in non sono disponibili</h2>
+    <p>Un progetto <code>.carxp</code> salva il rack e i parametri. Installa anche i plug-in
+      che il progetto richiama, con lo stesso formato e identificatore. Un effetto LV2 e la
+      sua versione VST possono richiedere voci diverse nel progetto.</p>
+    <p>Per un progetto creato su Linux, verifica in Carla su Windows che tutti gli effetti si
+      aprano. Se manca un equivalente nello stesso formato, sostituisci l’effetto in Carla e
+      salva una copia Windows del progetto prima di importarla in FX-Kit.</p>
+    <p><a href="https://github.com/falkTX/Carla-Manual/blob/master/UserInterface.adoc">Manuale di Carla</a>
+      · <a href="https://helpcenter.steinberg.de/hc/en-us/articles/115000177084-VST-plug-in-locations-on-Windows">Percorsi VST su Windows</a></p>
+  </main>
+</body>
+</html>

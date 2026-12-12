@@ -311,7 +311,8 @@ def main(start_units, stop_units):
         # Foreground requests must share priority with refresh timers: slow I/O
         # must not starve commands queued by the HTTP thread.
         server = start(session, lambda callback: GLib.idle_add(callback, priority=GLib.PRIORITY_DEFAULT),
-                       manifest, int(os.environ.get('FX_KIT_WEB_PORT', '17890')))
+                       manifest, int(os.environ.get('FX_KIT_WEB_PORT', '17890')),
+                       os.environ.get('FX_KIT_WEB_HOST', '127.0.0.1'))
         resources.callback(manifest.unlink, missing_ok=True)
         resources.callback(server.server_close)
         resources.callback(server.shutdown)

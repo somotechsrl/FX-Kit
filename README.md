@@ -1,11 +1,13 @@
 # FX-Kit
 
+> Il branch `rust-migration` contiene il motore Rust condiviso, il desktop Rust GTK 4 con interfaccia condivisa WebKitGTK 6 e il client Web. Architettura e verifiche in [rust/MIGRATION.md](rust/MIGRATION.md).
+
 [Guida visuale a slide](https://somotechsrl.github.io/FX-Kit-downloads/guida/)
 
-![FX-Kit 1.0.14: batteria, Master, effetti PRE e sei Loop e barra Chocolate a gruppi A B C D](docs/guida/immagini/panoramica.jpg)
+![FX-Kit 1.0.14: batteria, Master, effetti PRE e quattro Loop e barra Chocolate a gruppi A B C D](docs/guida/immagini/panoramica.jpg)
 
 **FX-Kit GUI** apre l’interfaccia in una finestra desktop (`fx-kit-gui`).
-**FX-Kit Web** apre la stessa interfaccia nel browser (`fx-kit-web`).
+**FX-Kit Web** apre il client Web nel browser (`fx-kit-web`).
 Entrambi i client possono restare aperti e controllano lo stesso motore
 containerizzato via HTTP locale su `127.0.0.1:17890`. Il primo client avvia
 il motore se necessario. Anche `fx-kit server` può avviarlo direttamente.
@@ -17,8 +19,7 @@ disabilitati a motore fermo. Per chiudere anche il server locale usa
 `fx-kit stop-server`.
 Il server audio non crea finestre GTK e funziona anche senza una sessione
 grafica. Gli editor dei produttori si aprono sul desktop se il motore è stato
-avviato da una sessione grafica. La GUI GTK originale si avvia con
-`fx-kit tlzoom-kit` a motore fermo.
+avviato da una sessione grafica. `fx-kit tlzoom-kit` apre la stessa GUI nativa.
 FX-Kit è sviluppato e distribuito esclusivamente per Linux.
 
 Nelle interfacce desktop e Web, i nodi di **Routings** permettono di attivare
@@ -33,13 +34,16 @@ Web. Scarica il pacchetto dalle [release di FX-Kit](https://github.com/somotechs
 e installalo dalla cartella in cui lo hai salvato.
 
 ```bash
-sudo apt install ./fx-kit-bundle_1.0.27_amd64.deb
+sudo apt install ./fx-kit-bundle_1.0.67_amd64.deb
 ```
 
 Per Raspberry Pi 3 Model B+ con Raspberry Pi OS a 64 bit, consulta la
 [guida al pacchetto ARM64](packaging/raspberry/README.md).
 
-Un'unica applicazione GTK per una performance con sei loop indipendenti,
+Per NanoPi NEO H3 con 512 MB e Debian 13 a 32 bit, consulta la
+[guida al bundle ARMHF](packaging/nanopi/README.md), con lo stesso motore Raspberry.
+
+Un'unica applicazione GTK per una performance con quattro loop indipendenti,
 master, batteria, ingressi JACK e controller effetti. La tendina Dispositivo
 sceglie **ToneLib Zoom**, **Pocket Master**, **Guitarix**, **ToneLib GFX** oppure
 **Carla**. La scelta viene conservata per l'avvio successivo.
@@ -51,11 +55,12 @@ supportati di Zoom, Pocket Master e Guitarix; editor originale per ToneLib GFX e
 Le modifiche vengono validate e rilette dal dispositivo. Il controller non invia
 comandi di salvataggio dei preset alle pedaliere.
 
-Il pulsante **Apri editor** incorpora in una finestra dedicata **ToneLib Zoom**,
-**SonicMaster**, **Guitarix**, **ToneLib GFX** o **Carla**. Gli editor Linux sono inclusi nel
-bundle; Wine e Guitar Lab sono esclusi. L'interfaccia nativa di Guitarix si
-collega allo stesso motore audio del controller. Preset e impostazioni dei
-motori software del kit sono isolati da quelli delle applicazioni esterne.
+**Apri editor** apre Guitarix, Carla o la finestra del VST3 ToneLib GFX.
+Con il profilo **ToneLib GFX**, Carla carica il plug-in installato e collega le
+sue porte a JACK. I preset si selezionano nell’editor del plug-in. Installa e
+attiva ToneLib GFX con l’installer ufficiale.
+ToneLib Zoom e SonicMaster si possono avviare separatamente. FX-Kit controlla
+Zoom e Pocket Master direttamente via USB MIDI.
 
 L'audio rimane locale: JACK, SooperLooper e GStreamer; nessun Web Audio.
 Pocket Master usa il proprio ingresso USB a 44,1 kHz, adattato ai 48 kHz del
@@ -76,8 +81,11 @@ compatibile) oppure ad ALSA. Non si avvia Ardour automaticamente.
 Carla usa un rack stereo isolato, prima dei loop. **Apri editor** permette di
 aggiungere plugin e modificarne i parametri. B seleziona il plugin, C lo
 attiva o disattiva; la scelta patch non è disponibile per la singola sessione
-Carla. La sessione viene salvata e ripristinata automaticamente in
-`state/native/carla/session.carxp` nella cartella dati del kit. Anche chiudendo
+Carla. Nei parametri di un plugin compatibile, **Apri GUI** apre la sua finestra
+originale sul desktop. Usa **Carica progetto…** nel pannello PRE o POST per sostituire il progetto
+del rack selezionato con un file `.carxp` e **Salva progetto…** per esportare il rack corrente.
+La sessione viene salvata e ripristinata automaticamente in
+`state/native-rust/carla/session.carxp` nella cartella dati del kit. Anche chiudendo
 la finestra dell'editor, il motore continua a elaborare l'audio.
 
 Carla legge i plugin del PC (LV2, LADSPA, VST2, VST3 e DSSI) da cartelle
@@ -120,7 +128,7 @@ La riga superiore contiene **Batteria** e **Master Loop Control**, con altezze u
 
 Il blocco Ingressi è sostituito dai nodi selezionabili nell’albero di **Routings**, utilizzabili con clic, touch e tastiera. Le entrate sono porte di cattura JACK, senza uscite di Ardour o degli effetti. Le destinazioni sono uscite audio fisiche, il ponte audio del PC e la traccia di ritorno «FX-Kit» di Ardour. Cambiare scelta scollega la precedente soltanto dal kit; le connessioni delle altre applicazioni restano gestite dall’utente.
 
-Effetti occupa una riga propria; seguono i sei pannelli **Loop 1…6**, affiancati sulla stessa riga desktop; sulle finestre strette si dispongono in due colonne o in una colonna. Il tempo è nell'intestazione; Undo e Cancella sono nella barra Chocolate, senza comandi duplicati nei pannelli. Il Master mostra lo stesso circolo dei loop, in basso a sinistra. La barra Chocolate segue il contesto selezionato. Le schede effetti mostrano il nome e il pulsante On/Off, cliccabile con il mouse o attivabile da tastiera e touch. La barra Chocolate controlla l’effetto selezionato. Le righe di effetti scorrono dentro uno spazio stabile, con le schede interamente visibili. Pulsanti, campi e selettori condividono le stesse dimensioni compatte.
+Effetti occupa una riga propria; seguono i quattro pannelli **Loop 1…4**, affiancati sulla stessa riga desktop; sulle finestre strette si dispongono in due colonne o in una colonna. Il tempo è nell'intestazione; Undo e Cancella sono nella barra Chocolate, senza comandi duplicati nei pannelli. Il Master mostra lo stesso circolo dei loop, in basso a sinistra. La barra Chocolate segue il contesto selezionato. Le schede effetti mostrano il nome e il pulsante On/Off, cliccabile con il mouse o attivabile da tastiera e touch. La barra Chocolate controlla l’effetto selezionato. Le righe di effetti scorrono dentro uno spazio stabile, con le schede interamente visibili. Pulsanti, campi e selettori condividono le stesse dimensioni compatte.
 
 L’header è riquadrato e, sotto il titolo FX-Kit, ospita Motore, Routings, Tuner, lingua, contatore battuta/beat e connessione FX. La barra inferiore è riquadrata, con il titolo Chocolate, il contesto attivo e la connessione Chocolate in basso a destra; contiene soltanto i comandi e lo stato operativo, senza linee di separazione.
 Routings apre una finestra indipendente, ridimensionabile e massimizzabile, con i soli flussi audio da sinistra a destra: entrate, elaborazioni e uscite, batteria compresa. I blocchi di ogni colonna sono centrati verticalmente. I canali stereo sono uniti in un flusso logico con diramazioni e linee ortogonali dagli angoli smussati. Sono visibili tutti gli ingressi fisici, anche inutilizzati, e i collegamenti effettivi del kit. I flussi convergono su una linea comune prima di ogni uscita. La batteria resta visibile anche da ferma, con bordo tratteggiato quando non ha collegamenti audio. Il popup Tuner legge il segnale
@@ -134,7 +142,7 @@ La connessione FX è nell’header; la connessione Chocolate è in basso a destr
 
 ## Loop salvati
 
-Nel **Master Loop Control** i comandi sono allineati a sinistra: **Nuovo**, **Carica**, **Salva**, **Elimina**, **Importa**, **Esporta**. Nuovo prepara un nome vuoto per il prossimo salvataggio, conservando l’audio corrente. Salva con lo stesso nome per sovrascrivere quella voce; un nome nuovo crea un nuovo salvataggio. Sono conservate fino a sei tracce WAV con le sessioni SooperLooper, le impostazioni della batteria e degli effetti PRE supportati. I routings restano indipendenti: ingressi, uscite, connessioni e livelli correnti non vengono salvati né modificati dal caricamento, anche per i vecchi loop. Concludi REC, DUB e sfumature prima di salvare; ferma il Master prima di caricare. Il caricamento verifica i WAV e conserva una copia di recupero dello stato precedente. Esporta chiede cartella e nome del file, proponendo il nome della scena, e trasferisce la voce salvata selezionata in un archivio `.fxloop` con audio e impostazioni. Importa aggiunge l’archivio alla libreria senza cambiare l’audio corrente; se il nome esiste già aggiunge un suffisso numerico. Premi Carica per usare il loop importato. I dati sono in `state/performances`. I salvataggi precedenti a quattro loop restano compatibili: caricandoli, Loop 5 e Loop 6 vengono svuotati.
+Nel **Master Loop Control** i comandi sono allineati a sinistra: **Nuovo**, **Carica**, **Salva**, **Elimina**, **Importa**, **Esporta**. Nuovo chiede conferma, azzera tutte le tracce correnti e svuota il nome. I loop salvati restano disponibili. Salva con lo stesso nome per sovrascrivere quella voce; un nome nuovo crea un nuovo salvataggio. Sono conservate fino a quattro tracce WAV con le sessioni SooperLooper, le impostazioni della batteria e degli effetti PRE supportati. I routings restano indipendenti: ingressi, uscite, connessioni e livelli correnti non vengono salvati né modificati dal caricamento, anche per i vecchi loop. Concludi REC, DUB e sfumature prima di salvare; ferma il Master prima di caricare. Il caricamento verifica i WAV e conserva una copia di recupero dello stato precedente. Esporta chiede cartella e nome del file, proponendo il nome della scena, e trasferisce la voce salvata selezionata in un archivio `.fxloop` con audio e impostazioni. Importa aggiunge l’archivio alla libreria senza cambiare l’audio corrente; se il nome esiste già aggiunge un suffisso numerico. Premi Carica per usare il loop importato. I dati sono in `state/performances`. Le scene con meno di quattro tracce restano compatibili: gli slot aggiuntivi vengono svuotati. Le scene con più tracce caricano le prime quattro; le tracce aggiuntive restano conservate negli archivi.
 
 L’archivio `.fxloop` contiene la **voce già salvata**, quindi premi **Salva** prima di esportare le modifiche correnti. Nella GUI, Esporta apre la finestra di salvataggio; nel browser supportato usa il selettore di destinazione del browser. Il nome proposto deriva dalla scena ed è modificabile. L’importazione conserva i nomi esistenti aggiungendo un suffisso numerico e richiede **Carica** per applicare la scena.
 
@@ -190,11 +198,16 @@ le modifiche comuni e contiene l’integrazione Linux. `main` conserva la versio
 stabile verificata. Le correzioni condivise vanno sviluppate in `common` e
 integrate in `debian`.
 
-La matrice in `packaging/targets.json` contiene soltanto Debian / Linux AMD64.
+La matrice in `packaging/targets.json` contiene Debian / Linux AMD64 e Windows 11 x64.
 Per Raspberry Pi OS a 64 bit rimane disponibile il percorso Linux ARM64
 separato descritto nella [guida Raspberry Pi](packaging/raspberry/README.md).
-Il porting per Windows e macOS è stato abbandonato; i branch `win11` e `osx`
-sono stati rimossi. Ogni architettura Linux usa un unico pacchetto completo.
+Windows 11 x64 usa il motore Rust condiviso e un unico MSI con JACK2,
+SooperLooper e interfaccia Web. La [guida di build Windows](packaging/windows/README.md)
+descrive le funzioni del profilo e il confezionamento. Nel menu Start,
+**FX-Kit - Plug-in audio** spiega come installare i plug-in x64 e importare
+i progetti Carla. I collegamenti di avvio aprono FX-Kit senza mostrare la
+console PowerShell. Ogni architettura
+Linux usa un unico pacchetto completo.
 
 ## Release Linux
 
@@ -208,9 +221,8 @@ i pacchetti locali non vengono caricati automaticamente su GitHub.
 Un solo motore comune in `runtime/`; le differenze fra dispositivi sono profili
 espliciti e adapter MIDI. La sorgente del bundle è `apps/tlzoom-kit`; le altre
 sorgenti storiche non vengono incluse nel pacchetto. La build parte da Ubuntu
-24.04 pulito. Gli editor Linux locali si preparano da `.cache-build/vendor`
-(ToneLib-GFX, SonicMaster e librerie del vecchio ToneLib Zoom); non servono Wine
-o Guitar Lab. I binari dei produttori non entrano nel repository.
+24.04 pulito. I plug-in installati sul sistema rimangono accessibili al runtime
+tramite i montaggi VST3 in sola lettura.
 
 ```bash
 python3 packaging/prepare.py
@@ -282,3 +294,5 @@ I popup di primo livello del client si aprono in finestre separate non modali: R
 I parametri degli effetti si aprono in un modale con manopole, interruttori e selettori in tempo reale, anche in Carla. ToneLib GFX mantiene il proprio editor. Routings e gli editor desktop sono indipendenti; le altre sottofinestre sono modali. Durante l’uso di ToneLib Zoom, FX-Kit lascia libero il protocollo MIDI del pedale; chiudi l’editor desktop per riprendere i controlli diretti.
 
 In Routings, **L↔R** calibra separatamente l’ordine dei canali di ciascuna uscita stereo. L’impostazione è conservata per quella destinazione e mantiene invariati i valori Pan dei loop.
+
+I loop sono indicati come Loop 1, Loop 2, Loop 3… in pannelli, Chocolate, routings e avvisi. Quando REC aspetta il punto di Sync, il cerchio del loop lampeggia in rosso e la barra di stato indica «Loop N · attesa Sync». All’avvio effettivo di REC il lampeggio lascia il posto a un arco rosso in rotazione, che termina quando la registrazione si chiude. L’annullamento spegne il lampeggio. I controlli restano fermi. Con animazioni ridotte il rosso resta fisso.

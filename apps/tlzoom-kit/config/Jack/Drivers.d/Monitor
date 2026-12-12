@@ -22,7 +22,7 @@ import time
 
 ROOT = Path(__file__).resolve().parent
 STATE = Path(os.environ.get('XDG_RUNTIME_DIR', '/tmp')) / f'jack-hooks-{os.getuid()}'
-CLIENTS = {'UMC': ['U192k_in'], 'A100': ['A100_in', 'A100_out'], 'HDMI': ['hdmi_head', 'hdmi_spkr'], 'PocketMaster': ['PocketMaster_in', 'PocketMaster_out'], 'TSMEGA': ['TSMEGA_in', 'TSMEGA_out']}
+CLIENTS = {'UMC': ['U192k_in'], 'A100': ['A100_in', 'A100_out'], 'HDMI': ['hdmi_head', 'hdmi_spkr'], 'PocketMaster': ['PocketMaster_in', 'PocketMaster_out'], 'Zoom': ['Zoom_in', 'Zoom_out'], 'TSMEGA': ['TSMEGA_in', 'TSMEGA_out']}
 ALL_CLIENTS = sum(CLIENTS.values(), [])
 NUMBER = r'[+-]?(?:(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|nan|inf(?:inity)?)'
 TRACE = re.compile(r'^\s*(' + NUMBER + r')\s+(' + NUMBER + r')\s+(-?\d+)\s*$', re.IGNORECASE)
@@ -408,7 +408,7 @@ class Supervisor:
                 self.usb_ready_since = None
                 self.log.info('USB scollegato; attesa del dispositivo %s', self.usb_path)
                 self.stop_bridge()
-            self.reason = 'USB scollegato; attesa del Tone Shifter'
+            self.reason = 'USB scollegato; attesa del dispositivo'
             return True
         if self.usb_missing or self.usb_recovering:
             now = time.monotonic()
@@ -416,7 +416,7 @@ class Supervisor:
                 if not self.policy.auto or now < self.usb_retry_at:
                     return True
                 self.usb_ready_since = None
-                if self.restart('Tone Shifter USB ricollegato', manual=True):
+                if self.restart('Dispositivo USB ricollegato', manual=True):
                     self.usb_missing = False
                     self.usb_recovering = True
                     self.usb_attempts += 1
@@ -431,7 +431,7 @@ class Supervisor:
             elif now - self.usb_ready_since >= 5:
                 self.usb_recovering = False
                 self.usb_attempts = 0
-                self.reason = 'Tone Shifter USB ripristinato'
+                self.reason = 'Dispositivo USB ripristinato'
         return False
 
     def restart(self, reason, manual=False):

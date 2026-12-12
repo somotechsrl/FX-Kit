@@ -22,6 +22,10 @@
 - Non caricare o aggiornare i pacchetti `.deb` su GitHub, salvo nuova richiesta esplicita. Salvare i sorgenti; mantenere i pacchetti per l’installazione in locale.
 - Non allegare archivi ZIP dei sorgenti alle release.
 
+# Installer sul Desktop Windows
+
+- Ogni volta che viene creato e verificato un nuovo MSI di FX-Kit, sostituire sul Desktop dell’utente Windows le copie precedenti dell’installer con il nuovo bundle. Usare il Desktop effettivo dell’utente, anche se reindirizzato, e verificare lo SHA256 della nuova copia prima di rimuovere i vecchi MSI di FX-Kit dal Desktop. Conservare i pacchetti in `dist/`.
+
 # Test audio
 
 - Eseguire i test JACK del runtime con `packaging/validate_audio_runtime.py`, che usa IPC privato e non monta i dati personali.
@@ -30,5 +34,6 @@
 
 # Piattaforme supportate
 
-- FX-Kit supporta esclusivamente Linux. Non mantenere o reintrodurre porting, installer o branch Windows/macOS (`win11`, `osx`) salvo nuova richiesta esplicita.
+- FX-Kit supporta Linux e Windows 11 x64. La build Windows usa il motore Rust condiviso e il bundle MSI unico. Non reintrodurre macOS salvo nuova richiesta esplicita.
 - Conservare i percorsi Linux AMD64 e Raspberry Pi OS ARM64 e le release storiche.
+- Supportare anche NanoPi NEO H3 (512 MB) con Debian 13 Trixie ARMHF, usando il motore headless condiviso con Raspberry e un unico bundle per architettura.

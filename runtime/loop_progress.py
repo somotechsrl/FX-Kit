@@ -2,6 +2,18 @@
 import math
 
 
+def record_waiting(state):
+    """REC is armed until the audio engine actually enters recording."""
+    return bool(state.get('ready') and state.get('state') not in (2, 3, 5)
+                and (state.get('state') == 1 or state.get('intro_pending') or state.get('record_pending')))
+
+
+def record_wait_notice(loops):
+    from multi_loop import context_name
+    numbers = [context_name(number) for number, loop in enumerate(loops, 1) if record_waiting(loop)]
+    return ', '.join(numbers) + ' · attesa Sync' if numbers else ''
+
+
 class LoopProgress:
     # A missing telemetry stream must not leave an apparently playing loop.
     max_prediction = .3

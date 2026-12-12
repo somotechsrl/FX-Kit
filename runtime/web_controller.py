@@ -83,14 +83,18 @@ class EngineController:
         except (OSError, ValueError):
             status = {}
         loops = status.get('loops', [{} for _ in range(self.config['instances'])])
+        from loop_progress import record_waiting
         from controls import loop_db
         from output_level import read_state
         from audio_format import peak_db, meter_fraction, db_text
-        loops=[dict(loop,pan=loop_pan_value(loop),volume_db=loop_db(loop['wet']) if loop.get('ready') and 'wet' in loop else None,
+        loops=[dict(loop,record_waiting=record_waiting(loop),pan=loop_pan_value(loop),volume_db=loop_db(loop['wet']) if loop.get('ready') and 'wet' in loop else None,
                     output_db=peak_db(loop.get('out_peak_meter')),
                     output_meter=meter_fraction(peak_db(loop.get('out_peak_meter'))),
                     output_label=db_text(peak_db(loop.get('out_peak_meter')))) for loop in loops]
         panel = self.host.effects
+        from hardware import available_effect_devices
+        available = (available_effect_devices(panel.profiles)
+                     if self.config.get('effect_control',{}).get('available_only') else list(panel.profiles))
         self.poll_tuner()
         post = {}
         for key, owner in self.host.post_fx.items():
@@ -118,6 +122,7 @@ class EngineController:
                         settings=self.drums.scene_settings(), clock=self.drums.status.clock,
                         activity=self.drums.status.activity, output_db=self.drums.player.output_db),
                     effects=dict(device=panel.device_id, pending=panel.pending_device,
+                                 available_devices=available,
                                  state=panel.state, revision=panel.revision, busy=bool(panel.future or panel.pending), error=panel.error,
                                  parameter_mode=panel.profiles.get(panel.device_id, {}).get('parameter_mode', 'api')),
                     scenes=[dict(row,export_name=archive_filename(row['name'])) for row in self.host.scenes.store.entries()], scenes_busy=self.host.scenes.busy,

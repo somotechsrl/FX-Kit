@@ -25,8 +25,8 @@
     <section id="slides" aria-label="Schermate di FX-Kit">
       <article id="panoramica" class="slide">
         <h2 tabindex="-1">Panoramica</h2>
-        <p>FX-Kit GUI e FX-Kit Web controllano lo stesso motore audio. In alto trovi il Master e la Batteria. Sotto ci sono gli effetti PRE e i sei pannelli Loop 1…6. Su desktop i sei loop sono sulla stessa riga; sulle finestre strette si ridispongono. L’header riunisce i controlli generali; la barra Chocolate incorniciata resta in basso e segue il pannello selezionato.</p>
-        <a class="screenshot" href="immagini/panoramica.jpg?v=1.0.18"><img src="immagini/panoramica.jpg?v=1.0.18" alt="Schermata principale con Batteria, Master Loop Control, Effetti PRE e sei pannelli Loop"></a>
+        <p>FX-Kit GUI e FX-Kit Web controllano lo stesso motore audio. In alto trovi il Master e la Batteria. Sotto ci sono gli effetti PRE e i quattro pannelli Loop 1…4. Su desktop i loop sono sulla stessa riga. Nelle finestre strette si ridispongono. L’header riunisce i controlli generali. La barra Chocolate resta in basso e segue il pannello selezionato.</p>
+        <a class="screenshot" href="immagini/panoramica.jpg?v=1.0.18"><img src="immagini/panoramica.jpg?v=1.0.18" alt="Schermata principale con Batteria, Master Loop Control, Effetti PRE e pannelli Loop"></a>
         <p>Da <strong>Routings</strong> apri lo schema e la Matrice JACK. Il comando <strong>L↔R</strong> su ciascuna uscita stereo scambia i canali per quella sola destinazione: usalo se l’ascolto risulta invertito. La scelta resta memorizzata. Il pulsante <strong>Motore</strong> agisce sull’audio di entrambi i client.</p>
       </article>
       <article id="batteria" class="slide">
@@ -39,18 +39,18 @@
         <h2 tabindex="-1">Master Loop Control</h2>
         <p>Seleziona il Master: nella barra Chocolate trovi <strong>A breve · Play</strong>, <strong>B breve · Pausa/Riprendi</strong> e <strong>C breve · Stop</strong>. <strong>Fade (s)</strong> imposta quanti secondi dura la sfumatura dello Stop. Con 0 lo Stop è immediato.</p>
         <a class="screenshot" href="immagini/master.jpg?v=1.0.18"><img loading="lazy" src="immagini/master.jpg?v=1.0.18" alt="Master Loop Control con cerchio di esecuzione in basso a sinistra, Fade in basso a destra e libreria dei loop"></a>
-        <p>Assegna un nome e premi <strong>Salva</strong> per conservare i sei loop e le impostazioni supportate. Ferma il Master prima di caricare un salvataggio. Le scene precedenti a quattro loop restano compatibili e svuotano Loop 5 e Loop 6.</p>
+        <p>Assegna un nome e premi <strong>Salva</strong> per conservare i quattro loop e le impostazioni supportate. Ferma il Master prima di caricare un salvataggio. Le scene precedenti con sei tracce caricano i primi quattro loop.</p>
       </article>
       <article id="importa-esporta" class="slide">
         <h2 tabindex="-1">Importa ed Esporta</h2>
         <p>Premi <strong>Salva</strong> per conservare le modifiche, poi <strong>Esporta</strong>. Nella GUI si apre la finestra di salvataggio: scegli cartella e nome. Il nome automatico deriva dalla scena ed è modificabile. Il file usa l’estensione <strong>.fxloop</strong>.</p>
         <a class="screenshot" href="immagini/master.jpg?v=1.0.18"><img loading="lazy" src="immagini/master.jpg?v=1.0.18" alt="Master Loop Control con i comandi Importa ed Esporta"></a>
-        <p>L’archivio comprende fino a sei WAV con le sessioni dei loop, le impostazioni della batteria e gli effetti PRE supportati. <strong>Routings, ingressi e uscite, livelli del mixer e rack POST FX sono esclusi.</strong> Plugin e risorse esterne devono essere disponibili sul PC di destinazione. Per ToneLib GFX salva prima i parametri nell’editor nativo.</p>
+        <p>L’archivio comprende fino a quattro WAV con le sessioni dei loop, le impostazioni della batteria e gli effetti PRE supportati. <strong>Routings, ingressi e uscite, livelli del mixer e rack POST FX sono esclusi.</strong> Plugin e risorse esterne devono essere disponibili sul PC di destinazione. Per ToneLib GFX salva prima i parametri nell’editor nativo.</p>
         <p><strong>Importa</strong> aggiunge l’archivio alla libreria senza cambiare l’audio corrente. Se il nome esiste già, aggiunge un suffisso numerico. Ferma il Master e premi <strong>Carica</strong> per usare il loop importato. Nei browser supportati Esporta usa il selettore di destinazione del browser.</p>
       </article>
       <article id="looper" class="slide">
         <h2 tabindex="-1">Loop 1…6</h2>
-        <p>Seleziona uno dei sei looper: i comandi compaiono nella barra Chocolate. <strong>REC/PLAY</strong> inizia una registrazione o riavvia un loop esistente. <strong>DUB</strong> aggiunge una sovraincisione.</p>
+        <p>Seleziona un loop per vedere i relativi comandi nella barra Chocolate. <strong>REC/PLAY</strong> inizia una registrazione o riavvia un loop esistente. <strong>DUB</strong> aggiunge una sovraincisione.</p>
         <a class="screenshot" href="immagini/looper.jpg?v=1.0.18"><img loading="lazy" src="immagini/looper.jpg?v=1.0.18" alt="Sei schede Loop con cerchio di esecuzione a sinistra, PFX al centro e volume a destra"></a>
         <p>Usa <strong>B lungo · Undo</strong> per annullare l’ultima sovraincisione. <strong>A lungo</strong> commuta Loop Restart On/Off. L’avanzamento indica la posizione nel giro. Il knob <strong>Pan L/R</strong>, prima del volume, sposta il loop a sinistra o destra: il centro C mantiene lo stereo originale. Trascinando vicino al centro si attiva lo scatto magnetico; un doppio clic ripristina C. Frecce e rotella sul knob selezionato consentono regolazioni fini. Il pan viene conservato nelle scene. La manopola del volume regola il livello fino a 0 dB e il suo anello mostra il livello audio.</p>
       </article>
@@ -65,6 +65,7 @@
         <p>Premi il nome di un effetto: si apre un modale con manopole, interruttori e selettori. Le modifiche agiscono subito, senza Applica. Trascina le manopole; Maiusc consente una regolazione fine. Puoi usare frecce, Pagina su/giù o il valore numerico. Chiudi mantiene le modifiche già inviate.</p>
         <a class="screenshot" href="immagini/parametri.jpg?v=1.0.18"><img loading="lazy" src="immagini/parametri.jpg?v=1.0.18" alt="Modale FD TWNR con manopole e interruttore Bright in tempo reale"></a>
         <p>Il controllo comune vale anche per Carla. ToneLib GFX usa il proprio editor. Routings e gli editor desktop sono finestre indipendenti; le altre sottofinestre sono modali. Durante l’uso di ToneLib Zoom, FX-Kit lascia libero il collegamento MIDI: chiudi l’editor desktop per riprendere i controlli diretti.</p>
+        <p>Su Windows 11, <strong>Apri editor desktop</strong> apre Carla Control per regolare il rack caricato. Per aggiungere plug-in usa Carla completo, salva un progetto <strong>.carxp</strong> e aprilo in FX-Kit con <strong>Carica progetto…</strong>. Il menu Start contiene <strong>FX-Kit - Plug-in audio</strong> con i percorsi e le istruzioni.</p>
       </article>
       <article id="chocolate" class="slide">
         <h2 tabindex="-1">Chocolate</h2>

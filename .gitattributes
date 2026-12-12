@@ -1,1 +1,3 @@
 *.pdf binary
+# Unified diffs retain the exact whitespace of the pinned vendor source.
+packaging/*.patch -whitespace

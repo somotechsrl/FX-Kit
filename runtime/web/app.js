@@ -1,5 +1,10 @@
 "use strict";
-const { language, messages } = window.fxKitLocale;
+const { language, messages, version } = window.fxKitLocale;
+const versionLabel = document.getElementById("app-version");
+if (version) {
+  versionLabel.textContent = version;
+  versionLabel.hidden = false;
+}
 const t = (text) => messages[text] ?? text;
 const deviceOrder = new Intl.Collator(language, { sensitivity: "base" });
 const deviceOptions = (devices) => [...devices]
@@ -7,16 +12,39 @@ const deviceOptions = (devices) => [...devices]
   .map(({ id, label }) => [id, label]);
 const translateStatus = (text) => {
   if (!text) return "";
+  if (Object.hasOwn(messages, text)) return t(text);
+  if (text.endsWith(" · attesa Sync")) return text.slice(0, -"attesa Sync".length) + t("attesa Sync");
   const prefix = ["Ingresso audio: ", "Audio della scena mancante: "].find((item) => text.startsWith(item));
-  return prefix ? t(prefix) + t(text.slice(prefix.length)) : t(text);
+  return prefix ? t(prefix) + t(text.slice(prefix.length)) : text.split(" · ").map(t).join(" · ");
 };
 const languagePicker = document.getElementById("language");
 languagePicker.value = language;
-languagePicker.addEventListener("change", () => {
+function openLanguage(code) {
   const url = new URL(location.href);
-  url.searchParams.set("lang", languagePicker.value);
-  location.assign(url);
+  url.searchParams.set("lang", code);
+  location.replace(url);
+}
+languagePicker.addEventListener("change", () => {
+  localStorage.setItem("fx-kit-language", languagePicker.value);
+  openLanguage(languagePicker.value);
 });
+const preferredLanguage = localStorage.getItem("fx-kit-language");
+if (!new URLSearchParams(location.search).has("lang") &&
+    ["it", "en"].includes(preferredLanguage) && preferredLanguage !== language) {
+  openLanguage(preferredLanguage);
+}
+const labels = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+while (labels.nextNode()) {
+  const node = labels.currentNode;
+  const label = node.data.trim();
+  if (label && Object.hasOwn(messages, label)) node.data = node.data.replace(label, t(label));
+}
+for (const node of document.querySelectorAll("[aria-label], [title], [placeholder]")) {
+  for (const attr of ["aria-label", "title", "placeholder"]) {
+    const label = node.getAttribute(attr);
+    if (label && Object.hasOwn(messages, label)) node.setAttribute(attr, t(label));
+  }
+}
 let activeDialog = document.getElementById("modal");
 const dialogTemplate = activeDialog.cloneNode(true);
 const dialogStack = [];
@@ -30,8 +58,10 @@ document.body.classList.toggle("tool-window", !!panelKind);
 if (panelKind) document.querySelector(".status-bar").append($("status"));
 let panelInitialized = false;
 const panelWindows = new Map();
+const popupSizes = new Map([["routing", [1040, 760]], ["tuner", [480, 340]]]);
 function openPanel(kind, values = {}) {
-  if (panelKind || kind !== "routing") return false;
+  const size = popupSizes.get(kind);
+  if (panelKind || !size) return false;
   const url = new URL(location.href);
   url.searchParams.set("panel", kind);
   for (const [key, value] of Object.entries(values)) url.searchParams.set(key, value);
@@ -39,7 +69,8 @@ function openPanel(kind, values = {}) {
   const name = "fx-kit-" + kind + "-" + Object.values(values).join("-");
   let child = panelWindows.get(name);
   if (!child || child.closed) {
-    child = window.open(url, name, "popup,width=1040,height=760,resizable=yes,scrollbars=yes");
+    const [width, height] = size;
+    child = window.open(url, name, `popup,width=${width},height=${height},resizable=yes,scrollbars=yes`);
     if (child) panelWindows.set(name, child);
     else notice(t("Consenti l’apertura delle finestre di FX-Kit nel browser."));
   }
@@ -58,13 +89,20 @@ const button = (text, fn, cls) => {
   node.addEventListener("click", fn);
   return node;
 };
+function contextLabel(context) {
+  return t(catalog.contexts.find(item => item.id === context)?.label || "Loop");
+}
+function patchSelectionAvailable(deviceProfile, effects) {
+  return deviceProfile?.patch_selector !== false &&
+    (effects.patch_count ?? effects.patches?.length ?? 0) > 1;
+}
 function renderChocolate(context) {
   const legend = $("chocolate-legend");
   const gestures = catalog?.chocolate?.find(item => item.context === context)?.gestures || [];
-  $("chocolate-context").textContent = t(catalog.contexts.find(item => item.id === context)?.label || "Loop");
+  $("chocolate-context").textContent = contextLabel(context);
   const key = JSON.stringify([context, gestures]);
   if (legend.dataset.bindings !== key) {
-    legend.setAttribute("aria-label", "Chocolate · " + t(catalog.contexts.find(item => item.id === context)?.label || "Loop"));
+    legend.setAttribute("aria-label", "Chocolate · " + contextLabel(context));
     legend.dataset.bindings = key;
     const groups = new Map([..."ABCD"].map(letter => {
       const group = make("div", undefined, "chocolate-pedal");
@@ -105,9 +143,10 @@ function renderChocolate(context) {
       }
       if (item.action.startsWith("editor:")) {
         const fx = state.effects;
+        const profile = catalog.devices.find(device => device.id === fx.device);
         return !fx.state.connected || !!fx.pending ||
           (item.action === "editor:toggle" && fx.state.effects?.find(effect => effect.slot === fx.state.effect_slot)?.toggle_available === false) ||
-          (item.action.startsWith("editor:patch-") && !(fx.state.patch_count > 1)) ||
+          (item.action.startsWith("editor:patch-") && !patchSelectionAvailable(profile, fx.state)) ||
           (item.action.startsWith("editor:effect-") && !(fx.state.effect_count > 1));
       }
       return false;
@@ -126,15 +165,19 @@ const maxGainDb = 6;
 const periodFormat = new Intl.NumberFormat(language, { maximumFractionDigits: 2 });
 function renderJackTiming(timing) {
   const output = $("jack-timing");
-  const frames = timing?.buffer_frames;
+  const frames = timing?.buffer_size ?? timing?.buffer_frames;
   const rate = timing?.sample_rate;
   output.hidden = !(frames > 0 && rate > 0);
   output.textContent = output.hidden ? "" :
     `JACK · ${frames} frame · ${periodFormat.format(1000 * frames / rate)} ${t("ms/periodo")} · ${periodFormat.format(rate / 1000)} kHz`;
 }
 let token =
-  location.hash.slice(1) || sessionStorage.getItem("fx-kit-token") || "";
-if (token) sessionStorage.setItem("fx-kit-token", token);
+  location.hash.slice(1) || localStorage.getItem("fx-kit-token") ||
+  sessionStorage.getItem("fx-kit-token") || "";
+if (token) {
+  sessionStorage.setItem("fx-kit-token", token);
+  localStorage.setItem("fx-kit-token", token);
+}
 history.replaceState(null, "", location.pathname + location.search);
 let catalog,
   state,
@@ -145,7 +188,9 @@ let catalog,
   sceneKey = "",
   localNoticeUntil = 0,
   enginePhase = null;
-const tunerClient = crypto.randomUUID();
+// getRandomValues also works when the kit is opened over HTTP on the LAN.
+const tunerClient = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+  byte => byte.toString(16).padStart(2, "0")).join("");
 const loopViews = [],
   cycles = [];
 const helpers = {
@@ -155,7 +200,7 @@ const helpers = {
   ],
   master: [
     "Master Loop Control",
-    t("Play avvia o riprende la performance. Pausa sospende batteria e loop; Stop applica la sfumatura. I salvataggi conservano tracce WAV, batteria e impostazioni degli effetti supportati. Ferma il Master prima di caricare. Nuovo conserva l’audio e prepara un altro nome. I routings correnti restano invariati durante salvataggio e caricamento."),
+    t("Play avvia o riprende la performance. Pausa sospende batteria e loop; Stop applica la sfumatura. I salvataggi conservano tracce WAV, batteria e impostazioni degli effetti supportati. Ferma il Master prima di caricare. Nuovo azzera tutti i loop correnti dopo la conferma. I routings correnti restano invariati durante salvataggio e caricamento."),
   ],
   effects: [
     t("Effetti PRE"),
@@ -189,6 +234,7 @@ async function api(path, payload) {
   return data;
 }
 async function command(payload) {
+  if (payload.kind === "scene") payload = { name: "", confirmed: false, ...payload };
   try {
     await api("command", payload);
     return true;
@@ -204,10 +250,11 @@ function wireDialog(dialog) {
     closeDialog();
   });
 }
-function showDialog(title, kind, nested = false) {
+function showDialog(title, kind, nested = false, ...content) {
+  pendingParameters = null;
   if (parameterSession && kind !== "parameters") { parameterSession.close(); parameterSession = null; }
   if (nested) {
-    dialogStack.push({ dialog: activeDialog, kind: modalKind, target: effectTarget, baseline: parameterBaseline });
+    dialogStack.push({ dialog: activeDialog, kind: modalKind, target: effectTarget });
     activeDialog = dialogTemplate.cloneNode(true);
     activeDialog.id = "detail-dialog-" + ++dialogSequence;
     for (const node of activeDialog.querySelectorAll("[id]")) node.id = activeDialog.id + "-" + node.id;
@@ -217,14 +264,15 @@ function showDialog(title, kind, nested = false) {
   }
   modalKind = kind;
   $("modal-title").textContent = title;
-  $("modal-body").replaceChildren();
+  $("modal-body").replaceChildren(...content);
   if (!activeDialog.open) {
-    if (panelKind === "routing" && kind === "routing" && !dialogStack.length) activeDialog.show();
+    if (panelKind === kind && popupSizes.has(kind) && !dialogStack.length) activeDialog.show();
     else activeDialog.showModal();
   }
   if (panelKind && !dialogStack.length) document.title = title + " · FX-Kit";
 }
 function closeDialog() {
+  pendingParameters = null;
   if (parameterSession) { parameterSession.close(); parameterSession = null; }
   if (modalKind === "tuner") command({ kind: "tuner", client: tunerClient, enabled: false });
   activeDialog.close();
@@ -234,7 +282,6 @@ function closeDialog() {
     activeDialog = parent.dialog;
     modalKind = parent.kind;
     effectTarget = parent.target;
-    parameterBaseline = parent.baseline;
     return;
   }
   modalKind = null;
@@ -348,15 +395,91 @@ $("patch").onchange = () =>
     command: { op: "patch-select", number: Number($("patch").value) },
   });
 $("native-editor").onclick = () => command({ kind: "native-editor" });
+$("carla-project").onclick = () => pickCarlaProject("pre");
+$("carla-save").onclick = () => saveCarlaProject("pre");
+let carlaProjectBusy = false;
+function pickCarlaProject(target) {
+  const chooser = $("carla-project-file");
+  chooser.value = "";
+  chooser.onchange = () => {
+    const file = chooser.files[0];
+    if (file) void loadCarlaProject(target, file);
+  };
+  chooser.click();
+}
+async function loadCarlaProject(target, file) {
+  if (carlaProjectBusy) return;
+  if (!file.name.toLowerCase().endsWith(".carxp")) {
+    notice(t("Scegli un progetto Carla (.carxp)"));
+    return;
+  }
+  carlaProjectBusy = true;
+  notice(t("Caricamento progetto Carla…"));
+  try {
+    const response = await fetch("/api/carla/project/" + target, {
+      method: "POST",
+      headers: { Authorization: "Bearer " + token, "Content-Type": "application/octet-stream" },
+      body: file,
+    });
+    if (!response.ok) throw Error(translateStatus((await response.json()).error));
+    notice(t("Progetto Carla caricato") + " · " + file.name);
+  } catch (error) {
+    notice(error.message);
+  } finally {
+    carlaProjectBusy = false;
+  }
+}
+function chooseExportDestination(filename, description, extension) {
+  return window.showSaveFilePicker?.({ suggestedName: filename,
+    types: [{ description, accept: { "application/octet-stream": [extension] } }] });
+}
+async function saveDownload(blob, filename, destination) {
+  if (destination) {
+    const output = await destination.createWritable();
+    try { await output.write(blob); await output.close(); }
+    catch (error) { await output.abort().catch(() => {}); throw error; }
+    return;
+  }
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url; link.download = filename;
+  document.body.append(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+async function saveCarlaProject(target) {
+  if (carlaProjectBusy) return;
+  carlaProjectBusy = true;
+  const filename = `carla-${target}.carxp`;
+  try {
+    const destination = await chooseExportDestination(filename, t("Progetto Carla"), ".carxp");
+    notice(t("Salvataggio progetto Carla…"));
+    const response = await fetch("/api/carla/project/" + target, {
+      headers: { Authorization: "Bearer " + token },
+    });
+    if (!response.ok) throw Error(translateStatus((await response.json()).error));
+    await saveDownload(await response.blob(), filename, destination);
+    notice(t(destination ? "Progetto Carla salvato" : "Progetto Carla pronto per il download") +
+      " · " + (destination?.name || filename));
+  } catch (error) {
+    if (error.name !== "AbortError") notice(error.message);
+  } finally {
+    carlaProjectBusy = false;
+  }
+}
+function syncCarlaProjects(owner, effects, ...controls) {
+  for (const control of controls) {
+    control.hidden = owner.device !== "carla";
+    control.disabled = carlaProjectBusy || owner.busy || !effects?.connected;
+  }
+}
 let sceneTransferBusy = false;
 async function transferScene(action, file) {
   if (sceneTransferBusy) return;
   const filename = state?.scenes.find(s => s.name === $("scene-name").value.trim())?.export_name || "master-loop.fxloop";
   let destination;
-  if (action === "export" && window.showSaveFilePicker) {
+  if (action === "export") {
     try {
-      destination = await window.showSaveFilePicker({ suggestedName: filename,
-        types: [{ description: "FX-Kit Master Loop", accept: { "application/octet-stream": [".fxloop"] } }] });
+      destination = await chooseExportDestination(filename, "FX-Kit Master Loop", ".fxloop");
     } catch (error) {
       if (error.name !== "AbortError") notice(error.message);
       return;
@@ -374,19 +497,8 @@ async function transferScene(action, file) {
     });
     if (!response.ok) throw Error(translateStatus((await response.json()).error));
     if (action === "export") {
-      const blob = await response.blob();
-      if (destination) {
-        const output = await destination.createWritable();
-        try { await output.write(blob); await output.close(); }
-        catch (error) { await output.abort().catch(() => {}); throw error; }
-        notice(t("Loop esportato"));
-      } else {
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = url; link.download = filename;
-        document.body.append(link); link.click(); link.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 60000);
-      }
+      await saveDownload(await response.blob(), filename, destination);
+      if (destination) notice(t("Loop esportato"));
     } else {
       // Let the shared engine status report validation and the import result.
       localNoticeUntil = 0;
@@ -408,8 +520,12 @@ $("scene-actions").addEventListener("click", (event) => {
   if (action === "import") { $("scene-import").click(); return; }
   if (action === "export") { transferScene(action); return; }
   if (action === "new") {
-    $("scene-name").value = "";
-    command({ kind: "scene", action });
+    confirmDialog(t("Azzerare tutti i loop?"), t("Le registrazioni correnti di tutti i loop verranno cancellate. I loop salvati restano disponibili."), async () => {
+      if (await command({ kind: "scene", action, confirmed: true })) {
+        $("scene-name").value = "";
+        closeDialog();
+      }
+    });
     return;
   }
   const name = $("scene-name").value.trim();
@@ -491,7 +607,7 @@ function buildLoops() {
     const card = make("section", undefined, "panel loop");
     const heading = make("div", undefined, "panel-heading");
     const title = button(
-      "Loop " + i,
+      contextLabel(i),
       () => command({ kind: "context", context: i }),
       "context-title",
     );
@@ -506,7 +622,7 @@ function buildLoops() {
     cycles.push(ring);
     const status = make("span", t("Non pronto"), "loop-state");
     const volume = volumeKnob({
-      db: 0, label: "Loop " + i, active: false, step: 0.1, max: 0,
+      db: 0, label: contextLabel(i), active: false, step: 0.1, max: 0,
       payload: db => ({ kind: "loop-volume", loop: i, db }),
     });
     const pan = panKnob(i);
@@ -549,9 +665,13 @@ function drawEffectLinks(container) {
       const middle = (y1 + y2) / 2;
       points = [[x1, y1], [x1, middle], [x2, middle], [x2, y2]];
     }
-    const line = document.createElementNS(ns, "polyline");
-    line.setAttribute("points", points.map((point) => point.join(",")).join(" "));
-    links.append(line);
+    const [x, y] = points.at(-1);
+    const arrow = from.offsetTop === to.offsetTop
+      ? [[x - 7, y - 4], [x, y], [x - 7, y + 4]]
+      : [[x - 4, y - 7], [x, y], [x + 4, y - 7]];
+    const link = document.createElementNS(ns, "path");
+    link.setAttribute("d", [points, arrow].map(line => "M" + line.join(" L")).join(" "));
+    links.append(link);
   }
 }
 const effectResize = new ResizeObserver(() =>
@@ -560,13 +680,13 @@ const effectResize = new ResizeObserver(() =>
 effectResize.observe(document.querySelector("main"));
 effectResize.observe($("modal"));
 
-function renderEffects(container, data, target = "pre", error = null, emptyText = "") {
+function renderEffects(container, data, target = "pre", emptyText = "") {
   container.replaceChildren();
   if (!data.effects?.length) {
     container.append(
       make(
         "p",
-        translateStatus(error) || t(emptyText) || (data.connected ? t("Nessun effetto nel preset.") : t("Nessun effetto disponibile. Collega il dispositivo oppure apri l’editor desktop.")),
+        t(emptyText) || (data.connected ? t("Nessun effetto nel preset.") : t("Nessun effetto disponibile. Collega il dispositivo oppure apri l’editor desktop.")),
         "muted",
       ),
     );
@@ -619,14 +739,10 @@ async function requestParameters(target, data, effect) {
     return;
   }
   if (openPanel("parameters", { target, slot: effect.slot })) return;
-  parameterBaseline =
-    (target === "pre"
-      ? state.effects.revision
-      : state.post_fx[target]?.revision) || 0;
-  effectTarget = target;
-  showDialog(effect.name, "parameters-wait", modalKind === "post");
-  $("modal-body").append(make("p", ""));
-  await command({
+  const pending = { target, device: panel.device, revision: panel.revision,
+    patch: data.patch_number, slot: effect.slot, effectId: effect.id };
+  pendingParameters = pending;
+  const accepted = await command({
     kind: "effect",
     target,
     command: {
@@ -636,13 +752,13 @@ async function requestParameters(target, data, effect) {
       effect_id: effect.id,
     },
   });
+  if (!accepted && pendingParameters === pending) pendingParameters = null;
 }
+let pendingParameters = null;
 let parameterSession = null;
-function parameterDialog(definition) {
+function parameterDialog(definition, target = effectTarget) {
   parameterSession?.close();
-  showDialog(definition.name, "parameters");
   const grid = make("div", undefined, "parameter-grid");
-  const target = effectTarget;
   const panel = target === "pre" ? state.effects : state.post_fx[target];
   const device = panel.device;
   const controls = new Map();
@@ -650,6 +766,18 @@ function parameterDialog(definition) {
   let baseline = panel.revision;
   const context = { op: "set-parameters", patch: definition.patch, slot: definition.slot,
     effect_id: definition.effect_id, device };
+  let guiRevision = null;
+  const nativeGui = catalog.desktop_editors !== false && definition.has_native_ui === true
+    ? button(t("Apri GUI"), async () => {
+        const owner = target === "pre" ? state.effects : state.post_fx[target];
+        guiRevision = owner.revision;
+        nativeGui.disabled = true;
+        if (!await command({ kind: "effect", target, command: { ...context, op: "plugin-editor" } })) {
+          guiRevision = null;
+          nativeGui.disabled = false;
+        }
+      }, "plugin-gui")
+    : null;
   async function send() {
     if (sending || !Object.keys(dirty).length) return;
     if (timer !== null) clearTimeout(timer);
@@ -745,20 +873,28 @@ function parameterDialog(definition) {
   }
   parameterSession = { definition, target, device,
     close() { if (timer !== null) clearTimeout(timer); timer = null; closed = true; void send(); },
+    syncGui(owner, effect) {
+      if (!nativeGui) return;
+      if (guiRevision !== null && !owner.busy && owner.revision > guiRevision) {
+        guiRevision = null;
+        if (owner.error) notice(translateStatus(owner.error));
+      }
+      nativeGui.disabled = owner.busy || guiRevision !== null || effect?.has_native_ui !== true;
+    },
     sync(next, owner) {
       if (closed || sending || timer !== null || Object.keys(dirty).length || owner.busy || owner.revision <= baseline) return;
       baseline = owner.revision;
       for (const parameter of next.parameters) controls.get(String(parameter.id))?.sync(parameter.value);
     }
   };
-  $("modal-body").append(grid);
+  showDialog(definition.name, "parameters", modalKind === "post", ...(nativeGui ? [nativeGui, grid] : [grid]));
+  effectTarget = target;
 }
-let parameterBaseline = null;
 function postDialog(target) {
   if (openPanel("post", { target })) return;
   effectTarget = target;
   showDialog(
-    (target === "drums" ? t("Batteria") : "Loop " + target) + " · POST FX",
+    (target === "drums" ? t("Batteria") : contextLabel(target)) + " · POST FX",
     "post",
   );
   const owner = state.post_fx[target];
@@ -785,10 +921,16 @@ function postDialog(target) {
   controls.append(power, label);
   if (catalog.desktop_editors !== false)
     controls.append(button(t("Apri editor desktop"), () => command({ kind: "native-editor", target })));
+  const project = button(t("Carica progetto…"), () => pickCarlaProject(target));
+  const save = button(t("Salva progetto…"), () => saveCarlaProject(target));
+  project.dataset.dialogPart = "modal-carla-project";
+  save.dataset.dialogPart = "modal-carla-save";
+  syncCarlaProjects(owner, owner.effects, project, save);
+  controls.append(project, save);
   const chain = make("div", undefined, "effect-chain");
   chain.id = "post-chain";
   $("modal-body").append(controls, chain);
-  renderEffects(chain, owner.effects, target, owner.error);
+  renderEffects(chain, owner.effects, target);
 }
 $("post-drums").onclick = () => postDialog("drums");
 function update(data) {
@@ -804,7 +946,7 @@ function update(data) {
         .classList.toggle("selected", context(node.dataset.context) === active),
     );
   const genres = new Map(
-    Object.values(catalog.patterns).map((p) => [p.genre, p.genreLabel]),
+    Object.values(catalog.patterns).map((p) => [p.genre, p.genreLabel || p.genre]),
   );
   const selectedPattern = catalog.patterns[settings.pattern];
   options($("genre"), [...genres], selectedPattern.genre);
@@ -831,9 +973,14 @@ function update(data) {
   pressed($("sync"), settings.quantized);
   $("sync").textContent = settings.quantized ? "On" : "Off";
   const fx = data.effects;
-  syncValue($("device"), fx.pending || fx.device);
+  const availableDevices = new Set(fx.available_devices || catalog.devices.map(device => device.id));
+  options($("device"), deviceOptions(catalog.devices.filter(device => availableDevices.has(device.id))),
+    fx.pending || fx.device);
   const deviceProfile = catalog.devices.find((device) => device.id === fx.device);
+  const patchSelector = deviceProfile?.patch_selector !== false;
+  $("patch").closest("label").hidden = !patchSelector;
   $("native-editor").disabled = deviceProfile?.native_editor === false;
+  syncCarlaProjects(fx, fx.state, $("carla-project"), $("carla-save"));
   options(
     $("patch"),
     (fx.state.patches || []).map((p) => [
@@ -842,10 +989,11 @@ function update(data) {
     ]),
     fx.state.patch_number,
   );
-  $("patch").disabled = !fx.state.connected || !!fx.pending;
+  $("patch").disabled = !fx.state.connected || !!fx.pending ||
+    !patchSelectionAvailable(deviceProfile, fx.state);
   $("patch-name").textContent =
-    (fx.device === "carla" ? t(fx.state.patch_name) : fx.state.patch_name) ||
-    catalog.devices.find((d) => d.id === fx.device)?.label ||
+    (patchSelector && (fx.device === "carla" ? t(fx.state.patch_name) : fx.state.patch_name)) ||
+    deviceProfile?.label ||
     "—";
   const key = JSON.stringify([
     fx.device,
@@ -857,7 +1005,7 @@ function update(data) {
   ]);
   if (key !== effectKey) {
     effectKey = key;
-    renderEffects($("effect-chain"), fx.state, "pre", fx.error, deviceProfile?.empty_text);
+    renderEffects($("effect-chain"), fx.state, "pre", deviceProfile?.empty_text);
   }
   const sceneList = JSON.stringify(data.scenes);
   if (sceneKey !== sceneList) {
@@ -883,7 +1031,7 @@ function update(data) {
     renderLoopState(view, loop, index + 1);
     view.volume.knob.disabled = !loop.ready || !("wet" in loop);
     view.volume.sync(loop.volume_db ?? 0);
-    view.pan.knob.disabled = !loop.ready || !("pan_1" in loop && "pan_2" in loop);
+    view.pan.knob.disabled = !loop.ready || !Number.isFinite(loop.pan);
     view.pan.sync(loop.pan ?? 0);
     view.volume.peak(loop.output_db);
     pressed(view.post, data.post_fx[index + 1]?.enabled);
@@ -935,14 +1083,31 @@ function updateDialog(data) {
     if (panel?.device !== session.device || current?.patch_number !== session.definition.patch) {
       closeDialog(); notice(t("Patch cambiata: riapri i parametri"));
     } else {
+      const effect = current?.effects?.find(item =>
+        item.slot === session.definition.slot && item.id === session.definition.effect_id);
+      session.syncGui(panel, effect);
       const next = current?.parameter_editor;
       if (next && next.patch === session.definition.patch && next.slot === session.definition.slot &&
           next.effect_id === session.definition.effect_id) session.sync(next, panel);
     }
   }
-  if (modalKind === "parameters-wait" && panel?.revision > parameterBaseline) {
-    if (panel.error) notice(translateStatus(panel.error));
-    else if (current?.parameter_editor) parameterDialog(current.parameter_editor);
+  if (pendingParameters) {
+    const request = pendingParameters;
+    const owner = request.target === "pre" ? fx : data.post_fx[request.target];
+    const effects = request.target === "pre" ? owner.state : owner?.effects;
+    const definition = effects?.parameter_editor;
+    if (owner?.device !== request.device || effects?.patch_number !== request.patch) {
+      pendingParameters = null;
+      notice(t("Patch cambiata: riapri i parametri"));
+    } else if (!owner.busy && owner.revision > request.revision) {
+      if (owner.error) {
+        pendingParameters = null;
+        notice(translateStatus(owner.error));
+      } else if (definition?.patch === request.patch && definition.slot === request.slot &&
+                 String(definition.effect_id) === String(request.effectId)) {
+        parameterDialog(definition, request.target);
+      }
+    }
   }
   if (modalKind === "post") {
     const owner = data.post_fx[effectTarget];
@@ -950,9 +1115,10 @@ function updateDialog(data) {
     pressed($("post-power"), owner.enabled);
     syncValue($("post-device"), owner.device);
     $("post-device").disabled = !owner.enabled;
+    syncCarlaProjects(owner, owner.effects, $("modal-carla-project"), $("modal-carla-save"));
     const next = JSON.stringify([owner.effects, owner.error]);
     if ($("post-chain").dataset.state !== next) {
-      renderEffects($("post-chain"), owner.effects, effectTarget, owner.error);
+      renderEffects($("post-chain"), owner.effects, effectTarget);
       $("post-chain").dataset.state = next;
     }
   }
@@ -963,14 +1129,14 @@ function updateDialog(data) {
 
 function renderCycleState(ring, kind, label, fallback) {
   const descriptions = {
-    empty: t("Vuoto"), rec: "REC", play: "Play",
+    empty: t("Vuoto"), rec: "REC", "rec-wait": t("REC: attesa Sync"), play: "Play",
     dub: "DUB", pause: t("Pausa"), stop: "Stop",
   };
   const description = descriptions[kind] || fallback || t("Non pronto");
   const icon = ring.firstChild;
   ring.dataset.kind = kind;
   icon.dataset.kind = kind;
-  icon.textContent = ["rec", "dub"].includes(kind) ? description : "";
+  icon.textContent = ["rec", "rec-wait", "dub"].includes(kind) ? (kind === "rec-wait" ? "REC" : description) : "";
   ring.setAttribute("aria-label", label + " · " + description);
   ring.title = description;
 }
@@ -978,7 +1144,8 @@ function renderCycleState(ring, kind, label, fallback) {
 function renderLoopState(view, loop, number) {
   const stopped = !loop.loop_seconds ? "empty" : loop.paused ? "pause" : "stop";
   const states = { 0: "empty", 2: "rec", 3: "rec", 4: "play", 5: "dub", 14: stopped };
-  const kind = loop.ready ? states[loop.state] || "" : "";
+  const kind = loop.ready ? (loop.record_waiting ? "rec-wait" : states[loop.state] || "") : "";
+  view.card.classList.toggle("record-waiting", kind === "rec-wait");
   const notice = loop.ready ? t(loop.state === 1 ? "Attesa REC" : "Attesa") : t("Non pronto");
   view.status.hidden = !!kind;
   view.status.textContent = kind ? "" : notice;
@@ -988,8 +1155,8 @@ function renderLoopState(view, loop, number) {
 const centsFormat = new Intl.NumberFormat(language, {
   maximumFractionDigits: 1, minimumFractionDigits: 1, signDisplay: "exceptZero",
 });
-function renderTuner(tuner = {}) {
-  const { pitch } = tuner;
+function renderTuner(tuner) {
+  const pitch = tuner?.pitch;
   const cents = pitch?.cents ?? 0;
   const direction = cents < -5 ? "low" : cents > 5 ? "high" : "center";
   $("tuner-reading").dataset.pitch = pitch ? direction : "idle";
@@ -1000,7 +1167,7 @@ function renderTuner(tuner = {}) {
   $("tuner-value").textContent = pitch ? `${fixed(pitch.frequency)} Hz · ${centsFormat.format(cents)} cent` : "";
   const status = pitch
     ? { low: t("Alza l’intonazione"), center: t("Accordata"), high: t("Abbassa l’intonazione") }[direction]
-    : translateStatus(tuner.error) || (tuner.selected === false ? t("Attiva PLAY su un ingresso") : t("Suona una corda"));
+    : tuner?.selected === false ? t("Attiva PLAY su un ingresso") : t("Suona una corda");
   if ($("tuner-status").textContent !== status) $("tuner-status").textContent = status;
 }
 
@@ -1031,6 +1198,7 @@ $("tuner-open").onclick = async () => {
   box.append(face, scale, status, value);
   $("modal-body").append(box);
   renderTuner();
+  leaseLast = Date.now();
   await command({ kind: "tuner", client: tunerClient, enabled: true });
 };
 let routes,
@@ -1393,7 +1561,7 @@ function panKnob(number) {
   const label = make("span", "C", "pan-label");
   const direction = value => value === 0 ? "C" : value < 0 ? "L" : "R";
   const format = value => direction(value) + (value === 0 ? "" : " " + Math.round(Math.abs(value)));
-  const dial = rotaryKnob({ value: 0, label: "Pan L/R · Loop " + number, min: -100, max: 100,
+  const dial = rotaryKnob({ value: 0, label: "Pan L/R · " + contextLabel(number), min: -100, max: 100,
     step: 1, active: false, detent: { value: 0, radius: 5 }, format, valueTooltip: false,
     onChange: value => { label.textContent = direction(value); live.change(value); },
     onCommit: () => live.flush() });
@@ -1583,7 +1751,7 @@ async function poll() {
     if (panelKind && !panelInitialized) {
       panelInitialized = true;
       const target = context(panelOptions.get("target") || "pre");
-      if (panelKind === "routing") await $("routing-open").onclick();
+      if (panelKind === "routing") await refreshRouting();
       else if (panelKind === "tuner") await $("tuner-open").onclick();
       else if (panelKind === "post" && data.post_fx[target]) postDialog(target);
       else if (panelKind === "help" && helpers[panelOptions.get("help")]) info(panelOptions.get("help"));
@@ -1613,4 +1781,6 @@ async function poll() {
     setTimeout(poll, 150);
   }
 }
+// Render the popup frame before fetching the engine state and the JACK graph.
+if (panelKind === "routing") showDialog("Routings", "routing");
 poll();

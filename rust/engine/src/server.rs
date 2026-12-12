@@ -1,0 +1,600 @@
+//! Authenticated HTTP entry point. All transports execute the same engine commands.
+use crate::{effects::CarlaProject, engine::Engine};
+use anyhow::{Context, Result, bail, ensure};
+use fx_kit_core::scenes::atomic_json;
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::{Read, Write},
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
+use tiny_http::{Header, Request, Response, Server, StatusCode};
+
+const CARLA_PROJECT_ROUTE: &str = "/api/carla/project/";
+enum CommandBody {
+    Json(Value),
+    CarlaProject {
+        target: Value,
+        transfer: CarlaProject,
+    },
+}
+pub struct HttpServer {
+    server: Server,
+    token: String,
+    authority: String,
+    public_authority: String,
+    manifest: PathBuf,
+    _lock: fs::File,
+    transfer_busy: Arc<AtomicBool>,
+    notices: crossbeam_channel::Receiver<String>,
+    notify: crossbeam_channel::Sender<String>,
+    command_uploads: crossbeam_channel::Sender<Request>,
+    commands: crossbeam_channel::Receiver<(Request, Result<CommandBody, String>)>,
+}
+fn header<'a>(r: &'a Request, name: &'static str) -> Option<&'a str> {
+    r.headers()
+        .iter()
+        .find(|h| h.field.equiv(name))
+        .map(|h| h.value.as_str())
+}
+fn response(bytes: Vec<u8>, status: u16, kind: &str) -> Response<std::io::Cursor<Vec<u8>>> {
+    let mut r = Response::from_data(bytes).with_status_code(StatusCode(status));
+    for (name, value) in [
+        ("Content-Type", kind),
+        ("Cache-Control", "no-store"),
+        ("X-Content-Type-Options", "nosniff"),
+        ("Referrer-Policy", "no-referrer"),
+        (
+            "Content-Security-Policy",
+            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+        ),
+    ] {
+        r.add_header(Header::from_bytes(name, value).unwrap());
+    }
+    r
+}
+fn json_reply(r: Request, status: u16, value: Value) {
+    let _ = r.respond(response(
+        serde_json::to_vec(&value).unwrap_or_default(),
+        status,
+        "application/json; charset=utf-8",
+    ));
+}
+fn attachment<R: Read>(response: Response<R>, filename: &str) -> Response<R> {
+    response
+        .with_header(Header::from_bytes("Content-Type", "application/octet-stream").unwrap())
+        .with_header(
+            Header::from_bytes(
+                "Content-Disposition",
+                format!("attachment; filename=\"{filename}\""),
+            )
+            .unwrap(),
+        )
+        .with_header(Header::from_bytes("Cache-Control", "no-store").unwrap())
+}
+fn body(r: &mut Request, limit: usize, kind: &str) -> Result<Vec<u8>> {
+    ensure!(
+        header(r, "Transfer-Encoding").is_none(),
+        "Trasferimento non supportato"
+    );
+    ensure!(
+        header(r, "Content-Type").unwrap_or("").split(';').next() == Some(kind),
+        "Formato richiesta non valido"
+    );
+    let length = r.body_length().context("Lunghezza richiesta mancante")?;
+    ensure!(
+        length > 0 && length <= limit,
+        "Dimensione richiesta non valida"
+    );
+    let mut bytes = Vec::with_capacity(length.min(65536));
+    r.as_reader()
+        .take(length as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    ensure!(bytes.len() == length, "Richiesta incompleta");
+    Ok(bytes)
+}
+fn command_body(request: &mut Request) -> Result<CommandBody> {
+    let path = request.url().split('?').next().unwrap_or("");
+    if let Some(target) = path.strip_prefix(CARLA_PROJECT_ROUTE) {
+        let target = match target {
+            "pre" | "drums" => json!(target),
+            n => json!(n.parse::<u16>().context("Rack non valido")?),
+        };
+        let transfer = if request.method().as_str() == "GET" {
+            CarlaProject::Export
+        } else {
+            CarlaProject::Import(
+                String::from_utf8(body(
+                    request,
+                    crate::effects::carla::PROJECT_LIMIT,
+                    "application/octet-stream",
+                )?)
+                .context("Progetto Carla non valido")?,
+            )
+        };
+        Ok(CommandBody::CarlaProject { target, transfer })
+    } else {
+        Ok(CommandBody::Json(serde_json::from_slice(&body(
+            request,
+            65536,
+            "application/json",
+        )?)?))
+    }
+}
+fn language(url: &str) -> String {
+    let requested = url
+        .split_once('?')
+        .and_then(|(_, q)| q.split('&').find_map(|p| p.strip_prefix("lang=")))
+        .map(str::to_owned);
+    let code = requested
+        .or_else(|| std::env::var("FX_KIT_LANGUAGE").ok())
+        .or_else(|| std::env::var("LANG").ok())
+        .unwrap_or_default();
+    if code.starts_with("en") {
+        "en".into()
+    } else {
+        "it".into()
+    }
+}
+fn equal_secret(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    a.iter()
+        .zip(b)
+        .fold(0u8, |difference, (a, b)| difference | (a ^ b))
+        == 0
+}
+impl HttpServer {
+    pub fn bind(engine: &Engine, host: &str, port: u16, manifest: Option<PathBuf>) -> Result<Self> {
+        ensure!(
+            ["127.0.0.1", "0.0.0.0"].contains(&host),
+            "Host Web non valido"
+        );
+        let manifest = manifest.unwrap_or_else(|| engine.paths.runtime.join("web.json"));
+        fs::create_dir_all(manifest.parent().context("Percorso manifest non valido")?)?;
+        let lock = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(manifest.with_extension("lock"))?;
+        lock.try_lock().context("Sessione FX-Kit già avviata")?;
+        let server = Server::http((host, port)).map_err(|e| anyhow::anyhow!("{e}"))?;
+        let port = server
+            .server_addr()
+            .to_ip()
+            .context("Indirizzo HTTP non disponibile")?
+            .port();
+        let authority = format!("127.0.0.1:{port}");
+        let public_authority = if host == "0.0.0.0" {
+            #[cfg(unix)]
+            let hostname = fs::read_to_string("/proc/sys/kernel/hostname")?;
+            #[cfg(windows)]
+            let hostname = std::env::var("COMPUTERNAME")?;
+            format!(
+                "{}.local:{port}",
+                hostname.trim().trim_end_matches(".local")
+            )
+        } else {
+            authority.clone()
+        };
+        let token_file = engine.paths.config_home.join("fx-kit/web-token");
+        let token = if host == "0.0.0.0" && token_file.exists() {
+            fs::read_to_string(&token_file)?.trim().to_owned()
+        } else {
+            let mut bytes = [0u8; 32];
+            getrandom::fill(&mut bytes).context("Generazione token Web non riuscita")?;
+            let token = bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+            if host == "0.0.0.0" {
+                fs::create_dir_all(token_file.parent().unwrap())?;
+                let mut options = fs::OpenOptions::new();
+                options.create_new(true).write(true);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::OpenOptionsExt;
+                    options.mode(0o600);
+                }
+                let mut f = options.open(&token_file)?;
+                writeln!(f, "{token}")?;
+                f.sync_all()?;
+            }
+            token
+        };
+        ensure!(
+            (43..=64).contains(&token.len())
+                && token
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'),
+            "Token Web non valido"
+        );
+        atomic_json(
+            &manifest,
+            &json!({"origin":format!("http://{authority}"),"public_origin":format!("http://{public_authority}"),"token":token,"pid":std::process::id(),"runtime":"rust"}),
+        )?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&manifest, fs::Permissions::from_mode(0o600))?;
+        }
+        let (notify, notices) = crossbeam_channel::unbounded();
+        let (command_uploads, uploads) = crossbeam_channel::bounded::<Request>(16);
+        let (parsed, commands) = crossbeam_channel::bounded(16);
+        std::thread::Builder::new()
+            .name("FX-Kit HTTP bodies".into())
+            .spawn(move || {
+                while let Ok(mut request) = uploads.recv() {
+                    let value = command_body(&mut request).map_err(|e| e.to_string());
+                    if parsed.send((request, value)).is_err() {
+                        break;
+                    }
+                }
+            })?;
+        Ok(Self {
+            command_uploads,
+            commands,
+            transfer_busy: Arc::new(AtomicBool::new(false)),
+            notices,
+            notify,
+            server,
+            token,
+            authority,
+            public_authority,
+            manifest,
+            _lock: lock,
+        })
+    }
+    fn permitted(&self, r: &Request, auth: bool) -> bool {
+        let Some(host) = header(r, "Host") else {
+            return false;
+        };
+        let local = r.remote_addr().is_some_and(|a| a.ip().is_loopback());
+        let host_allowed = host == self.authority
+            || host == self.public_authority
+            || (!local
+                && host
+                    .parse::<std::net::SocketAddr>()
+                    .is_ok_and(|a| a.port() == self.server.server_addr().to_ip().unwrap().port()));
+        if !host_allowed {
+            return false;
+        }
+        if let Some(origin) = header(r, "Origin")
+            && origin != format!("http://{host}")
+        {
+            return false;
+        }
+        !auth
+            || equal_secret(
+                header(r, "Authorization").unwrap_or("").as_bytes(),
+                format!("Bearer {}", self.token).as_bytes(),
+            )
+    }
+    pub fn run(&self, engine: &mut Engine, stop: Arc<AtomicBool>) -> Result<()> {
+        while !stop.load(Ordering::Acquire) && !engine.shutdown {
+            for _ in 0..8 {
+                let Ok((request, value)) = self.commands.try_recv() else {
+                    break;
+                };
+                let result = match value {
+                    Ok(CommandBody::CarlaProject { target, transfer }) => {
+                        match engine
+                            .effect_controller(&target)
+                            .and_then(|rack| rack.carla_project(transfer))
+                        {
+                            Ok(result) => {
+                                std::thread::spawn(move || {
+                                    match result.recv_timeout(Duration::from_secs(35)) {
+                                        Ok(Ok(Some(bytes))) => {
+                                            let slot = target
+                                                .as_str()
+                                                .map_or_else(|| target.to_string(), str::to_owned);
+                                            let filename = format!("carla-{slot}.carxp");
+                                            let _ = request.respond(attachment(
+                                                Response::from_data(bytes),
+                                                &filename,
+                                            ));
+                                        }
+                                        Ok(Ok(None)) => {
+                                            json_reply(request, 200, json!({"ok":true}))
+                                        }
+                                        Ok(Err(error)) => {
+                                            json_reply(request, 409, json!({"error":error}))
+                                        }
+                                        Err(_) => json_reply(
+                                            request,
+                                            503,
+                                            json!({"error":"Trasferimento progetto Carla non confermato"}),
+                                        ),
+                                    }
+                                });
+                                continue;
+                            }
+                            Err(error) => Err(error),
+                        }
+                    }
+                    Ok(CommandBody::Json(value)) => engine.command(value),
+                    Err(error) => Err(anyhow::Error::msg(error)),
+                };
+                match result {
+                    Ok(()) => json_reply(request, 200, json!({"ok":true})),
+                    Err(e) => {
+                        engine.notify(e.to_string());
+                        json_reply(request, 409, json!({"error":e.to_string()}));
+                    }
+                }
+                if engine.shutdown {
+                    break;
+                }
+            }
+            while let Ok(message) = self.notices.try_recv() {
+                engine.notify(message);
+            }
+            if let Err(e) = engine.tick() {
+                engine.notify(e.to_string());
+            }
+            if let Some(request) = self.server.recv_timeout(Duration::from_millis(5))? {
+                self.handle(request, engine);
+            }
+        }
+        engine.stop()
+    }
+    fn handle(&self, request: Request, engine: &mut Engine) {
+        let path = request.url().split('?').next().unwrap_or("").to_owned();
+        let method = request.method().as_str().to_owned();
+        if !self.permitted(&request, path.starts_with("/api/")) {
+            json_reply(request, 403, json!({"error":"Accesso non consentito"}));
+            return;
+        }
+        if (method == "POST" && path == "/api/command")
+            || (matches!(method.as_str(), "GET" | "POST") && path.starts_with(CARLA_PROJECT_ROUTE))
+        {
+            if let Err(error) = self.command_uploads.try_send(request) {
+                json_reply(
+                    error.into_inner(),
+                    409,
+                    json!({"error":"Motore occupato: attendi"}),
+                );
+            }
+            return;
+        }
+        if method == "POST" && ["/api/scene/import", "/api/scene/export"].contains(&path.as_str()) {
+            if self
+                .transfer_busy
+                .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+                .is_err()
+            {
+                json_reply(
+                    request,
+                    409,
+                    json!({"error":"Attendi il completamento del trasferimento"}),
+                );
+                return;
+            }
+            let root = engine.paths.root.clone();
+            let count = engine.config.loops.instances;
+            let busy = self.transfer_busy.clone();
+            let notify = self.notify.clone();
+            // File transfer and archive work must not block JACK supervision or transport requests.
+            std::thread::spawn(move || {
+                let _guard = TransferGuard(busy);
+                transfer(request, &path, &root, count, notify);
+            });
+            return;
+        }
+        let result = (|| -> Result<Option<Value>> {
+            if method == "GET" {
+                match path.as_str() {
+                    "/api/state" => return Ok(Some(serde_json::to_value(engine.snapshot()?)?)),
+                    "/api/catalog" => return Ok(Some(serde_json::to_value(engine.catalog()?)?)),
+                    "/api/routing" => return Ok(Some(serde_json::to_value(engine.routing()?)?)),
+                    "/locale.js" => return Ok(None),
+                    "/" | "/app.js" | "/app.css" | "/icon.png" => return Ok(None),
+                    _ => bail!("Risorsa non disponibile"),
+                }
+            }
+            ensure!(method == "POST", "Metodo non consentito");
+            bail!("Comando non disponibile")
+        })();
+        match result {
+            Ok(Some(value)) => json_reply(request, 200, value),
+            Ok(None) => {
+                let (name, kind) = match path.as_str() {
+                    "/" => ("web/index.html", "text/html; charset=utf-8"),
+                    "/app.js" => ("web/app.js", "text/javascript; charset=utf-8"),
+                    "/app.css" => ("web/app.css", "text/css; charset=utf-8"),
+                    "/icon.png" => ("fx-kit.png", "image/png"),
+                    _ => ("", "text/javascript; charset=utf-8"),
+                };
+                let data = if path == "/locale.js" {
+                    let lang = language(request.url());
+                    let messages = fs::read(
+                        engine
+                            .paths
+                            .resources
+                            .join("runtime/locales")
+                            .join(format!("{lang}.json")),
+                    )
+                    .and_then(|b| {
+                        serde_json::from_slice::<Value>(&b).map_err(std::io::Error::other)
+                    });
+                    let version = std::env::var("FX_KIT_RUNTIME_VERSION")
+                        .ok()
+                        .filter(|value| !value.trim().is_empty())
+                        .or_else(|| {
+                            fs::read_to_string(engine.paths.resources.join("VERSION")).ok()
+                        });
+                    messages.map(|messages| {
+                        format!(
+                            "window.fxKitLocale = {};",
+                            json!({"language":lang,"messages":messages,"version":version.as_deref().map(str::trim)})
+                        )
+                        .into_bytes()
+                    })
+                } else {
+                    fs::read(engine.paths.resources.join("runtime").join(name)).map(|bytes| {
+                        if path == "/" {
+                            let lang = language(request.url());
+                            String::from_utf8_lossy(&bytes)
+                                .replace("lang=\"it\"", &format!("lang=\"{lang}\""))
+                                .replace("/locale.js\"", &format!("/locale.js?lang={lang}\""))
+                                .into_bytes()
+                        } else {
+                            bytes
+                        }
+                    })
+                };
+                match data {
+                    Ok(bytes) => {
+                        let _ = request.respond(response(bytes, 200, kind));
+                    }
+                    Err(_) => json_reply(request, 404, json!({"error":"Risorsa non disponibile"})),
+                }
+            }
+            Err(e) => {
+                engine.notify(e.to_string());
+                json_reply(request, 409, json!({"error":e.to_string()}));
+            }
+        }
+    }
+}
+impl Drop for HttpServer {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.manifest);
+    }
+}
+struct TransferGuard(Arc<AtomicBool>);
+impl Drop for TransferGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+fn transfer(
+    mut request: Request,
+    path: &str,
+    root: &std::path::Path,
+    count: u16,
+    notify: crossbeam_channel::Sender<String>,
+) {
+    let result = (|| -> Result<Option<tempfile::NamedTempFile>> {
+        let store = fx_kit_core::scenes::SceneStore::new(root)?;
+        if path.ends_with("/import") {
+            ensure!(
+                header(&request, "Transfer-Encoding").is_none(),
+                "Trasferimento non supportato"
+            );
+            ensure!(
+                header(&request, "Content-Type")
+                    .unwrap_or("")
+                    .split(';')
+                    .next()
+                    == Some("application/octet-stream"),
+                "Formato archivio non valido"
+            );
+            let length = request
+                .body_length()
+                .context("Lunghezza archivio mancante")?;
+            ensure!(
+                length > 0 && length as u64 <= 2 * 1024 * 1024 * 1024,
+                "Archivio troppo grande"
+            );
+            let mut upload = tempfile::NamedTempFile::new_in(&store.root)?;
+            require_space(&upload, length as u64 + 64 * 1024 * 1024)?;
+            let copied = std::io::copy(&mut request.as_reader().take(length as u64), &mut upload)?;
+            ensure!(copied == length as u64, "Trasferimento incompleto");
+            upload.flush()?;
+            store.import(upload.path(), count)?;
+            Ok(None)
+        } else {
+            let value: Value =
+                serde_json::from_slice(&body(&mut request, 65536, "application/json")?)?;
+            let name = value["name"]
+                .as_str()
+                .context("Nome salvataggio mancante")?;
+            let entry = store
+                .entries()?
+                .into_iter()
+                .find(|e| e.name == name || e.scene == name)
+                .context("Salvataggio non disponibile")?;
+            let archive = tempfile::NamedTempFile::new_in(&store.root)?;
+            store.export(&entry.scene, archive.path(), count)?;
+            Ok(Some(archive))
+        }
+    })();
+    match result {
+        Ok(Some(archive)) => {
+            let response = Response::from_file(match fs::File::open(archive.path()) {
+                Ok(file) => file,
+                Err(error) => {
+                    json_reply(request, 409, json!({"error":error.to_string()}));
+                    return;
+                }
+            });
+            let _ = request.respond(attachment(response, "master-loop.fxloop"));
+            let _ = notify.send("Esportazione completata".into());
+        }
+        Ok(None) => {
+            json_reply(request, 200, json!({"ok":true}));
+            let _ = notify.send("Importazione completata".into());
+        }
+        Err(error) => {
+            let message = error.to_string();
+            json_reply(request, 409, json!({"error":message}));
+            let _ = notify.send(message);
+        }
+    }
+}
+
+#[cfg(unix)]
+fn require_space(file: &tempfile::NamedTempFile, required: u64) -> Result<()> {
+    use std::os::fd::AsRawFd;
+    let mut info = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    ensure!(
+        unsafe { libc::fstatvfs(file.as_file().as_raw_fd(), info.as_mut_ptr()) } == 0,
+        "Impossibile verificare lo spazio disponibile"
+    );
+    let info = unsafe { info.assume_init() };
+    let available = (info.f_bavail as u128) * (info.f_frsize as u128);
+    ensure!(
+        available >= required as u128,
+        "Spazio insufficiente per il trasferimento"
+    );
+    Ok(())
+}
+#[cfg(windows)]
+fn require_space(file: &tempfile::NamedTempFile, required: u64) -> Result<()> {
+    use std::{os::windows::ffi::OsStrExt, ptr::null_mut};
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let path: Vec<u16> = file
+        .path()
+        .parent()
+        .context("Cartella temporanea mancante")?
+        .as_os_str()
+        .encode_wide()
+        .chain([0])
+        .collect();
+    let mut available = 0;
+    if unsafe { GetDiskFreeSpaceExW(path.as_ptr(), &mut available, null_mut(), null_mut()) } == 0 {
+        return Err(std::io::Error::last_os_error())
+            .context("Impossibile verificare lo spazio disponibile");
+    }
+    ensure!(
+        available >= required,
+        "Spazio insufficiente per il trasferimento"
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn token_comparison_checks_every_byte() {
+        assert!(equal_secret(b"abc", b"abc"));
+        assert!(!equal_secret(b"abc", b"abD"));
+        assert!(!equal_secret(b"abc", b"ab"));
+    }
+}

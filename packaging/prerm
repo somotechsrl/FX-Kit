@@ -1,5 +1,10 @@
 #!/bin/sh
 set -e
+if [ "$1" = remove ] && [ -f /etc/apparmor.d/fx-kit-desktop ] &&
+   [ -r /sys/kernel/security/apparmor/profiles ] &&
+   grep -q '^fx-kit-desktop (' /sys/kernel/security/apparmor/profiles; then
+    apparmor_parser -R /etc/apparmor.d/fx-kit-desktop
+fi
 case "$1" in remove|deconfigure)
     if [ -d /run/systemd/system ]; then
         systemctl stop fx-kit-engine.service

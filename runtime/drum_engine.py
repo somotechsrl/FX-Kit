@@ -304,6 +304,5 @@ class DrumEngine:
         elif self.player._stop_fade is not None:
             self.status.set_text('Sfumatura…')
         else:
-            # Routine transport state lives in the drum badge and beat meter.
-            # Keep the shared message viewport available for notices/errors.
-            self.status.set_text('')
+            from loop_progress import record_wait_notice
+            self.status.set_text(record_wait_notice(getattr(self,'progress_loops',[])))

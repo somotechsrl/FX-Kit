@@ -2,7 +2,7 @@
 import re
 import device_settings
 from desktop_audio import bridge_label
-from app_resources import routing_clients,PC_CAPTURE_CLIENT,PC_PLAYBACK_CLIENT,DEVICE_CAPTURE_CLIENT
+from app_resources import routing_clients,PC_CAPTURE_CLIENT,PC_PLAYBACK_CLIENT,DEVICE_CAPTURE_CLIENT,is_device_capture_client
 
 ARDOUR_TRACK='FX-Kit'
 ARDOUR_NAME=r'ardour(-?[0-9][a-zA-Z0-9.~+-]*)?'
@@ -38,7 +38,7 @@ def capture_sources(ports):
             result.append(name)
             continue
         if any(word in label.lower() for word in ('playback','monitor','midi','common_out')):continue
-        if data.get('physical',False) or client in (PC_CAPTURE_CLIENT,DEVICE_CAPTURE_CLIENT):result.append(name)
+        if data.get('physical',False) or client==PC_CAPTURE_CLIENT or is_device_capture_client(client):result.append(name)
     return result
 
 
@@ -67,7 +67,10 @@ def available_inputs(ports,selected=()):
     if selected:prefs['direct_input']=selected
     pairs=[pair for pair in input_pairs(prefs) if all(port in sources for port in pair)]
     labels={PC_CAPTURE_CLIENT:bridge_label()}
-    if any(port.startswith(DEVICE_CAPTURE_CLIENT+':') for port in sources):labels[DEVICE_CAPTURE_CLIENT]=device_settings.capture_label()
+    from hardware import audio_input_inventory
+    native_clients={item.get('client') for item in audio_input_inventory()}
+    for client in {port.partition(':')[0] for port in sources}:
+        if is_device_capture_client(client) or client in native_clients:labels[client]=device_settings.capture_label(client)
     def label(port):
         client,_,name=port.partition(':')
         if client==PC_CAPTURE_CLIENT:return labels[client]+' · '+port.rsplit('_',1)[-1]
@@ -123,15 +126,17 @@ def available_outputs(ports,config=None):
     def natural(name):return [int(part) if part.isdigit() else part for part in re.split(r'(\d+)',name)]
     result=[]
     for group,names in sorted(groups.items()):
+        title=bridge_label() if group[0]==PC_PLAYBACK_CLIENT else (
+            device_settings.playback_label() if group[0]=='system' else None) or group[0]
         names.sort(key=natural)
         suffixes=[re.search(r'([0-9]+)$',name) for name in names]
         if all(match and int(match[1])>0 for match in suffixes):
             pairs={}
             for name,match in zip(names,suffixes):
                 pairs.setdefault((int(match[1])-1)//2,[]).append(name)
-            result.extend((bridge_label() if group[0]==PC_PLAYBACK_CLIENT else group[0],pair) for pair in pairs.values())
+            result.extend((title,pair) for pair in pairs.values())
         else:
-            result.extend((bridge_label() if group[0]==PC_PLAYBACK_CLIENT else group[0],names[start:start+2]) for start in range(0,len(names),2))
+            result.extend((title,names[start:start+2]) for start in range(0,len(names),2))
     if pipewire_available:
         result.append(('PipeWire',list(PIPEWIRE_OUTPUTS)))
     return result

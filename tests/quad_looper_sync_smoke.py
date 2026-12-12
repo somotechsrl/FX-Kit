@@ -201,8 +201,11 @@ with tempfile.TemporaryDirectory(prefix='quad-sync-') as directory:
                 # Default ON: normal REC queues, cancellation leaves audio untouched.
                 window.command_for(2,'record_play')
                 wait(lambda:bool(drums.loop_record_tokens))
+                wait(lambda:window.compact_panels[1].cycle.record_waiting)
+                assert not window.compact_panels[0].cycle.record_waiting
                 window.command_for(2,'pause')
                 wait(lambda:not drums.loop_record_tokens)
+                wait(lambda:not window.compact_panels[1].cycle.record_waiting)
                 assert drums.player.player is pipeline
             window.command_for(2,'record_play' if wait_loop else 'record_in_place')
             def recording():
@@ -210,6 +213,7 @@ with tempfile.TemporaryDirectory(prefix='quad-sync-') as directory:
                 assert value(1,'state')==4 and value(3,'state')==4 and value(4,'state')==14
                 return value(2,'state')==2
             wait(recording)
+            wait(lambda:not window.compact_panels[1].cycle.record_waiting)
             drift=(value(1,'loop_pos')-position-(time.monotonic()-start)+length/2)%length-length/2
             assert abs(drift)<.12,drift
             phase=drums.player.progress()[0]%(6. if wait_loop else bar_seconds)

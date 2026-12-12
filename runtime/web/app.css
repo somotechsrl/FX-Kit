@@ -25,14 +25,16 @@
 * {
   box-sizing: border-box;
 }
-html { height: 100%; }
+html {
+  height: 100%;
+  background: var(--bg);
+}
 body {
   height: 100dvh;
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
   overflow: hidden;
   margin: 0;
-  background: var(--bg);
   color: var(--text);
 }
 button,
@@ -139,6 +141,12 @@ output {
   align-items: center;
   gap: 0.7rem;
   min-width: 0;
+}
+#app-version {
+  color: var(--muted);
+  font-size: 0.72em;
+  font-weight: normal;
+  font-variant-numeric: tabular-nums;
 }
 
 .workspace {
@@ -319,9 +327,37 @@ button[aria-pressed="true"] {
   border-radius: 50%;
   background: var(--panel);
 }
-.cycle[data-kind="rec"] {
+.cycle[data-kind="rec"],
+.cycle[data-kind="rec-wait"] {
   background: var(--red);
   color: var(--red);
+}
+@keyframes record-spin {
+  to { transform: rotate(360deg); }
+}
+.cycle[data-kind="rec"] {
+  background: color-mix(in srgb, var(--red) 30%, var(--panel));
+}
+.cycle[data-kind="rec"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 4px solid transparent;
+  border-top-color: var(--red);
+  border-right-color: var(--red);
+  border-radius: 50%;
+  pointer-events: none;
+  animation: record-spin 1.2s linear infinite;
+}
+@keyframes record-wait-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+.cycle[data-kind="rec-wait"] {
+  animation: record-wait-pulse 1.4s ease-in-out infinite;
+}
+.loop.record-waiting {
+  box-shadow: inset 0 0 0 1px var(--red);
 }
 .cycle span {
   position: relative;
@@ -355,13 +391,13 @@ button[aria-pressed="true"] {
   margin: 0.45rem 0;
 }
 .effect-chain {
-  --effect-card-height: 5.6rem;
+  --effect-card-height: 6.25rem;
   --effect-chain-height: calc(var(--effect-card-height) + 0.4rem + 2px);
   display: flex;
   position: relative;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 0.6rem;
+  gap: 1.25rem;
   align-items: start;
   align-content: start;
   padding: 0.2rem 0;
@@ -378,8 +414,9 @@ button[aria-pressed="true"] {
   height: 100%;
   pointer-events: none;
   fill: none;
-  stroke: #70a59c;
+  stroke: #78c5b8;
   stroke-width: 2;
+  stroke-linecap: round;
   stroke-linejoin: round;
 }
 .effect-card {
@@ -429,13 +466,16 @@ button[aria-pressed="true"] {
 .effect-footer .patch-field {
   width: min(100%, 12rem);
 }
+.effect-footer .patch-field[hidden] {
+  display: none;
+}
 .effect-footer > button {
   font-size: 0.8rem;
   padding-inline: 0.35rem;
 }
 .loops {
   display: grid;
-  grid-template-columns: repeat(var(--loop-columns, 6), minmax(0, 1fr));
+  grid-template-columns: repeat(var(--loop-columns, 4), minmax(0, 1fr));
   gap: 0.45rem;
 }
 .loop .panel-heading {
@@ -506,8 +546,8 @@ button[data-pedal][aria-pressed="true"] {
 }
 #chocolate-connection {
   justify-self: end;
-  font-size: 0.75rem;
-  line-height: 0.95rem;
+  font-size: 0.8rem;
+  line-height: 1rem;
   white-space: nowrap;
   color: var(--muted);
 }
@@ -616,6 +656,8 @@ button[data-pedal][aria-pressed="true"] {
   margin-left: auto;
 }
 #status {
+  display: grid;
+  align-content: safe end;
   min-width: 0;
   height: var(--status-height);
   min-height: var(--status-height);
@@ -625,7 +667,7 @@ button[data-pedal][aria-pressed="true"] {
   white-space: pre-wrap;
   font-size: 0.8rem;
   color: #c5d5da;
-  line-height: 1.2;
+  line-height: 1rem;
   padding: 0;
 }
 #status:empty { visibility: hidden; }
@@ -663,6 +705,13 @@ dialog::backdrop {
   padding: 0.6rem 0;
   z-index: 2;
 }
+.dialog-heading.window-drag-handle {
+  cursor: grab;
+  user-select: none;
+}
+.dialog-heading.window-drag-handle:active {
+  cursor: grabbing;
+}
 [data-dialog-part="modal-body"] {
   min-width: 0;
 }
@@ -672,6 +721,9 @@ dialog::backdrop {
 }
 [data-dialog-part="modal-body"] .actions {
   margin-top: 1rem;
+}
+.plugin-gui {
+  margin-bottom: .65rem;
 }
 .parameter-grid {
   --parameter-label-height: 2.4rem;
@@ -875,9 +927,6 @@ dialog::backdrop {
     width: 10rem;
   }
 }
-@media (max-width: 1240px) {
-  .loops { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
 @media (max-width: 980px) {
   .loops {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -973,6 +1022,9 @@ dialog::backdrop {
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .cycle[data-kind="rec-wait"] { animation: none; }
+  .cycle[data-kind="rec"] { background: var(--red); }
+  .cycle[data-kind="rec"]::after { animation: none; }
   * {
     scroll-behavior: auto !important;
     transition: none !important;

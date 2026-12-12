@@ -36,7 +36,7 @@ class ToneShifterHotplugTests(unittest.TestCase):
         s.restart.assert_not_called()
         s.usb_path.exists.return_value = True
         self.assertTrue(s.handle_usb())
-        s.restart.assert_called_once_with('Tone Shifter USB ricollegato', manual=True)
+        s.restart.assert_called_once_with('Dispositivo USB ricollegato', manual=True)
         self.assertFalse(s.usb_missing)
         self.assertFalse(s.handle_usb())
 

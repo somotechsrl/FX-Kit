@@ -7,12 +7,12 @@
   "channels": 2,
   "ardour_track": "FX-Kit",
   "audio_source": "jack",
-  "instances": 6,
+  "instances": 4,
   "primary_client": true,
   "direct_pre_monitor": true,
   "instance_prefix": "tlzoom-kit",
   "stop_drums": false,
-  "looper_columns": 6,
+  "looper_columns": 4,
   "chocolate_contexts": [
     "drums",
     "routing",
@@ -48,7 +48,9 @@
   },
   "effect_control": {
     "backend": "zoom-g-series",
-        "exclusive_midi_clients": ["ToneLib Zoom"],
+    "exclusive_midi_clients": [
+      "ToneLib Zoom"
+    ],
     "midi_names": [
       "ZOOM G Series"
     ],
@@ -62,7 +64,9 @@
     "devices": {
       "zoom": {
         "backend": "zoom-g-series",
-        "exclusive_midi_clients": ["ToneLib Zoom"],
+        "exclusive_midi_clients": [
+          "ToneLib Zoom"
+        ],
         "midi_names": [
           "ZOOM G Series"
         ],
@@ -70,18 +74,11 @@
         "max_effect_slots": 9,
         "timeout_seconds": 0.8,
         "interface": "panel",
-        "title": "Zoom \u00b7 Effetti",
+        "title": "Zoom · Effetti",
         "page_size": 12,
         "panel_height": 180,
         "label": "ToneLib Zoom",
         "audio_mode": "manual",
-        "native_editor": {
-          "title": "ToneLib Zoom",
-          "process": "ToneLib-Zoom",
-          "command": [
-            "ToneLib-Zoom"
-          ]
-        },
         "external_device": true
       },
       "pocket": {
@@ -93,7 +90,7 @@
         "max_effect_slots": 9,
         "timeout_seconds": 0.8,
         "interface": "panel",
-        "title": "Zoom \u00b7 Effetti",
+        "title": "Zoom · Effetti",
         "page_size": 12,
         "panel_height": 180,
         "label": "Pocket Master",
@@ -101,17 +98,6 @@
           "Pocket Master"
         ],
         "audio_mode": "usb",
-        "native_editor": {
-          "title": "SonicMaster",
-          "embedded": false,
-          "process": "sonicmaster",
-          "command": [
-            "sonicmaster"
-          ],
-          "env": {
-            "FLUTTER_LINUX_RENDERER": "software"
-          }
-        },
         "external_device": true
       },
       "guitarix": {
@@ -155,29 +141,27 @@
       },
       "gfx": {
         "label": "ToneLib GFX",
-        "backend": "tonelib-gfx",
-        "parallel_native": true,
+        "backend": "carla",
+        "client_name": "FXKit_Carla_GFX",
+        "vst3": "ToneLib-GFX.vst3",
+        "patch_selector": false,
         "audio_mode": "processor",
         "native_engine": true,
         "native_editor": {
-          "title": "ToneLib GFX",
-          "process": "ToneLib-GFX",
-          "command": [
-            "ToneLib-GFX"
-          ]
+          "title": "ToneLib GFX"
         },
         "audio_editor": {
           "inputs": [
-            "JUCEJack:in_1",
-            "JUCEJack:in_2"
+            "FXKit_Carla_GFX:audio-in1",
+            "FXKit_Carla_GFX:audio-in2"
           ],
           "input_channels": [
-            "JUCEJack:in_1",
-            "JUCEJack:in_2"
+            "FXKit_Carla_GFX:audio-in1",
+            "FXKit_Carla_GFX:audio-in2"
           ],
           "outputs": [
-            "JUCEJack:out_1",
-            "JUCEJack:out_2"
+            "FXKit_Carla_GFX:audio-out1",
+            "FXKit_Carla_GFX:audio-out2"
           ]
         },
         "parameter_mode": "native",
@@ -186,16 +170,16 @@
       "carla": {
         "label": "Carla",
         "backend": "carla",
+        "patch_selector": false,
         "audio_mode": "processor",
         "native_engine": true,
         "parameter_mode": "api",
-        "empty_text": "Carla \u00b7 Apri editor per aggiungere plugin",
+        "empty_text": "Carla · Apri editor per aggiungere plugin",
         "native_editor": {
           "title": "Carla",
           "process": "fx-kit-carla",
           "command": [
-            "/usr/bin/python3",
-            "/opt/fx-kit/runtime/carla_editor.py"
+            "carla-control"
           ],
           "env": {
             "CARLA_CLIENT_NAME": "FXKit_Carla"

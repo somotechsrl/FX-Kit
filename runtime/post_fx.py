@@ -17,7 +17,8 @@ class Rack:
         self.client=f'FXKit_PostFX_{number}'
         self.device=f'post-fx-{number}'
         self.process='fx-post-fx-dr' if number==DRUMS else f'fx-post-fx-{number}'
-        self.title='Batteria' if number==DRUMS else f'Loop {number}'
+        from multi_loop import context_name
+        self.title='Batteria' if number==DRUMS else context_name(number)
         self.label='Post FX' if number==DRUMS else f'Post FX {number}'
         self.inputs=tuple(f'{self.client}:audio-in{i}' for i in (1,2))
         self.outputs=tuple(f'{self.client}:audio-out{i}' for i in (1,2))

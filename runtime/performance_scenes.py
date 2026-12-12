@@ -116,7 +116,7 @@ class SceneStore:
 
     def validate(self,ident,count):
         folder=self.folder(ident);data=json.loads((folder/'scene.json').read_text())
-        if data.get('version')!=1 or type(data.get('instances')) is not int or not 1<=data['instances']<=count:raise ValueError('Scena incompatibile con questo kit')
+        if data.get('version')!=1 or type(data.get('instances')) is not int or data['instances']<1 or type(count) is not int or count<1:raise ValueError('Scena incompatibile con questo kit')
         for number in range(1,data['instances']+1):session_audio(folder/f'loop-{number}.slsess')
         return folder,data
 
@@ -158,7 +158,8 @@ class EngineScenes:
     def load(self,folder):
         self.states(stopped=True)
         data=json.loads((folder/'scene.json').read_text());count=data['instances']
-        if type(count) is not int or not 1<=count<=self.config['instances']:raise ValueError('Scena incompatibile con questo kit')
+        if type(count) is not int or count<1:raise ValueError('Scena incompatibile con questo kit')
+        count=min(count,self.config['instances'])
         for n in range(1,count+1):session_audio(folder/f'loop-{n}.slsess')
         with tempfile.TemporaryDirectory(prefix='.empty-scene-',dir=folder.parent) as temporary:
             empty=Path(temporary)/'empty.slsess'

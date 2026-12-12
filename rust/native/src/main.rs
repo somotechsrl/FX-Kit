@@ -1,0 +1,466 @@
+//! Rust desktop shell for the shared FX-Kit interface.
+use anyhow::Result;
+use clap::Parser;
+use fx_kit_core::api::Session;
+use gtk::{
+    glib::{self, translate::*},
+    prelude::*,
+};
+use std::{cell::Cell, ffi::CString, path::PathBuf, rc::Rc, time::Duration};
+mod webkit;
+use webkit::{api, ptr};
+#[derive(Parser, Clone)]
+#[command(version, about = "FX-Kit desktop")]
+struct Args {
+    #[arg(long)]
+    session: Option<PathBuf>,
+    #[arg(long)]
+    read_only: bool,
+    #[arg(long)]
+    smoke_live: bool,
+    #[arg(long)]
+    smoke_popups: bool,
+    #[arg(long, default_value_t = 1200)]
+    width: i32,
+    #[arg(long)]
+    screenshot: Option<PathBuf>,
+}
+fn local(uri: &str, origin: &str) -> bool {
+    uri == origin
+        || uri
+            .strip_prefix(origin)
+            .is_some_and(|p| p.starts_with('/') || p.starts_with('#'))
+}
+fn disable_x11_frame_sync(surface: &gtk::gdk::Surface) {
+    let Some(x11_surface) = glib::Type::from_name("GdkX11Surface") else {
+        return;
+    };
+    if !surface.type_().is_a(x11_surface) {
+        return;
+    }
+    // GTK exports this only on builds with the X11 backend.
+    unsafe {
+        let gtk = libloading::os::unix::Library::this();
+        if let Ok(set_frame_sync) = gtk
+            .get::<unsafe extern "C" fn(*mut gtk::gdk::ffi::GdkSurface, glib::ffi::gboolean)>(
+                b"gdk_x11_surface_set_frame_sync_enabled\0",
+            )
+        {
+            set_frame_sync(surface.as_ptr(), false.into_glib());
+        }
+    }
+}
+fn enable_window_drag(win: &gtk::ApplicationWindow, view: &gtk::Widget) {
+    use gtk::gdk::prelude::*;
+
+    let bounds = Rc::new(Cell::new(None::<[f64; 4]>));
+    let measured = Rc::new(Cell::new((0, 0)));
+    let hitbox = bounds.clone();
+    let source = view.downgrade();
+    glib::timeout_add_local(Duration::from_millis(150), move || {
+        let Some(view) = source.upgrade() else {
+            return glib::ControlFlow::Break;
+        };
+        let size = (view.width(), view.height());
+        if size != measured.get() || hitbox.get().is_none() {
+            let hitbox = hitbox.clone();
+            let measured = measured.clone();
+            webkit::evaluate(
+                &view,
+                r#"(() => {
+                const heading = document.querySelector('#modal[open] > .dialog-heading');
+                if (!heading) return null;
+                heading.classList.add('window-drag-handle');
+                const { left, top, right, bottom } = heading.getBoundingClientRect();
+                const close = heading.querySelector('button').getBoundingClientRect();
+                return JSON.stringify([left, top, Math.min(right, close.left), bottom]);
+            })()"#,
+                move |result| {
+                    if let Ok(value) = result
+                        && let Ok(rect) = serde_json::from_str::<[f64; 4]>(&value)
+                    {
+                        hitbox.set(Some(rect));
+                        measured.set(size);
+                    }
+                },
+            );
+        }
+        glib::ControlFlow::Continue
+    });
+
+    let controller = gtk::EventControllerLegacy::new();
+    controller.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let weak = win.downgrade();
+    controller.connect_event(move |_, event| {
+        if event.event_type() == gtk::gdk::EventType::ButtonPress
+            && event
+                .downcast_ref::<gtk::gdk::ButtonEvent>()
+                .is_some_and(|button| button.button() == 1)
+            && let Some([left, top, right, bottom]) = bounds.get()
+            && let Some((x, y)) = event.position()
+            && (left..right).contains(&x)
+            && (top..bottom).contains(&y)
+            && let Some(device) = event.device()
+            && let Some(surface) = weak.upgrade().and_then(|win| win.surface())
+            && let Ok(toplevel) = surface.downcast::<gtk::gdk::Toplevel>()
+        {
+            toplevel.begin_move(&device, 1, x, y, event.time());
+            return glib::Propagation::Stop;
+        }
+        glib::Propagation::Proceed
+    });
+    win.add_controller(controller);
+}
+fn window(
+    app: &gtk::Application,
+    session: &glib::Object,
+    origin: &str,
+    uri: &str,
+    args: &Args,
+    parent: Option<(&gtk::Window, &gtk::Widget)>,
+) -> gtk::Widget {
+    let view = webkit::view(
+        session,
+        parent.map(|(_, v)| v),
+        args.read_only || args.smoke_live || args.smoke_popups,
+    );
+    let win = gtk::ApplicationWindow::builder()
+        .application(app)
+        .title("FX-Kit")
+        .default_width(args.width)
+        .default_height(860)
+        .child(&view)
+        .build();
+    win.add_css_class("fx-kit-window");
+    // A lost X11 compositor acknowledgement can stall paints after a resize.
+    win.connect_realize(|win| {
+        if let Some(surface) = win.surface() {
+            disable_x11_frame_sync(&surface);
+        }
+    });
+    if let Some((parent, _)) = parent {
+        win.set_transient_for(Some(parent));
+        win.set_destroy_with_parent(true);
+        let panel = uri.split('#').next().and_then(|url| {
+            url.split_once('?')?
+                .1
+                .split('&')
+                .find_map(|param| param.strip_prefix("panel="))
+        });
+        if matches!(panel, Some("routing" | "tuner")) {
+            win.set_decorated(false);
+            enable_window_drag(&win, &view);
+        }
+        let (width, height) = if panel == Some("tuner") {
+            (480, 340)
+        } else {
+            (1040, 760)
+        };
+        win.set_default_size(width, height);
+    }
+    let origin = origin.to_owned();
+    let allowed = origin.clone();
+    view.connect_local("decide-policy", false, move |values| {
+        let kind = unsafe { glib::gobject_ffi::g_value_get_enum(values[2].to_glib_none().0) };
+        if kind == 0 || kind == 1 {
+            let decision = values[1].get::<glib::Object>().unwrap();
+            let uri = unsafe {
+                webkit::navigation((api()
+                    .webkit_navigation_policy_decision_get_navigation_action)(
+                    ptr(&decision)
+                ))
+            };
+            if uri.starts_with(&format!("blob:{allowed}/")) {
+                unsafe { (api().webkit_policy_decision_download)(ptr(&decision)) };
+                return Some(true.to_value());
+            }
+            if !local(&uri, &allowed) {
+                unsafe { (api().webkit_policy_decision_ignore)(ptr(&decision)) };
+                return Some(true.to_value());
+            }
+        }
+        Some(false.to_value())
+    });
+    let weak = win.downgrade();
+    let child_args = args.clone();
+    let child_session = session.clone();
+    let child_app = app.clone();
+    let is_child = parent.is_some();
+    view.connect_local("create", false, move |values| {
+        if is_child {
+            return None;
+        }
+        let action = unsafe { glib::gobject_ffi::g_value_get_boxed(values[1].to_glib_none().0) };
+        let uri = webkit::navigation(action);
+        if !local(&uri, &origin) {
+            return None;
+        }
+        let parent = weak.upgrade()?;
+        let source = values[0].get::<gtk::Widget>().ok()?;
+        let view = window(
+            &child_app,
+            &child_session,
+            &origin,
+            &uri,
+            &child_args,
+            Some((parent.upcast_ref(), &source)),
+        );
+        Some(view.to_value())
+    });
+    let weak = win.downgrade();
+    view.connect_notify_local(Some("title"), move |view, _| {
+        if let Some(win) = weak.upgrade() {
+            let title = unsafe { webkit::text((api().webkit_web_view_get_title)(ptr(view))) };
+            win.set_title(Some(if title.is_empty() { "FX-Kit" } else { &title }));
+        }
+    });
+    let weak = win.downgrade();
+    view.connect_local("close", false, move |_| {
+        if let Some(win) = weak.upgrade() {
+            win.close();
+        }
+        None
+    });
+    let retry = Rc::new(Cell::new(0u8));
+    let retry_terminated = retry.clone();
+    let fallback = uri.to_owned();
+    view.connect_local("web-process-terminated", false, move |values| {
+        let count = retry_terminated.get();
+        if count < 3 {
+            retry_terminated.set(count + 1);
+            let view = values[0].get::<gtk::Widget>().unwrap();
+            let uri = fallback.clone();
+            glib::timeout_add_local_once(Duration::from_secs(1), move || webkit::load(&view, &uri));
+        }
+        None
+    });
+    let weak = view.downgrade();
+    let stalled = Rc::new(Cell::new(0));
+    glib::timeout_add_local(Duration::from_secs(2), move || {
+        let Some(view) = weak.upgrade() else {
+            return glib::ControlFlow::Break;
+        };
+        let responsive =
+            unsafe { (api().webkit_web_view_get_is_web_process_responsive)(ptr(&view)) != 0 };
+        stalled.set(if responsive { 0 } else { stalled.get() + 1 });
+        if stalled.get() == 3 {
+            unsafe { (api().webkit_web_view_terminate_web_process)(ptr(&view)) };
+            stalled.set(0);
+        }
+        glib::ControlFlow::Continue
+    });
+    if parent.is_none() && (args.smoke_live || args.smoke_popups || args.screenshot.is_some()) {
+        let app = app.clone();
+        let capture = args.screenshot.clone();
+        let finished = Rc::new(Cell::new(false));
+        let weak = view.downgrade();
+        let tries = Rc::new(Cell::new(0));
+        let stage = Rc::new(Cell::new(if args.smoke_popups { 0 } else { 9 }));
+        glib::timeout_add_local(Duration::from_millis(500), move || {
+            if finished.get() {
+                return glib::ControlFlow::Break;
+            }
+            tries.set(tries.get() + 1);
+            if tries.get() > 40 {
+                eprintln!("Desktop smoke: timeout");
+                std::process::exit(1);
+            }
+            let Some(view) = weak.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            let done = finished.clone();
+            let stage = stage.clone();
+            let app = app.clone();
+            let capture = capture.clone();
+            let snapshot = view.clone();
+            webkit::evaluate(
+                &view,
+                r#"(() => {
+                    const status=document.querySelector('#status'), original=status?.textContent;
+                    const geometry=()=>JSON.stringify(['.status-bar','#loops','#device','#patch'].map(selector=>{const r=document.querySelector(selector)?.getBoundingClientRect();return r&&[r.x,r.y,r.width,r.height]}));
+                    const baseline=geometry(); let stable=true;
+                    for(const text of ['', 'Pronto', 'Errore: '+ 'molti dettagli '.repeat(400)]) {if(status)status.textContent=text;stable=stable&&geometry()===baseline;}
+                    if(status)status.textContent=original;
+                    return JSON.stringify({ready:!!document.querySelector('#chocolate-legend button'),width:innerWidth,overflow:document.documentElement.scrollWidth>innerWidth+1,statusStable:stable,info:[...document.querySelectorAll('button.help')].every(e=>Math.abs(e.getBoundingClientRect().width-e.getBoundingClientRect().height)<1)});
+                })()"#,
+                move |result| {
+                    let Ok(text) = result else {
+                        return;
+                    };
+                    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+                        return;
+                    };
+                    if value["ready"] != true || done.get() {
+                        return;
+                    }
+                    let step = stage.get();
+                    if step < 9 {
+                        let children = app
+                            .windows()
+                            .into_iter()
+                            .filter(|w| w.child().is_some_and(|v| v != snapshot))
+                            .collect::<Vec<_>>();
+                        let routing = step % 4 < 2;
+                        if step % 2 == 0 && children.is_empty() {
+                            stage.set(step + 1);
+                            if step == 8 {
+                                println!(
+                                    "Desktop: frameless Routings and Tuner rendered, closed and reopened"
+                                );
+                                unsafe {
+                                    (api().webkit_web_view_terminate_web_process)(ptr(&snapshot))
+                                };
+                            } else {
+                                let id = if routing {
+                                    "routing-open"
+                                } else {
+                                    "tuner-open"
+                                };
+                                webkit::evaluate(
+                                    &snapshot,
+                                    &format!("document.getElementById('{id}').click()"),
+                                    |_| {},
+                                );
+                            }
+                        } else if step % 2 == 1
+                            && let [child] = children.as_slice()
+                            && child.is_mapped()
+                            && let Some(view) = child.child()
+                        {
+                            assert!(
+                                !child.is_modal()
+                                    && !child.is_decorated()
+                                    && child.transient_for().is_some()
+                            );
+                            let panel = if routing {
+                                ".routing-views"
+                            } else {
+                                "#tuner-reading"
+                            };
+                            let confirmation = format!(
+                                "Boolean(document.querySelector('#modal[open] {panel}')?.getClientRects().length)"
+                            );
+                            let popup = view.clone();
+                            webkit::evaluate(&view, &confirmation, move |result| {
+                                if result.as_deref() == Ok("true") && stage.get() == step {
+                                    stage.set(step + 1);
+                                    webkit::evaluate(
+                                        &popup,
+                                        "document.getElementById('modal-close').click()",
+                                        |_| {},
+                                    );
+                                }
+                            });
+                        }
+                        return;
+                    }
+                    done.set(true);
+                    if value["overflow"] == true
+                        || value["info"] == false
+                        || value["statusStable"] == false
+                    {
+                        eprintln!("Desktop layout: {value}");
+                        std::process::exit(1);
+                    }
+                    println!("Desktop shared UI: {value}");
+                    if let Some(path) = capture {
+                        webkit::snapshot(&snapshot, path, move |result| {
+                            if let Err(e) = result {
+                                eprintln!("Screenshot: {e}");
+                                std::process::exit(1);
+                            }
+                            app.quit();
+                        });
+                    } else {
+                        app.quit();
+                    }
+                },
+            );
+            glib::ControlFlow::Continue
+        });
+    }
+    if parent.is_none() {
+        win.present();
+        webkit::load(&view, uri);
+    } else {
+        // A mapped surface lets WebKit deliver the first frame while the popup loads.
+        let weak = win.downgrade();
+        view.connect_local("ready-to-show", false, move |_| {
+            if let Some(win) = weak.upgrade() {
+                win.present();
+            }
+            None
+        });
+    }
+    view
+}
+fn downloads(session: &glib::Object) {
+    session.connect_local("download-started", false, move |values| {
+        let download = values[1].get::<glib::Object>().unwrap();
+        download.connect_local("decide-destination", false, move |values| {
+            let download = values[0].get::<glib::Object>().unwrap();
+            let suggested = values[1]
+                .get::<String>()
+                .unwrap_or_else(|_| "FX-Kit.zip".into());
+            let suggested = PathBuf::from(suggested)
+                .file_name()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "FX-Kit.zip".into());
+            let dialog = gtk::FileDialog::builder()
+                .title("Salva file FX-Kit")
+                .initial_name(suggested)
+                .build();
+            dialog.save(
+                None::<&gtk::Window>,
+                None::<&gtk::gio::Cancellable>,
+                move |result| {
+                    if let Ok(file) = result
+                        && let Some(path) = file.path()
+                        && let Ok(path) = CString::new(path.to_string_lossy().as_bytes())
+                    {
+                        unsafe {
+                            (api().webkit_download_set_allow_overwrite)(ptr(&download), 1);
+                            (api().webkit_download_set_destination)(ptr(&download), path.as_ptr())
+                        };
+                        return;
+                    }
+                    unsafe { (api().webkit_download_cancel)(ptr(&download)) };
+                },
+            );
+            Some(true.to_value())
+        });
+        None
+    });
+}
+fn main() -> Result<()> {
+    let args = Args::parse();
+    glib::set_prgname(Some("fx-kit-gui"));
+    glib::set_application_name("FX-Kit");
+    webkit::init()?;
+    let session = Session::discover(args.session.as_deref())?;
+    let uri = session.local_browser_url();
+    let origin = session.origin.trim_end_matches('/').to_owned();
+    let app = gtk::Application::builder()
+        .application_id("it.fxkit.Desktop")
+        .flags(gtk::gio::ApplicationFlags::NON_UNIQUE)
+        .build();
+    app.connect_activate(move |app| {
+        gtk::Window::set_default_icon_name("fx-kit");
+        let display = gtk::gdk::Display::default().expect("GTK display");
+        let style = gtk::CssProvider::new();
+        style.load_from_string(&format!(
+            ".fx-kit-window {{ background-color: {}; }}",
+            webkit::BACKGROUND
+        ));
+        gtk::style_context_add_provider_for_display(
+            &display,
+            &style,
+            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        );
+        let session = webkit::session();
+        downloads(&session);
+        window(app, &session, &origin, &uri, &args, None);
+    });
+    app.run_with_args::<&str>(&[]);
+    Ok(())
+}
