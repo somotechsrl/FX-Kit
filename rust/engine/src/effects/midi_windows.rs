@@ -74,6 +74,10 @@ impl Midi {
         !names.is_empty() && !self.sources(names, true).is_empty()
     }
 
+    pub fn subscribed(&self, source: Addr) -> bool {
+        self.inputs.contains_key(&source)
+    }
+
     pub fn subscribe(&mut self, source: Addr) -> Result<()> {
         if self.inputs.contains_key(&source) {
             return Ok(());

@@ -146,11 +146,9 @@ fn main() -> Result<()> {
     let server = HttpServer::bind(&engine, &args.host, args.port, args.manifest)?;
     let stop = fx_kit_engine::runtime::stop_flag()?;
     #[cfg(windows)]
-    let _jack = if args.start_jack && !args.no_start {
-        fx_kit_engine::runtime::windows_jack(&engine.paths)?
-    } else {
-        None
-    };
+    if args.start_jack && !args.no_start {
+        engine.jack = Some(fx_kit_engine::runtime::WindowsJack::start(&engine.paths)?);
+    }
     if !args.no_start
         && let Err(e) = engine.start()
     {

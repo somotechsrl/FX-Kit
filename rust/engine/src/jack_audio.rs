@@ -59,6 +59,11 @@ impl Graph {
     pub fn rate(&self) -> u32 {
         self.client.sample_rate()
     }
+    /// True when the server has run no process cycle for over a second, as when its
+    /// audio driver stops while jackd stays alive.
+    pub fn stalled(&self) -> bool {
+        self.client.frames_since_cycle_start() > self.client.sample_rate()
+    }
     pub fn buffer(&self) -> u32 {
         self.client.buffer_size()
     }

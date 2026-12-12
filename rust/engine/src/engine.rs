@@ -64,12 +64,16 @@ pub struct Engine {
     master_paused: bool,
     next_route: Instant,
     routing_error: Option<String>,
-    notice_until: Instant,
+    notice: Option<(Instant, String)>,
     tuner: Option<Capture>,
     tuner_leases: BTreeMap<String, Instant>,
     tuner_samples: Vec<f64>,
     pitch: Option<Pitch>,
     routing_candidate: Vec<String>,
+    #[cfg(windows)]
+    pub jack: Option<crate::runtime::WindowsJack>,
+    #[cfg(windows)]
+    audio_stall: Option<Instant>,
 }
 impl Engine {
     pub fn new(paths: Paths) -> Result<Self> {
@@ -112,15 +116,34 @@ impl Engine {
             master_paused: false,
             next_route: Instant::now(),
             routing_error: None,
-            notice_until: Instant::now(),
+            notice: None,
             tuner: None,
             tuner_leases: BTreeMap::new(),
             tuner_samples: vec![],
             routing_candidate: vec![],
             pitch: None,
+            #[cfg(windows)]
+            jack: None,
+            #[cfg(windows)]
+            audio_stall: None,
         })
     }
     pub fn start(&mut self) -> Result<()> {
+        let result = self.start_once();
+        // A JACK server whose driver stopped refuses new clients: restart the
+        // server started by FX-Kit once, then retry.
+        #[cfg(windows)]
+        if result.is_err()
+            && !crate::runtime::jack_probe()
+            && let Some(jack) = self.jack.as_mut()
+        {
+            jack.terminate()?;
+            jack.launch()?;
+            return self.start_once();
+        }
+        result
+    }
+    fn start_once(&mut self) -> Result<()> {
         if self.phase != "stopped" {
             return Ok(());
         }
@@ -257,9 +280,47 @@ impl Engine {
         }
         Ok(())
     }
+    /// Restarts JACK and the engine when the Windows audio driver has stopped
+    /// for three seconds (e.g. after the output device was reset).
+    #[cfg(windows)]
+    fn recover_jack(&mut self) -> bool {
+        let now = Instant::now();
+        if !self.graph.as_ref().is_some_and(Graph::stalled) {
+            self.audio_stall = None;
+            return false;
+        }
+        let since = *self.audio_stall.get_or_insert(now);
+        if now.duration_since(since) < Duration::from_secs(3) {
+            return false;
+        }
+        self.audio_stall = None;
+        let result = match self.jack.as_mut() {
+            Some(jack) => jack.terminate(),
+            None => Err(anyhow::anyhow!(crate::runtime::EXTERNAL_JACK_STALLED)),
+        };
+        if let Err(e) = result {
+            let _ = self.stop();
+            self.error = Some(e.to_string());
+            self.notify(e.to_string());
+            return true;
+        }
+        let _ = self.stop();
+        let result = self
+            .jack
+            .as_mut()
+            .map_or(Ok(()), crate::runtime::WindowsJack::launch)
+            .and_then(|()| self.start());
+        match result {
+            Ok(()) => self.notify("Driver audio fermo: JACK riavviato"),
+            Err(e) => {
+                self.error = Some(e.to_string());
+                self.notify(format!("Riavvio audio non riuscito: {e}"));
+            }
+        }
+        true
+    }
     pub fn notify(&mut self, message: impl Into<String>) {
-        self.status = message.into();
-        self.notice_until = Instant::now() + Duration::from_secs(4);
+        self.notice = Some((Instant::now() + Duration::from_secs(4), message.into()));
     }
     fn looper(&mut self, n: u16) -> Result<&mut Looper> {
         ensure!(n > 0, "Loop non valido");
@@ -269,6 +330,10 @@ impl Engine {
     }
     pub fn tick(&mut self) -> Result<()> {
         if self.phase == "stopped" || self.phase == "error" {
+            return Ok(());
+        }
+        #[cfg(windows)]
+        if self.recover_jack() {
             return Ok(());
         }
         if let Some(pedals) = &mut self.pedals {
@@ -352,7 +417,9 @@ impl Engine {
                 controller.poll()?;
             }
         }
+        let mut notices = vec![];
         for looper in &mut self.loops {
+            // Only a lost or unresponsive SooperLooper silences the output.
             if let Err(e) = looper.tick() {
                 self.error = Some(e.to_string());
                 self.phase = "error".into();
@@ -361,6 +428,10 @@ impl Engine {
                 }
                 return Err(e);
             }
+            notices.extend(looper.take_notices());
+        }
+        for notice in notices {
+            self.notify(notice);
         }
         if self.phase == "starting"
             && self
@@ -892,11 +963,14 @@ impl Engine {
                 .map(|e| e.view.clone())
                 .unwrap_or_default(),
             scenes: SceneStore::new(&self.paths.root)?.entries()?,
-            status: if Instant::now() < self.notice_until {
-                self.status.clone()
-            } else {
-                self.routing_error.as_ref().unwrap_or(&self.status).clone()
-            },
+            status: self
+                .notice
+                .as_ref()
+                .filter(|(until, _)| Instant::now() < *until)
+                .map(|(_, message)| message)
+                .or(self.routing_error.as_ref())
+                .unwrap_or(&self.status)
+                .clone(),
             engine: json!({"phase":self.phase,"error":self.error,"runtime":"rust"}),
             post_fx: self
                 .racks
@@ -1543,7 +1617,12 @@ impl Engine {
             self.configure_sync()?;
             Ok(effects_compatible)
         })();
-        if let Err(e) = result {
+        let Err(e) = result else {
+            // The previous loops are no longer needed once the scene is live.
+            discard_recovery(&recovery);
+            return result;
+        };
+        {
             let mut failures = vec![];
             for l in &mut self.loops {
                 if let Err(error) = l.load(&recovery.join(format!("loop-{}.slsess", l.spec.number)))
@@ -1559,16 +1638,19 @@ impl Engine {
             }
             self.settings = original;
             atomic_json(&self.paths.drum_file(), &self.settings)?;
-            bail!(
-                "Caricamento fallito: {e}; recupero: {}",
-                if failures.is_empty() {
-                    "ripristinato".into()
-                } else {
-                    failures.join("; ")
-                }
-            );
+            // Keep the copy only while it is the sole source of the previous loops.
+            let recovered = if failures.is_empty() {
+                discard_recovery(&recovery);
+                "ripristinato".into()
+            } else {
+                format!(
+                    "{}; copia conservata in {}",
+                    failures.join("; "),
+                    recovery.display()
+                )
+            };
+            bail!("Caricamento fallito: {e}; recupero: {recovered}");
         }
-        result
     }
     fn restore_scene_effects(
         &mut self,
@@ -1614,6 +1696,14 @@ pub fn physical_pairs(ports: &Ports, output: bool) -> Vec<Vec<String>> {
         .into_values()
         .flat_map(|names| names.chunks(2).map(<[String]>::to_vec).collect::<Vec<_>>())
         .collect()
+}
+fn discard_recovery(recovery: &std::path::Path) {
+    if let Err(error) = fs::remove_dir_all(recovery) {
+        eprintln!(
+            "FX-Kit: copia di recupero non rimossa {}: {error}",
+            recovery.display()
+        );
+    }
 }
 fn action_notice(context: &str, action: &str) -> String {
     format!(

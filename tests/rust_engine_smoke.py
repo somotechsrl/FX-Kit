@@ -274,7 +274,14 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
             assert after['drums']['settings']==before['drums']['settings']
             command('scene', action='load', name=name)
             assert [item['loop_seconds'] for item in state()['loops']]==lengths
+            assert not list((root/'kit/state/performances/.recovery').glob('pre-load-*'))
             print('PASS: Master New requires confirmation, clears all active tracks and preserves saved loops', flush=True)
+            command('scene', action='delete', name=name, confirmed=True)
+            notice = f'Scena eliminata · {name}'
+            assert state()['status'] == notice
+            wait(lambda: state()['status'] != notice, seconds=6)
+            assert all(item['name'] != name for item in state()['scenes'])
+            print('PASS: scene deletion is confirmed and the notice expires', flush=True)
 
         wait(lambda: state()['ready'])
         wait(lambda: state()['effects']['state']['connected'],seconds=20)

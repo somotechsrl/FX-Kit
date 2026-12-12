@@ -2,17 +2,19 @@
 pub use alsa::seq::Addr;
 use alsa::{
     Seq,
-    seq::{ClientIter, MidiEvent, PortCap, PortIter, PortSubscribe, PortType},
+    seq::{
+        ClientIter, MidiEvent, PortCap, PortIter, PortSubscribe, PortSubscribeIter, PortType,
+        QuerySubsType,
+    },
 };
 use anyhow::{Result, ensure};
 use fx_kit_core::midi::MidiFrames;
-use std::{collections::BTreeSet, ffi::CString};
+use std::ffi::CString;
 pub struct Midi {
     seq: Seq,
     port: i32,
     encoder: MidiEvent,
     decoder: MidiEvent,
-    subscriptions: BTreeSet<(i32, i32)>,
     frames: MidiFrames,
 }
 impl Midi {
@@ -34,7 +36,6 @@ impl Midi {
             port,
             encoder: MidiEvent::new(65536)?,
             decoder,
-            subscriptions: BTreeSet::new(),
             frames: MidiFrames::default(),
         })
     }
@@ -82,8 +83,16 @@ impl Midi {
                 .any(|name| c.get_name().is_ok_and(|n| n == name))
         })
     }
+    /// Reads the kernel state: unplugging a device drops its subscription, even
+    /// when the device returns later with the same client and port numbers.
+    pub fn subscribed(&self, source: Addr) -> bool {
+        self.address().is_ok_and(|own| {
+            PortSubscribeIter::new(&self.seq, own, QuerySubsType::WRITE)
+                .any(|s| s.get_sender() == source)
+        })
+    }
     pub fn subscribe(&mut self, source: Addr) -> Result<()> {
-        if self.subscriptions.contains(&(source.client, source.port)) {
+        if self.subscribed(source) {
             return Ok(());
         }
         let subscription = PortSubscribe::empty()?;
@@ -93,7 +102,6 @@ impl Midi {
             port: self.port,
         });
         self.seq.subscribe_port(&subscription)?;
-        self.subscriptions.insert((source.client, source.port));
         Ok(())
     }
     pub fn send(&mut self, target: Addr, bytes: &[u8]) -> Result<()> {

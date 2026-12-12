@@ -87,6 +87,32 @@ pub fn windows_jack(paths: &Paths) -> Result<Option<OwnedProcess>> {
     }
     anyhow::bail!("JACK non risponde: consulta log/jack.log oppure configura l’audio con QjackCtl")
 }
+#[cfg(windows)]
+pub const EXTERNAL_JACK_STALLED: &str = "Driver audio JACK fermo: riavvia il server JACK esterno";
+/// The Windows JACK server, restarted by the engine when its audio driver stops.
+#[cfg(windows)]
+pub struct WindowsJack {
+    paths: Paths,
+    process: Option<OwnedProcess>,
+}
+#[cfg(windows)]
+impl WindowsJack {
+    pub fn start(paths: &Paths) -> Result<Self> {
+        Ok(Self {
+            paths: paths.clone(),
+            process: windows_jack(paths)?,
+        })
+    }
+    /// Stops the server started by FX-Kit; a server started by the user is left running.
+    pub fn terminate(&mut self) -> Result<()> {
+        let mut process = self.process.take().context(EXTERNAL_JACK_STALLED)?;
+        process.terminate()
+    }
+    pub fn launch(&mut self) -> Result<()> {
+        self.process = windows_jack(&self.paths)?;
+        Ok(())
+    }
+}
 pub fn jack_server() -> Result<()> {
     ensure!(!jack_probe(), "JACK è già attivo");
     let runtime = std::env::var_os("XDG_RUNTIME_DIR")

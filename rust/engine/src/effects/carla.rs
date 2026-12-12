@@ -444,7 +444,12 @@ impl Host {
             let params = self.parameters(slot)?;
             let enable = params
                 .iter()
-                .find(|p| p["symbol"] == "ENABLE")
+                // LV2 bypass ports use either case (e.g. Ardour ACE: "enable").
+                .find(|p| {
+                    p["symbol"]
+                        .as_str()
+                        .is_some_and(|s| s.eq_ignore_ascii_case("enable"))
+                })
                 .map(|p| p["id"].clone());
             let active = self.internal(slot, -2)? > 0.5;
             let enabled = if let Some(id) = &enable {

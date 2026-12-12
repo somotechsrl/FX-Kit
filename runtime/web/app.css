@@ -391,7 +391,7 @@ button[aria-pressed="true"] {
   margin: 0.45rem 0;
 }
 .effect-chain {
-  --effect-card-height: 5.6rem;
+  --effect-card-height: 6.25rem;
   --effect-chain-height: calc(var(--effect-card-height) + 0.4rem + 2px);
   display: flex;
   position: relative;

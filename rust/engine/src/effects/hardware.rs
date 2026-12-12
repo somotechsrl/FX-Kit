@@ -126,6 +126,7 @@ impl Hardware {
     }
     pub fn alive(&self) -> bool {
         self.midi.devices(&self.profile.midi_names) == vec![self.target]
+            && self.midi.subscribed(self.target)
             && !self
                 .midi
                 .clients_present(&self.profile.exclusive_midi_clients)

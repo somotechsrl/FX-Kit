@@ -132,15 +132,15 @@ fn window(
         .child(&view)
         .build();
     win.add_css_class("fx-kit-window");
+    // A lost X11 compositor acknowledgement can stall paints after a resize.
+    win.connect_realize(|win| {
+        if let Some(surface) = win.surface() {
+            disable_x11_frame_sync(&surface);
+        }
+    });
     if let Some((parent, _)) = parent {
         win.set_transient_for(Some(parent));
         win.set_destroy_with_parent(true);
-        // A lost X11 compositor acknowledgement can otherwise stall popup paints.
-        win.connect_realize(|win| {
-            if let Some(surface) = win.surface() {
-                disable_x11_frame_sync(&surface);
-            }
-        });
         let panel = uri.split('#').next().and_then(|url| {
             url.split_once('?')?
                 .1

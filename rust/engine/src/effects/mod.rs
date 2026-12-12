@@ -190,10 +190,13 @@ impl Backend {
     }
     fn has_parameter_api(&self) -> bool {
         #[cfg(unix)]
-        if matches!(self, Self::Gfx(_)) {
-            return false;
+        {
+            !matches!(self, Self::Gfx(_))
         }
-        true
+        #[cfg(not(unix))]
+        {
+            true
+        }
     }
 }
 /// A bounded queue prevents slow USB devices from starving audio and HTTP refreshes.

@@ -36,11 +36,12 @@ impl Pedals {
                 self.gestures.reset();
                 #[cfg(windows)]
                 midi.retain_sources(&sources);
-                for source in &sources {
-                    midi.subscribe(*source)?;
-                }
-                self.sources = sources;
             }
+            // A replugged pedal can keep its address while losing the subscription.
+            for source in &sources {
+                midi.subscribe(*source)?;
+            }
+            self.sources = sources;
         }
         let now = self.epoch.elapsed().as_secs_f64();
         let holds = selection.long_actions();

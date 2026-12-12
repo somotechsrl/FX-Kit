@@ -78,6 +78,7 @@ pub struct Looper {
     pans: [f64; 2],
     sync_enabled: bool,
     operation_error: Option<String>,
+    notices: Vec<String>,
     pub error: Option<String>,
 }
 fn s(v: impl Into<String>) -> A {
@@ -135,9 +136,17 @@ impl Looper {
             "-D",
             "no",
         ]);
+        let mut notices = vec![];
         if session.is_file() {
-            fx_kit_core::scenes::session_audio(&session)?;
-            command.arg("-L").arg(&session);
+            if let Err(error) = fx_kit_core::scenes::session_audio(&session) {
+                let kept = quarantine_session(&session)?;
+                notices.push(format!(
+                    "Loop {number} · sessione non leggibile ({error}): avviato vuoto, file conservato in {}",
+                    kept.display()
+                ));
+            } else {
+                command.arg("-L").arg(&session);
+            }
         }
         drop(reservation);
         #[cfg(unix)]
@@ -179,6 +188,7 @@ impl Looper {
             pans: [0., 1.],
             sync_enabled: false,
             operation_error: None,
+            notices,
             error: None,
         })
     }
@@ -313,6 +323,10 @@ impl Looper {
     }
     fn schedule_save(&mut self) {
         self.save_at = Some(Instant::now() + Duration::from_millis(700));
+    }
+    /// Operation failures that cancel a single request without stopping the engine.
+    pub fn take_notices(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.notices)
     }
     pub fn busy(&self) -> bool {
         self.record_arm.is_some()
@@ -480,14 +494,19 @@ impl Looper {
                 Instant::now() + Duration::from_secs(if cfg!(windows) { 40 } else { 20 })
             });
         }
-        ensure!(
-            !self.record_arm_waiting
-                || self
-                    .record_arm
-                    .as_ref()
-                    .is_none_or(|(_, at)| at.elapsed() < Duration::from_secs(5)),
-            "REC Sync: armamento non confermato"
-        );
+        if self.record_arm_waiting
+            && self
+                .record_arm
+                .as_ref()
+                .is_some_and(|(_, at)| at.elapsed() >= Duration::from_secs(5))
+        {
+            // Only this REC is abandoned; the loop and the rest of the rig keep playing.
+            self.cancel_record_arm()?;
+            self.notices.push(format!(
+                "Loop {} · REC Sync: armamento non confermato, REC annullato",
+                self.spec.number
+            ));
+        }
         if self.last_ping.elapsed() >= Duration::from_secs(1) {
             self.send("/ping", vec![s(&self.url), s("/pong")])?;
             self.last_ping = Instant::now();
@@ -612,16 +631,25 @@ impl Looper {
                 self.schedule_save();
             }
         }
-        if let Some((path, _, started, queried)) = &mut self.confirmation {
-            ensure!(
-                started.elapsed() < Duration::from_secs(5),
-                "Looper: pausa non confermata, uscita mantenuta silenziosa"
-            );
-            if queried.elapsed() >= Duration::from_millis(30) {
-                *queried = Instant::now();
-                let path = path.clone();
-                self.query("state", &path)?;
-            }
+        if self
+            .confirmation
+            .as_ref()
+            .is_some_and(|(_, _, started, _)| started.elapsed() >= Duration::from_secs(5))
+        {
+            // The faded loop stays silent (wet 0) while the others keep playing.
+            self.confirmation = None;
+            self.after_fade = None;
+            self.notices.push(format!(
+                "Loop {} · pausa non confermata, loop mantenuto silenzioso",
+                self.spec.number
+            ));
+        }
+        if let Some((path, _, _, queried)) = &mut self.confirmation
+            && queried.elapsed() >= Duration::from_millis(30)
+        {
+            *queried = Instant::now();
+            let path = path.clone();
+            self.query("state", &path)?;
         }
         ensure!(
             self.startup_deadline.map_or_else(
@@ -640,7 +668,8 @@ impl Looper {
             self.save_at = None;
         }
         if let Some(error) = self.operation_error.take() {
-            bail!("{error}");
+            self.notices
+                .push(format!("Loop {} · {error}", self.spec.number));
         }
         Ok(())
     }
@@ -737,5 +766,38 @@ impl Looper {
             self.wait_ack()?;
         }
         self.process.terminate()
+    }
+}
+/// Moves an unreadable live session aside, so the loop starts empty and nothing is lost.
+fn quarantine_session(session: &Path) -> Result<PathBuf> {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let mut kept = session.as_os_str().to_owned();
+    kept.push(format!(".invalid-{stamp}"));
+    let kept = PathBuf::from(kept);
+    fs::rename(session, &kept).context("Sessione non leggibile e non spostabile")?;
+    Ok(kept)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::quarantine_session;
+    use std::fs;
+
+    #[test]
+    fn unreadable_session_is_kept_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let session = dir.path().join("looper-2.slsess");
+        fs::write(&session, b"<SLS").unwrap();
+        let kept = quarantine_session(&session).unwrap();
+        assert!(!session.exists());
+        assert_eq!(fs::read(&kept).unwrap(), b"<SLS");
+        assert!(
+            kept.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("looper-2.slsess.invalid-")
+        );
     }
 }
