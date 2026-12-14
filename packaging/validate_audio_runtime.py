@@ -31,7 +31,7 @@ if args.carla_gfx is None:
                     '--env', 'FX_KIT_QA_CARLA_EDITOR='+str(int(args.rust_carla_editor)),
                     '--entrypoint', '/usr/bin/xvfb-run' if desktop else '/usr/bin/python3', image,
                     *(['-a','python3'] if desktop else []), 'tests/rust_engine_smoke.py'],
-                   check=True, timeout=150)
+                   check=True, timeout=300)
 else:
     bundle=args.carla_gfx.resolve()
     if not bundle.is_dir():

@@ -164,7 +164,28 @@ impl Library {
             .filter(|n| matches!(n.1, 42 | 44 | 46))
             .map(|n| (n.0 * frames_per_beat).round() as usize)
             .collect();
-        // Decode one velocity bank at a time; do not retain three complete Ogg banks.
+        let intro_frames =
+            (s.intro as f64 * pattern.meter as f64 * frames_per_beat).round() as usize;
+        let mut intro = vec![[0.; 2]; intro_frames];
+        let beats = s.intro * pattern.meter;
+        let clicks = (0..beats)
+            .map(|beat| {
+                let click = if beat % pattern.meter == 0 {
+                    &kit.metronome.accent
+                } else {
+                    &kit.metronome.beat
+                };
+                let layer = (0..kit.velocities.len())
+                    .min_by(|a, b| {
+                        ((kit.velocities[*a] as f64 - click.velocity * 127.).abs())
+                            .total_cmp(&(kit.velocities[*b] as f64 - click.velocity * 127.).abs())
+                    })
+                    .context("Banco vuoto")?;
+                Ok((beat, click, layer))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        // Decode one velocity bank at a time, shared by the groove and the count-in
+        // clicks; do not retain three complete Ogg banks.
         for layer in 0..kit.velocities.len() {
             let decoded = decode(&self.assets.join(format!("{}-{layer}.ogg", s.kit)), rate)?;
             for (beat, midi, velocity) in &notes {
@@ -214,55 +235,17 @@ impl Library {
                     }
                 }
             }
-        }
-        let peak = pcm
-            .iter()
-            .flatten()
-            .copied()
-            .map(f32::abs)
-            .fold(0., f32::max);
-        if peak > 0.95 {
-            for v in pcm.iter_mut().flatten() {
-                *v *= 0.95 / peak;
-            }
-        }
-        let intro_frames =
-            (s.intro as f64 * pattern.meter as f64 * frames_per_beat).round() as usize;
-        let mut intro = vec![[0.; 2]; intro_frames];
-        if intro_frames > 0 {
-            let decoded = decode(&self.assets.join(format!("{}-2.ogg", s.kit)), rate)?;
-            for beat in 0..s.intro * pattern.meter {
-                let click = if beat % pattern.meter == 0 {
-                    &kit.metronome.accent
-                } else {
-                    &kit.metronome.beat
-                };
-                let layer = (0..kit.velocities.len())
-                    .min_by(|a, b| {
-                        ((kit.velocities[*a] as f64 - click.velocity * 127.).abs())
-                            .total_cmp(&(kit.velocities[*b] as f64 - click.velocity * 127.).abs())
-                    })
-                    .context("Banco vuoto")?;
-
-                let alternate = if layer == 2 {
-                    None
-                } else {
-                    Some(decode(
-                        &self.assets.join(format!("{}-{layer}.ogg", s.kit)),
-                        rate,
-                    )?)
-                };
-                let bank = alternate.as_ref().unwrap_or(&decoded);
+            for (beat, click, _) in clicks.iter().filter(|c| c.2 == layer) {
                 let index = kit
                     .pitches
                     .iter()
                     .position(|p| *p == click.midi)
                     .context("Click non disponibile")?;
                 let offset = (index as f64 * kit.slot * rate as f64).round() as usize;
-                let start = (beat as f64 * frames_per_beat).round() as usize;
+                let start = (*beat as f64 * frames_per_beat).round() as usize;
                 let count = ((kit.metronome.duration * rate as f64).round() as usize)
                     .min(intro_frames - start);
-                let sound = bank
+                let sound = decoded
                     .get(offset..offset + count)
                     .context("Click incompleto")?;
                 let gain = (click.velocity * 127. / kit.velocities[layer] as f64).min(1.5) as f32;
@@ -274,6 +257,17 @@ impl Library {
                             * release(i, count, (0.01 * rate as f64).round() as usize);
                     }
                 }
+            }
+        }
+        let peak = pcm
+            .iter()
+            .flatten()
+            .copied()
+            .map(f32::abs)
+            .fold(0., f32::max);
+        if peak > 0.95 {
+            for v in pcm.iter_mut().flatten() {
+                *v *= 0.95 / peak;
             }
         }
         Ok(Phrase {

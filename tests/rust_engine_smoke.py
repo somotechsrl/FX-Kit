@@ -12,12 +12,13 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import threading
 import time
 import urllib.request
 import urllib.error
 
 
-def wait(test, seconds=15):
+def wait(test, seconds=15, describe=None):
     until = time.monotonic() + seconds
     last = None
     while time.monotonic() < until:
@@ -28,7 +29,23 @@ def wait(test, seconds=15):
         except (OSError, ValueError):
             pass
         time.sleep(.025)
-    raise AssertionError(f'Runtime condition not reached: {last}')
+    details = ''
+    if describe:
+        try:
+            details = f' · {describe()}'
+        except Exception as error:
+            details = f' · state unavailable: {error!r}'
+    raise AssertionError(f'Runtime condition not reached: {last}{details}')
+
+
+def close_jack_client(client, seconds=5):
+    # A JACK server stalled by a failing run can block jack_client_close forever:
+    # do not let the cleanup hide the original error behind a hang.
+    closer = threading.Thread(target=client.close, daemon=True)
+    closer.start()
+    closer.join(seconds)
+    if closer.is_alive():
+        print('WARNING: JACK probe client did not close; continuing cleanup', flush=True)
 
 
 def close(process):
@@ -101,7 +118,7 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
         # Real tone input and capture exercise the Rust routing/gain path, not only OSC states.
         from jack_graph import JackGraph
         probe=JackGraph('RustProbe')
-        stack.callback(probe.close)
+        stack.callback(close_jack_client, probe)
         lib=probe.lib
         ptr=C.c_void_p
         callback_type=C.CFUNCTYPE(C.c_int,C.c_uint,ptr)
@@ -251,6 +268,12 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
             value = request('/api/state')
             assert value['engine']['phase'] != 'error', (value['engine'], (root/'kit/log/looper-rust.log').read_text()[-5000:])
             return value
+
+        def transport():
+            current = state()
+            return dict(drums={k: current['drums'].get(k) for k in ('activity', 'settings')},
+                        loops=[(l['state'], l['transport_busy']) for l in current['loops']],
+                        status=current.get('status'))
 
         def command(kind, **kwargs):
             assert request('/api/command', dict(kind=kind, **kwargs))['ok']
@@ -445,8 +468,16 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
             assert state()['tuner'] == {'pitch': None}
             probe_signal[0]=tuning_signal
             command('routing',ports=['RustProbe:tone'],role='input',enabled=True)
-            pitch=wait(lambda: state()['tuner']['pitch'])
-            assert (pitch['note'],pitch['octave']) == ('A',4) and abs(pitch['frequency']-440)<.5
+            # The first estimate may still include the tone onset: wait for the settled A4.
+            seen=[]
+            def settled_a4():
+                pitch=state()['tuner']['pitch']
+                seen.append(pitch)
+                return pitch and (pitch['note'],pitch['octave'])==('A',4) and abs(pitch['frequency']-440)<.5
+            try:
+                wait(settled_a4)
+            except AssertionError:
+                raise AssertionError(('Tuner never settled on A4', seen[-5:]))
             command('tuner', client='qa', enabled=False)
             wait(lambda: state()['tuner']=={'pitch': None})
             # A constant recorded level makes the playback ramp measurable sample by sample.
@@ -694,9 +725,9 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
             wait(lambda: state()['loops'][1]['state']==14 and not state()['loops'][1]['transport_busy'])
             command('master',action='start')
             if cycle:
-                wait(lambda: state()['drums']['activity']=='playing',seconds=35)
+                wait(lambda: state()['drums']['activity']=='playing',seconds=35,describe=transport)
                 assert all(l['state']==14 for l in state()['loops'][:2])
-            wait(lambda: all(l['state']==4 for l in state()['loops'][:2]),seconds=35)
+            wait(lambda: all(l['state']==4 for l in state()['loops'][:2]),seconds=35,describe=transport)
             aligned()
             command('master',action='pause')
             wait(lambda: all(l['state']==14 for l in state()['loops'][:2]))
@@ -715,7 +746,7 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
         aligned(False)
         command('drum-settings',settings=dict(quantized=True))
         command('drums',action='start')
-        wait(lambda: all(l['state']==4 for l in state()['loops'][:2]) and state()['drums']['activity']=='playing',seconds=35)
+        wait(lambda: all(l['state']==4 for l in state()['loops'][:2]) and state()['drums']['activity']=='playing',seconds=35,describe=transport)
         aligned()
         command('master',action='stop')
         wait(lambda: all(l['state'] in (0,14) and not l['transport_busy'] for l in state()['loops']))
