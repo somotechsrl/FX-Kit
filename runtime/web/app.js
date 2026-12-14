@@ -1129,14 +1129,16 @@ function updateDialog(data) {
 
 function renderCycleState(ring, kind, label, fallback) {
   const descriptions = {
-    empty: t("Vuoto"), rec: "REC", "rec-wait": t("REC: attesa Sync"), play: "Play",
+    empty: t("Vuoto"), rec: "REC", "rec-wait": t("REC: attesa Sync"),
+    "play-wait": t("Play: attesa Sync"), play: "Play",
     dub: "DUB", pause: t("Pausa"), stop: "Stop",
   };
   const description = descriptions[kind] || fallback || t("Non pronto");
   const icon = ring.firstChild;
   ring.dataset.kind = kind;
   icon.dataset.kind = kind;
-  icon.textContent = ["rec", "rec-wait", "dub"].includes(kind) ? (kind === "rec-wait" ? "REC" : description) : "";
+  const marks = { rec: "REC", "rec-wait": "REC", "play-wait": "WAIT", dub: "DUB" };
+  icon.textContent = marks[kind] || "";
   ring.setAttribute("aria-label", label + " · " + description);
   ring.title = description;
 }
@@ -1144,8 +1146,11 @@ function renderCycleState(ring, kind, label, fallback) {
 function renderLoopState(view, loop, number) {
   const stopped = !loop.loop_seconds ? "empty" : loop.paused ? "pause" : "stop";
   const states = { 0: "empty", 2: "rec", 3: "rec", 4: "play", 5: "dub", 14: stopped };
-  const kind = loop.ready ? (loop.record_waiting ? "rec-wait" : states[loop.state] || "") : "";
+  // A loop that already holds a track waits to restart, not to record.
+  const waiting = loop.loop_seconds > 0 ? "play-wait" : "rec-wait";
+  const kind = loop.ready ? (loop.record_waiting ? waiting : states[loop.state] || "") : "";
   view.card.classList.toggle("record-waiting", kind === "rec-wait");
+  view.card.classList.toggle("play-waiting", kind === "play-wait");
   const notice = loop.ready ? t(loop.state === 1 ? "Attesa REC" : "Attesa") : t("Non pronto");
   view.status.hidden = !!kind;
   view.status.textContent = kind ? "" : notice;

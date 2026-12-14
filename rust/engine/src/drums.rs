@@ -623,7 +623,7 @@ impl Player {
     pub fn start(&self) {
         self.state.playing.store(true, Ordering::Release);
     }
-    /// Native REC is armed half a beat ahead; SooperLooper consumes it on the grid.
+    /// Native REC and PLAY restart are sent half a beat ahead; SooperLooper consumes it on the grid.
     pub fn record_arm_frame(&self, boundary: u64) -> u64 {
         boundary.saturating_sub((self.rate as f64 * 30. / self.tempo as f64).round() as u64)
     }

@@ -756,22 +756,18 @@ impl Engine {
                         .filter(|l| matches!(l.state.state, 4 | 5) && l.state.loop_seconds > 0.)
                         .map(|l| l.state.loop_seconds)
                         .fold(0., f64::max);
-                    let cycle = if empty {
-                        if reference > 0. {
-                            (reference * p.rate as f64).round() as u64
-                        } else {
-                            p.frames
-                        }
+                    // REC and PLAY both wait for the next round: the longest playing
+                    // loop, or the drum phrase when no loop is playing.
+                    let cycle = if reference > 0. {
+                        (reference * p.rate as f64).round() as u64
                     } else {
-                        (p.rate as f64 * 60. / p.tempo as f64 * p.meter as f64).round() as u64
+                        p.frames
                     };
                     p.intro + (position + lead - p.intro).div_ceil(cycle) * cycle
                 };
-                let frame = if empty {
-                    p.record_arm_frame(frame).max(position)
-                } else {
-                    frame
-                };
+                // REC and PLAY restart are sent half a beat ahead: SooperLooper waits for the
+                // Sync pulse instead of triggering at once inside its one-eighth slack window.
+                let frame = p.record_arm_frame(frame).max(position);
                 self.pending.push(Pending {
                     number,
                     frame,
