@@ -1,0 +1,13 @@
+#!/bin/sh
+# Raise realtime ceilings of the running user managers, so audio services
+# started from now on get them without restarting sessions, SSH or VPNs.
+set -eu
+[ -d /run/systemd/system ] || exit 0
+systemctl daemon-reload
+systemctl list-units --plain --no-legend --state=running 'user@*.service' |
+while read -r unit rest; do
+    pid=$(systemctl show --property=MainPID --value "$unit")
+    if [ "${pid:-0}" -gt 0 ]; then
+        prlimit --pid "$pid" --rtprio=95:95 --memlock=unlimited:unlimited
+    fi
+done

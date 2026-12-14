@@ -2,7 +2,7 @@ abi <abi/4.0>,
 include <tunables/global>
 
 # WebKit uses an unprivileged user namespace for its Bubblewrap sandbox.
-profile fx-kit-desktop /usr/lib/fx-kit/fx-kit-native flags=(unconfined) {
+profile fx-kit-desktop /opt/fx-kit/bin/fx-kit-native flags=(unconfined) {
   userns,
   include if exists <local/fx-kit-desktop>
 }

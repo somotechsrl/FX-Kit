@@ -6,10 +6,8 @@ if [[ $1 == configure ]]; then
           -f $profile && ! -e /etc/apparmor.d/disable/fx-kit-desktop ]]; then
         apparmor_parser -r -T -W "$profile"
     fi
-    getent group fx-kit >/dev/null || addgroup --system fx-kit
     while IFS=: read -r name _ uid _ _ homedir shell; do
         if [[ $uid -ge 1000 && $uid -lt 60000 && $shell != */nologin && $shell != */false ]]; then
-            adduser "$name" fx-kit
             if [[ -f $homedir/.local/share/applications/kit-folder.desktop ]]; then
                 archive="$homedir/.local/state/fx-kit/previous-launchers"
                 install -d -o "$name" -g "$(id -gn "$name")" "$archive"
@@ -34,12 +32,16 @@ if [[ $1 == configure ]]; then
             fi
         fi
     done < /etc/passwd
-    if [[ -d /run/systemd/system ]]; then
-        systemctl daemon-reload
-        systemctl enable fx-kit-engine.service
-        # An application update must not stop an ongoing audio performance.
-        systemctl start fx-kit-engine.service
-        /usr/lib/fx-kit/load-image
+    # Remove the private container runtime of FX-Kit 1.0.70 and earlier
+    # (stopped by preinst): its images only, user data lives in $HOME.
+    if [[ -d /var/lib/fx-kit/docker-overlay2 || -d /var/lib/fx-kit/containerd ]] &&
+       ! pgrep -f -- '--data-root=/var/lib/fx-kit/' >/dev/null; then
+        for mount in $(awk '$2 ~ "^/(var/lib|run)/fx-kit/" {print $2}' /proc/mounts | sort -r); do
+            umount "$mount" || true
+        done
+        rm -rf --one-file-system /var/lib/fx-kit /run/fx-kit
     fi
+    if [[ -e /sys/class/net/fx-kit0/bridge ]]; then ip link delete fx-kit0 type bridge || true; fi
+    /opt/fx-kit/libexec/raise-audio-limits
     command -v update-desktop-database >/dev/null && update-desktop-database -q || true
 fi

@@ -9,7 +9,7 @@
 **FX-Kit GUI** apre l’interfaccia in una finestra desktop (`fx-kit-gui`).
 **FX-Kit Web** apre il client Web nel browser (`fx-kit-web`).
 Entrambi i client possono restare aperti e controllano lo stesso motore
-containerizzato via HTTP locale su `127.0.0.1:17890`. Il primo client avvia
+nativo via HTTP locale su `127.0.0.1:17890`. Il primo client avvia
 il motore se necessario. Anche `fx-kit server` può avviarlo direttamente.
 
 Il motore gestisce audio, MIDI e salvataggi. Chiudere la finestra o la scheda
@@ -156,25 +156,22 @@ Carla conserva il progetto completo; le pedaliere richiedono i modelli originali
 
 FX-Kit viene distribuito e installato esclusivamente con un unico `.deb` completo: **fx-kit-bundle** include motore, GUI desktop e lanciatore Web. Non vengono più prodotti pacchetti separati per questi componenti.
 
-Il `.deb` include il motore container privato e il runtime Linux offline.
-Non serve un'installazione Docker separata. I normali servizi desktop,
-systemd e JACK sono integrati con la sessione locale. Avvio: `fx-kit` oppure
-l'icona FX-Kit nel menu. Verifica dipendenze: `fx-kit self-test`.
+Il `.deb` installa il motore nativo in `/opt/fx-kit`, senza Docker o altri
+container: SooperLooper con le patch FX-Kit e la libreria Carla corretta sono
+inclusi, mentre JACK, Guitarix, Carla e GStreamer arrivano dai pacchetti
+Ubuntu 24.04 indicati nelle dipendenze. Motore, JACK e ponte isolato girano
+come servizi utente di systemd (`fx-kit-server`, `fx-kit-jack`,
+`fx-kit-bridge`). Avvio: `fx-kit` oppure l'icona FX-Kit nel menu. Verifica
+dipendenze: `fx-kit self-test`.
+
+L'aggiornamento dalle versioni con runtime container (fino alla 1.0.70) ferma
+e rimuove il vecchio servizio `fx-kit-engine` e le sue immagini in
+`/var/lib/fx-kit`; registrazioni e impostazioni restano nella home.
 
 Le registrazioni, i preset personali e le configurazioni rimangono dell'utente.
 L'identificatore interno `tlzoom-kit` è conservato per riutilizzare i loop già
 presenti in `~/.local/share/fx-kit/tlzoom-kit/kit`. La scelta dispositivo è in
 `~/.config/fx-kit/device.json`.
-
-Le cartelle esterne alla home si possono condividere con il runtime tramite
-`~/.config/fx-kit/shared-folders.conf` (oppure sotto `$XDG_CONFIG_HOME`):
-un percorso assoluto esistente per riga, senza virgolette. Righe vuote e righe
-che iniziano con `#` sono ignorate. Sono ammessi spazi, ma non virgole nei
-percorsi. Le cartelle sono accessibili in lettura e scrittura allo stesso
-percorso dell'host; per i collegamenti simbolici indicare la destinazione.
-La configurazione è locale, non inclusa nel pacchetto, e richiede un riavvio
-del server FX-Kit. Un percorso mancante o non valido interrompe l'avvio con
-un messaggio esplicito, senza creare cartelle alternative.
 
 NAM e la relativa GUI restano plugin locali dell'host, esclusi dal bundle.
 Per ricostruire la versione 0.2.3 verificata con Carla, compresa la GUI X11,
@@ -222,8 +219,9 @@ i pacchetti locali non vengono caricati automaticamente su GitHub.
 Un solo motore comune in `runtime/`; le differenze fra dispositivi sono profili
 espliciti e adapter MIDI. La sorgente del bundle è `apps/tlzoom-kit`; le altre
 sorgenti storiche non vengono incluse nel pacchetto. La build parte da Ubuntu
-24.04 pulito. I plug-in installati sul sistema rimangono accessibili al runtime
-tramite i montaggi VST3 in sola lettura.
+24.04 pulito: l'immagine `fx-kit-runtime` serve solo in fase di build e per i
+test audio privati; `build_deb.py` ne estrae i binari nativi collaudati
+(motore, SooperLooper, libreria Carla, ponti JACK) per il pacchetto.
 
 ```bash
 python3 packaging/prepare.py

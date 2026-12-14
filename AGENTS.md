@@ -6,7 +6,7 @@
 
 - Host: `cornalba.yais.vpn`, accesso SSH come `localuser` con chiave e `sudo -n`.
 - «Aggiorna Cornalba» significa installare il pacchetto `.deb` FX-Kit più recente già preparato e verificato in `dist/`.
-- Trasferire il pacchetto in `/var/tmp`, confrontare SHA256 e installare con `sudo -n dpkg -i`; verificare versione installata, servizio `fx-kit-engine.service` e `fx-kit self-test`.
+- Trasferire il pacchetto in `/var/tmp`, confrontare SHA256 e installare con `sudo -n dpkg -i`; verificare versione installata e `fx-kit self-test` (dalla 1.0.71 il pacchetto è nativo, senza `fx-kit-engine.service`).
 - Conservare registrazioni, scene, scalette, preset e configurazioni dell'utente.
 - Non interrompere la VPN `openvpn@yais-cornalba.service`; confrontare stato, MainPID e indirizzo di `tun0` prima e dopo l'aggiornamento.
 
@@ -31,6 +31,11 @@
 - Eseguire i test JACK del runtime con `packaging/validate_audio_runtime.py`, che usa IPC privato e non monta i dati personali.
 - Non avviare server JACK di prova in container con `--ipc host`: il loro spazio PID separato può far rimuovere i segmenti condivisi del server audio desktop ancora attivo.
 - `--ipc host` resta necessario per l'applicazione normale che si collega al JACK condiviso; non usarlo per creare server di test.
+
+# Pacchetto nativo amd64 — scelta permanente
+
+- Dal 14 dicembre 2026, su richiesta dell'utente, il pacchetto amd64 è nativo: nessun dockerd privato (cancellava il `docker0` dell'host) e nessun container sul PC di destinazione. Binari in `/opt/fx-kit`, dipendenze dai pacchetti Ubuntu 24.04, servizi utente systemd `fx-kit-server`/`fx-kit-jack`/`fx-kit-bridge`.
+- Docker resta solo strumento di build e dei test audio privati sul PC di sviluppo.
 
 # Piattaforme supportate
 

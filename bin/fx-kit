@@ -1,168 +1,116 @@
 #!/bin/bash
+# Native FX-Kit launcher: the engine, JACK and the isolated bridge run as
+# transient systemd user units, without any container runtime.
 set -euo pipefail
 if [[ $# == 0 && -x /usr/bin/fx-kit-gui && -z ${FX_KIT_BASE:-} ]]; then
     exec /usr/bin/fx-kit-gui
 fi
 app=${1:-tlzoom-kit}
-base=${FX_KIT_BASE:-/usr/lib/fx-kit}
+base=${FX_KIT_BASE:-/opt/fx-kit}
 message() { printf '%s\n' "$1"; }
 [[ $app != folder ]] || app=tlzoom-kit
 case "$app" in folder|server|server-isolated|stop-server|web|self-test|tlzoom-kit) ;; *) message 'Applicazione FX-Kit sconosciuta' >&2; exit 2;; esac
-engine_run=${FX_KIT_ENGINE_RUN:-/run/fx-kit}
 launcher=${FX_KIT_LAUNCHER:-/usr/bin/fx-kit}
-engine_service=${FX_KIT_ENGINE_SERVICE:-fx-kit-engine.service}
-if [[ ! -w $engine_run/docker.sock ]]; then
-    if [[ ${FX_KIT_GROUP:-} == 1 ]]; then
-        echo "Runtime FX-Kit non disponibile: controllare $engine_service." >&2;exit 1
-    fi
-    export FX_KIT_GROUP=1
-    printf -v quoted_launcher %q "$launcher"
-    exec sg fx-kit -c "exec $quoted_launcher $app"
-fi
-docker=("$base/engine/docker" --host "unix://$engine_run/docker.sock")
+engine="$base/bin/fx-kit-engine"
 runtime=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
 mkdir -p "$runtime/fx-kit"
-uid=$(id -u); gid=$(id -g)
-server_container="fx-kit-server-$uid"
-bridge_container="fx-kit-bridge-$uid"
+server_unit=fx-kit-server.service
+bridge_unit=fx-kit-bridge.service
+jack_unit=fx-kit-jack.service
+version=$(<"$base/version")
+export PATH="$base/bin:/usr/local/bin:/usr/bin:/bin"
+export FX_KIT_NAMESPACE=fx-kit FX_KIT_RUNTIME_VERSION="$version"
+
+user_units() { systemctl --user show-environment >/dev/null 2>&1; }
+active() { systemctl --user is-active --quiet "$1"; }
+# Units inherit only what is passed explicitly: forward the desktop session.
+unit_environment() {
+    local variable
+    local -n into=$1
+    into=(--setenv=PATH="$PATH" --setenv=FX_KIT_NAMESPACE=fx-kit --setenv=FX_KIT_RUNTIME_VERSION="$version"
+          --setenv=GDK_BACKEND="${GDK_BACKEND:-x11}" --setenv=XDG_RUNTIME_DIR="$runtime"
+          --setenv=DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$runtime/bus}")
+    for variable in DISPLAY XAUTHORITY WAYLAND_DISPLAY LANG LC_ALL XDG_CONFIG_HOME XDG_DATA_HOME XDG_CURRENT_DESKTOP GTK_THEME FX_KIT_WEB_PORT FX_KIT_LANGUAGE; do
+        if [[ -n ${!variable:-} ]]; then into+=(--setenv="$variable=${!variable}"); fi
+    done
+}
+start_unit() {
+    local unit=$1 description=$2; shift 2
+    local environment
+    unit_environment environment
+    systemctl --user reset-failed "$unit" >/dev/null 2>&1 || true
+    systemd-run --user --quiet --collect --unit="$unit" --description="$description" \
+        --property=TimeoutStopSec=45 "${environment[@]}" "$@"
+}
+
+if ! user_units; then
+    message 'FX-Kit richiede la sessione utente di systemd.' >&2
+    exit 1
+fi
 if [[ $app == stop-server ]]; then
-    for container in "$server_container" "$bridge_container"; do
-        if "${docker[@]}" container inspect "$container" >/dev/null 2>&1; then
-            "${docker[@]}" stop --timeout 45 "$container"
-        fi
+    for unit in "$server_unit" "$bridge_unit"; do
+        if active "$unit"; then systemctl --user stop "$unit"; fi
     done
     exit 0
 fi
-if [[ $app == server || $app == server-isolated ]]; then
-    if [[ $("${docker[@]}" container inspect --format '{{.State.Running}}' "$server_container" 2>/dev/null) == true ]]; then
-        if [[ $app == server-isolated ]]; then
-            message 'Ferma il server FX-Kit prima di passare a JACK isolato.' >&2
-            exit 1
-        fi
-        exit 0
+if [[ $app == self-test ]]; then
+    exec "$engine" self-test
+fi
+if [[ $app == server || $app == server-isolated ]] && active "$server_unit"; then
+    if [[ $app == server-isolated ]]; then
+        message 'Ferma il server FX-Kit prima di passare a JACK isolato.' >&2
+        exit 1
     fi
+    exit 0
 fi
-args=(run --rm --pull never --init --user "$uid:$gid" --network host --cap-drop ALL --security-opt no-new-privileges --hostname "$(hostname)" --ulimit memlock=-1:-1 --ulimit rtprio=95:95)
-if [[ -r /sys/module/apparmor/parameters/enabled ]] && [[ $(cat /sys/module/apparmor/parameters/enabled) == Y ]]; then
-    args+=(--security-opt apparmor=fx-kit)
-fi
-for group in $(id -G); do args+=(--group-add "$group"); done
-# Only explicitly needed desktop, JACK and MIDI interfaces are shared.
-args+=(--mount "type=bind,src=$HOME,dst=$HOME" --mount "type=bind,src=$runtime,dst=$runtime")
-# Optional user-owned folders keep workstation paths outside the package.
-shared_folders=${XDG_CONFIG_HOME:-$HOME/.config}/fx-kit/shared-folders.conf
-if [[ -f $shared_folders ]]; then
-    while IFS= read -r directory || [[ -n $directory ]]; do
-        [[ -n $directory && $directory != \#* ]] || continue
-        if [[ $directory != /* || $directory == *,* || ! -d $directory ]]; then
-            printf 'FX-Kit: cartella condivisa non valida in %s: %s\n' "$shared_folders" "$directory" >&2
-            exit 1
-        fi
-        args+=(--mount "type=bind,src=$directory,dst=$directory")
-    done < "$shared_folders"
-fi
-if [[ -d /tmp/.X11-unix ]]; then
-    args+=(--mount type=bind,src=/tmp/.X11-unix,dst=/tmp/.X11-unix)
-fi
-# GTK receives the session's theme name through XSettings. Make the matching
-# desktop assets available; bundled GTK keeps its fallback if none are present.
-for directory in /usr/share/themes /usr/share/icons /usr/share/fonts /usr/local/share/themes /usr/local/share/icons /usr/local/share/fonts; do
-    if [[ -d $directory ]]; then args+=(--mount "type=bind,src=$directory,dst=$directory,readonly"); fi
-done
-# Keep ALSA discovery outside the container's masked /proc hierarchy.
-if [[ -d /proc/asound ]]; then
-    args+=(--mount type=bind,src=/proc/asound,dst=/run/fx-kit-asound,readonly -e FX_KIT_ASOUND_ROOT=/run/fx-kit-asound)
-fi
-case "$app" in
-    server|server-isolated|web|tlzoom-kit)
-        if [[ -d /dev/snd ]]; then args+=(--mount type=bind,src=/dev/snd,dst=/dev/snd --device-cgroup-rule "c 116:* rwm"); fi;;
-esac
-display=${DISPLAY:-}
-if [[ $app != server && $app != server-isolated && $app != web ]]; then display=${display:-:0}; fi
-args+=(-e "HOME=$HOME" -e "USER=${USER:-localuser}" -e "XDG_RUNTIME_DIR=$runtime" -e "DISPLAY=$display" -e "DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-unix:path=$runtime/bus}")
-if [[ -n ${XAUTHORITY:-} && -f $XAUTHORITY ]]; then
-    args+=(--mount "type=bind,src=$XAUTHORITY,dst=$XAUTHORITY,readonly" -e "XAUTHORITY=$XAUTHORITY")
-fi
-for variable in XDG_CONFIG_HOME XDG_DATA_HOME XDG_CURRENT_DESKTOP GTK_THEME FX_KIT_WEB_PORT FX_KIT_LANGUAGE; do
-    if [[ -n ${!variable:-} ]]; then args+=(-e "$variable=${!variable}"); fi
-done
-# Native audio plugins and their assets remain on the workstation.
-if [[ -x $base/fx-kit-rust ]]; then
-while IFS= read -r -d '' plugin_path; do
-    args+=(--mount "type=bind,src=$plugin_path,dst=$plugin_path,readonly")
-done < <("$base/fx-kit-rust" host-plugins)
-fi
-image=$(cat "$base/image-name")
-version=${image#*:}
-if [[ -r $base/version ]]; then version=$(<"$base/version"); fi
-args+=(-e "FX_KIT_RUNTIME_VERSION=$version")
-args+=(--label "org.fx-kit.bundle=$image")
 if [[ $app == server-isolated ]]; then
     isolated="$runtime/fx-kit/isolated"
     mkdir -m 700 -p "$isolated"
     exec 9>"$runtime/fx-kit/isolated-start.lock"
     flock -n 9
-    if "${docker[@]}" container inspect "$bridge_container" >/dev/null 2>&1; then
+    if active "$bridge_unit"; then
         message 'Ferma il ponte FX-Kit prima di riavviare JACK isolato.' >&2
         exit 1
     fi
     rm -f "$isolated/audio" "$isolated/ready" "$isolated/output-gains" "$isolated/desktop-ports.json"
-    settings=${XDG_CONFIG_HOME:-$HOME/.config}/fx-kit/device.json
-    prefs='{}'
-    if [[ -r $settings ]]; then prefs=$(<"$settings"); fi
-    "${docker[@]}" "${args[@]}" --ipc host --detach --name "$bridge_container" \
-        "$image" --bridge-public "$isolated" >/dev/null
-    trap '"${docker[@]}" stop --timeout 4 "$bridge_container" >/dev/null 2>&1 || true' EXIT
+    start_unit "$bridge_unit" 'FX-Kit desktop JACK bridge' "$engine" --bridge-public "$isolated"
+    trap 'systemctl --user stop "$bridge_unit" >/dev/null 2>&1 || true' EXIT
     for ((attempt=0;attempt<30;attempt++)); do
         [[ -f $isolated/ready ]] && break
-        if [[ $("${docker[@]}" container inspect --format '{{.State.Running}}' "$bridge_container" 2>/dev/null) != true ]]; then
-            break
-        fi
+        active "$bridge_unit" || break
         sleep .2
     done
     if [[ ! -f $isolated/ready ]]; then
         message 'Ponte JACK desktop non disponibile.' >&2
         exit 1
     fi
-    "${docker[@]}" "${args[@]}" --ipc private --shm-size 128m --detach --name "$server_container" \
-        -e "FX_KIT_ISOLATED_JACK=$isolated" -e "JACK_DEFAULT_SERVER=fx-kit-private-$uid" \
-        -e JACK_NO_START_SERVER=1 "$image" web >/dev/null
+    start_unit "$server_unit" 'FX-Kit audio engine (isolated JACK)' \
+        --setenv=FX_KIT_ISOLATED_JACK="$isolated" --setenv=JACK_DEFAULT_SERVER="fx-kit-private-$(id -u)" \
+        --setenv=JACK_NO_START_SERVER=1 "$engine" web
     trap - EXIT
     exit 0
 fi
-args+=(--ipc host)
 case "$app" in server|web|tlzoom-kit)
-    if ! "${docker[@]}" "${args[@]}" "$image" jack-probe; then
-        server="fx-kit-jack-$uid"
-        if "${docker[@]}" container inspect "$server" >/dev/null 2>&1; then
-            "${docker[@]}" start "$server" >/dev/null
-        else
-            persistent=("${args[@]}")
-            unset 'persistent[1]'
-            "${docker[@]}" "${persistent[@]}" --detach --name "$server" --restart on-failure "$image" jack-server >/dev/null
+    if ! "$engine" jack-probe; then
+        if ! active "$jack_unit"; then
+            start_unit "$jack_unit" 'FX-Kit JACK server' --property=Restart=on-failure "$engine" jack-server
         fi
         ready=false
         for ((attempt=0;attempt<20;attempt++)); do
-            if "${docker[@]}" "${args[@]}" "$image" jack-probe; then ready=true;break;fi
+            if "$engine" jack-probe; then ready=true;break;fi
             sleep .25
         done
-        if [[ $ready != true ]]; then echo 'JACK non disponibile: controllare il runtime FX-Kit.' >&2;exit 1;fi
+        if [[ $ready != true ]]; then message 'JACK non disponibile: controllare il server audio.' >&2;exit 1;fi
     fi;;
 esac
 if [[ $app == server ]]; then
-    "${docker[@]}" "${args[@]}" --detach --name "$server_container" "$image" web >/dev/null
-elif [[ $app == folder || $app == web ]]; then
+    start_unit "$server_unit" 'FX-Kit audio engine' "$engine" web
+elif [[ $app == web ]]; then
     "$launcher" server
-    "$base/fx-kit-rust" wait --session "$runtime/fx-kit/web.json"
-    if [[ $app == web ]]; then
-        exec "$base/fx-kit-rust" open-web --session "$runtime/fx-kit/web.json"
-    fi
-    exec "$base/fx-kit-native" --session "$runtime/fx-kit/web.json"
+    "$base/bin/fx-kit-rust" wait --session "$runtime/fx-kit/web.json"
+    exec "$base/bin/fx-kit-rust" open-web --session "$runtime/fx-kit/web.json"
 else
-    if [[ $app == self-test ]]; then
-        "${docker[@]}" "${args[@]}" "$image" self-test
-    else
-        "$launcher" server
-        exec "$base/fx-kit-native" --session "$runtime/fx-kit/web.json"
-    fi
+    "$launcher" server
+    "$base/bin/fx-kit-rust" wait --session "$runtime/fx-kit/web.json"
+    exec "$base/bin/fx-kit-native" --session "$runtime/fx-kit/web.json"
 fi

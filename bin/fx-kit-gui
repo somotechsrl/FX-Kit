@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-base=${FX_KIT_BASE:-/usr/lib/fx-kit}
+base=${FX_KIT_BASE:-/opt/fx-kit}
 export GDK_BACKEND=${GDK_BACKEND:-x11}
 # Use the GTK software renderer for WebKit windows on the X11 desktop.
 if [[ $GDK_BACKEND == x11 ]]; then
@@ -8,5 +8,5 @@ if [[ $GDK_BACKEND == x11 ]]; then
 fi
 /usr/bin/fx-kit server
 session=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/fx-kit/web.json
-"$base/fx-kit-rust" wait --session "$session"
-exec "$base/fx-kit-native" --session "$session" "$@"
+"$base/bin/fx-kit-rust" wait --session "$session"
+exec "$base/bin/fx-kit-native" --session "$session" "$@"

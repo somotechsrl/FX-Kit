@@ -1,5 +1,5 @@
 #!/bin/bash
 set -euo pipefail
-base=${FX_KIT_BASE:-/usr/lib/fx-kit}
+base=${FX_KIT_BASE:-/opt/fx-kit}
 /usr/bin/fx-kit server
-exec "$base/fx-kit-rust" open-web --session "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/fx-kit/web.json"
+exec "$base/bin/fx-kit-rust" open-web --session "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/fx-kit/web.json"

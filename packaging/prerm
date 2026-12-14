@@ -5,9 +5,3 @@ if [ "$1" = remove ] && [ -f /etc/apparmor.d/fx-kit-desktop ] &&
    grep -q '^fx-kit-desktop (' /sys/kernel/security/apparmor/profiles; then
     apparmor_parser -R /etc/apparmor.d/fx-kit-desktop
 fi
-case "$1" in remove|deconfigure)
-    if [ -d /run/systemd/system ]; then
-        systemctl stop fx-kit-engine.service
-        systemctl disable fx-kit-engine.service
-    fi;;
-esac

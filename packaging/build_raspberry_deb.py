@@ -45,6 +45,8 @@ def stage(package, arch='armhf'):
     base = package / 'opt/fx-kit'
     ignore = shutil.ignore_patterns('__pycache__', '*.pyc', '*.so', 'vendor', 'state', 'log')
     runtime=base/'runtime';runtime.mkdir(parents=True)
+    libexec=base/'libexec';libexec.mkdir()
+    shutil.copy2(ROOT/'packaging/common/raise-audio-limits',libexec/'raise-audio-limits')
     for resource in ('web','locales','pocket'):
         shutil.copytree(ROOT/'runtime'/resource,runtime/resource,ignore=ignore)
     for resource in ('fx-kit.png','zoom_parameters.json','loopback-bind.c'):

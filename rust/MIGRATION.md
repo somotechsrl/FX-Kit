@@ -57,8 +57,7 @@ sperimentale `fx-kit-rust`. Sono disponibili `--resources`, `--root`,
 /home/localuser/.cargo/bin/cargo clippy --locked --workspace --all-targets -- -D warnings
 python3 -m unittest discover -s tests -p test_rust_conformance.py
 python3 tests/rust_native_smoke.py
-FX_KIT_BUILD_ENGINE='sudo -n docker -H unix:///run/fx-kit/docker.sock' \
-  python3 packaging/validate_audio_runtime.py --rust-engine
+python3 packaging/validate_audio_runtime.py --rust-engine
 ```
 
 Le varianti `--rust-isolated` e `--rust-desktop` verificano rispettivamente

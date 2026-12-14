@@ -1,0 +1,11 @@
+#!/bin/sh
+# Up to 1.0.70 FX-Kit ran in its own private Docker daemon: stop it before its
+# files are replaced. Its containers end with it; user data lives in $HOME.
+set -e
+if [ "$1" = upgrade ] || [ "$1" = install ]; then
+    if [ -d /run/systemd/system ] && systemctl list-unit-files fx-kit-engine.service >/dev/null 2>&1 &&
+       systemctl cat fx-kit-engine.service >/dev/null 2>&1; then
+        systemctl stop fx-kit-engine.service || true
+        systemctl disable fx-kit-engine.service >/dev/null 2>&1 || true
+    fi
+fi

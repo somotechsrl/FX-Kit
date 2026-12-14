@@ -159,7 +159,8 @@ impl Host {
             (
                 PathBuf::from("/usr/lib/carla"),
                 PathBuf::from("/usr/share/carla/resources"),
-                PathBuf::from("/usr/lib/carla/libcarla_standalone2.so"),
+                bundled_standalone()
+                    .unwrap_or_else(|| PathBuf::from("/usr/lib/carla/libcarla_standalone2.so")),
             )
         };
         let library = unsafe { Library::new(library_name) }?;
@@ -846,6 +847,17 @@ impl Drop for Host {
     fn drop(&mut self) {
         let _ = self.close();
     }
+}
+
+/// The native Linux bundle ships Carla's standalone library with FX-Kit's LV2
+/// dry/wet correction in `<resources>/lib/carla`; the system package keeps
+/// providing the matching 2.5.8 bridges and resources.
+fn bundled_standalone() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    exe.ancestors()
+        .find(|p| p.join("apps.json").is_file())
+        .map(|root| root.join("lib/carla/libcarla_standalone2.so"))
+        .filter(|path| path.is_file())
 }
 
 pub fn serve(
