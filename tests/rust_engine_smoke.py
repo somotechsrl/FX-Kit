@@ -785,6 +785,12 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
             command('loop-record-mode',loop=2,enabled=True)
             for number in (1,2):
                 command('loop',loop=number,action='record_play')
+                if intro and number==1:
+                    # REC waiting for the drum intro counts the beats down as well:
+                    # one silent warm-up beat precedes the four count-in clicks.
+                    beats=wait(lambda: state()['loops'][0]['wait_beats'],seconds=35)
+                    assert 1<=beats<=5,beats
+                    print('PASS: REC waiting for the intro shows the beat countdown',flush=True)
                 wait(lambda: state()['loops'][number-1]['state']==2,seconds=35)
                 time.sleep(2.15)
                 command('loop',loop=number,action='record_play')

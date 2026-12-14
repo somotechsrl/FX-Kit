@@ -91,6 +91,17 @@ if [[ $app == server-isolated ]]; then
     exit 0
 fi
 case "$app" in server|web|tlzoom-kit)
+    # Prefer the desktop JACK controller: jackdbus starts the user's own
+    # configuration and QjackCtl runs its post-startup scripts (drivers,
+    # bridges). FX-Kit's dummy server is only the fallback without jackdbus.
+    if ! "$engine" jack-probe && ! active "$jack_unit" &&
+       gdbus call --session --dest org.jackaudio.service --object-path /org/jackaudio/Controller \
+           --method org.jackaudio.JackControl.StartServer >/dev/null 2>&1; then
+        for ((attempt=0;attempt<40;attempt++)); do
+            if "$engine" jack-probe; then break; fi
+            sleep .25
+        done
+    fi
     if ! "$engine" jack-probe; then
         if ! active "$jack_unit"; then
             start_unit "$jack_unit" 'FX-Kit JACK server' --property=Restart=on-failure "$engine" jack-server

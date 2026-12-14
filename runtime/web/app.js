@@ -1138,8 +1138,8 @@ function renderCycleState(ring, kind, label, fallback, countdown) {
   ring.dataset.kind = kind;
   icon.dataset.kind = kind;
   const marks = { rec: "REC", "rec-wait": "REC", "play-wait": "WAIT", dub: "DUB" };
-  // A scheduled restart shows the beats left instead of WAIT.
-  const counting = kind === "play-wait" && Number.isInteger(countdown);
+  // A scheduled REC or restart shows the beats left instead of REC/WAIT.
+  const counting = (kind === "play-wait" || kind === "rec-wait") && Number.isInteger(countdown);
   icon.textContent = counting ? String(countdown) : marks[kind] || "";
   icon.classList.toggle("countdown", counting);
   if (counting) description += " · " + t("battiti mancanti") + ": " + countdown;
