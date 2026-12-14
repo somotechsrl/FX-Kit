@@ -349,6 +349,8 @@ pub struct LoopState {
     pub transport_busy: bool,
     pub intro_pending: bool,
     pub record_pending: bool,
+    /// Beats left before a waiting REC/PLAY starts (None when not scheduled yet).
+    pub wait_beats: Option<u32>,
 }
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 #[serde(default)]

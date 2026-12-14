@@ -27,7 +27,10 @@ const LOOP_START_RETRIES: u8 = 3;
 
 struct Pending {
     number: u16,
+    /// Drum frame at which the command is sent (may lead the musical boundary).
     frame: u64,
+    /// Musical boundary the loop restarts on, for the countdown.
+    boundary: u64,
     action: String,
 }
 type RenderJob = (
@@ -532,6 +535,7 @@ impl Engine {
                         self.pending.push(Pending {
                             number,
                             frame: at,
+                            boundary: frame,
                             action,
                         });
                     }
@@ -788,10 +792,12 @@ impl Engine {
                 };
                 // REC and PLAY restart are sent half a beat ahead: SooperLooper waits for the
                 // Sync pulse instead of triggering at once inside its one-eighth slack window.
+                let boundary = frame;
                 let frame = p.record_arm_frame(frame).max(position);
                 self.pending.push(Pending {
                     number,
                     frame,
+                    boundary,
                     action: if empty {
                         "record".into()
                     } else {
@@ -928,11 +934,22 @@ impl Engine {
     pub fn snapshot(&self) -> Result<Snapshot> {
         let external =
             crate::isolated::directory().and_then(|d| crate::isolated::snapshot(&d).ok());
-        let loops = self
+        let mut loops = self
             .loops
             .iter()
             .map(|l| l.state.clone())
             .collect::<Vec<_>>();
+        // Beats left before a waiting REC/PLAY starts on its Sync boundary.
+        if let Some(p) = &self.player {
+            let position = p.position();
+            let beat = p.rate as f64 * 60. / p.tempo as f64;
+            for job in &self.pending {
+                if let Some(index) = self.loops.iter().position(|l| l.spec.number == job.number) {
+                    let left = job.boundary.saturating_sub(position) as f64 / beat;
+                    loops[index].wait_beats = Some(left.ceil().max(1.) as u32);
+                }
+            }
+        }
         let (position, duration) = self.player.as_ref().map_or((0., 0.), Player::progress);
         let p = self.player.as_ref();
         let playing = p.is_some_and(|p| !p.state.paused.load(Ordering::Acquire));

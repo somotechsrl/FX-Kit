@@ -1127,18 +1127,22 @@ function updateDialog(data) {
   }
 }
 
-function renderCycleState(ring, kind, label, fallback) {
+function renderCycleState(ring, kind, label, fallback, countdown) {
   const descriptions = {
     empty: t("Vuoto"), rec: "REC", "rec-wait": t("REC: attesa Sync"),
     "play-wait": t("Play: attesa Sync"), play: "Play",
     dub: "DUB", pause: t("Pausa"), stop: "Stop",
   };
-  const description = descriptions[kind] || fallback || t("Non pronto");
+  let description = descriptions[kind] || fallback || t("Non pronto");
   const icon = ring.firstChild;
   ring.dataset.kind = kind;
   icon.dataset.kind = kind;
   const marks = { rec: "REC", "rec-wait": "REC", "play-wait": "WAIT", dub: "DUB" };
-  icon.textContent = marks[kind] || "";
+  // A scheduled restart shows the beats left instead of WAIT.
+  const counting = kind === "play-wait" && Number.isInteger(countdown);
+  icon.textContent = counting ? String(countdown) : marks[kind] || "";
+  icon.classList.toggle("countdown", counting);
+  if (counting) description += " · " + t("battiti mancanti") + ": " + countdown;
   ring.setAttribute("aria-label", label + " · " + description);
   ring.title = description;
 }
@@ -1154,7 +1158,7 @@ function renderLoopState(view, loop, number) {
   const notice = loop.ready ? t(loop.state === 1 ? "Attesa REC" : "Attesa") : t("Non pronto");
   view.status.hidden = !!kind;
   view.status.textContent = kind ? "" : notice;
-  renderCycleState(view.ring, kind, t("Ciclo loop ") + number, notice);
+  renderCycleState(view.ring, kind, t("Ciclo loop ") + number, notice, loop.wait_beats);
 }
 
 const centsFormat = new Intl.NumberFormat(language, {

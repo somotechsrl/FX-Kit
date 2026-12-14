@@ -765,6 +765,15 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
         wait(lambda: state()['loops'][1]['state']==2,seconds=60)
         command('loop',loop=2,action='record_play')
         wait(lambda: state()['loops'][1]['state']==4)
+        # A stopped loop waiting for the next Sync round reports a beat countdown.
+        command('loop',loop=2,action='pause')
+        wait(lambda: state()['loops'][1]['state']==14 and not state()['loops'][1]['transport_busy'])
+        command('loop',loop=2,action='record_play')
+        beats=wait(lambda: state()['loops'][1]['wait_beats'])
+        assert 1<=beats<=4,beats
+        wait(lambda: state()['loops'][1]['state']==4,seconds=30)
+        assert state()['loops'][1]['wait_beats'] is None
+        print('PASS: PLAY restart waiting for Sync shows the beat countdown',flush=True)
         for intro in (0,1):
             # Record two Sync takes at separate live boundaries, then compare actual audio.
             command('master',action='stop')

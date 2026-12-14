@@ -372,6 +372,10 @@ button[aria-pressed="true"] {
   font-size: 0.65rem;
   font-weight: bold;
 }
+.cycle span.countdown {
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+}
 .cycle-icon[data-kind="play"]::before,
 .cycle-icon[data-kind="pause"]::before,
 .cycle-icon[data-kind="stop"]::before,
