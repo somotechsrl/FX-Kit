@@ -37,11 +37,11 @@ e installalo dalla cartella in cui lo hai salvato.
 sudo apt install ./fx-kit-bundle_1.0.68_amd64.deb
 ```
 
-Per Raspberry Pi 3 Model B+ con Raspberry Pi OS a 64 bit, consulta la
-[guida al pacchetto ARM64](packaging/raspberry/README.md).
+Per Raspberry Pi 3 Model B+ con Raspberry Pi OS a 32 bit, consulta la
+[guida al pacchetto ARMHF](packaging/raspberry/README.md).
 
 Per NanoPi NEO H3 con 512 MB e Debian 13 a 32 bit, consulta la
-[guida al bundle ARMHF](packaging/nanopi/README.md), con lo stesso motore Raspberry.
+[guida al bundle ARMHF](packaging/nanopi/README.md): è lo stesso pacchetto del Raspberry.
 
 Un'unica applicazione GTK per una performance con quattro loop indipendenti,
 master, batteria, ingressi JACK e controller effetti. La tendina Dispositivo
@@ -199,8 +199,9 @@ stabile verificata. Le correzioni condivise vanno sviluppate in `common` e
 integrate in `debian`.
 
 La matrice in `packaging/targets.json` contiene Debian / Linux AMD64 e Windows 11 x64.
-Per Raspberry Pi OS a 64 bit rimane disponibile il percorso Linux ARM64
-separato descritto nella [guida Raspberry Pi](packaging/raspberry/README.md).
+Raspberry Pi 3 B+ (Raspberry Pi OS a 32 bit) e NanoPi NEO H3 usano un unico
+bundle Linux ARMHF, descritto nella [guida Raspberry Pi](packaging/raspberry/README.md).
+Il percorso ARM64 non è più prodotto; le release storiche restano invariate.
 Windows 11 x64 usa il motore Rust condiviso e un unico MSI con JACK2,
 SooperLooper e interfaccia Web. La [guida di build Windows](packaging/windows/README.md)
 descrive le funzioni del profilo e il confezionamento. Nel menu Start,

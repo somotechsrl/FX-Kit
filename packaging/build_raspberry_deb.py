@@ -19,20 +19,28 @@ VERSION = package_version()
 NAME = 'fx-kit-bundle'
 DIST = ROOT / 'dist'
 ENGINE = shlex.split(os.environ.get('FX_KIT_BUILD_ENGINE', 'sudo -n docker'))
+# Board profiles; every board of one architecture ships in the same bundle.
 TARGETS = {
-    'raspberry': dict(arch='arm64', triplet='aarch64-linux-gnu', name=NAME,
+    'raspberry': dict(arch='armhf', triplet='arm-linux-gnueabihf', name=NAME,
                      version=VERSION, launcher='fx-kit-pi', config='raspberry.env',
-                     title='Raspberry Pi', hostname='fx-kit-pi3', output_kind='hdmi', docs=PI / 'README.md'),
-    'nanopi': dict(arch='armhf', triplet='arm-linux-gnueabihf', name='fx-kit-bundle',
+                     title='Raspberry Pi 3 B+', hostname='fx-kit-pi3', output_kind='hdmi',
+                     docs=PI / 'README.md'),
+    'nanopi': dict(arch='armhf', triplet='arm-linux-gnueabihf', name=NAME,
                   version=VERSION,
                   launcher='fx-kit-nanopi', config='nanopi.env', title='NanoPi H3',
                   hostname='fx-kit-nanopi', output_kind='usb',
                   docs=ROOT / 'packaging/nanopi/README.md'),
 }
+ARCHITECTURES = sorted({profile['arch'] for profile in TARGETS.values()})
 
 
-def stage(package, target='raspberry'):
-    profile = TARGETS[target]
+def boards(arch):
+    return [target for target, profile in TARGETS.items() if profile['arch'] == arch]
+
+
+def stage(package, arch='armhf'):
+    targets = boards(arch)
+    profile = TARGETS[targets[0]]
     name = profile['name']
     base = package / 'opt/fx-kit'
     ignore = shutil.ignore_patterns('__pycache__', '*.pyc', '*.so', 'vendor', 'state', 'log')
@@ -59,25 +67,27 @@ def stage(package, target='raspberry'):
     config['effect_control'].update(default_device='guitarix',available_only=True)
     config_path.write_text(json.dumps(config, indent=2) + '\n')
     (base / 'apps/tlzoom-kit/vendor').mkdir()
-    launcher = package / 'usr/bin' / profile['launcher']
-    launcher.parent.mkdir(parents=True)
-    shutil.copy2(PI / 'fx-kit-pi', launcher)
-    launcher.chmod(0o755)
     units = package / 'usr/lib/systemd/user'
     units.mkdir(parents=True)
-    unit = (PI / 'fx-kit-raspberry.service').read_text()
-    unit = unit.replace('Raspberry Pi', profile['title']).replace('raspberry.env', profile['config'])
-    unit = unit.replace('/usr/bin/fx-kit-pi', '/usr/bin/' + profile['launcher'])
-    (units / f'fx-kit-{target}.service').write_text(unit)
+    (package / 'usr/bin').mkdir(parents=True)
+    docs = package / 'usr/share/doc' / name
+    docs.mkdir(parents=True)
+    for target in targets:
+        board = TARGETS[target]
+        launcher = package / 'usr/bin' / board['launcher']
+        shutil.copy2(PI / 'fx-kit-pi', launcher)
+        launcher.chmod(0o755)
+        unit = (PI / 'fx-kit-raspberry.service').read_text()
+        unit = unit.replace('Raspberry Pi', board['title']).replace('raspberry.env', board['config'])
+        unit = unit.replace('/usr/bin/fx-kit-pi', '/usr/bin/' + board['launcher'])
+        (units / f'fx-kit-{target}.service').write_text(unit)
+        shutil.copy2(board['docs'], docs / f'README-{target}.md')
     limits=package/'usr/lib/systemd/system/user@.service.d'
     limits.mkdir(parents=True)
     (limits/'50-fx-kit-audio.conf').write_text('[Service]\nLimitRTPRIO=95\nLimitMEMLOCK=infinity\n')
     modules = package / 'usr/lib/modules-load.d'
     modules.mkdir(parents=True)
-    (modules / f'fx-kit-{target}.conf').write_text('snd-seq\n')
-    docs = package / 'usr/share/doc' / name
-    docs.mkdir(parents=True)
-    shutil.copy2(profile['docs'], docs)
+    (modules / 'fx-kit.conf').write_text('snd-seq\n')
     control = package / 'DEBIAN'
     control.mkdir()
     shutil.copy2(PI/'postinst',control/'postinst')
@@ -94,20 +104,20 @@ def stage(package, target='raspberry'):
         'Maintainer: Somotech <noreply@github.com>\nSection: sound\nPriority: optional\n'
         f'Depends: {dependencies}\n'
         'Replaces: fx-kit-raspberry\nConflicts: fx-kit-raspberry\n'
-        f'Description: FX-Kit headless audio engine for {profile["title"]}\n'
+        f'Description: FX-Kit headless audio engine for {" and ".join(TARGETS[t]["title"] for t in targets)}\n'
         ' ALSA audio, four loopers, Guitarix and the browser interface.\n'
     )
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--target', choices=TARGETS, default='raspberry')
+    parser.add_argument('--arch', choices=ARCHITECTURES, default=ARCHITECTURES[0])
     options = parser.parse_args()
-    profile = TARGETS[options.target]
+    profile = TARGETS[boards(options.arch)[0]]
     DIST.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='fx-kit-pi-') as work:
         context = Path(work)
-        stage(context / 'package', options.target)
+        stage(context / 'package', options.arch)
         shutil.copy2(PI / 'Dockerfile', context)
         for patch in sorted((ROOT/'packaging').glob('sooperlooper-*.patch')):
             shutil.copy2(patch,context)

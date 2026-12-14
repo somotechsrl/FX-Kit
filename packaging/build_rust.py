@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""One locked Rust build for desktop and both Debian ARM targets."""
+"""One locked Rust build for the desktop and the Debian ARMHF boards."""
 import argparse
 import os
 from pathlib import Path
@@ -9,7 +9,6 @@ import tempfile
 
 ROOT=Path(__file__).resolve().parents[1]
 TARGETS={'amd64':('x86_64-unknown-linux-gnu','x86_64-linux-gnu'),
-         'arm64':('aarch64-unknown-linux-gnu','aarch64-linux-gnu'),
          'armhf':('armv7-unknown-linux-gnueabihf','arm-linux-gnueabihf')}
 
 def build(arch='amd64'):

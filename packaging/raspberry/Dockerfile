@@ -1,7 +1,7 @@
 FROM debian:trixie-slim AS toolchain
 ARG DEBIAN_FRONTEND=noninteractive
-ARG TARGET_ARCH=arm64
-ARG TARGET_TRIPLET=aarch64-linux-gnu
+ARG TARGET_ARCH=armhf
+ARG TARGET_TRIPLET=arm-linux-gnueabihf
 RUN dpkg --add-architecture "$TARGET_ARCH" && apt-get update -qq \
     && apt-get install -y --no-install-recommends \
       build-essential crossbuild-essential-${TARGET_ARCH} autoconf automake libtool libtool-bin \

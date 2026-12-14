@@ -19,7 +19,7 @@ Verificare `dpkg --print-architecture` (`armhf`) e `/etc/os-release`
 da `dist/` nella stessa directory del NanoPi, quindi:
 
 ```bash
-pacchetto=fx-kit-bundle_1.0.34_armhf.deb
+pacchetto=fx-kit-bundle_1.0.68_armhf.deb
 sha256sum -c "$pacchetto.sha256" && sudo apt install "./$pacchetto"
 sudo modprobe snd-seq
 mkdir -p ~/.config/fx-kit
@@ -70,7 +70,8 @@ La parità di funzioni non garantisce la stessa latenza o capacità di elaborazi
 ## SD predisposta
 
 L'immagine locale per NanoPi NEO usa Armbian basato su Debian 13.8 Trixie,
-con kernel sunxi 6.18.66. Non usare l'immagine ARM64 del Raspberry.
+con kernel sunxi 6.18.66. Il pacchetto è lo stesso del Raspberry Pi 3 B+ a
+32 bit; l'immagine SD invece è specifica di ciascuna scheda.
 Le immagini personalizzate che contengono accessi, registrazioni e preset
 restano private sul PC e non vanno pubblicate.
 
@@ -92,9 +93,9 @@ L'avvio sulla scheda e le prestazioni audio richiedono il collaudo sul NanoPi fi
 ## Build
 
 ```bash
-python3 packaging/build_raspberry_deb.py --target nanopi
+python3 packaging/build_raspberry_deb.py
 ```
 
 Il builder Debian condiviso compila SooperLooper, gain audio e ponte MIDI per
-`arm-linux-gnueabihf`. Produce in `dist/` soltanto il bundle ARMHF e il relativo
-checksum. Nessuna installazione sul PC AMD64 o sul NanoPi viene eseguita dalla build.
+`arm-linux-gnueabihf`. Produce in `dist/` soltanto il bundle ARMHF, unico per
+NanoPi e Raspberry Pi 3 B+, e il relativo checksum. Nessuna installazione sul PC AMD64 o sul NanoPi viene eseguita dalla build.

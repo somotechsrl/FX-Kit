@@ -34,8 +34,8 @@ sono condivisi con la modalità normale.
 ## Dati e installazione
 
 Il pacchetto completo è `fx-kit-bundle_<versione>_<architettura>.deb`. AMD64
-include motore, desktop Rust e lanciatore Web; ARM64 e ARMHF usano il medesimo
-motore headless. Linux è l'unica piattaforma supportata.
+include motore, desktop Rust e lanciatore Web; ARMHF (Raspberry Pi 3 B+ a 32 bit
+e NanoPi) usa il medesimo motore headless. Linux è l'unica piattaforma supportata.
 
 I lanciatori installati impostano `FX_KIT_NAMESPACE=fx-kit`: dati in
 `~/.local/share/fx-kit/tlzoom-kit/kit`, preferenze generali in `~/.config/fx-kit`, batteria nel percorso esistente
@@ -84,7 +84,7 @@ lasciare operativi aggiornamenti di stato e MIDI fisico.
 
 La GUI viene verificata a 320, 390, 720, 981, 1180 e 1500 pixel: controlli
 allineati, circolini informativi e barra di stato di dimensioni stabili.
-Le build ARM64 e ARMHF vengono controllate anche con il test dei protocolli
+La build ARMHF viene controllata anche con il test dei protocolli
 in emulazione. Questo non misura latenza, consumo di memoria o affidabilità
 sulle schede fisiche. Zoom/Pocket e le piattaforme ARM richiedono comunque
 la verifica pratica sui dispositivi dell'utente.

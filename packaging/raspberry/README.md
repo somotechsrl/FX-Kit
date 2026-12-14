@@ -1,7 +1,9 @@
 # FX-Kit per Raspberry Pi 3 Model B+
 
-Il pacchetto ARM64 è destinato a Raspberry Pi OS Lite a 64 bit, basato su
-Debian 13 (Trixie). Il motore usa JACK con riproduzione HDMI a 48 kHz. Un ponte
+Il pacchetto ARMHF è destinato a Raspberry Pi OS Lite a 32 bit, basato su
+Debian 13 (Trixie). È lo stesso bundle `armhf` del NanoPi: contiene i profili
+di entrambe le schede. La versione ARM64 non è più prodotta perché troppo
+pesante per il Pi 3 B+. Il motore usa JACK con riproduzione HDMI a 48 kHz. Un ponte
 Zita acquisisce l'interfaccia audio USB e compensa la differenza di clock tra i
 due dispositivi. Il browser si usa da un altro computer.
 
@@ -21,12 +23,14 @@ USB restano utilizzabili interfaccia Web e riproduzione dei loop salvati.
 
 ## Installazione
 
-Copia sul Raspberry il pacchetto ARM64 e il relativo file `.deb.sha256` da
+Verifica che `dpkg --print-architecture` restituisca `armhf` e che
+`/etc/os-release` indichi `VERSION_CODENAME=trixie`.
+Copia sul Raspberry il pacchetto ARMHF e il relativo file `.deb.sha256` da
 `dist/`. Dalla cartella che contiene entrambi i file, verifica il checksum e
 installa il pacchetto. Sostituisci la versione nell'esempio se usi un'altra build.
 
 ```bash
-pacchetto=fx-kit-bundle_1.0.34_arm64.deb
+pacchetto=fx-kit-bundle_1.0.68_armhf.deb
 sha256sum -c "$pacchetto.sha256" && sudo apt install "./$pacchetto"
 ```
 
@@ -115,5 +119,5 @@ Dalla radice del repository esegui `python3 packaging/build_raspberry_deb.py`.
 Lo script usa `sudo -n docker` per impostazione predefinita. Se il tuo utente
 può usare Docker direttamente, esegui
 `FX_KIT_BUILD_ENGINE=docker python3 packaging/build_raspberry_deb.py`.
-Il builder Debian compila per ARM64 e scrive in `dist/` il pacchetto e il
+Il builder Debian compila per ARMHF e scrive in `dist/` il pacchetto e il
 relativo file SHA256. La versione del pacchetto è quella di `VERSION` senza suffissi specifici della scheda.
