@@ -22,6 +22,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Automatic restarts of a SooperLooper that fails before becoming ready.
+const LOOP_START_RETRIES: u8 = 3;
+
 struct Pending {
     number: u16,
     frame: u64,
@@ -58,6 +61,8 @@ pub struct Engine {
     render_job: Option<RenderJob>,
     after_render: Vec<(u16, String)>,
     realign: BTreeSet<u16>,
+    /// Restarts of each SooperLooper that failed before becoming ready.
+    loop_restarts: BTreeMap<u16, u8>,
     hold_deadline: Option<Instant>,
     audible: Option<DrumSettings>,
     master_active: bool,
@@ -110,6 +115,7 @@ impl Engine {
             render_job: None,
             after_render: vec![],
             realign: BTreeSet::new(),
+            loop_restarts: BTreeMap::new(),
             hold_deadline: None,
             audible: None,
             master_active: false,
@@ -224,6 +230,7 @@ impl Engine {
             } else {
                 self.config.loops.instances
             };
+            self.loop_restarts.clear();
             for n in 1..=initial {
                 self.loops
                     .push(Looper::start(&self.paths, &self.config, n)?);
@@ -420,7 +427,21 @@ impl Engine {
         let mut notices = vec![];
         for looper in &mut self.loops {
             // Only a lost or unresponsive SooperLooper silences the output.
-            if let Err(e) = looper.tick() {
+            if let Err(mut e) = looper.tick() {
+                // A SooperLooper that never became ready, e.g. refused by JACK
+                // during a startup xrun, is started again with its session.
+                let number = looper.spec.number;
+                let restarts = self.loop_restarts.entry(number).or_insert(0);
+                if !looper.state.ready && *restarts < LOOP_START_RETRIES {
+                    *restarts += 1;
+                    notices.push(format!(
+                        "Loop {number} · avvio non riuscito ({e}): nuovo tentativo {restarts}/{LOOP_START_RETRIES}"
+                    ));
+                    match looper.restart(&self.paths, &self.config) {
+                        Ok(()) => continue,
+                        Err(error) => e = error,
+                    }
+                }
                 self.error = Some(e.to_string());
                 self.phase = "error".into();
                 if let Some(output) = &self.output {

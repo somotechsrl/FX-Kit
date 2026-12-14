@@ -211,6 +211,19 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
         engine = subprocess.Popen([binary, '--resources', str(resources), '--root', str(root/'kit'),
                                    '--runtime', str(root/'run'), '--port', '0'], env=env, stdout=log, stderr=log)
         stack.callback(close, engine)
+        # A SooperLooper lost before it is ready (e.g. refused by JACK during a
+        # startup xrun) must be restarted by the engine with its session.
+        lost_looper = None
+        deadline = time.monotonic()+20
+        while lost_looper is None and time.monotonic() < deadline:
+            found = subprocess.run(['pgrep', '-f', 'sooperlooper -j [^ ]*_3 '],
+                                   capture_output=True, text=True).stdout.split()
+            if found:
+                lost_looper = int(found[0])
+                os.kill(lost_looper, 9)
+            else:
+                time.sleep(.005)
+        assert lost_looper is not None, 'Loop 3 SooperLooper never started'
         manifest = root/'run/web.json'
         def wait_manifest():
             if engine.poll() is not None:
@@ -283,7 +296,11 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
             assert all(item['name'] != name for item in state()['scenes'])
             print('PASS: scene deletion is confirmed and the notice expires', flush=True)
 
-        wait(lambda: state()['ready'])
+        wait(lambda: state()['ready'], seconds=30)
+        restarted = subprocess.run(['pgrep', '-f', 'sooperlooper -j [^ ]*_3 '],
+                                   capture_output=True, text=True).stdout.split()
+        assert restarted and int(restarted[0]) != lost_looper and len(state()['loops']) == 4
+        print('PASS: a looper lost before it is ready restarts automatically', flush=True)
         wait(lambda: state()['effects']['state']['connected'],seconds=20)
         assert len(state()['effects']['state']['effects'])==1
         if carla_editor_test:

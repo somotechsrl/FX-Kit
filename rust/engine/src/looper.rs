@@ -192,6 +192,13 @@ impl Looper {
             error: None,
         })
     }
+    /// Starts this SooperLooper again, reloading its saved session.
+    pub fn restart(&mut self, paths: &Paths, config: &FullConfig) -> Result<()> {
+        let number = self.spec.number;
+        self.process.terminate()?;
+        *self = Self::start(paths, config, number)?;
+        Ok(())
+    }
     pub fn send(&self, path: &str, args: Vec<A>) -> Result<()> {
         self.socket
             .send_to(&Message::new(path, args).encode()?, self.address)?;
