@@ -113,11 +113,18 @@ pub fn external(name: &str, config: &FullConfig) -> bool {
 }
 pub fn matrix(ports: Ports, config: &FullConfig, prefs: &Preferences) -> Value {
     let mut result = serde_json::Map::new();
+    // Ports of JACK's dummy driver carry no audio: the matrix leaves them out,
+    // as the routing layout already does.
+    let dummy = ports
+        .iter()
+        .filter(|(_, p)| p.dummy)
+        .map(|(n, _)| n.clone())
+        .collect::<std::collections::BTreeSet<_>>();
     for (name, mut p) in ports {
-        if !p.audio || !external(&name, config) {
+        if !p.audio || p.dummy || !external(&name, config) {
             continue;
         }
-        p.connections.retain(|n| external(n, config));
+        p.connections.retain(|n| external(n, config) && !dummy.contains(n));
         let (client, port) = split_port(&name);
         let (track, terminal) = port.rsplit_once('/').unwrap_or(("", port));
         let (detail, stereo) = if let Some(c) = channel().captures(terminal) {
@@ -176,6 +183,28 @@ pub fn matrix(ports: Ports, config: &FullConfig, prefs: &Preferences) -> Value {
 mod tests {
     use super::*;
     use crate::jack_audio::PortInfo;
+    #[test]
+    fn matrix_hides_dummy_driver_ports() {
+        let prefs = Preferences::default();
+        let config: FullConfig =
+            serde_json::from_str(include_str!("../../../apps/tlzoom-kit/config/kit.json")).unwrap();
+        let port = |output, dummy, connections: &[&str]| PortInfo {
+            audio: true,
+            output,
+            physical: true,
+            dummy,
+            connections: connections.iter().map(|c| c.to_string()).collect(),
+        };
+        let ports: Ports = [
+            ("system:capture_1".to_string(), port(true, true, &["PipeWire:capture_FL"])),
+            ("PipeWire:capture_FL".to_string(), port(false, false, &["system:capture_1"])),
+        ]
+        .into_iter()
+        .collect();
+        let rows = matrix(ports, &config, &prefs);
+        assert!(rows.get("system:capture_1").is_none());
+        assert_eq!(rows["PipeWire:capture_FL"]["connections"], json!([]));
+    }
     #[test]
     fn endpoint_and_matrix_share_device_names_and_keep_port_identity() {
         let prefs = Preferences::default();
