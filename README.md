@@ -34,7 +34,7 @@ Web. Scarica il pacchetto dalle [release di FX-Kit](https://github.com/somotechs
 e installalo dalla cartella in cui lo hai salvato.
 
 ```bash
-sudo apt install ./fx-kit-bundle_1.0.76_amd64.deb
+sudo apt install ./fx-kit-bundle_1.0.77_amd64.deb
 ```
 
 Per Raspberry Pi 3 Model B+ con Raspberry Pi OS a 32 bit, consulta la
@@ -99,15 +99,19 @@ in Carla usa **Add Plugin → Refresh** per aggiornare il catalogo.
 
 D breve seleziona la funzione successiva, D lungo la precedente; i due pulsanti mostrano il nome della destinazione. Il titolo di ciascun pannello seleziona lo stesso contesto.
 Tutti i comandi Chocolate sono concentrati nella barra inferiore, con pulsanti distinti per pressione breve e lunga. La barra mostra il contesto selezionato e resta visibile anche durante lo scorrimento.
-Il titolo in alto a sinistra si illumina per indicare il pannello attivo.
+Il pannello attivo ha la cornice verde acqua e uno sfondo leggermente tinto dello stesso colore.
 
 | Contesto | A | B | C |
 | --- | --- | --- | --- |
-| Loop | REC/PLAY; lungo Clear | DUB; lungo Undo | Stop istantaneo; lungo Stop con fade |
-| Master | Play | Pause; lungo Sync On/Off | Stop istantaneo; lungo Stop con fade |
-| Batteria | Start | Stop | Pause |
+| Loop | REC/PLAY; lungo Clear | DUB; lungo Undo | Pause On/Off; lungo Stop con fade |
+| Master | Play | Sync On/Off | Pause On/Off; lungo Stop con fade |
+| Batteria | Start | Sync On/Off; lungo Fill | Pause On/Off; lungo Stop con fade |
 | Effetti | Patch successiva; lungo precedente | Effetto successivo; lungo precedente | On/Off |
 | Routings | Ingresso successivo; lungo precedente | PLAY On/Off | — |
+
+Il **Fill** (B lungo nella Batteria) suona il fill del groove al posto della battuta successiva e poi il suo crash di atterraggio, senza cambiare la frase.
+
+**Programma** e **Ripristina**, nell’intestazione della barra Chocolate, configurano il Chocolate USB standard (SINCO, modalità U). Programma scrive il profilo FX-Kit: modo Custom CC, canale 1, A–D = CC80–83 momentanei (127 alla pressione, 0 al rilascio). Prima di scrivere legge l’intera area delle impostazioni e la salva in `state/chocolate`; la prima copia resta come `original.json`. Sono scritti solo modo, canale e le quattro coppie CC/latch, ciascuno verificato con una rilettura; in caso di differenza la procedura si ferma. Ripristina riscrive le impostazioni originali. Durante la programmazione i tasti del Chocolate sono ignorati; Chocolate Plus e Bluetooth non sono supportati.
 
 Le pressioni lunghe durano 0,8 secondi. Il circolo del master segue il loop
 registrato più lungo; senza loop usa l'avanzamento della batteria.
@@ -124,7 +128,7 @@ L’editor Xephyr usa la finestra protetta condivisa, con riduzione a icona e in
 
 SonicMaster si apre nella propria finestra nativa, con una sola serie di pulsanti per minimizzare, massimizzare e chiudere. «Apri editor» riporta in primo piano la stessa finestra; cambiando dispositivo viene minimizzata.
 
-**REC/PLAY** registra se il loop è vuoto e chiude la registrazione se REC è già attivo. Se esiste già una registrazione, riavvia PLAY dall’inizio: alla prossima battuta con Sync attivo, immediatamente con Sync disattivato. Per incidere una nuova base, cancella prima il loop con Clear. Nei contesti dei looper, **A lungo** è **Clear**. **C breve** ferma subito il loop, ignorando Fade; **C lungo** lo ferma con la sfumatura Fade del Master. Nel Master vale lo stesso: **C breve** Stop istantaneo, **C lungo** Stop con fade; **B lungo** commuta **Sync On/Off** come il pulsante Sync della Batteria, utile per avviare o fermare fuori battuta. I pulsanti degli effetti POST sono etichettati **PFX**. Prima del volume, ogni loop ha un knob **Pan L/R** con scatto magnetico sul centro **C**; un doppio clic lo ricentra. Il pan agisce in tempo reale e si conserva nelle sessioni e nelle scene.
+**REC/PLAY** registra se il loop è vuoto e chiude la registrazione se REC è già attivo. Se esiste già una registrazione, riavvia PLAY dall’inizio: alla prossima battuta con Sync attivo, immediatamente con Sync disattivato. Per incidere una nuova base, cancella prima il loop con Clear. Nei contesti dei looper, **A lungo** è **Clear**. Lo schema è uguale per loop e Master: **A** suona e riparte sempre dalla battuta, **B** ha le funzioni speciali, **C breve** è **Pause On/Off** e **C lungo** è **Stop con fade** (sfumatura Fade del Master). Pause On/Off mette in pausa all’istante, ignorando Fade, e riprende dallo stesso punto senza attendere la battuta; per tornare in battuta premi A (REC/PLAY nei loop, Play nel Master, che riparte dalla battuta anche durante la pausa). Nel Master **B** commuta **Sync On/Off** come il pulsante Sync. I pulsanti degli effetti POST sono etichettati **PFX**. Prima del volume, ogni loop ha un knob **Pan L/R** con scatto magnetico sul centro **C**; un doppio clic lo ricentra. Il pan agisce in tempo reale e si conserva nelle sessioni e nelle scene.
 
 La riga superiore contiene **Batteria** e **Master Loop Control**, con altezze uniformi. Allargando o restringendo la finestra i pannelli si ridispongono mantenendo questo ordine. Batteria mostra Kit, Genere e Groove sulla prima riga; BPM, Battute, Intro e Fill sulla seconda. Batteria e SooperLooper mostrano il cerchio di esecuzione in basso a sinistra, PFX al centro e volume a destra. Nel Master il cerchio è in basso a sinistra; Sync e Fade sono in basso a destra. I comandi di trasporto sono nella barra Chocolate.
 
