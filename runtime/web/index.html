@@ -61,10 +61,7 @@
                 <option value="1">1 battuta</option>
                 <option value="2">2 battute</option>
               </select></label
-            ><label>Fill<select id="fills"></select></label
-            ><label
-              >Sync<button id="sync" aria-pressed="false">Off</button></label
-            >
+            ><label>Fill<select id="fills"></select></label>
           </div>
           <div class="panel-bottom module-controls">
             <span class="cycle" id="drum-cycle" role="img" aria-label="Batteria"><span class="cycle-icon"></span></span>
@@ -110,7 +107,10 @@
           <div class="module-controls master-controls">
             <span class="cycle" id="master-cycle" role="img" aria-label="Ciclo Master"><span class="cycle-icon"></span></span>
             <span aria-hidden="true"></span>
+            <div class="master-options">
             <label class="fade"
+              >Sync<button id="sync" aria-pressed="false">Off</button></label
+            ><label class="fade"
               >Fade (s)<input
                 id="fade"
                 type="number"
@@ -118,6 +118,7 @@
                 max="30"
                 step="0.1"
             /></label>
+            </div>
           </div>
         </section>
       </div>

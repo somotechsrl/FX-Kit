@@ -368,6 +368,35 @@ impl Engine {
     pub fn export_loop_audio(&mut self, number: u16, wav: &std::path::Path) -> Result<()> {
         self.looper(number)?.save_audio(wav)
     }
+    /// Merges and validates drum settings, shared by the Sync button and Chocolate.
+    fn update_drum_settings(&mut self, settings: &Value) -> Result<()> {
+        let object = settings.as_object().context("Impostazioni non valide")?;
+        ensure!(!object.is_empty(), "Impostazioni vuote");
+        let mut merged = serde_json::to_value(&self.settings)?;
+        for (k, v) in object {
+            ensure!(merged.get(k).is_some(), "Impostazione sconosciuta");
+            merged[k] = v.clone();
+        }
+        if object.contains_key("pattern") && !object.contains_key("tempo") {
+            let pattern = merged["pattern"].as_str().context("Pattern non valido")?;
+            merged["tempo"] = json!(
+                self.library
+                    .patterns
+                    .get(pattern)
+                    .context("Pattern non disponibile")?
+                    .tempo
+            );
+        }
+        let updated: DrumSettings = serde_json::from_value(merged)?;
+        self.library.validate(&updated)?;
+        atomic_json(&self.paths.drum_file(), &updated)?;
+        self.settings = updated;
+        if let Some(p) = &self.player {
+            p.gain(fx_kit_core::audio::db_gain(self.settings.db));
+        }
+        self.configure_sync()?;
+        Ok(())
+    }
     fn looper(&mut self, n: u16) -> Result<&mut Looper> {
         ensure!(n > 0, "Loop non valido");
         self.loops
@@ -706,9 +735,16 @@ impl Engine {
     }
     fn transport(&mut self, master: bool, action: &str) -> Result<()> {
         ensure!(
-            ["start", "pause", "stop", "toggle"].contains(&action),
+            ["start", "pause", "stop", "stop-now", "toggle"].contains(&action),
             "Comando trasporto non valido"
         );
+        // stop-now is the stop without the fade.
+        let fade_seconds = if action == "stop-now" {
+            0.
+        } else {
+            self.settings.stop_fade_seconds
+        };
+        let action = if action == "stop-now" { "stop" } else { action };
         let action = if action == "toggle" {
             if self.player.is_some() || self.loops.iter().any(|l| matches!(l.state.state, 2..=5)) {
                 "stop"
@@ -766,12 +802,12 @@ impl Engine {
                     self.master_active = false;
                     self.master_paused = false;
                     for l in &mut self.loops {
-                        l.begin_fade("pause", self.settings.stop_fade_seconds)?;
+                        l.begin_fade("pause", fade_seconds)?;
                     }
                 }
                 if let Some(player) = &self.player {
                     player.pause(false);
-                    self.fade = Some((Instant::now(), self.settings.stop_fade_seconds));
+                    self.fade = Some((Instant::now(), fade_seconds));
                 }
                 self.configure_sync()?;
             }
@@ -1247,31 +1283,7 @@ impl Engine {
                 return Ok(());
             }
             Command::DrumSettings { settings } => {
-                let object = settings.as_object().context("Impostazioni non valide")?;
-                ensure!(!object.is_empty(), "Impostazioni vuote");
-                let mut merged = serde_json::to_value(&self.settings)?;
-                for (k, v) in object {
-                    ensure!(merged.get(k).is_some(), "Impostazione sconosciuta");
-                    merged[k] = v.clone();
-                }
-                if object.contains_key("pattern") && !object.contains_key("tempo") {
-                    let pattern = merged["pattern"].as_str().context("Pattern non valido")?;
-                    merged["tempo"] = json!(
-                        self.library
-                            .patterns
-                            .get(pattern)
-                            .context("Pattern non disponibile")?
-                            .tempo
-                    );
-                }
-                let updated: DrumSettings = serde_json::from_value(merged)?;
-                self.library.validate(&updated)?;
-                atomic_json(&self.paths.drum_file(), &updated)?;
-                self.settings = updated;
-                if let Some(p) = &self.player {
-                    p.gain(fx_kit_core::audio::db_gain(self.settings.db));
-                }
-                self.configure_sync()?;
+                self.update_drum_settings(&settings)?;
                 "Impostazioni batteria aggiornate".into()
             }
             Command::Scene {
@@ -1508,7 +1520,15 @@ impl Engine {
                     self.notify(post_fx_notice(enabled));
                 }
                 _ => {
-                    if let Some(action) = command.action.strip_prefix("master:") {
+                    if command.action == "master:sync-toggle" {
+                        let enabled = !self.settings.quantized;
+                        self.update_drum_settings(&json!({ "quantized": enabled }))?;
+                        self.notify(if enabled {
+                            "Master · Sync On"
+                        } else {
+                            "Master · Sync Off"
+                        });
+                    } else if let Some(action) = command.action.strip_prefix("master:") {
                         self.transport(true, action)?;
                         self.notify(action_notice("Master", &command.action));
                     } else if let Some(action) = command.action.strip_prefix("drums:") {

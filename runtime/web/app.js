@@ -196,11 +196,11 @@ const loopViews = [],
 const helpers = {
   drums: [
     t("Batteria"),
-    t("Il suono è generato dal motore locale. Sync usa il clock audio per allineare batteria e loop. Kit, genere e groove cambiano la selezione; il nuovo groove si avvia con Start. Il volume agisce anche durante la riproduzione."),
+    t("Il suono è generato dal motore locale. Sync, nel Master Loop Control, usa il clock audio per allineare batteria e loop. Kit, genere e groove cambiano la selezione; il nuovo groove si avvia con Start. Il volume agisce anche durante la riproduzione."),
   ],
   master: [
     "Master Loop Control",
-    t("Play avvia o riprende la performance. Pausa sospende batteria e loop; Stop applica la sfumatura. I salvataggi conservano tracce WAV, batteria e impostazioni degli effetti supportati. Ferma il Master prima di caricare. Nuovo azzera tutti i loop correnti dopo la conferma. I routings correnti restano invariati durante salvataggio e caricamento."),
+    t("Play avvia o riprende la performance. Pausa sospende batteria e loop. C breve ferma subito, senza sfumatura; C lungo ferma con la sfumatura Fade. B lungo commuta Sync On/Off. I salvataggi conservano tracce WAV, batteria e impostazioni degli effetti supportati. Ferma il Master prima di caricare. Nuovo azzera tutti i loop correnti dopo la conferma. I routings correnti restano invariati durante salvataggio e caricamento."),
   ],
   effects: [
     t("Effetti PRE"),
@@ -208,7 +208,7 @@ const helpers = {
   ],
   loop: [
     "Loop",
-    t("Pan L/R sposta il loop a sinistra o destra; il centro C conserva lo stereo originale. Trascinando vicino al centro il knob scatta su C; doppio clic ripristina C. PFX apre gli effetti POST. REC/PLAY registra un loop vuoto, chiude REC oppure riavvia una registrazione esistente. DUB aggiunge una sovraincisione; Undo annulla l’ultimo DUB. Stop/Restart ferma o riavvia. Clear cancella. A lungo nella barra Chocolate sceglie se attendere il prossimo giro per REC Sync, mantenendo la base. Chocolate: A REC/PLAY, B DUB, B lungo Undo, C Stop/Restart, C lungo Clear; D cambia contesto."),
+    t("Pan L/R sposta il loop a sinistra o destra; il centro C conserva lo stereo originale. Trascinando vicino al centro il knob scatta su C; doppio clic ripristina C. PFX apre gli effetti POST. REC/PLAY registra un loop vuoto, chiude REC oppure riavvia una registrazione esistente. DUB aggiunge una sovraincisione; Undo annulla l’ultimo DUB. Clear cancella. C breve ferma subito, ignorando Fade; C lungo ferma con la sfumatura Fade del Master. Chocolate: A REC/PLAY, A lungo Clear, B DUB, B lungo Undo, C Stop istantaneo, C lungo Stop con fade; D cambia contesto."),
   ],
   loopAudio: [
     t("Audio loop"),

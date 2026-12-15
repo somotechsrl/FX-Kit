@@ -373,12 +373,22 @@ impl Looper {
                 "restart",
                 "overdub",
                 "pause",
+                "stop",
+                "stop_fade",
                 "undo",
                 "clear"
             ]
             .contains(&action),
             "Comando loop non valido"
         );
+        // An instant stop during a fade completes it at once.
+        if action == "stop"
+            && let Some(fade) = &mut self.fade
+        {
+            fade.1 = 0.;
+            fade.2 = "pause".into();
+            return Ok(());
+        }
         if self.record_arm.is_some() {
             self.cancel_record_arm()?;
             if self.state.state == 1 {
@@ -397,6 +407,10 @@ impl Looper {
         }
         if action == "undo" {
             return self.undo();
+        }
+        // Stop only stops: instant, or faded with the Master fade time.
+        if action == "stop" || action == "stop_fade" {
+            return self.begin_fade("pause", if action == "stop" { 0. } else { seconds });
         }
         if action == "clear" || action == "pause" && self.state.state != 14 {
             return self.begin_fade(action, seconds);

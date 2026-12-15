@@ -233,7 +233,7 @@ table button.help {
   gap: 0.5rem;
 }
 .timing {
-  grid-template-columns: 0.75fr 0.75fr 1fr 1fr 0.65fr;
+  grid-template-columns: 0.75fr 0.75fr 1fr 1fr;
 }
 .panel-bottom {
   display: flex;
@@ -249,7 +249,9 @@ table button.help {
 .module-controls > .post { justify-self: center; }
 .master-controls { --module-end-size: max-content; margin-top: auto; }
 .master-controls .fade { width:auto; flex-direction:row; align-items:center; gap:0.4rem; white-space:nowrap; }
-.master-controls .fade input { width:4.25rem; }
+.master-controls .fade input,
+.master-controls .fade button { width:4.25rem; }
+.master-options { display:flex; align-items:center; gap:0.8rem; }
 .post {
   font-size: 0.8rem;
   line-height: 1.15;
@@ -986,7 +988,7 @@ dialog::backdrop {
     grid-column: span 2;
   }
   .timing {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
   .panel-bottom {
     flex-wrap: wrap;
@@ -1039,7 +1041,7 @@ dialog::backdrop {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .timing {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .panel-heading #patch-name {
     font-size: 0.875rem;
