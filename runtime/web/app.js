@@ -862,6 +862,76 @@ async function requestParameters(target, data, effect) {
 }
 let pendingParameters = null;
 let parameterSession = null;
+let pluginFileSequence = 0;
+// Display text of an effect parameter: one decimal, none for integer steps.
+// Only the shown text is rounded; the controls keep the full value.
+function parameterNumber(parameter, value) {
+  return Number(value).toFixed(parameter.step >= 1 ? 0 : 1);
+}
+// A plug-in file property (e.g. the NAM model): library choice and import.
+// The engine reads the current file from the plug-in state, so a file chosen
+// in the native GUI shows here too.
+function pluginFileControl(file, target, context) {
+  const row = make("div", undefined, "plugin-file");
+  const select = make("select");
+  select.id = "plugin-file-" + ++pluginFileSequence;
+  const label = make("label", file.name, "plugin-file-name");
+  label.htmlFor = select.id;
+  const chooser = make("input");
+  chooser.type = "file";
+  chooser.hidden = true;
+  chooser.accept = (file.extensions || []).map(extension => "." + extension).join(",");
+  let busy = false, current = file;
+  function render(next) {
+    current = next;
+    const items = (next.choices || []).map(name => [name, name]);
+    if (next.value && !next.choices?.includes(next.value)) items.unshift([next.value, next.value]);
+    if (!next.value) items.unshift(["", t("Nessun file")]);
+    options(select, items, next.value || "");
+    select.disabled = busy || !next.choices?.length;
+    importButton.disabled = busy;
+  }
+  async function choose(name) {
+    busy = true; render(current);
+    notice(t("Caricamento file del plugin") + " · " + name);
+    const accepted = await command({ kind: "effect", target,
+      command: { ...context, op: "set-file", id: current.id, name } });
+    busy = false;
+    if (!accepted) select.value = current.value || "";
+    render(current);
+  }
+  select.onchange = () => { if (select.value) void choose(select.value); };
+  const importButton = button(t("Importa"), () => { chooser.value = ""; chooser.click(); });
+  chooser.onchange = async () => {
+    const upload = chooser.files[0];
+    if (!upload) return;
+    const extension = upload.name.split(".").pop().toLowerCase();
+    if (file.extensions?.length && !file.extensions.includes(extension)) {
+      notice(t("Formato file non supportato") + " · " + upload.name);
+      return;
+    }
+    busy = true; render(current);
+    notice(t("Importazione file…") + " · " + upload.name);
+    try {
+      const response = await fetch("/api/plugin-files/" + encodeURIComponent(upload.name), {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token, "Content-Type": "application/octet-stream" },
+        body: upload,
+      });
+      const reply = await response.json();
+      if (!response.ok) throw Error(translateStatus(reply.error));
+      busy = false;
+      render({ ...current, choices: [...new Set([...(current.choices || []), reply.name])].sort() });
+      await choose(reply.name);
+    } catch (error) {
+      busy = false; render(current);
+      notice(error.message);
+    }
+  };
+  row.append(label, select, importButton, chooser);
+  render(file);
+  return { id: file.id, row, sync(next) { if (!busy) render(next); } };
+}
 function parameterDialog(definition, target = effectTarget) {
   parameterSession?.close();
   const grid = make("div", undefined, "parameter-grid");
@@ -884,6 +954,7 @@ function parameterDialog(definition, target = effectTarget) {
         }
       }, "plugin-gui")
     : null;
+  const files = (definition.files || []).map(file => pluginFileControl(file, target, context));
   async function send() {
     if (sending || !Object.keys(dirty).length) return;
     if (timer !== null) clearTimeout(timer);
@@ -914,7 +985,7 @@ function parameterDialog(definition, target = effectTarget) {
     const name = make("div", parameter.name, "parameter-name");
     name.tabIndex = 0;
     let input, dial, confirmed = parameter.value;
-    const format = value => String(Number(Number(value).toFixed(6))) + (parameter.unit ? " " + parameter.unit : "");
+    const format = value => parameterNumber(parameter, value) + (parameter.unit ? " " + parameter.unit : "");
     const choices = parameter.options?.length ? parameter.options :
       parameter.min === 0 && parameter.max === 1 && parameter.step === 1
         ? [{ value: 0, label: "Off" }, { value: 1, label: "On" }] : null;
@@ -922,7 +993,7 @@ function parameterDialog(definition, target = effectTarget) {
     function paint(value) {
       if (dial) {
         dial.paint(value);
-        if (document.activeElement !== input) input.value = String(Number(Number(value).toFixed(6)));
+        if (document.activeElement !== input) input.value = parameterNumber(parameter, value);
       } else if (choices.length === 2) {
         input.dataset.value = String(value);
         input.setAttribute("aria-checked", String(value === choices[1].value));
@@ -961,7 +1032,7 @@ function parameterDialog(definition, target = effectTarget) {
       const step = parameter.step > 0 ? parameter.step : parameter.ui_step > 0 ? parameter.ui_step : (parameter.max - parameter.min) / 200 || 1;
       dial = rotaryKnob({ value: parameter.value, label: parameter.name, min: parameter.min,
         max: parameter.max, step, active: !parameter.readonly && parameter.max > parameter.min, format,
-        onChange: value => { input.value = String(value); changed(parameter, value); },
+        onChange: value => { input.value = parameterNumber(parameter, value); changed(parameter, value); },
         onCommit: () => { void send(); } });
       input.onchange = () => {
         if (!input.checkValidity() || !Number.isFinite(input.valueAsNumber)) { paint(confirmed); return; }
@@ -988,12 +1059,14 @@ function parameterDialog(definition, target = effectTarget) {
       nativeGui.disabled = owner.busy || guiRevision !== null || effect?.has_native_ui !== true;
     },
     sync(next, owner) {
+      if (!closed && !owner.busy) for (const file of next.files || []) files.find(item => item.id === file.id)?.sync(file);
       if (closed || sending || timer !== null || Object.keys(dirty).length || owner.busy || owner.revision <= baseline) return;
       baseline = owner.revision;
       for (const parameter of next.parameters) controls.get(String(parameter.id))?.sync(parameter.value);
     }
   };
-  showDialog(definition.name, "parameters", modalKind === "post", ...(nativeGui ? [nativeGui, grid] : [grid]));
+  showDialog(definition.name, "parameters", modalKind === "post",
+    ...(nativeGui ? [nativeGui] : []), ...files.map(file => file.row), grid);
   effectTarget = target;
 }
 function postDialog(target) {

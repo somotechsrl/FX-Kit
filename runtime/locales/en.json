@@ -341,7 +341,6 @@
   "Spazio insufficiente per importare": "Not enough space to import",
   "Audio esterno alla scena": "Audio outside the scene",
   "Progetto effetti mancante": "Missing effects project",
-  "Comandi fissi": "Fixed controls",
   "Pannelli audio": "Audio panels",
   "battiti mancanti": "beats left",
   "Nessuno (bypass)": "None (bypass)",
@@ -379,5 +378,19 @@
   "Vengono riscritte le impostazioni Custom CC salvate prima della prima programmazione.": "The Custom CC settings saved before the first programming are written again.",
   "Viene scritto il profilo FX-Kit: modo Custom CC, canale 1, A–D = CC80–83 momentanei. Le impostazioni attuali vengono salvate prima della scrittura.": "The FX-Kit profile is written: Custom CC mode, channel 1, A–D = momentary CC80–83. The current settings are saved before writing.",
   "Chocolate · programmazione in corso…": "Chocolate · programming…",
-  "Chocolate · ripristino impostazioni originali…": "Chocolate · restoring original settings…"
+  "Chocolate · ripristino impostazioni originali…": "Chocolate · restoring original settings…",
+  "Nessun file": "No file",
+  "Caricamento file del plugin": "Loading plug-in file",
+  "Importazione file…": "Importing file…",
+  "File importato": "File imported",
+  "Formato file non supportato": "Unsupported file format",
+  "File mancante": "Missing file",
+  "Il plugin non accetta file": "The plug-in takes no file",
+  "Parametro file cambiato": "File parameter changed",
+  "Il plugin non ha confermato il file": "The plug-in did not confirm the file",
+  "File non presente nella libreria": "File not in the library",
+  "Esiste già un file con questo nome": "A file with this name already exists",
+  "Nome file non valido": "Invalid file name",
+  "Importazione file non riuscita": "File import failed",
+  "Metodo non supportato": "Unsupported method"
 }

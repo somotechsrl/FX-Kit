@@ -23,6 +23,15 @@ use uds_windows::{UnixListener, UnixStream};
 macro_rules! api {($this:expr,$name:literal,$signature:ty $(,$argument:expr)* $(,)?)=>{{let function=unsafe{$this.library.get::<$signature>(concat!($name,"\0").as_bytes())?};unsafe{function($this.handle $(,$argument)*)}}};}
 pub const PROJECT_LIMIT: usize = 4 * 1024 * 1024;
 const PLUGIN_HAS_CUSTOM_UI: u32 = 0x08;
+#[cfg(unix)]
+const PLUGIN_LV2: i32 = 4;
+/// Carla forwards a path in this custom data, key "file", to the first
+/// LV2 path property of the plug-in.
+#[cfg(unix)]
+const CUSTOM_DATA_TYPE_PATH: &CStr = c"http://kxstudio.sf.net/ns/carla/path";
+/// The plug-in state stores its path properties with this type.
+#[cfg(unix)]
+const LV2_ATOM_PATH: &CStr = c"http://lv2plug.in/ns/ext/atom#Path";
 
 fn project_plugins(project: &str) -> Result<u32> {
     use quick_xml::{Reader, events::Event};
@@ -145,6 +154,9 @@ struct Host {
     editor_executable: PathBuf,
     vst3: Option<PathBuf>,
     initialized: bool,
+    /// LV2 metadata, opened on first use; `Some(None)` when unavailable.
+    #[cfg(unix)]
+    lv2: Option<Option<super::lv2::Catalog>>,
 }
 impl Host {
     fn new(root: &Path, name: &str, vst3: Option<PathBuf>, runtime: Option<&Path>) -> Result<Self> {
@@ -181,6 +193,8 @@ impl Host {
             ),
             vst3,
             initialized: false,
+            #[cfg(unix)]
+            lv2: None,
         };
         #[cfg(windows)]
         let osc_port = if this.vst3.is_none() {
@@ -429,6 +443,95 @@ impl Host {
         }
         Ok(result)
     }
+    /// The file property of `slot` with its current file name, as read from
+    /// the plug-in state: it follows choices made in the native GUI too.
+    fn file_parameters(&mut self, slot: u32) -> Result<Vec<Value>> {
+        #[cfg(unix)]
+        {
+            let info = api!(
+                self,
+                "carla_get_plugin_info",
+                unsafe extern "C" fn(*mut c_void, u32) -> *const PluginInfo,
+                slot
+            );
+            ensure!(!info.is_null(), "Plugin non disponibile");
+            let info = unsafe { &*info };
+            if info.kind != PLUGIN_LV2 {
+                return Ok(vec![]);
+            }
+            let uri = text(info.label);
+            let catalog = self
+                .lv2
+                .get_or_insert_with(|| super::lv2::Catalog::open().ok());
+            let Some(catalog) = catalog.as_mut() else {
+                return Ok(vec![]);
+            };
+            // Carla forwards only the first path property ("file" key).
+            let Some(property) = catalog.file_properties(&uri)?.into_iter().next() else {
+                return Ok(vec![]);
+            };
+            api!(
+                self,
+                "carla_prepare_for_save",
+                unsafe extern "C" fn(*mut c_void, u32),
+                slot
+            );
+            let key = CString::new(property.uri.as_str())?;
+            let value = text(api!(
+                self,
+                "carla_get_custom_data_value",
+                unsafe extern "C" fn(*mut c_void, u32, *const c_char, *const c_char) -> *const c_char,
+                slot,
+                LV2_ATOM_PATH.as_ptr(),
+                key.as_ptr()
+            ));
+            let current = Path::new(&value)
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .filter(|n| !n.is_empty());
+            Ok(vec![
+                json!({"id":property.uri,"name":property.label,"extensions":property.extensions,"value":current}),
+            ])
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = slot;
+            Ok(vec![])
+        }
+    }
+    #[cfg(unix)]
+    fn set_file(&mut self, slot: u32, id: &str, path: &Path) -> Result<()> {
+        let files = self.file_parameters(slot)?;
+        let file = files.first().context("Il plugin non accetta file")?;
+        ensure!(file["id"] == id, "Parametro file cambiato");
+        let wanted = path
+            .file_name()
+            .context("File non valido")?
+            .to_string_lossy()
+            .into_owned();
+        let value = cpath(path)?;
+        api!(
+            self,
+            "carla_set_custom_data",
+            unsafe extern "C" fn(*mut c_void, u32, *const c_char, *const c_char, *const c_char),
+            slot,
+            CUSTOM_DATA_TYPE_PATH.as_ptr(),
+            c"file".as_ptr(),
+            value.as_ptr()
+        );
+        // The plug-in loads the file on its worker thread: wait for its state.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            self.idle()?;
+            if self.file_parameters(slot)?.first().and_then(|f| f["value"].as_str())
+                == Some(wanted.as_str())
+            {
+                return Ok(());
+            }
+            ensure!(Instant::now() < deadline, "Il plugin non ha confermato il file");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
     fn snapshot(&mut self) -> Result<Value> {
         self.idle()?;
         let mut effects = vec![];
@@ -606,10 +709,19 @@ impl Host {
                     std::thread::sleep(Duration::from_millis(20));
                 }
             }
-            "parameters" | "set-parameters" => {
+            "parameters" | "set-parameters" | "set-file" => {
                 let slot = state["effect_slot"]
                     .as_u64()
                     .context("Nessun plugin selezionato")? as u32;
+                if op == "set-file" {
+                    let id = command["id"].as_str().context("Parametro file mancante")?;
+                    let path = command["path"].as_str().context("Percorso mancante")?;
+                    #[cfg(unix)]
+                    self.set_file(slot, id, Path::new(path))?;
+                    #[cfg(not(unix))]
+                    bail!("File plugin non supportati: {id} {path}");
+                    self.save(&self.root.join("session.carxp"))?;
+                }
                 let mut params = self.parameters(slot)?;
                 if op == "set-parameters" {
                     for (p, value) in parameters::validate(&params, &command["values"])? {
@@ -636,7 +748,8 @@ impl Host {
                     self.save(&self.root.join("session.carxp"))?;
                 }
                 let effect = &state["effects"][self.selected];
-                state["parameter_editor"] = json!({"patch":1,"slot":slot,"effect_id":effect["id"],"name":state["effect_name"],"parameters":params,"has_native_ui":effect["has_native_ui"]});
+                let files = self.file_parameters(slot)?;
+                state["parameter_editor"] = json!({"patch":1,"slot":slot,"effect_id":effect["id"],"name":state["effect_name"],"parameters":params,"files":files,"has_native_ui":effect["has_native_ui"]});
                 return Ok(state);
             }
             "plugin-editor" => {
@@ -921,6 +1034,8 @@ pub struct Carla {
     process: OwnedProcess,
     socket: PathBuf,
     root: PathBuf,
+    /// Kit root, holding the shared plug-in file library.
+    kit: PathBuf,
 }
 impl Carla {
     pub fn start(paths: &Paths, profile: &crate::paths::Profile) -> Result<Self> {
@@ -957,7 +1072,7 @@ impl Carla {
             ensure!(UnixStream::connect(&socket).is_err(), "Carla già attivo");
             fs::remove_file(&socket)?;
         }
-        let mut command = Command::new(std::env::current_exe()?);
+        let mut command = Command::new(crate::processes::own_executable()?);
         command
             .args(["--carla-host", "--root"])
             .arg(&root)
@@ -980,6 +1095,7 @@ impl Carla {
             process,
             socket,
             root,
+            kit: paths.root.clone(),
         };
         let deadline = Instant::now() + Duration::from_secs(10);
         while !this.socket.exists() {
@@ -996,8 +1112,24 @@ impl Carla {
     pub fn alive(&mut self) -> bool {
         self.process.alive()
     }
-    pub fn execute(&mut self, command: Option<Value>) -> Result<Value> {
-        self.request(command, Duration::from_secs(5))
+    pub fn execute(&mut self, mut command: Option<Value>) -> Result<Value> {
+        let mut timeout = Duration::from_secs(5);
+        if let Some(command) = command.as_mut().filter(|c| c["op"] == "set-file") {
+            // Clients name a library file; only the engine chooses paths.
+            let name = command["name"].as_str().context("File mancante")?;
+            let path = super::plugin_files::resolve(&self.kit, name)?;
+            command["path"] = json!(path);
+            timeout = Duration::from_secs(15);
+        }
+        let mut state = self.request(command, timeout)?;
+        if let Some(files) = state["parameter_editor"]["files"].as_array_mut() {
+            for file in files {
+                let extensions: Vec<String> =
+                    serde_json::from_value(file["extensions"].clone()).unwrap_or_default();
+                file["choices"] = json!(super::plugin_files::list(&self.kit, &extensions));
+            }
+        }
+        Ok(state)
     }
 
     pub fn import_project(&mut self, project: &str) -> Result<Value> {

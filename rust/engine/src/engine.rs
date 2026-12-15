@@ -1853,6 +1853,7 @@ fn effect_notice(command: &Value) -> String {
         Some("parameters") => "Lettura parametri effetto",
         Some("set-parameters") => "Aggiornamento parametri effetto",
         Some("plugin-editor") => "Apertura GUI del plugin",
+        Some("set-file") => "Caricamento file del plugin",
         Some("patch-select") => "Selezione patch",
         Some("select-effect") => "Selezione effetto",
         Some("toggle") => "Effetto · On/Off",

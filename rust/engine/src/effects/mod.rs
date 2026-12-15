@@ -3,12 +3,15 @@ pub mod carla;
 pub mod gfx;
 pub mod guitarix;
 pub mod hardware;
+#[cfg(unix)]
+mod lv2;
 #[cfg(windows)]
 #[path = "midi_windows.rs"]
 pub mod midi;
 #[cfg(unix)]
 pub mod midi;
 pub mod native;
+pub mod plugin_files;
 pub mod rack;
 #[cfg(unix)]
 mod x11;

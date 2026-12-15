@@ -262,7 +262,6 @@
   "Il contesto Chocolate è cambiato: ripeti il comando": "Il contesto Chocolate è cambiato: ripeti il comando",
   "Effetto": "Effetto",
   "Assegnazione On/Off non disponibile: verifica i controller nell’editor ToneLib GFX": "Assegnazione On/Off non disponibile: verifica i controller nell’editor ToneLib GFX",
-  "Comandi fissi": "Comandi fissi",
   "Pannelli audio": "Pannelli audio",
   "battiti mancanti": "battiti mancanti",
   "Nessuno (bypass)": "Nessuno (bypass)",
@@ -300,5 +299,19 @@
   "Ripristinare il Chocolate?": "Ripristinare il Chocolate?",
   "Programmare il Chocolate?": "Programmare il Chocolate?",
   "Vengono riscritte le impostazioni Custom CC salvate prima della prima programmazione.": "Vengono riscritte le impostazioni Custom CC salvate prima della prima programmazione.",
-  "Viene scritto il profilo FX-Kit: modo Custom CC, canale 1, A–D = CC80–83 momentanei. Le impostazioni attuali vengono salvate prima della scrittura.": "Viene scritto il profilo FX-Kit: modo Custom CC, canale 1, A–D = CC80–83 momentanei. Le impostazioni attuali vengono salvate prima della scrittura."
+  "Viene scritto il profilo FX-Kit: modo Custom CC, canale 1, A–D = CC80–83 momentanei. Le impostazioni attuali vengono salvate prima della scrittura.": "Viene scritto il profilo FX-Kit: modo Custom CC, canale 1, A–D = CC80–83 momentanei. Le impostazioni attuali vengono salvate prima della scrittura.",
+  "Nessun file": "Nessun file",
+  "Caricamento file del plugin": "Caricamento file del plugin",
+  "Importazione file…": "Importazione file…",
+  "File importato": "File importato",
+  "Formato file non supportato": "Formato file non supportato",
+  "File mancante": "File mancante",
+  "Il plugin non accetta file": "Il plugin non accetta file",
+  "Parametro file cambiato": "Parametro file cambiato",
+  "Il plugin non ha confermato il file": "Il plugin non ha confermato il file",
+  "File non presente nella libreria": "File non presente nella libreria",
+  "Esiste già un file con questo nome": "Esiste già un file con questo nome",
+  "Nome file non valido": "Nome file non valido",
+  "Importazione file non riuscita": "Importazione file non riuscita",
+  "Metodo non supportato": "Metodo non supportato"
 }

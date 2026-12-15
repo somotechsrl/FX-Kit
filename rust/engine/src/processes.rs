@@ -6,6 +6,19 @@ use std::{
     path::Path,
     process::{Child, Command, Stdio},
 };
+/// The running engine binary, for starting its own helper processes.
+/// On Linux `/proc/self/exe` stays valid when a package upgrade replaces
+/// the installed file, which would make `current_exe()` end in " (deleted)".
+pub fn own_executable() -> std::io::Result<std::path::PathBuf> {
+    #[cfg(target_os = "linux")]
+    {
+        let path = std::path::PathBuf::from("/proc/self/exe");
+        if path.exists() {
+            return Ok(path);
+        }
+    }
+    std::env::current_exe()
+}
 pub struct OwnedProcess {
     child: Child,
     #[cfg(windows)]

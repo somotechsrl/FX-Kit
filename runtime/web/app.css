@@ -548,26 +548,11 @@ button[data-pedal][aria-pressed="true"] {
   min-width: 0;
   min-height: var(--dock-heading);
 }
-.dock-label {
-  margin-left: auto;
-  flex: 0 0 auto;
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  /* Same height as the setup buttons beside it. */
-  height: var(--dock-heading);
-  padding: 0 0.55rem;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  font-size: 0.75rem;
-  line-height: 1;
-  white-space: nowrap;
-  color: var(--muted);
-}
 .chocolate-setup[hidden] {
   display: none;
 }
 .chocolate-setup {
+  margin-left: auto;
   display: flex;
   align-items: center;
   flex: 0 0 auto;
@@ -800,6 +785,26 @@ dialog::backdrop {
 }
 .plugin-gui {
   margin-bottom: .65rem;
+}
+/* Plug-in file: label, library choice and import on one aligned row. */
+.plugin-file {
+  display: grid;
+  grid-template-columns: auto minmax(0, 18rem) auto;
+  justify-content: start;
+  align-items: center;
+  gap: .5rem;
+  margin-bottom: .65rem;
+}
+.plugin-file > select, .plugin-file > button {
+  height: var(--control);
+  min-height: var(--control);
+  box-sizing: border-box;
+}
+.plugin-file > button { white-space: nowrap; }
+.plugin-file-name { white-space: nowrap; }
+@media (max-width: 720px) {
+  .plugin-file { grid-template-columns: minmax(0, 1fr) auto; justify-content: stretch; }
+  .plugin-file-name { grid-column: 1 / -1; }
 }
 .parameter-grid {
   --parameter-label-height: 2.4rem;
@@ -1456,9 +1461,4 @@ dialog:has(.routing-frame) > .dialog-heading {
   line-height: 1;
   color: var(--text);
   pointer-events: none;
-}
-@media (max-width: 520px) {
-  /* The selected context keeps priority over the descriptive dock label. */
-  .chocolate-heading .dock-label { display: none; }
-  .chocolate-setup { margin-left: auto; }
 }

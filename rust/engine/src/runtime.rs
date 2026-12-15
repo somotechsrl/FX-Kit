@@ -310,7 +310,7 @@ pub fn headless(options: HeadlessOptions) -> Result<()> {
         );
         std::thread::sleep(Duration::from_millis(100));
     }
-    let mut command = Command::new(std::env::current_exe()?);
+    let mut command = Command::new(crate::processes::own_executable()?);
     command
         .args(std::env::args_os().skip(1))
         .arg("--audio-child")

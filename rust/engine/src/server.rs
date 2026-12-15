@@ -17,6 +17,7 @@ use tiny_http::{Header, Request, Response, Server, StatusCode};
 
 const CARLA_PROJECT_ROUTE: &str = "/api/carla/project/";
 const LOOP_AUDIO_ROUTE: &str = "/api/loop/audio/";
+const PLUGIN_FILE_ROUTE: &str = "/api/plugin-files/";
 enum LoopAudio {
     /// Uploaded file, still in its original format.
     Import(PathBuf),
@@ -39,6 +40,8 @@ enum CommandBody {
         target: Value,
         transfer: CarlaProject,
     },
+    /// Name of a file just stored in the plug-in file library.
+    PluginFile(String),
 }
 pub struct HttpServer {
     server: Server,
@@ -150,9 +153,21 @@ fn query<'a>(url: &'a str, key: &str) -> Option<&'a str> {
         .split('&')
         .find_map(|p| p.strip_prefix(key)?.strip_prefix('='))
 }
-fn command_body(request: &mut Request, audio_folder: &std::path::Path) -> Result<CommandBody> {
+fn command_body(
+    request: &mut Request,
+    audio_folder: &std::path::Path,
+    kit: &std::path::Path,
+) -> Result<CommandBody> {
+    use crate::effects::plugin_files;
     let url = request.url().to_owned();
     let path = url.split('?').next().unwrap_or("");
+    if let Some(name) = path.strip_prefix(PLUGIN_FILE_ROUTE) {
+        ensure!(request.method().as_str() == "POST", "Metodo non supportato");
+        let name = plugin_files::decode(name)?;
+        plugin_files::valid_name(&name)?;
+        let upload = body_file(request, plugin_files::UPLOAD_LIMIT, &plugin_files::incoming(kit))?;
+        return Ok(CommandBody::PluginFile(plugin_files::store(kit, &upload, &name)?));
+    }
     if let Some(number) = path.strip_prefix(LOOP_AUDIO_ROUTE) {
         let number = number.parse::<u16>().context("Loop non valido")?;
         let transfer = if request.method().as_str() == "GET" {
@@ -294,12 +309,14 @@ impl HttpServer {
         let audio_folder = engine.paths.root.join("state/loop-audio");
         // Leftovers of an interrupted transfer are scratch files only.
         let _ = fs::remove_dir_all(&audio_folder);
+        let kit = engine.paths.root.clone();
+        let _ = fs::remove_dir_all(crate::effects::plugin_files::incoming(&kit));
         std::thread::Builder::new()
             .name("FX-Kit HTTP bodies".into())
             .spawn(move || {
                 while let Ok(mut request) = uploads.recv() {
-                    let value =
-                        command_body(&mut request, &audio_folder).map_err(|e| e.to_string());
+                    let value = command_body(&mut request, &audio_folder, &kit)
+                        .map_err(|e| e.to_string());
                     if parsed.send((request, value)).is_err() {
                         break;
                     }
@@ -472,6 +489,11 @@ impl HttpServer {
                             Err(error) => Err(error),
                         }
                     }
+                    Ok(CommandBody::PluginFile(name)) => {
+                        engine.notify(format!("File importato · {name}"));
+                        json_reply(request, 200, json!({"ok":true,"name":name}));
+                        continue;
+                    }
                     Ok(CommandBody::LoopAudio { number, transfer }) => {
                         if let Err(failed) = self.loop_audio(engine, request, number, transfer) {
                             let (request, error) = *failed;
@@ -519,6 +541,7 @@ impl HttpServer {
         if (method == "POST" && path == "/api/command")
             || (matches!(method.as_str(), "GET" | "POST")
                 && (path.starts_with(CARLA_PROJECT_ROUTE) || path.starts_with(LOOP_AUDIO_ROUTE)))
+            || (method == "POST" && path.starts_with(PLUGIN_FILE_ROUTE))
         {
             if let Err(error) = self.command_uploads.try_send(request) {
                 json_reply(
