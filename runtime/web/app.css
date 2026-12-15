@@ -473,7 +473,7 @@ button[aria-pressed="true"] {
   flex-wrap: wrap;
 }
 .effect-footer label {
-  width: 8rem;
+  width: 10rem;
 }
 .effect-footer .patch-field {
   width: min(100%, 12rem);
@@ -487,14 +487,21 @@ button[aria-pressed="true"] {
 }
 .loops {
   display: grid;
+  /* All loops share one row; narrower screens fold them into two even rows. */
   grid-template-columns: repeat(var(--loop-columns, 4), minmax(0, 1fr));
-  gap: 0.45rem;
+  gap: 0.4rem;
+}
+.loop.panel {
+  padding: 0.35rem 0.45rem;
+  gap: 0.25rem;
 }
 .loop .panel-heading {
-  flex-wrap: wrap;
+  gap: 0.3rem;
+  min-height: 1.4rem;
+  white-space: nowrap;
 }
 .loop .time {
-  font-size: 0.8rem;
+  font-size: 0.72rem;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   margin-left: auto;
@@ -932,17 +939,16 @@ dialog::backdrop {
   .effect-card {
     flex-basis: 6.7rem;
   }
-  .effect-footer label {
-    width: 7rem;
-  }
   .effect-footer .patch-field {
     width: 10rem;
   }
 }
-@media (max-width: 980px) {
+@media (max-width: 1199px) {
   .loops {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(var(--loop-rows-columns, 2), minmax(0, 1fr));
   }
+}
+@media (max-width: 980px) {
   .performance {
     grid-template-columns: 1fr 1fr;
   }
@@ -1006,10 +1012,7 @@ dialog::backdrop {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .loops {
-    grid-template-columns: 1fr;
-  }
-  .loop .time {
-    margin-left: auto;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .timing {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1342,6 +1345,11 @@ dialog:has(.routing-frame) > .dialog-heading {
   border-color: var(--effect-state-border);
   color: var(--effect-state-text);
   filter: brightness(1.08);
+}
+@media (max-width: 420px) {
+  .loops {
+    grid-template-columns: 1fr;
+  }
 }
 @media (max-width: 600px) {
   :root {

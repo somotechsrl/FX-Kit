@@ -73,7 +73,7 @@ def main():
     config = json.loads((source / "config/kit.json").read_text())
     profiles = config["effect_control"]
     profiles["devices"] = {
-        "direct": {"label": "Ingresso diretto", "backend": "direct"},
+        "direct": profiles["devices"]["direct"],
         "carla": profiles["devices"]["carla"],
         "gfx": profiles["devices"]["gfx"],
         **{

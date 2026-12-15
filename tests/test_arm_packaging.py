@@ -34,7 +34,7 @@ class ArmPackagingTests(unittest.TestCase):
             config = json.loads((package / 'opt/fx-kit/apps/tlzoom-kit/config/kit.json').read_text())
             self.assertEqual(config['instances'], 4)
             self.assertFalse(config['desktop_editors'])
-            self.assertEqual(set(config['effect_control']['devices']), {'zoom', 'pocket', 'guitarix'})
+            self.assertEqual(set(config['effect_control']['devices']), {'direct', 'zoom', 'pocket', 'guitarix'})
 
     def test_architecture_labels_distinguish_32_and_64_bit_arm(self):
         for machine, label in [('armv7l', 'ARMHF'), ('aarch64', 'ARM64'), ('x86_64', 'AMD64')]:

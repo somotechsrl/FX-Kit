@@ -137,7 +137,6 @@
   "Informazioni loop ": "Informazioni loop ",
   "Ingresso JACK": "Ingresso JACK",
   "Ingresso audio: ": "Ingresso audio: ",
-  "Ingresso diretto": "Ingresso diretto",
   "Inserisci il nome della scena": "Inserisci il nome della scena",
   "Intervallo Fill non valido": "Intervallo Fill non valido",
   "Intro": "Intro",
@@ -267,5 +266,8 @@
   "Assegnazione On/Off non disponibile: verifica i controller nell’editor ToneLib GFX": "Assegnazione On/Off non disponibile: verifica i controller nell’editor ToneLib GFX",
   "Comandi fissi": "Comandi fissi",
   "Pannelli audio": "Pannelli audio",
-  "battiti mancanti": "battiti mancanti"
+  "battiti mancanti": "battiti mancanti",
+  "Nessuno (bypass)": "Nessuno (bypass)",
+  "Bypass · l’ingresso raggiunge i loop senza effetti PRE": "Bypass · l’ingresso raggiunge i loop senza effetti PRE",
+  "Carla · Apri editor per aggiungere plugin": "Carla · Apri editor per aggiungere plugin"
 }

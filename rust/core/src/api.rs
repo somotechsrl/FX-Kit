@@ -472,6 +472,12 @@ pub struct Device {
     pub native_editor: bool,
     #[serde(default = "device_patch_selector")]
     pub patch_selector: bool,
+    /// Passes the input straight to the loops; listed first in the selector.
+    #[serde(default)]
+    pub bypass: bool,
+    /// Shown in the effect chain when the device has no effects to list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub empty_text: Option<String>,
 }
 
 fn device_patch_selector() -> bool {

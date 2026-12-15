@@ -8,8 +8,8 @@ if (version) {
 const t = (text) => messages[text] ?? text;
 const deviceOrder = new Intl.Collator(language, { sensitivity: "base" });
 const deviceOptions = (devices) => [...devices]
-  .sort((a, b) => deviceOrder.compare(a.label, b.label))
-  .map(({ id, label }) => [id, label]);
+  .sort((a, b) => Number(!!b.bypass) - Number(!!a.bypass) || deviceOrder.compare(t(a.label), t(b.label)))
+  .map(({ id, label }) => [id, t(label)]);
 const translateStatus = (text) => {
   if (!text) return "";
   if (Object.hasOwn(messages, text)) return t(text);
@@ -602,7 +602,9 @@ $("engine-power").onclick = () => {
   );
 };
 function buildLoops() {
-  $("loops").style.setProperty("--loop-columns", catalog.loop_columns || catalog.instances);
+  const columns = catalog.loop_columns || catalog.instances;
+  $("loops").style.setProperty("--loop-columns", columns);
+  $("loops").style.setProperty("--loop-rows-columns", Math.ceil(columns / 2));
   for (let i = 1; i <= catalog.instances; i++) {
     const card = make("section", undefined, "panel loop");
     const heading = make("div", undefined, "panel-heading");
@@ -993,8 +995,7 @@ function update(data) {
     !patchSelectionAvailable(deviceProfile, fx.state);
   $("patch-name").textContent =
     (patchSelector && (fx.device === "carla" ? t(fx.state.patch_name) : fx.state.patch_name)) ||
-    deviceProfile?.label ||
-    "—";
+    t(deviceProfile?.label || "—");
   const key = JSON.stringify([
     fx.device,
     fx.state.effects,

@@ -322,7 +322,7 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
         wait(lambda: state()['ready'], seconds=30)
         restarted = subprocess.run(['pgrep', '-f', 'sooperlooper -j [^ ]*_3 '],
                                    capture_output=True, text=True).stdout.split()
-        assert restarted and int(restarted[0]) != lost_looper and len(state()['loops']) == 4
+        assert restarted and int(restarted[0]) != lost_looper and len(state()['loops']) == 6
         print('PASS: a looper lost before it is ready restarts automatically', flush=True)
         wait(lambda: state()['effects']['state']['connected'],seconds=20)
         assert len(state()['effects']['state']['effects'])==1
@@ -590,7 +590,7 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
         wait(lambda: not state()['post_fx']['1']['enabled'])
         catalog = request('/api/catalog')
         assert catalog['patterns']['waltz-pocket']['genreLabel'] == 'Jazz waltz · 3/4'
-        assert catalog['instances'] == 4 and len(catalog['patterns']) == 510
+        assert catalog['instances'] == 6 and len(catalog['patterns']) == 510
         wait(lambda: state()['connections']['chocolate_connected'])
         target=pedal.application_input(engine.pid,'FX-Kit control')
         def press(cc,seconds=.04):

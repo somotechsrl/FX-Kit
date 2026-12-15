@@ -1044,6 +1044,12 @@ impl Engine {
                     label: p.label.clone(),
                     native_editor: !p.native_editor.is_null(),
                     patch_selector: p.patch_selector(),
+                    bypass: p.backend == "direct",
+                    empty_text: p
+                        .extra
+                        .get("empty_text")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
                 })
                 .collect(),
             fills: vec![0, 2, 4, 8, 12, 16],

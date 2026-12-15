@@ -149,7 +149,6 @@
   "Informazioni loop ": "Loop information ",
   "Ingresso JACK": "JACK input",
   "Ingresso audio: ": "Audio input: ",
-  "Ingresso diretto": "Direct input",
   "Inserisci il nome della scena": "Enter a scene name",
   "Intervallo Fill non valido": "Invalid fill interval",
   "Intro": "Intro",
@@ -346,5 +345,8 @@
   "Progetto effetti mancante": "Missing effects project",
   "Comandi fissi": "Fixed controls",
   "Pannelli audio": "Audio panels",
-  "battiti mancanti": "beats left"
+  "battiti mancanti": "beats left",
+  "Nessuno (bypass)": "None (bypass)",
+  "Bypass · l’ingresso raggiunge i loop senza effetti PRE": "Bypass · the input reaches the loops without PRE effects",
+  "Carla · Apri editor per aggiungere plugin": "Carla · Open the editor to add plugins"
 }

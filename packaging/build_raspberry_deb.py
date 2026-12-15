@@ -65,7 +65,7 @@ def stage(package, arch='armhf'):
     config.update(instances=4, looper_columns=4, loop_seconds=120,
                   desktop_editors=False, looper_post_fx=False, ardour_return_only=False,desktop_audio=False)
     devices = config['effect_control']['devices']
-    config['effect_control']['devices'] = {name: devices[name] for name in ('zoom', 'pocket', 'guitarix')}
+    config['effect_control']['devices'] = {name: devices[name] for name in ('direct', 'zoom', 'pocket', 'guitarix')}
     config['effect_control'].update(default_device='guitarix',available_only=True)
     config_path.write_text(json.dumps(config, indent=2) + '\n')
     (base / 'apps/tlzoom-kit/vendor').mkdir()

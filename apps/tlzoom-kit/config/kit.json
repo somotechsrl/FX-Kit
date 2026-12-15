@@ -7,12 +7,12 @@
   "channels": 2,
   "ardour_track": "FX-Kit",
   "audio_source": "jack",
-  "instances": 4,
+  "instances": 6,
   "primary_client": true,
   "direct_pre_monitor": true,
   "instance_prefix": "tlzoom-kit",
   "stop_drums": false,
-  "looper_columns": 4,
+  "looper_columns": 6,
   "chocolate_contexts": [
     "drums",
     "routing",
@@ -62,6 +62,13 @@
     "page_size": 12,
     "panel_height": 150,
     "devices": {
+      "direct": {
+        "label": "Nessuno (bypass)",
+        "backend": "direct",
+        "empty_text": "Bypass · l’ingresso raggiunge i loop senza effetti PRE",
+        "patch_selector": false,
+        "external_device": false
+      },
       "zoom": {
         "backend": "zoom-g-series",
         "exclusive_midi_clients": [
