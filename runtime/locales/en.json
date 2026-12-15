@@ -348,5 +348,21 @@
   "battiti mancanti": "beats left",
   "Nessuno (bypass)": "None (bypass)",
   "Bypass · l’ingresso raggiunge i loop senza effetti PRE": "Bypass · the input reaches the loops without PRE effects",
-  "Carla · Apri editor per aggiungere plugin": "Carla · Open the editor to add plugins"
+  "Carla · Apri editor per aggiungere plugin": "Carla · Open the editor to add plugins",
+  "Audio loop": "Loop audio",
+  "Formato": "Format",
+  "Informazioni audio loop": "Loop audio information",
+  "Esportazione audio…": "Exporting audio…",
+  "Importazione audio…": "Importing audio…",
+  "audio esportato": "audio exported",
+  "audio pronto per il download": "audio ready to download",
+  "importato": "imported",
+  "Ferma il loop prima di importare": "Stop the loop before importing",
+  "Il loop è vuoto": "The loop is empty",
+  "SooperLooper non ha salvato il loop": "SooperLooper did not save the loop",
+  "Il file audio è vuoto": "The audio file is empty",
+  "Dimensione file non valida": "Invalid file size",
+  "Formato audio non riconosciuto": "Audio format not recognised",
+  "Avvia il motore": "Start the engine",
+  "Importa ed esporta solo l’audio di un loop, senza scene né impostazioni. Il loop segue il pannello selezionato. Importa accetta WAV, FLAC, OGG, Opus, MP3 e AIFF: l’audio viene convertito alla frequenza di JACK e, con Sync attivo, troncato a battute intere come una registrazione REC Sync (almeno una battuta); se all’ultima battuta mancano pochi istanti viene completata con silenzio. Ferma il loop prima di importare: resta in pausa, pronto per REC/PLAY. Esporta salva il loop nel formato scelto.": "Import and export only the audio of one loop, without scenes or settings. The loop follows the selected panel. Import accepts WAV, FLAC, OGG, Opus, MP3 and AIFF: the audio is converted to the JACK rate and, with Sync on, cut to whole bars like a REC Sync recording (at least one bar); a last bar missing only a few moments is filled with silence. Stop the loop before importing: it stays paused, ready for REC/PLAY. Export saves the loop in the chosen format."
 }

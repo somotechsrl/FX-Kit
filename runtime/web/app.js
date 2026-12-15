@@ -210,6 +210,10 @@ const helpers = {
     "Loop",
     t("Pan L/R sposta il loop a sinistra o destra; il centro C conserva lo stereo originale. Trascinando vicino al centro il knob scatta su C; doppio clic ripristina C. PFX apre gli effetti POST. REC/PLAY registra un loop vuoto, chiude REC oppure riavvia una registrazione esistente. DUB aggiunge una sovraincisione; Undo annulla l’ultimo DUB. Stop/Restart ferma o riavvia. Clear cancella. A lungo nella barra Chocolate sceglie se attendere il prossimo giro per REC Sync, mantenendo la base. Chocolate: A REC/PLAY, B DUB, B lungo Undo, C Stop/Restart, C lungo Clear; D cambia contesto."),
   ],
+  loopAudio: [
+    t("Audio loop"),
+    t("Importa ed esporta solo l’audio di un loop, senza scene né impostazioni. Il loop segue il pannello selezionato. Importa accetta WAV, FLAC, OGG, Opus, MP3 e AIFF: l’audio viene convertito alla frequenza di JACK e, con Sync attivo, troncato a battute intere come una registrazione REC Sync (almeno una battuta); se all’ultima battuta mancano pochi istanti viene completata con silenzio. Ferma il loop prima di importare: resta in pausa, pronto per REC/PLAY. Esporta salva il loop nel formato scelto."),
+  ],
   routing: [
     "Routings",
     t("Scegli un ingresso e un’uscita; premi la selezione attiva per disattivarla. Monitor collega il segnale live al mix. Il volume è conservato per ogni destinazione. Le altre applicazioni audio mantengono i propri collegamenti."),
@@ -509,6 +513,76 @@ async function transferScene(action, file) {
     for (const node of $("scene-actions").children) node.disabled = !!state?.scenes_busy;
   }
 }
+// Loop audio: only the audio of one loop, through SooperLooper load_loop/save_loop.
+const loopAudioFormats = [["wav", "WAV"], ["flac", "FLAC"], ["ogg", "OGG Vorbis"],
+  ["opus", "Opus"], ["mp3", "MP3"], ["aiff", "AIFF"]];
+let loopAudioBusy = false,
+  loopAudioContext = null;
+options($("loop-audio-format"), loopAudioFormats,
+  localStorage.getItem("fx-kit-loop-format") || "wav");
+$("loop-audio-format").onchange = () =>
+  localStorage.setItem("fx-kit-loop-format", $("loop-audio-format").value);
+$("loop-audio-help").onclick = () => info("loopAudio");
+function syncLoopAudio(data) {
+  const select = $("loop-audio-target");
+  options(select, Array.from({ length: catalog.instances }, (_, i) => [i + 1, contextLabel(i + 1)]));
+  // The target follows the selected loop panel; it can still be changed by hand.
+  if (data.selected !== loopAudioContext) {
+    loopAudioContext = data.selected;
+    if (typeof data.selected === "number" && data.selected > 0) select.value = String(data.selected);
+  }
+  const loop = data.loops[Number(select.value) - 1] || {};
+  const stopped = [0, 14].includes(loop.state) && !loop.transport_busy && !loop.record_waiting;
+  $("loop-audio-import").disabled = loopAudioBusy || !stopped;
+  $("loop-audio-export").disabled = loopAudioBusy || !(loop.loop_seconds > 0) || [1, 2, 3, 5].includes(loop.state);
+}
+async function exportLoopAudio() {
+  const number = Number($("loop-audio-target").value);
+  const format = $("loop-audio-format").value;
+  const filename = `loop-${number}.${format}`;
+  let destination;
+  try {
+    destination = await chooseExportDestination(filename, t("Audio loop"), "." + format);
+  } catch (error) {
+    if (error.name !== "AbortError") notice(error.message);
+    return;
+  }
+  loopAudioBusy = true;
+  notice(contextLabel(number) + " · " + t("Esportazione audio…"));
+  try {
+    const response = await fetch(`/api/loop/audio/${number}?format=${format}`, {
+      headers: { Authorization: "Bearer " + token },
+    });
+    if (!response.ok) throw Error(translateStatus((await response.json()).error));
+    await saveDownload(await response.blob(), filename, destination);
+    notice(contextLabel(number) + " · " + t(destination ? "audio esportato" : "audio pronto per il download") +
+      " · " + (destination?.name || filename));
+  } catch (error) { notice(error.message); }
+  finally { loopAudioBusy = false; }
+}
+async function importLoopAudio(file) {
+  const number = Number($("loop-audio-target").value);
+  loopAudioBusy = true;
+  notice(contextLabel(number) + " · " + t("Importazione audio…") + " · " + file.name);
+  try {
+    const response = await fetch(`/api/loop/audio/${number}`, {
+      method: "POST",
+      headers: { Authorization: "Bearer " + token, "Content-Type": "application/octet-stream" },
+      body: file,
+    });
+    if (!response.ok) throw Error(translateStatus((await response.json()).error));
+    // The engine status reports bars and length of the imported loop.
+    localNoticeUntil = 0;
+  } catch (error) { notice(error.message); }
+  finally { loopAudioBusy = false; }
+}
+$("loop-audio-export").onclick = exportLoopAudio;
+$("loop-audio-import").onclick = () => $("loop-audio-file").click();
+$("loop-audio-file").onchange = () => {
+  const file = $("loop-audio-file").files[0];
+  $("loop-audio-file").value = "";
+  if (file) importLoopAudio(file);
+};
 $("scene-import").onchange = () => {
   const file = $("scene-import").files[0];
   $("scene-import").value = "";
@@ -940,6 +1014,7 @@ function update(data) {
   connected = true;
   const settings = data.drums.settings;
   const active = data.selected;
+  syncLoopAudio(data);
   document
     .querySelectorAll(".context-title[data-context]")
     .forEach((node) =>

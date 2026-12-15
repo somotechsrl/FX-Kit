@@ -332,6 +332,42 @@ impl Engine {
     pub fn notify(&mut self, message: impl Into<String>) {
         self.notice = Some((Instant::now() + Duration::from_secs(4), message.into()));
     }
+    /// Rate, Sync bar and loop memory used to fit an imported loop.
+    pub fn loop_audio_plan(
+        &mut self,
+        number: u16,
+        import: bool,
+    ) -> Result<crate::loop_audio::Plan> {
+        ensure!(self.phase == "running", "Avvia il motore");
+        let rate = self.graph.as_ref().context("JACK non disponibile")?.rate();
+        let l = self.looper(number)?;
+        ensure!(
+            !import || (!l.busy() && !l.state.record_waiting && matches!(l.state.state, 0 | 14)),
+            "Ferma il loop prima di importare"
+        );
+        let settings = self.audible.as_ref().unwrap_or(&self.settings);
+        let meter = self.library.patterns[&settings.pattern].meter;
+        let tempo = self.player.as_ref().map_or(settings.tempo, |p| p.tempo);
+        let sync = self.settings.quantized || self.master_active;
+        let folder = self.paths.root.join("state/loop-audio");
+        std::fs::create_dir_all(&folder)?;
+        Ok(crate::loop_audio::Plan {
+            rate,
+            bar: (sync && tempo > 0).then(|| {
+                (f64::from(rate) * 60. / f64::from(tempo) * f64::from(meter)).round() as usize
+            }),
+            // A little headroom below SooperLooper's loop memory.
+            max_frames: (self.config.loop_seconds as usize * rate as usize)
+                .saturating_sub(rate as usize / 10),
+            folder,
+        })
+    }
+    pub fn import_loop_audio(&mut self, number: u16, wav: &std::path::Path) -> Result<()> {
+        self.looper(number)?.load_audio(wav)
+    }
+    pub fn export_loop_audio(&mut self, number: u16, wav: &std::path::Path) -> Result<()> {
+        self.looper(number)?.save_audio(wav)
+    }
     fn looper(&mut self, n: u16) -> Result<&mut Looper> {
         ensure!(n > 0, "Loop non valido");
         self.loops

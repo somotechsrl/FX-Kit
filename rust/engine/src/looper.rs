@@ -704,9 +704,12 @@ impl Looper {
         Ok(())
     }
     fn wait_ack(&mut self) -> Result<()> {
+        self.wait_ack_within(Duration::from_secs(4))
+    }
+    fn wait_ack_within(&mut self, limit: Duration) -> Result<()> {
         let marker = format!("/ack/{}", Uuid::new_v4().simple());
         self.send("/ping", vec![s(&self.url), s(&marker)])?;
-        let deadline = Instant::now() + Duration::from_secs(4);
+        let deadline = Instant::now() + limit;
         let mut buffer = [0; 65536];
         while Instant::now() < deadline {
             match self.socket.recv_from(&mut buffer) {
@@ -729,6 +732,45 @@ impl Looper {
             }
         }
         bail!("SooperLooper: conferma sessione scaduta")
+    }
+    /// Replaces the loop audio with a stereo WAV at the JACK rate; the loop stays paused.
+    pub fn load_audio(&mut self, path: &Path) -> Result<()> {
+        ensure!(
+            !self.busy() && !self.state.record_waiting && matches!(self.state.state, 0 | 14),
+            "Ferma il loop prima di importare"
+        );
+        self.send(
+            "/sl/0/load_loop",
+            vec![
+                s(path.to_str().context("Percorso audio non valido")?),
+                s(&self.url),
+                s("/error"),
+            ],
+        )?;
+        self.wait_ack_within(Duration::from_secs(30))?;
+        self.schedule_save();
+        Ok(())
+    }
+    /// Writes the loop audio as a float WAV at the JACK rate.
+    pub fn save_audio(&mut self, path: &Path) -> Result<()> {
+        ensure!(
+            !self.busy() && !matches!(self.state.state, 1..=3 | 5),
+            "Attendi la fine di REC, DUB o sfumatura"
+        );
+        ensure!(self.state.loop_seconds > 0., "Il loop è vuoto");
+        self.send(
+            "/sl/0/save_loop",
+            vec![
+                s(path.to_str().context("Percorso audio non valido")?),
+                s("float"),
+                s("little"),
+                s(&self.url),
+                s("/error"),
+            ],
+        )?;
+        self.wait_ack_within(Duration::from_secs(30))?;
+        ensure!(path.exists(), "SooperLooper non ha salvato il loop");
+        Ok(())
     }
     pub fn load(&mut self, path: &Path) -> Result<()> {
         ensure!(

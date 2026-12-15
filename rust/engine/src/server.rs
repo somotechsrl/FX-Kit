@@ -16,8 +16,25 @@ use std::{
 use tiny_http::{Header, Request, Response, Server, StatusCode};
 
 const CARLA_PROJECT_ROUTE: &str = "/api/carla/project/";
+const LOOP_AUDIO_ROUTE: &str = "/api/loop/audio/";
+enum LoopAudio {
+    /// Uploaded file, still in its original format.
+    Import(PathBuf),
+    /// Export format id.
+    Export(String),
+}
+/// An import decoded off the engine thread, ready for SooperLooper.
+struct LoopImport {
+    request: Request,
+    number: u16,
+    result: Result<(PathBuf, String), String>,
+}
 enum CommandBody {
     Json(Value),
+    LoopAudio {
+        number: u16,
+        transfer: LoopAudio,
+    },
     CarlaProject {
         target: Value,
         transfer: CarlaProject,
@@ -35,6 +52,10 @@ pub struct HttpServer {
     notify: crossbeam_channel::Sender<String>,
     command_uploads: crossbeam_channel::Sender<Request>,
     commands: crossbeam_channel::Receiver<(Request, Result<CommandBody, String>)>,
+    imports: (
+        crossbeam_channel::Sender<LoopImport>,
+        crossbeam_channel::Receiver<LoopImport>,
+    ),
 }
 fn header<'a>(r: &'a Request, name: &'static str) -> Option<&'a str> {
     r.headers()
@@ -98,9 +119,55 @@ fn body(r: &mut Request, limit: usize, kind: &str) -> Result<Vec<u8>> {
     ensure!(bytes.len() == length, "Richiesta incompleta");
     Ok(bytes)
 }
-fn command_body(request: &mut Request) -> Result<CommandBody> {
-    let path = request.url().split('?').next().unwrap_or("");
-    if let Some(target) = path.strip_prefix(CARLA_PROJECT_ROUTE) {
+/// Streams an upload to a scratch file without holding it in memory.
+fn body_file(r: &mut Request, limit: usize, folder: &std::path::Path) -> Result<PathBuf> {
+    ensure!(
+        header(r, "Transfer-Encoding").is_none(),
+        "Trasferimento non supportato"
+    );
+    ensure!(
+        header(r, "Content-Type").unwrap_or("").split(';').next()
+            == Some("application/octet-stream"),
+        "Formato richiesta non valido"
+    );
+    let length = r.body_length().context("Lunghezza richiesta mancante")?;
+    ensure!(length > 0 && length <= limit, "Dimensione file non valida");
+    fs::create_dir_all(folder)?;
+    let path = crate::loop_audio::scratch(folder, "upload");
+    let copied = std::io::copy(
+        &mut r.as_reader().take(length as u64),
+        &mut fs::File::create(&path)?,
+    );
+    if !matches!(copied, Ok(n) if n == length as u64) {
+        let _ = fs::remove_file(&path);
+        bail!("Richiesta incompleta");
+    }
+    Ok(path)
+}
+fn query<'a>(url: &'a str, key: &str) -> Option<&'a str> {
+    url.split_once('?')?
+        .1
+        .split('&')
+        .find_map(|p| p.strip_prefix(key)?.strip_prefix('='))
+}
+fn command_body(request: &mut Request, audio_folder: &std::path::Path) -> Result<CommandBody> {
+    let url = request.url().to_owned();
+    let path = url.split('?').next().unwrap_or("");
+    if let Some(number) = path.strip_prefix(LOOP_AUDIO_ROUTE) {
+        let number = number.parse::<u16>().context("Loop non valido")?;
+        let transfer = if request.method().as_str() == "GET" {
+            let format = query(&url, "format").unwrap_or("wav");
+            crate::loop_audio::format(format)?;
+            LoopAudio::Export(format.to_owned())
+        } else {
+            LoopAudio::Import(body_file(
+                request,
+                crate::loop_audio::UPLOAD_LIMIT,
+                audio_folder,
+            )?)
+        };
+        Ok(CommandBody::LoopAudio { number, transfer })
+    } else if let Some(target) = path.strip_prefix(CARLA_PROJECT_ROUTE) {
         let target = match target {
             "pre" | "drums" => json!(target),
             n => json!(n.parse::<u16>().context("Rack non valido")?),
@@ -224,11 +291,15 @@ impl HttpServer {
         let (notify, notices) = crossbeam_channel::unbounded();
         let (command_uploads, uploads) = crossbeam_channel::bounded::<Request>(16);
         let (parsed, commands) = crossbeam_channel::bounded(16);
+        let audio_folder = engine.paths.root.join("state/loop-audio");
+        // Leftovers of an interrupted transfer are scratch files only.
+        let _ = fs::remove_dir_all(&audio_folder);
         std::thread::Builder::new()
             .name("FX-Kit HTTP bodies".into())
             .spawn(move || {
                 while let Ok(mut request) = uploads.recv() {
-                    let value = command_body(&mut request).map_err(|e| e.to_string());
+                    let value =
+                        command_body(&mut request, &audio_folder).map_err(|e| e.to_string());
                     if parsed.send((request, value)).is_err() {
                         break;
                     }
@@ -238,6 +309,7 @@ impl HttpServer {
             command_uploads,
             commands,
             transfer_busy: Arc::new(AtomicBool::new(false)),
+            imports: crossbeam_channel::unbounded(),
             notices,
             notify,
             server,
@@ -272,6 +344,90 @@ impl HttpServer {
                 header(r, "Authorization").unwrap_or("").as_bytes(),
                 format!("Bearer {}", self.token).as_bytes(),
             )
+    }
+    /// Starts a loop audio transfer; the request is answered by its worker or the import step.
+    fn loop_audio(
+        &self,
+        engine: &mut Engine,
+        request: Request,
+        number: u16,
+        transfer: LoopAudio,
+    ) -> std::result::Result<(), Box<(Request, String)>> {
+        let plan = match engine.loop_audio_plan(number, matches!(transfer, LoopAudio::Import(_))) {
+            Ok(plan) => plan,
+            Err(e) => {
+                if let LoopAudio::Import(upload) = &transfer {
+                    let _ = fs::remove_file(upload);
+                }
+                return Err(Box::new((request, e.to_string())));
+            }
+        };
+        match transfer {
+            LoopAudio::Import(upload) => {
+                let done = self.imports.0.clone();
+                std::thread::spawn(move || {
+                    let wav = crate::loop_audio::scratch(&plan.folder, "wav");
+                    let result = crate::loop_audio::prepare_import(&upload, &plan, &wav)
+                        .map(|summary| (wav.clone(), summary))
+                        .map_err(|e| {
+                            let _ = fs::remove_file(&wav);
+                            e.to_string()
+                        });
+                    let _ = fs::remove_file(&upload);
+                    let _ = done.send(LoopImport {
+                        request,
+                        number,
+                        result,
+                    });
+                });
+            }
+            LoopAudio::Export(format) => {
+                let wav = crate::loop_audio::scratch(&plan.folder, "wav");
+                if let Err(e) = engine.export_loop_audio(number, &wav) {
+                    let _ = fs::remove_file(&wav);
+                    return Err(Box::new((request, e.to_string())));
+                }
+                std::thread::spawn(move || {
+                    // The format id was validated when the request was parsed.
+                    let extension = crate::loop_audio::format(&format).map_or("wav", |f| f.1);
+                    let output = crate::loop_audio::scratch(&plan.folder, extension);
+                    match crate::loop_audio::prepare_export(&wav, &format, &output) {
+                        Ok(bytes) => {
+                            let _ = request.respond(attachment(
+                                Response::from_data(bytes),
+                                &format!("loop-{number}.{extension}"),
+                            ));
+                        }
+                        Err(e) => json_reply(request, 409, json!({"error":e.to_string()})),
+                    }
+                    let _ = fs::remove_file(&wav);
+                    let _ = fs::remove_file(&output);
+                });
+            }
+        }
+        Ok(())
+    }
+    fn finish_import(&self, engine: &mut Engine, done: LoopImport) {
+        let LoopImport {
+            request,
+            number,
+            result,
+        } = done;
+        let result = result.and_then(|(wav, summary)| {
+            let loaded = engine.import_loop_audio(number, &wav);
+            let _ = fs::remove_file(&wav);
+            loaded.map(|()| summary).map_err(|e| e.to_string())
+        });
+        match result {
+            Ok(summary) => {
+                engine.notify(format!("Loop {number} · importato · {summary}"));
+                json_reply(request, 200, json!({"ok":true}));
+            }
+            Err(error) => {
+                engine.notify(format!("Loop {number} · {error}"));
+                json_reply(request, 409, json!({"error":error}));
+            }
+        }
     }
     pub fn run(&self, engine: &mut Engine, stop: Arc<AtomicBool>) -> Result<()> {
         while !stop.load(Ordering::Acquire) && !engine.shutdown {
@@ -316,6 +472,14 @@ impl HttpServer {
                             Err(error) => Err(error),
                         }
                     }
+                    Ok(CommandBody::LoopAudio { number, transfer }) => {
+                        if let Err(failed) = self.loop_audio(engine, request, number, transfer) {
+                            let (request, error) = *failed;
+                            engine.notify(error.clone());
+                            json_reply(request, 409, json!({"error":error}));
+                        }
+                        continue;
+                    }
                     Ok(CommandBody::Json(value)) => engine.command(value),
                     Err(error) => Err(anyhow::Error::msg(error)),
                 };
@@ -329,6 +493,9 @@ impl HttpServer {
                 if engine.shutdown {
                     break;
                 }
+            }
+            while let Ok(done) = self.imports.1.try_recv() {
+                self.finish_import(engine, done);
             }
             while let Ok(message) = self.notices.try_recv() {
                 engine.notify(message);
@@ -350,7 +517,8 @@ impl HttpServer {
             return;
         }
         if (method == "POST" && path == "/api/command")
-            || (matches!(method.as_str(), "GET" | "POST") && path.starts_with(CARLA_PROJECT_ROUTE))
+            || (matches!(method.as_str(), "GET" | "POST")
+                && (path.starts_with(CARLA_PROJECT_ROUTE) || path.starts_with(LOOP_AUDIO_ROUTE)))
         {
             if let Err(error) = self.command_uploads.try_send(request) {
                 json_reply(

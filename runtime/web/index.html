@@ -160,6 +160,17 @@
           <span id="chocolate-connection" aria-label="Stato Chocolate">Chocolate · —</span>
         </div>
       </div>
+      <section class="loop-audio panel" aria-labelledby="loop-audio-title">
+        <div class="chocolate-heading">
+          <h2 id="loop-audio-title">Audio loop</h2>
+          <button id="loop-audio-help" class="help" type="button" aria-label="Informazioni audio loop">i</button>
+        </div>
+        <label>Loop <select id="loop-audio-target"></select></label>
+        <label>Formato <select id="loop-audio-format"></select></label>
+        <button id="loop-audio-import" type="button" disabled>Importa loop</button>
+        <button id="loop-audio-export" type="button" disabled>Esporta loop</button>
+      </section>
+      <input id="loop-audio-file" type="file" accept="audio/*,.wav,.flac,.ogg,.oga,.opus,.mp3,.aif,.aiff" hidden />
     </footer>
     <dialog id="modal" aria-labelledby="modal-title">
       <div class="dialog-heading">
