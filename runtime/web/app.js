@@ -1577,12 +1577,18 @@ function routingDiagram(layout) {
   const outputSources = new Set();
   const outputTargets = new Set();
   const middle = (node) => node.y + node.height / 2;
-  function wire(d) {
+  function wire(d, cls, title) {
     const path = document.createElementNS(ns, "path");
     path.setAttribute("d", d);
+    if (cls) path.classList.add(cls);
+    if (title) {
+      const tip = document.createElementNS(ns, "title");
+      tip.textContent = title;
+      path.append(tip);
+    }
     svg.append(path);
   }
-  function drawWire(from, to, lane) {
+  function drawWire(from, to, lane, cls, title) {
     const x = from.x + from.width;
     const y = middle(from);
     const tx = to.x;
@@ -1590,12 +1596,18 @@ function routingDiagram(layout) {
     const mid = (x + tx) / 2;
     wire(lane == null
       ? `M${x} ${y}H${mid}V${ty}H${tx}`
-      : `M${x} ${y}h12V${lane}H${tx - 12}V${ty}H${tx}`);
+      : `M${x} ${y}h12V${lane}H${tx - 12}V${ty}H${tx}`, cls, title);
   }
-  for (const [a, b, , lane] of layout.edges) {
+  for (const [a, b, , lane, direct] of layout.edges) {
     const from = nodes.get(JSON.stringify(a));
     const to = nodes.get(JSON.stringify(b));
     if (!from || !to) continue;
+    // A direct JACK link (matrix) bypasses the FX-Kit mix: it gets its own
+    // lane below the blocks instead of the output bus or the Monitor.
+    if (direct) {
+      drawWire(from, to, lane ?? layout.height - 12, "direct", t("Collegamento diretto (matrice JACK)"));
+      continue;
+    }
     if (to.role !== "output") {
       drawWire(from, to, lane);
       continue;

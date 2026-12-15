@@ -264,19 +264,31 @@ pub fn layout(
     }
 
     let mut edges = BTreeSet::<(String, String)>::new();
+    // Edges made only of JACK matrix links (plain or through a matrix gain
+    // stage): they bypass the FX-Kit mix and are drawn apart.
+    let mut direct = BTreeSet::<(String, String)>::new();
+    let mut mixed = BTreeSet::<(String, String)>::new();
     for (source, id) in &membership {
         if !ports.get(source).is_some_and(|p| p.output) {
             continue;
         }
-        let mut pending = ports[source].connections.clone();
+        let mut pending: Vec<(String, bool)> =
+            ports[source].connections.iter().map(|t| (t.clone(), true)).collect();
         let mut seen = BTreeSet::new();
-        while let Some(target) = pending.pop() {
-            if !seen.insert(target.clone()) {
+        while let Some((target, only_matrix)) = pending.pop() {
+            if !seen.insert((target.clone(), only_matrix)) {
                 continue;
             }
             if let Some(other) = membership.get(&target) {
                 if other != id {
-                    edges.insert((id.clone(), other.clone()));
+                    let edge = (id.clone(), other.clone());
+                    // The matrix links device endpoints to each other only.
+                    if only_matrix && id.starts_with("endpoint-") && other.starts_with("endpoint-") {
+                        direct.insert(edge.clone());
+                    } else {
+                        mixed.insert(edge.clone());
+                    }
+                    edges.insert(edge);
                 }
                 continue;
             }
@@ -285,13 +297,16 @@ pub fn layout(
             if !client.starts_with("FXKit_Rust_") {
                 continue;
             }
+            let only_matrix = only_matrix && client.starts_with("FXKit_Rust_Matrix_");
             for (name, p) in ports {
                 if p.output && name.split(':').next() == Some(client) {
-                    pending.extend(p.connections.clone());
+                    pending.extend(p.connections.iter().map(|t| (t.clone(), only_matrix)));
                 }
             }
         }
     }
+    // An edge reached both ways belongs to the mix.
+    direct.retain(|edge| !mixed.contains(edge));
     // The monitor occupies the same stage as loops, including when switched off.
     if config.direct_pre_monitor {
         nodes.push(json!({"id":"monitor","client":"FXKit_Monitor","label":"Monitor","column":2,"order":0,"width":154,"height":34,"connected":false}));
@@ -324,6 +339,7 @@ pub fn layout(
         let monitor_edges = edges
             .iter()
             .filter(|(a, b)| live_sources.contains(a.as_str()) && outputs.contains(b.as_str()))
+            .filter(|edge| !direct.contains(*edge))
             .cloned()
             .collect::<Vec<_>>();
         for (a, b) in monitor_edges {
@@ -402,7 +418,7 @@ pub fn layout(
             } else {
                 Value::Null
             };
-            json!([a, b, true, lane])
+            json!([a, b, true, lane, direct.contains(&(a.clone(), b.clone()))])
         })
         .collect::<Vec<_>>();
     json!({"width":948,"height":content+101,"nodes":nodes,"edges":lines,"headings":{"0":"ENTRATE","1":"EFFETTI PRE","2":"LOOP / BATTERIA","3":"POST FX","4":"USCITE"},"column_x":{"0":20,"1":216,"2":412,"3":578,"4":774}})

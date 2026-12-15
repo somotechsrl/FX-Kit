@@ -11,6 +11,23 @@ fn channel() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(||Regex::new(r"(?i)^(?:common_|audio[ _-])?(?:input|output|capture|playback|in|out|send|receive)(?:_jackaudio(?:sink|src)\d+)?[ _-]?(\d+|FL|FR|L|R|left|right)$").unwrap())
 }
+/// Splits a JACK port name into client and port. Client names may contain
+/// ':' (OBS: "OBS Studio: JACK Input Client:in_1"): when only the last split
+/// leaves a channel-shaped port, that split is the right one.
+pub fn split_port(name: &str) -> (&str, &str) {
+    let first = name.split_once(':').unwrap_or((name, ""));
+    let terminal = |port: &str| port.rsplit_once('/').map_or(port, |(_, t)| t).to_owned();
+    match name.rsplit_once(':') {
+        Some(last)
+            if last != first
+                && !channel().is_match(&terminal(first.1))
+                && channel().is_match(&terminal(last.1)) =>
+        {
+            last
+        }
+        _ => first,
+    }
+}
 pub fn client_label(client: &str, prefs: &Preferences) -> String {
     let device = client
         .strip_suffix("_in")
@@ -49,7 +66,7 @@ pub fn client_label(client: &str, prefs: &Preferences) -> String {
     device.replace('_', " ")
 }
 pub fn endpoint_label(names: &[String], prefs: &Preferences) -> String {
-    let Some((client, _)) = names.first().and_then(|n| n.split_once(':')) else {
+    let Some((client, _)) = names.first().map(|n| split_port(n)) else {
         return String::new();
     };
     if client == "PipeWire" {
@@ -58,7 +75,7 @@ pub fn endpoint_label(names: &[String], prefs: &Preferences) -> String {
     let labels = names
         .iter()
         .map(|name| {
-            let (owner, label) = name.split_once(':').unwrap_or((name, ""));
+            let (owner, label) = split_port(name);
             let (track, terminal) = label.rsplit_once('/').unwrap_or(("", label));
             let detail = channel()
                 .captures(terminal)
@@ -101,7 +118,7 @@ pub fn matrix(ports: Ports, config: &FullConfig, prefs: &Preferences) -> Value {
             continue;
         }
         p.connections.retain(|n| external(n, config));
-        let (client, port) = name.split_once(':').unwrap_or((&name, ""));
+        let (client, port) = split_port(&name);
         let (track, terminal) = port.rsplit_once('/').unwrap_or(("", port));
         let (detail, stereo) = if let Some(c) = channel().captures(terminal) {
             let raw = &c[1];
@@ -190,5 +207,33 @@ mod tests {
             .extra
             .insert("audio_device_names".into(), json!({"U192k":"Chitarra USB"}));
         assert_eq!(endpoint_label(&names, &prefs), "Chitarra USB · 1 + 2");
+    }
+    #[test]
+    fn client_names_with_colons_still_form_stereo_pairs() {
+        let prefs = Preferences::default();
+        let config: FullConfig =
+            serde_json::from_str(include_str!("../../../apps/tlzoom-kit/config/kit.json")).unwrap();
+        let names: Vec<String> = vec![
+            "OBS Studio: JACK Input Client:in_1".into(),
+            "OBS Studio: JACK Input Client:in_2".into(),
+        ];
+        assert_eq!(split_port(&names[0]), ("OBS Studio: JACK Input Client", "in_1"));
+        assert_eq!(split_port("PipeWire:playback_FL"), ("PipeWire", "playback_FL"));
+        assert_eq!(split_port("a2j:SINCO (capture): SINCO MIDI 1"), ("a2j", "SINCO (capture): SINCO MIDI 1"));
+        let ports = names
+            .iter()
+            .map(|n| {
+                (
+                    n.clone(),
+                    PortInfo { audio: true, output: false, physical: false, dummy: false, connections: vec![] },
+                )
+            })
+            .collect();
+        let view = matrix(ports, &config, &prefs);
+        assert_eq!(view[&names[0]]["label"]["client"], "OBS Studio: JACK Input Client");
+        assert_eq!(view[&names[0]]["label"]["stereo"][0], view[&names[1]]["label"]["stereo"][0]);
+        assert_eq!(view[&names[0]]["label"]["stereo"][1], 0);
+        assert_eq!(view[&names[1]]["label"]["stereo"][1], 1);
+        assert_eq!(endpoint_label(&names, &prefs), "OBS Studio: JACK Input Client · 1 + 2");
     }
 }

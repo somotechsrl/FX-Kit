@@ -392,5 +392,6 @@
   "Esiste già un file con questo nome": "A file with this name already exists",
   "Nome file non valido": "Invalid file name",
   "Importazione file non riuscita": "File import failed",
-  "Metodo non supportato": "Unsupported method"
+  "Metodo non supportato": "Unsupported method",
+  "Collegamento diretto (matrice JACK)": "Direct link (JACK matrix)"
 }

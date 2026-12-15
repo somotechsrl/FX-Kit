@@ -313,5 +313,6 @@
   "Esiste già un file con questo nome": "Esiste già un file con questo nome",
   "Nome file non valido": "Nome file non valido",
   "Importazione file non riuscita": "Importazione file non riuscita",
-  "Metodo non supportato": "Metodo non supportato"
+  "Metodo non supportato": "Metodo non supportato",
+  "Collegamento diretto (matrice JACK)": "Collegamento diretto (matrice JACK)"
 }

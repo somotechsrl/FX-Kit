@@ -1212,6 +1212,10 @@ dialog:has(.routing-frame) > .dialog-heading {
 .routing-diagram .idle {
   stroke-dasharray: 4 3;
 }
+.routing-diagram path.direct {
+  stroke: #c79b39;
+  stroke-dasharray: 7 4;
+}
 .routing-output {
   display: flex;
   align-items: center;
