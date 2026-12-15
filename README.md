@@ -34,7 +34,7 @@ Web. Scarica il pacchetto dalle [release di FX-Kit](https://github.com/somotechs
 e installalo dalla cartella in cui lo hai salvato.
 
 ```bash
-sudo apt install ./fx-kit-bundle_1.0.74_amd64.deb
+sudo apt install ./fx-kit-bundle_1.0.75_amd64.deb
 ```
 
 Per Raspberry Pi 3 Model B+ con Raspberry Pi OS a 32 bit, consulta la
@@ -141,6 +141,15 @@ La finestra segue l'altezza del contenuto e scorre su schermi più piccoli.
 Le informazioni complete si aprono con i pulsanti «i». Gli esiti operativi
 usano la barra di stato generale in fondo alla finestra, sempre visibile e con dimensioni stabili.
 La connessione FX è nell’header; la connessione Chocolate è in basso a destra nel suo riquadro.
+
+## Audio dei loop
+
+Il pannello **Audio loop**, a destra della barra Chocolate e separato dai suoi comandi, importa ed esporta **solo l’audio** di un loop, senza scene né impostazioni, tramite `load_loop` e `save_loop` di SooperLooper. Il selettore Loop segue il pannello selezionato e si può cambiare a mano; il formato scelto viene ricordato.
+
+- **Importa loop** accetta WAV, FLAC, OGG Vorbis, Opus, MP3 e AIFF. Il motore converte il file con libsndfile in WAV stereo alla frequenza di JACK (libsamplerate se serve). Con Sync attivo l’audio viene troncato a battute intere di tempo e metro correnti, come una registrazione REC Sync: almeno una battuta; se all’ultima battuta manca meno del 5% (arrotondamenti dei codec) viene completata con silenzio. Senza Sync conserva la durata originale, entro la memoria del loop. Il loop deve essere fermo o vuoto e resta in pausa, pronto per REC/PLAY; la barra di stato indica battute e durata, per esempio «Loop 6 · importato · 9 batt. · 10.12 s / 10.30 s».
+- **Esporta loop** salva l’audio del loop nel formato scelto (WAV e FLAC a 24 bit, OGG Vorbis, Opus, MP3, AIFF). Concludi prima REC, DUB e sfumature.
+
+I file temporanei della conversione stanno in `state/loop-audio` e vengono rimossi a fine trasferimento.
 
 ## Loop salvati
 
