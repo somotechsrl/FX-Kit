@@ -1871,12 +1871,40 @@ function routingMatrix(ports, volumes = []) {
       cell.append(controls);
     }
   }
+  table.style.setProperty("--matrix-targets", targets.length);
+  table.style.setProperty("--matrix-sources", sources.length);
   frame.append(table);
   return frame;
 }
 
+/* Sizes knobs and check boxes from the space each matrix cell receives. The
+   share is computed from the frame, not from the cells, so growing controls
+   cannot feed back into the measure. */
+let matrixFit = null;
+function fitMatrix(frame) {
+  matrixFit?.disconnect();
+  const table = frame.querySelector("table");
+  if (!table) return;
+  const fit = () => {
+    const corner = table.tHead.rows[0].cells[0];
+    const columns = table.tHead.rows[0].cells.length - 1;
+    const rows = table.tBodies[0].rows.length;
+    const width = (Math.max(frame.clientWidth, table.offsetWidth) - corner.offsetWidth) / columns;
+    const height = (Math.max(frame.clientHeight, table.offsetHeight) - table.tHead.offsetHeight) / rows;
+    const share = (frame.clientHeight - table.tHead.offsetHeight) / rows;
+    table.style.setProperty("--matrix-row", Math.max(53, share) + "px");
+    const ring = Math.max(40, Math.min(88, (width - 24) * 0.62, (height - 10) * 0.86));
+    table.style.setProperty("--audio-ring-size", ring + "px");
+    table.style.setProperty("--matrix-check", Math.max(16, Math.min(26, ring * 0.32)) + "px");
+  };
+  matrixFit = new ResizeObserver(fit);
+  matrixFit.observe(frame);
+  fit();
+}
+
 function renderRouting() {
   if (!routes || modalKind !== "routing") return;
+  matrixFit?.disconnect();
   const body = $("modal-body");
   const previousFrame = body.querySelector(".routing-frame");
   const previousScroll = previousFrame?.scrollLeft || 0;
@@ -1899,6 +1927,7 @@ function renderRouting() {
   if (routingView === "matrix") {
     const frame = routingMatrix(routes.matrix, routes.matrix_volumes);
     body.append(frame);
+    fitMatrix(frame);
     updateMatrixMeters(state?.matrix_levels);
     if (previousFrame?.classList.contains("routing-matrix")) {
       frame.scrollLeft = previousScroll;

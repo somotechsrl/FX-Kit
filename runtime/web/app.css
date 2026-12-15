@@ -1243,12 +1243,43 @@ dialog:has(.routing-frame) > .dialog-heading {
   gap: 0.5rem;
   margin-bottom: 0.5rem;
 }
+/* The JACK matrix fills the whole window; cells share the space evenly and
+   keep a readable minimum, scrolling inside the frame beyond it. */
+dialog[open]:has(.routing-matrix) {
+  display: flex;
+  flex-direction: column;
+  width: calc(100vw - 1rem);
+  max-width: none;
+  height: calc(100dvh - 1rem);
+  max-height: calc(100dvh - 1rem);
+  overflow: hidden;
+}
+dialog[open]:has(.routing-matrix) > [data-dialog-part="modal-body"] {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
 .routing-matrix {
-  max-height: 55vh;
+  --matrix-port: clamp(8.5rem, 16vw, 13rem);
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-bottom: 0;
 }
 .routing-matrix table {
+  width: 100%;
+  height: 100%;
+  min-width: calc(var(--matrix-port) + var(--matrix-targets, 1) * 4.6rem);
+  min-height: calc(3.5rem + var(--matrix-sources, 1) * 3.3rem);
+  table-layout: fixed;
   border-spacing: 0;
   font-size: 0.85rem;
+}
+.routing-matrix thead th {
+  height: 1px;
+}
+.routing-matrix tbody tr {
+  height: var(--matrix-row, auto);
 }
 .routing-matrix :is(th, td) {
   padding: 0.3rem 0.5rem;
@@ -1276,18 +1307,15 @@ dialog:has(.routing-frame) > .dialog-heading {
   position: static;
   white-space: normal;
   overflow-wrap: anywhere;
-  min-width: 4.5rem;
-  max-width: 8rem;
 }
 .routing-matrix input {
-  width: 1rem;
-  height: 1rem;
+  width: var(--matrix-check, 1rem);
+  height: var(--matrix-check, 1rem);
   accent-color: #3ae0be;
   cursor: pointer;
 }
 .routing-matrix .routing-port {
-  min-width: 8.5rem;
-  max-width: 12rem;
+  width: var(--matrix-port);
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -1324,8 +1352,7 @@ dialog:has(.routing-frame) > .dialog-heading {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
-  min-width: 4.1rem;
+  gap: calc(var(--matrix-check, 1rem) / 2);
 }
 .matrix-controls > input {
   flex: none;

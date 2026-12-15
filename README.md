@@ -34,7 +34,7 @@ Web. Scarica il pacchetto dalle [release di FX-Kit](https://github.com/somotechs
 e installalo dalla cartella in cui lo hai salvato.
 
 ```bash
-sudo apt install ./fx-kit-bundle_1.0.78_amd64.deb
+sudo apt install ./fx-kit-bundle_1.0.80_amd64.deb
 ```
 
 Per Raspberry Pi 3 Model B+ con Raspberry Pi OS a 32 bit, consulta la
@@ -100,7 +100,9 @@ mostrano nel pannello parametri una riga con il nome del parametro, l'elenco
 della libreria e **Importa**. La libreria si trova in `state/plugin-files`
 nella cartella dati del kit; Importa vi copia un file scelto dal computer da
 cui usi il pannello, anche via Web, e lo carica subito nel plugin. Il pannello
-mostra il file attivo anche quando è stato scelto dalla GUI nativa.
+mostra il file attivo anche quando è stato scelto dalla GUI nativa. Funziona allo stesso modo su Linux e Windows: su Windows il
+bundle LV2 di Neural Amp Modeler non ha una GUI nativa e il modello si sceglie
+solo da qui.
 
 ## Chocolate
 

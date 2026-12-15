@@ -2,23 +2,31 @@
 //! properties a plug-in declares (`patch:writable` with `rdfs:range
 //! atom:Path`), such as the model of Neural Amp Modeler.
 //!
-//! The system lilv library is loaded on first use; without it, plug-ins
-//! simply show no file parameter.
-use anyhow::{Context, Result};
-use libloading::Library;
+//! The plug-in bundles' Turtle files are read directly, the same way on
+//! Linux and Windows, from the LV2 folders Carla searches by default.
+use anyhow::Result;
+use oxrdf::{NamedOrBlankNode, Term, Triple};
+use oxttl::TurtleParser;
 use std::{
     collections::HashMap,
-    ffi::{CStr, CString, c_char, c_void},
+    fs,
+    path::{Path, PathBuf},
 };
 
+const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+const LV2_PLUGIN: &str = "http://lv2plug.in/ns/lv2core#Plugin";
+const RDFS_SEE_ALSO: &str = "http://www.w3.org/2000/01/rdf-schema#seeAlso";
 const PATCH_WRITABLE: &str = "http://lv2plug.in/ns/ext/patch#writable";
 const RDFS_RANGE: &str = "http://www.w3.org/2000/01/rdf-schema#range";
 const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
 const ATOM_PATH: &str = "http://lv2plug.in/ns/ext/atom#Path";
 const MOD_FILE_TYPES: &str = "http://moddevices.com/ns/mod#fileTypes";
+/// Relative IRIs in a bundle resolve against this base, so that file
+/// references map back to paths inside the bundle folder.
+const BUNDLE_BASE: &str = "file:///lv2-bundle/";
 
 /// A plug-in property holding a file path.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct FileProperty {
     pub uri: String,
     pub label: String,
@@ -26,28 +34,30 @@ pub struct FileProperty {
     pub extensions: Vec<String>,
 }
 
-type Node = *mut c_void;
-macro_rules! lilv {($this:expr,$name:literal,$signature:ty $(,$argument:expr)* $(,)?)=>{{let function=unsafe{$this.library.get::<$signature>(concat!($name,"\0").as_bytes())?};unsafe{function($($argument),*)}}};}
+/// The Turtle files that describe one plug-in.
+#[derive(Clone, Debug)]
+struct Description {
+    files: Vec<PathBuf>,
+}
 
 pub struct Catalog {
-    library: Library,
-    world: *mut c_void,
+    roots: Vec<PathBuf>,
+    /// Plug-in URI to description, built on first use.
+    index: Option<HashMap<String, Description>>,
     cache: HashMap<String, Vec<FileProperty>>,
 }
 
 impl Catalog {
-    pub fn open() -> Result<Self> {
-        let library = unsafe { Library::new("liblilv-0.so.0") }
-            .context("Libreria lilv non disponibile")?;
-        let mut this = Self {
-            library,
-            world: std::ptr::null_mut(),
+    pub fn open() -> Self {
+        Self::with_roots(search_path())
+    }
+
+    pub fn with_roots(roots: Vec<PathBuf>) -> Self {
+        Self {
+            roots,
+            index: None,
             cache: HashMap::new(),
-        };
-        this.world = lilv!(this, "lilv_world_new", unsafe extern "C" fn() -> *mut c_void);
-        anyhow::ensure!(!this.world.is_null(), "Catalogo LV2 non disponibile");
-        lilv!(this, "lilv_world_load_all", unsafe extern "C" fn(*mut c_void), this.world);
-        Ok(this)
+        }
     }
 
     /// The file properties of the LV2 plug-in `uri`, cached per plug-in.
@@ -55,154 +65,241 @@ impl Catalog {
         if let Some(found) = self.cache.get(uri) {
             return Ok(found.clone());
         }
-        let found = self.read(uri)?;
+        // A plug-in installed after the first lookup appears on a rescan.
+        if self.index.as_ref().is_none_or(|index| !index.contains_key(uri)) {
+            self.index = Some(index(&self.roots));
+        }
+        let found = match self.index.as_ref().and_then(|index| index.get(uri)) {
+            Some(description) => file_properties(&triples(&description.files), uri),
+            None => vec![],
+        };
         self.cache.insert(uri.into(), found.clone());
         Ok(found)
     }
+}
 
-    fn uri(&self, value: &str) -> Result<Node> {
-        let value = CString::new(value)?;
-        let node = lilv!(
-            self,
-            "lilv_new_uri",
-            unsafe extern "C" fn(*mut c_void, *const c_char) -> Node,
-            self.world,
-            value.as_ptr()
-        );
-        anyhow::ensure!(!node.is_null(), "URI LV2 non valido");
-        Ok(node)
+/// The folders Carla and lilv search when `LV2_PATH` is not set.
+pub fn search_path() -> Vec<PathBuf> {
+    if let Some(value) = std::env::var_os("LV2_PATH").filter(|v| !v.is_empty()) {
+        return std::env::split_paths(&value).collect();
     }
-
-    fn free(&self, node: Node) -> Result<()> {
-        if !node.is_null() {
-            lilv!(self, "lilv_node_free", unsafe extern "C" fn(Node), node);
-        }
-        Ok(())
-    }
-
-    fn string(&self, node: Node) -> Result<Option<String>> {
-        if node.is_null() {
-            return Ok(None);
-        }
-        let text = lilv!(
-            self,
-            "lilv_node_as_string",
-            unsafe extern "C" fn(Node) -> *const c_char,
-            node
-        );
-        Ok((!text.is_null()).then(|| unsafe { CStr::from_ptr(text) }.to_string_lossy().into_owned()))
-    }
-
-    /// The first object of (subject, predicate), owned by the caller.
-    fn get(&self, subject: Node, predicate: Node) -> Result<Node> {
-        Ok(lilv!(
-            self,
-            "lilv_world_get",
-            unsafe extern "C" fn(*mut c_void, Node, Node, Node) -> Node,
-            self.world,
-            subject,
-            predicate,
-            std::ptr::null_mut()
-        ))
-    }
-
-    fn read(&self, uri: &str) -> Result<Vec<FileProperty>> {
-        let plugins = lilv!(
-            self,
-            "lilv_world_get_all_plugins",
-            unsafe extern "C" fn(*mut c_void) -> *mut c_void,
-            self.world
-        );
-        let subject = self.uri(uri)?;
-        let plugin = lilv!(
-            self,
-            "lilv_plugins_get_by_uri",
-            unsafe extern "C" fn(*mut c_void, Node) -> *mut c_void,
-            plugins,
-            subject
-        );
-        self.free(subject)?;
-        if plugin.is_null() {
-            return Ok(vec![]);
-        }
-        let [writable, range, label, types] =
-            [PATCH_WRITABLE, RDFS_RANGE, RDFS_LABEL, MOD_FILE_TYPES].map(|u| self.uri(u));
-        let (writable, range, label, types) = (writable?, range?, label?, types?);
-        let mut result = vec![];
-        let nodes = lilv!(
-            self,
-            "lilv_plugin_get_value",
-            unsafe extern "C" fn(*mut c_void, Node) -> *mut c_void,
-            plugin,
-            writable
-        );
-        if !nodes.is_null() {
-            let mut iter = lilv!(
-                self,
-                "lilv_nodes_begin",
-                unsafe extern "C" fn(*mut c_void) -> *mut c_void,
-                nodes
-            );
-            while !lilv!(
-                self,
-                "lilv_nodes_is_end",
-                unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool,
-                nodes,
-                iter
-            ) {
-                let property = lilv!(
-                    self,
-                    "lilv_nodes_get",
-                    unsafe extern "C" fn(*mut c_void, *mut c_void) -> Node,
-                    nodes,
-                    iter
-                );
-                let kind = self.get(property, range)?;
-                let is_path = self.string(kind)?.as_deref() == Some(ATOM_PATH);
-                self.free(kind)?;
-                if is_path && let Some(id) = self.string(property)? {
-                    let name = self.get(property, label)?;
-                    let extensions = self.get(property, types)?;
-                    result.push(FileProperty {
-                        label: self.string(name)?.unwrap_or_else(|| "File".into()),
-                        extensions: self
-                            .string(extensions)?
-                            .unwrap_or_default()
-                            .split(',')
-                            .map(|e| e.trim().trim_start_matches('.').to_ascii_lowercase())
-                            .filter(|e| !e.is_empty())
-                            .collect(),
-                        uri: id,
-                    });
-                    self.free(name)?;
-                    self.free(extensions)?;
-                }
-                iter = lilv!(
-                    self,
-                    "lilv_nodes_next",
-                    unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void,
-                    nodes,
-                    iter
-                );
+    let mut roots = vec![];
+    #[cfg(windows)]
+    {
+        for (variable, folder) in [("APPDATA", "LV2"), ("COMMONPROGRAMFILES", "LV2")] {
+            if let Some(base) = std::env::var_os(variable) {
+                roots.push(PathBuf::from(base).join(folder));
             }
-            lilv!(self, "lilv_nodes_free", unsafe extern "C" fn(*mut c_void), nodes);
         }
-        for node in [writable, range, label, types] {
-            self.free(node)?;
+    }
+    #[cfg(not(windows))]
+    {
+        if let Some(home) = std::env::var_os("HOME") {
+            roots.push(PathBuf::from(home).join(".lv2"));
         }
-        Ok(result)
+        roots.push("/usr/local/lib/lv2".into());
+        roots.push("/usr/lib/lv2".into());
+        #[cfg(target_arch = "x86_64")]
+        roots.push("/usr/lib/x86_64-linux-gnu/lv2".into());
+    }
+    roots
+}
+
+fn parse(file: &Path) -> Vec<Triple> {
+    let Ok(data) = fs::read(file) else {
+        return vec![];
+    };
+    // Every file of a bundle sits in the bundle folder: one base fits all.
+    let Ok(parser) = TurtleParser::new().lenient().with_base_iri(format!("{BUNDLE_BASE}bundle.ttl"))
+    else {
+        return vec![];
+    };
+    // A malformed statement is skipped; the rest of the file stays usable.
+    parser.for_slice(&data).filter_map(Result::ok).collect()
+}
+
+fn triples(files: &[PathBuf]) -> Vec<Triple> {
+    files.iter().flat_map(|file| parse(file)).collect()
+}
+
+/// The bundle file an IRI such as `<plugin.ttl>` refers to.
+fn bundle_file(bundle: &Path, iri: &str) -> Option<PathBuf> {
+    let relative = iri.strip_prefix(BUNDLE_BASE)?;
+    let relative = super::plugin_files::decode(relative).ok()?;
+    let path = Path::new(&relative);
+    path.components()
+        .all(|part| matches!(part, std::path::Component::Normal(_)))
+        .then(|| bundle.join(path))
+}
+
+/// Every plug-in of every bundle under `roots`, by URI. The first root
+/// declaring a plug-in wins, like the search order of the hosts.
+fn index(roots: &[PathBuf]) -> HashMap<String, Description> {
+    let mut found: HashMap<String, Description> = HashMap::new();
+    for root in roots {
+        let Ok(entries) = fs::read_dir(root) else {
+            continue;
+        };
+        let mut bundles: Vec<_> = entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
+        bundles.sort();
+        for bundle in bundles {
+            let manifest = bundle.join("manifest.ttl");
+            if !manifest.is_file() {
+                continue;
+            }
+            let statements = parse(&manifest);
+            let plugins: Vec<String> = statements
+                .iter()
+                .filter(|t| t.predicate.as_str() == RDF_TYPE && named(&t.object) == Some(LV2_PLUGIN))
+                .filter_map(|t| subject(&t.subject).map(str::to_owned))
+                .collect();
+            for plugin in plugins {
+                if found.contains_key(&plugin) {
+                    continue;
+                }
+                let mut files = vec![manifest.clone()];
+                for statement in &statements {
+                    if subject(&statement.subject) == Some(plugin.as_str())
+                        && statement.predicate.as_str() == RDFS_SEE_ALSO
+                        && let Some(file) = named(&statement.object).and_then(|iri| bundle_file(&bundle, iri))
+                        && !files.contains(&file)
+                    {
+                        files.push(file);
+                    }
+                }
+                found.insert(plugin, Description { files });
+            }
+        }
+    }
+    found
+}
+
+fn subject(node: &NamedOrBlankNode) -> Option<&str> {
+    match node {
+        NamedOrBlankNode::NamedNode(node) => Some(node.as_str()),
+        NamedOrBlankNode::BlankNode(_) => None,
     }
 }
 
-impl Drop for Catalog {
-    fn drop(&mut self) {
-        if !self.world.is_null()
-            && let Ok(free) = unsafe {
-                self.library
-                    .get::<unsafe extern "C" fn(*mut c_void)>(b"lilv_world_free\0")
-            }
-        {
-            unsafe { free(self.world) };
+fn named(term: &Term) -> Option<&str> {
+    match term {
+        Term::NamedNode(node) => Some(node.as_str()),
+        _ => None,
+    }
+}
+
+fn literal(term: &Term) -> Option<&str> {
+    match term {
+        Term::Literal(literal) => Some(literal.value()),
+        _ => None,
+    }
+}
+
+fn object<'a>(statements: &'a [Triple], node: &str, predicate: &str) -> Option<&'a Term> {
+    statements
+        .iter()
+        .find(|t| subject(&t.subject) == Some(node) && t.predicate.as_str() == predicate)
+        .map(|t| &t.object)
+}
+
+/// The path properties `plugin` declares writable, in declaration order.
+fn file_properties(statements: &[Triple], plugin: &str) -> Vec<FileProperty> {
+    let mut result: Vec<FileProperty> = vec![];
+    for statement in statements {
+        if subject(&statement.subject) != Some(plugin) || statement.predicate.as_str() != PATCH_WRITABLE {
+            continue;
         }
+        let Some(property) = named(&statement.object) else {
+            continue;
+        };
+        if result.iter().any(|p| p.uri == property)
+            || object(statements, property, RDFS_RANGE).and_then(named) != Some(ATOM_PATH)
+        {
+            continue;
+        }
+        result.push(FileProperty {
+            uri: property.into(),
+            label: object(statements, property, RDFS_LABEL)
+                .and_then(literal)
+                .unwrap_or("File")
+                .into(),
+            extensions: object(statements, property, MOD_FILE_TYPES)
+                .and_then(literal)
+                .unwrap_or_default()
+                .split(',')
+                .map(|e| e.trim().trim_start_matches('.').to_ascii_lowercase())
+                .filter(|e| !e.is_empty())
+                .collect(),
+        });
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PLUGIN: &str = "http://example.org/amp";
+
+    fn bundle(root: &Path, name: &str, manifest: &str, data: &str) {
+        let bundle = root.join(name);
+        fs::create_dir_all(&bundle).unwrap();
+        fs::write(bundle.join("manifest.ttl"), manifest).unwrap();
+        fs::write(bundle.join("amp data.ttl"), data).unwrap();
+    }
+
+    #[test]
+    fn reads_the_path_property_from_see_also_files() {
+        let root = tempfile::tempdir().unwrap();
+        bundle(
+            root.path(),
+            "amp.lv2",
+            "@prefix lv2: <http://lv2plug.in/ns/lv2core#>. @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#>.
+             <http://example.org/amp> a lv2:Plugin; lv2:binary <amp.so>; rdfs:seeAlso <amp%20data.ttl> .",
+            r#"@prefix atom: <http://lv2plug.in/ns/ext/atom#>. @prefix lv2: <http://lv2plug.in/ns/lv2core#>.
+               @prefix patch: <http://lv2plug.in/ns/ext/patch#>. @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#>.
+               @prefix mod: <http://moddevices.com/ns/mod#>.
+               <#gain> a lv2:Parameter; rdfs:label "Gain"; rdfs:range atom:Float.
+               <http://example.org/amp#model> a lv2:Parameter; mod:fileTypes "nam, .JSON";
+                 rdfs:label "Neural Model"; rdfs:range atom:Path.
+               <http://example.org/amp> a lv2:Plugin;
+                 patch:writable <#gain>, <http://example.org/amp#model>;
+                 lv2:port [ a lv2:InputPort; lv2:index 0 ] ."#,
+        );
+        let mut catalog = Catalog::with_roots(vec![root.path().into(), root.path().join("missing")]);
+        assert_eq!(
+            catalog.file_properties(PLUGIN).unwrap(),
+            vec![FileProperty {
+                uri: "http://example.org/amp#model".into(),
+                label: "Neural Model".into(),
+                extensions: vec!["nam".into(), "json".into()],
+            }]
+        );
+        assert!(catalog.file_properties("http://example.org/other").unwrap().is_empty());
+    }
+
+    #[test]
+    fn ignores_files_outside_the_bundle_and_broken_statements() {
+        let root = tempfile::tempdir().unwrap();
+        bundle(
+            root.path(),
+            "amp.lv2",
+            "<http://example.org/amp> a <http://lv2plug.in/ns/lv2core#Plugin>;
+               <http://www.w3.org/2000/01/rdf-schema#seeAlso> <../escape.ttl>, <amp%20data.ttl> .",
+            "this is not turtle .
+             <http://example.org/amp> <http://lv2plug.in/ns/ext/patch#writable> <http://example.org/amp#ir> .
+             <http://example.org/amp#ir> <http://www.w3.org/2000/01/rdf-schema#range> <http://lv2plug.in/ns/ext/atom#Path> .",
+        );
+        fs::write(
+            root.path().join("escape.ttl"),
+            "<http://example.org/amp> <http://lv2plug.in/ns/ext/patch#writable> <http://example.org/amp#bad> .",
+        )
+        .unwrap();
+        let mut catalog = Catalog::with_roots(vec![root.path().into()]);
+        let found = catalog.file_properties(PLUGIN).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].uri, "http://example.org/amp#ir");
+        assert_eq!(found[0].label, "File");
+        assert!(found[0].extensions.is_empty());
     }
 }

@@ -103,6 +103,8 @@ def main():
     add(product,'Package',InstallerVersion=500,Compressed='yes',InstallScope='perMachine')
     add(product,'MajorUpgrade',DowngradeErrorMessage='È già installata una versione più recente di FX-Kit.')
     add(product,'Media',Id=1,Cabinet='fxkit.cab',EmbedCab='yes')
+    add(product,'Icon',Id='FXKit.ico',SourceFile=str(ROOT/'assets/icons/fx-kit.ico'))
+    add(product,'Property',Id='ARPPRODUCTICON',Value='FXKit.ico')
     add(product,'Property',Id='ARPNOMODIFY',Value=1)
     add(product,'Property',Id='INSTALLTONELIB',Value=1)
     target=add(product,'Directory',Id='TARGETDIR',Name='SourceDir')
@@ -125,9 +127,9 @@ def main():
     menu=add(add(target,'Directory',Id='ProgramMenuFolder'),'Directory',Id='AppMenu',Name='FX-Kit')
     component=add(menu,'Component',Id='Menu',Guid=str(uuid.uuid5(UPGRADE,'menu')).upper(),Win64='yes');components.append('Menu')
     add(component,'Shortcut',Id='Launch',Name='FX-Kit per Windows 11',Target='[INSTALLDIR]fx-kit-launcher.exe',
-        WorkingDirectory='INSTALLDIR')
+        WorkingDirectory='INSTALLDIR',Icon='FXKit.ico')
     add(component,'Shortcut',Id='Jack',Name='FX-Kit - Configura JACK',Target='[INSTALLDIR]fx-kit-launcher.exe',
-        Arguments='--configure-audio',WorkingDirectory='INSTALLDIR')
+        Arguments='--configure-audio',WorkingDirectory='INSTALLDIR',Icon='FXKit.ico')
     add(component,'Shortcut',Id='Guide',Name='FX-Kit - Leggimi Windows',Target='[INSTALLDIR]LEGGIMI.txt',WorkingDirectory='INSTALLDIR')
     add(component,'Shortcut',Id='PluginGuide',Name='FX-Kit - Plug-in audio',Target='[INSTALLDIR]PLUG-IN.html',WorkingDirectory='INSTALLDIR')
     add(component,'Shortcut',Id='Manual',Name='FX-Kit - Manuale',Target='[INSTALLDIR]docs\\manuale-fx-kit.pdf',WorkingDirectory='INSTALLDIR')

@@ -23,14 +23,11 @@ use uds_windows::{UnixListener, UnixStream};
 macro_rules! api {($this:expr,$name:literal,$signature:ty $(,$argument:expr)* $(,)?)=>{{let function=unsafe{$this.library.get::<$signature>(concat!($name,"\0").as_bytes())?};unsafe{function($this.handle $(,$argument)*)}}};}
 pub const PROJECT_LIMIT: usize = 4 * 1024 * 1024;
 const PLUGIN_HAS_CUSTOM_UI: u32 = 0x08;
-#[cfg(unix)]
 const PLUGIN_LV2: i32 = 4;
 /// Carla forwards a path in this custom data, key "file", to the first
 /// LV2 path property of the plug-in.
-#[cfg(unix)]
 const CUSTOM_DATA_TYPE_PATH: &CStr = c"http://kxstudio.sf.net/ns/carla/path";
 /// The plug-in state stores its path properties with this type.
-#[cfg(unix)]
 const LV2_ATOM_PATH: &CStr = c"http://lv2plug.in/ns/ext/atom#Path";
 
 fn project_plugins(project: &str) -> Result<u32> {
@@ -154,9 +151,8 @@ struct Host {
     editor_executable: PathBuf,
     vst3: Option<PathBuf>,
     initialized: bool,
-    /// LV2 metadata, opened on first use; `Some(None)` when unavailable.
-    #[cfg(unix)]
-    lv2: Option<Option<super::lv2::Catalog>>,
+    /// LV2 metadata, read on first use.
+    lv2: Option<super::lv2::Catalog>,
 }
 impl Host {
     fn new(root: &Path, name: &str, vst3: Option<PathBuf>, runtime: Option<&Path>) -> Result<Self> {
@@ -193,7 +189,6 @@ impl Host {
             ),
             vst3,
             initialized: false,
-            #[cfg(unix)]
             lv2: None,
         };
         #[cfg(windows)]
@@ -446,60 +441,46 @@ impl Host {
     /// The file property of `slot` with its current file name, as read from
     /// the plug-in state: it follows choices made in the native GUI too.
     fn file_parameters(&mut self, slot: u32) -> Result<Vec<Value>> {
-        #[cfg(unix)]
-        {
-            let info = api!(
-                self,
-                "carla_get_plugin_info",
-                unsafe extern "C" fn(*mut c_void, u32) -> *const PluginInfo,
-                slot
-            );
-            ensure!(!info.is_null(), "Plugin non disponibile");
-            let info = unsafe { &*info };
-            if info.kind != PLUGIN_LV2 {
-                return Ok(vec![]);
-            }
-            let uri = text(info.label);
-            let catalog = self
-                .lv2
-                .get_or_insert_with(|| super::lv2::Catalog::open().ok());
-            let Some(catalog) = catalog.as_mut() else {
-                return Ok(vec![]);
-            };
-            // Carla forwards only the first path property ("file" key).
-            let Some(property) = catalog.file_properties(&uri)?.into_iter().next() else {
-                return Ok(vec![]);
-            };
-            api!(
-                self,
-                "carla_prepare_for_save",
-                unsafe extern "C" fn(*mut c_void, u32),
-                slot
-            );
-            let key = CString::new(property.uri.as_str())?;
-            let value = text(api!(
-                self,
-                "carla_get_custom_data_value",
-                unsafe extern "C" fn(*mut c_void, u32, *const c_char, *const c_char) -> *const c_char,
-                slot,
-                LV2_ATOM_PATH.as_ptr(),
-                key.as_ptr()
-            ));
-            let current = Path::new(&value)
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .filter(|n| !n.is_empty());
-            Ok(vec![
-                json!({"id":property.uri,"name":property.label,"extensions":property.extensions,"value":current}),
-            ])
+        let info = api!(
+            self,
+            "carla_get_plugin_info",
+            unsafe extern "C" fn(*mut c_void, u32) -> *const PluginInfo,
+            slot
+        );
+        ensure!(!info.is_null(), "Plugin non disponibile");
+        let info = unsafe { &*info };
+        if info.kind != PLUGIN_LV2 {
+            return Ok(vec![]);
         }
-        #[cfg(not(unix))]
-        {
-            let _ = slot;
-            Ok(vec![])
-        }
+        let uri = text(info.label);
+        let catalog = self.lv2.get_or_insert_with(super::lv2::Catalog::open);
+        // Carla forwards only the first path property ("file" key).
+        let Some(property) = catalog.file_properties(&uri)?.into_iter().next() else {
+            return Ok(vec![]);
+        };
+        api!(
+            self,
+            "carla_prepare_for_save",
+            unsafe extern "C" fn(*mut c_void, u32),
+            slot
+        );
+        let key = CString::new(property.uri.as_str())?;
+        let value = text(api!(
+            self,
+            "carla_get_custom_data_value",
+            unsafe extern "C" fn(*mut c_void, u32, *const c_char, *const c_char) -> *const c_char,
+            slot,
+            LV2_ATOM_PATH.as_ptr(),
+            key.as_ptr()
+        ));
+        let current = Path::new(&value)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .filter(|n| !n.is_empty());
+        Ok(vec![
+            json!({"id":property.uri,"name":property.label,"extensions":property.extensions,"value":current}),
+        ])
     }
-    #[cfg(unix)]
     fn set_file(&mut self, slot: u32, id: &str, path: &Path) -> Result<()> {
         let files = self.file_parameters(slot)?;
         let file = files.first().context("Il plugin non accetta file")?;
@@ -716,13 +697,8 @@ impl Host {
                 if op == "set-file" {
                     let id = command["id"].as_str().context("Parametro file mancante")?;
                     let path = command["path"].as_str().context("Percorso mancante")?;
-                    #[cfg(unix)]
-                    {
-                        self.set_file(slot, id, Path::new(path))?;
-                        self.save(&self.root.join("session.carxp"))?;
-                    }
-                    #[cfg(not(unix))]
-                    bail!("File plugin non supportati: {id} {path}");
+                    self.set_file(slot, id, Path::new(path))?;
+                    self.save(&self.root.join("session.carxp"))?;
                 }
                 let mut params = self.parameters(slot)?;
                 if op == "set-parameters" {
