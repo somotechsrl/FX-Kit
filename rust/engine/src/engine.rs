@@ -426,6 +426,9 @@ impl Engine {
                     }
                 }
             }
+            if let Some(report) = self.pedals.as_mut().and_then(|p| p.take_report()) {
+                self.notify(report.unwrap_or_else(|e| e));
+            }
         }
         let notice = if let Some(effects) = &mut self.effects {
             let previous = effects.view.error.clone();
@@ -734,6 +737,17 @@ impl Engine {
         }
     }
     fn transport(&mut self, master: bool, action: &str) -> Result<()> {
+        // The fill joins the running groove: no pending REC or PLAY is cancelled.
+        if action == "fill" {
+            let seconds = self
+                .player
+                .as_ref()
+                .filter(|_| self.render_job.is_none())
+                .context("Avvia la batteria per il Fill")?
+                .fill()?;
+            self.notify(format!("Batteria · Fill tra {seconds:.1} s"));
+            return Ok(());
+        }
         ensure!(
             ["start", "pause", "stop", "stop-now", "toggle"].contains(&action),
             "Comando trasporto non valido"
@@ -757,17 +771,7 @@ impl Engine {
         self.cancel_pending();
         match action {
             "start" => {
-                if master && self.master_paused && self.player.is_some() {
-                    self.master_paused = false;
-                    for l in &mut self.loops {
-                        l.master_resume()?;
-                    }
-                    if let Some(p) = &self.player {
-                        p.pause(false);
-                    }
-                    self.configure_sync()?;
-                    return Ok(());
-                }
+                // Play always restarts from the bar, also while paused: Pause On/Off resumes.
                 self.master_active = master;
                 self.master_paused = false;
                 self.start_drums()?;
@@ -882,7 +886,11 @@ impl Engine {
                 return Ok(());
             }
         }
-        self.looper(number)?.action(action, seconds)
+        self.looper(number)?.action(action, seconds)?;
+        if action == "pause_toggle" && state == 14 {
+            self.configure_sync()?;
+        }
+        Ok(())
     }
     fn route(&mut self) -> Result<()> {
         let Some(graph) = &self.graph else {
@@ -1086,7 +1094,7 @@ impl Engine {
             tuner: json!({"pitch": self.pitch}),
             matrix_levels: external.as_ref().map(|s|s.matrix_levels.clone()).unwrap_or_else(||self.matrix.levels()),
             output_levels: external.as_ref().map(|s|s.levels.clone()).unwrap_or_else(||json!({"ready":self.phase=="running","outputs":self.output_stages.iter().map(|(ports,stage)|json!({"ports":ports,"peaks":stage.peaks(),"db":output_db(&self.preferences,ports)})).collect::<Vec<_>>(),"jack":self.graph.as_ref().map(|g|json!({"sample_rate":g.rate(),"buffer_size":g.buffer()}))})),
-            connections: json!({"audio_ready":self.phase=="running","chocolate_connected":self.pedals.as_ref().is_some_and(|p|p.connected())}),
+            connections: json!({"audio_ready":self.phase=="running","chocolate_connected":self.pedals.as_ref().is_some_and(|p|p.connected()),"chocolate_programming":self.pedals.as_ref().is_some_and(|p|p.programming()),"pedal_programmable":self.pedals.as_ref().and_then(|p|p.programmable())}),
             ..Snapshot::default()
         })
     }
@@ -1252,6 +1260,18 @@ impl Engine {
             Command::Drums { action } => {
                 self.transport(false, &action)?;
                 action_notice("Batteria", &format!("drums:{action}"))
+            }
+            Command::ChocolateProgram { restore } => {
+                let folder = self.paths.root.join("state/chocolate");
+                self.pedals
+                    .as_mut()
+                    .context("Chocolate non configurato")?
+                    .program(&folder, restore)?;
+                if restore {
+                    "Chocolate · ripristino impostazioni originali…".into()
+                } else {
+                    "Chocolate · programmazione in corso…".into()
+                }
             }
             Command::Context { context } => {
                 ensure!(
@@ -1520,14 +1540,20 @@ impl Engine {
                     self.notify(post_fx_notice(enabled));
                 }
                 _ => {
-                    if command.action == "master:sync-toggle" {
+                    if let Some(scope) = command.action.strip_suffix(":sync-toggle") {
                         let enabled = !self.settings.quantized;
                         self.update_drum_settings(&json!({ "quantized": enabled }))?;
-                        self.notify(if enabled {
-                            "Master · Sync On"
+                        let scope = if scope == "drums" {
+                            "Batteria"
                         } else {
-                            "Master · Sync Off"
-                        });
+                            "Master"
+                        };
+                        self.notify(format!(
+                            "{scope} · Sync {}",
+                            if enabled { "On" } else { "Off" }
+                        ));
+                    } else if command.action == "drums:fill" {
+                        self.transport(false, "fill")?;
                     } else if let Some(action) = command.action.strip_prefix("master:") {
                         self.transport(true, action)?;
                         self.notify(action_notice("Master", &command.action));

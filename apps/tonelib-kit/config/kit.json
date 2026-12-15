@@ -19,7 +19,7 @@
   "chocolate_bindings": {
     "drums": {
       "record_play": "drums:start",
-      "overdub": "drums:stop",
+      "overdub": "drums:sync-toggle",
       "pause": "drums:pause"
     }
   }

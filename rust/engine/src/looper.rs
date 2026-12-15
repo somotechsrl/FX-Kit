@@ -373,6 +373,7 @@ impl Looper {
                 "restart",
                 "overdub",
                 "pause",
+                "pause_toggle",
                 "stop",
                 "stop_fade",
                 "undo",
@@ -407,6 +408,16 @@ impl Looper {
         }
         if action == "undo" {
             return self.undo();
+        }
+        // Pause On/Off: an instant pause, resumed from the same point without
+        // waiting for Sync; the engine restores Sync right after.
+        if action == "pause_toggle" {
+            if self.state.state == 14 && self.state.loop_seconds > 0. {
+                self.set("quantize", 0.)?;
+                self.set("mute_quantized", 0.)?;
+                return self.hit("pause_off");
+            }
+            return self.begin_fade("pause", 0.);
         }
         // Stop only stops: instant, or faded with the Master fade time.
         if action == "stop" || action == "stop_fade" {

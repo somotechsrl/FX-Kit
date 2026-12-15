@@ -259,6 +259,11 @@ pub enum Command {
     Drums {
         action: String,
     },
+    /// Writes the FX-Kit Custom CC profile, or restores the original settings.
+    ChocolateProgram {
+        #[serde(default)]
+        restore: bool,
+    },
     Context {
         context: Context,
     },

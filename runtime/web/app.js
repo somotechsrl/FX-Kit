@@ -104,33 +104,48 @@ function renderChocolate(context) {
   if (legend.dataset.bindings !== key) {
     legend.setAttribute("aria-label", "Chocolate · " + contextLabel(context));
     legend.dataset.bindings = key;
-    const groups = new Map([..."ABCD"].map(letter => {
-      const group = make("div", undefined, "chocolate-pedal");
-      group.dataset.letter = letter;
-      group.setAttribute("role", "group");
-      group.setAttribute("aria-label", "Chocolate " + letter);
-      group.append(make("strong", letter, "chocolate-letter"));
-      return [letter, group];
-    }));
-    legend.replaceChildren(...groups.values());
-    for (const binding of gestures) {
-      const control = button(undefined, () => {
-        const execute = async () => {
-          if (await command({ kind: "chocolate", context, letter: binding.letter, held: binding.held })) closeDialog();
-        };
-        if (binding.commands.some(item => item.action === "clear"))
-          confirmDialog(t("Cancellare il loop ") + context + "?", t("La registrazione corrente verrà cancellata."), execute);
-        else execute();
+    // Groups and buttons are kept and updated in place: rebuilding the whole
+    // legend on every D made WebKitGTK repaint the bar for a frame.
+    if (legend.children.length !== 4)
+      legend.replaceChildren(...[..."ABCD"].map(letter => {
+        const group = make("div", undefined, "chocolate-pedal");
+        group.dataset.letter = letter;
+        group.setAttribute("role", "group");
+        group.setAttribute("aria-label", "Chocolate " + letter);
+        group.append(make("strong", letter, "chocolate-letter"));
+        return group;
+      }));
+    for (const group of legend.children) {
+      const bindings = gestures.filter(binding => binding.letter === group.dataset.letter);
+      const controls = [...group.querySelectorAll("button")];
+      while (controls.length > bindings.length) controls.pop().remove();
+      bindings.forEach((binding, index) => {
+        let control = controls[index];
+        if (!control) {
+          control = button(undefined, () => {
+            const current = control.binding;
+            const execute = async () => {
+              if (await command({ kind: "chocolate", context: control.context, letter: current.letter, held: current.held })) closeDialog();
+            };
+            if (current.commands.some(item => item.action === "clear"))
+              confirmDialog(t("Cancellare il loop ") + control.context + "?", t("La registrazione corrente verrà cancellata."), execute);
+            else execute();
+          });
+          control.append(make("strong"), make("span"));
+          group.append(control);
+        }
+        control.binding = binding;
+        control.context = context;
+        control.dataset.pedal = binding.letter.toLowerCase() + (binding.held ? "-long" : "-short");
+        control.dataset.available = String(binding.available);
+        const gesture = `${binding.letter} · ${t(binding.held ? "Lungo" : "Breve")}`;
+        const label = t(binding.available ? binding.label : "Non assegnato");
+        const [strong, span] = control.children;
+        strong.textContent = t(binding.held ? "Lungo" : "Breve");
+        span.textContent = label;
+        control.title = `${gesture} · ${label}`;
+        control.setAttribute("aria-label", control.title);
       });
-      control.dataset.pedal = binding.letter.toLowerCase() + (binding.held ? "-long" : "-short");
-      control.dataset.available = String(binding.available);
-      control.binding = binding;
-      const gesture = `${binding.letter} · ${t(binding.held ? "Lungo" : "Breve")}`;
-      const label = t(binding.available ? binding.label : "Non assegnato");
-      control.append(make("strong", t(binding.held ? "Lungo" : "Breve")), make("span", label));
-      control.title = `${gesture} · ${label}`;
-      control.setAttribute("aria-label", control.title);
-      groups.get(binding.letter).append(control);
     }
   }
   for (const control of legend.querySelectorAll("button")) {
@@ -196,11 +211,11 @@ const loopViews = [],
 const helpers = {
   drums: [
     t("Batteria"),
-    t("Il suono è generato dal motore locale. Sync, nel Master Loop Control, usa il clock audio per allineare batteria e loop. Kit, genere e groove cambiano la selezione; il nuovo groove si avvia con Start. Il volume agisce anche durante la riproduzione."),
+    t("Il suono è generato dal motore locale. Sync, nel Master Loop Control, usa il clock audio per allineare batteria e loop. Kit, genere e groove cambiano la selezione; il nuovo groove si avvia con Start. Chocolate: A Start, B Sync On/Off, B lungo Fill alla battuta successiva, C Pause On/Off, C lungo Stop con fade. Il volume agisce anche durante la riproduzione."),
   ],
   master: [
     "Master Loop Control",
-    t("Play avvia o riprende la performance. Pausa sospende batteria e loop. C breve ferma subito, senza sfumatura; C lungo ferma con la sfumatura Fade. B lungo commuta Sync On/Off. I salvataggi conservano tracce WAV, batteria e impostazioni degli effetti supportati. Ferma il Master prima di caricare. Nuovo azzera tutti i loop correnti dopo la conferma. I routings correnti restano invariati durante salvataggio e caricamento."),
+    t("Play avvia la performance e, anche in pausa, riparte dalla battuta. B commuta Sync On/Off. C breve mette in pausa e riprende dallo stesso punto, all’istante; C lungo ferma con la sfumatura Fade. I salvataggi conservano tracce WAV, batteria e impostazioni degli effetti supportati. Ferma il Master prima di caricare. Nuovo azzera tutti i loop correnti dopo la conferma. I routings correnti restano invariati durante salvataggio e caricamento."),
   ],
   effects: [
     t("Effetti PRE"),
@@ -208,7 +223,11 @@ const helpers = {
   ],
   loop: [
     "Loop",
-    t("Pan L/R sposta il loop a sinistra o destra; il centro C conserva lo stereo originale. Trascinando vicino al centro il knob scatta su C; doppio clic ripristina C. PFX apre gli effetti POST. REC/PLAY registra un loop vuoto, chiude REC oppure riavvia una registrazione esistente. DUB aggiunge una sovraincisione; Undo annulla l’ultimo DUB. Clear cancella. C breve ferma subito, ignorando Fade; C lungo ferma con la sfumatura Fade del Master. Chocolate: A REC/PLAY, A lungo Clear, B DUB, B lungo Undo, C Stop istantaneo, C lungo Stop con fade; D cambia contesto."),
+    t("Pan L/R sposta il loop a sinistra o destra; il centro C conserva lo stereo originale. Trascinando vicino al centro il knob scatta su C; doppio clic ripristina C. PFX apre gli effetti POST. REC/PLAY registra un loop vuoto, chiude REC oppure riavvia una registrazione esistente. DUB aggiunge una sovraincisione; Undo annulla l’ultimo DUB. Clear cancella. C breve mette in pausa e riprende dallo stesso punto, all’istante e fuori battuta; REC/PLAY riparte dalla battuta. C lungo ferma con la sfumatura Fade del Master. Chocolate: A REC/PLAY, A lungo Clear, B DUB, B lungo Undo, C Pause On/Off, C lungo Stop con fade; D cambia contesto."),
+  ],
+  chocolateSetup: [
+    t("Programmazione Chocolate"),
+    t("Programma scrive nel Chocolate USB standard (SINCO, modalità U) il profilo FX-Kit: modo Custom CC, canale 1, A–D = CC80–83 momentanei. Prima di scrivere legge e salva le impostazioni attuali; la prima copia resta come originale. Ogni campo viene verificato con una rilettura. Ripristina riscrive le impostazioni originali. Durante la programmazione i tasti del Chocolate sono ignorati. Chocolate Plus e Bluetooth non sono supportati."),
   ],
   loopAudio: [
     t("Audio loop"),
@@ -523,6 +542,7 @@ options($("loop-audio-format"), loopAudioFormats,
 $("loop-audio-format").onchange = () =>
   localStorage.setItem("fx-kit-loop-format", $("loop-audio-format").value);
 $("loop-audio-help").onclick = () => info("loopAudio");
+$("chocolate-help").onclick = () => info("chocolateSetup");
 function syncLoopAudio(data) {
   const select = $("loop-audio-target");
   options(select, Array.from({ length: catalog.instances }, (_, i) => [i + 1, contextLabel(i + 1)]));
@@ -612,6 +632,16 @@ $("scene-actions").addEventListener("click", (event) => {
     });
   } else command({ kind: "scene", action, name });
 });
+function programChocolate(restore) {
+  const [title, text] = restore
+    ? [t("Ripristinare il Chocolate?"), t("Vengono riscritte le impostazioni Custom CC salvate prima della prima programmazione.")]
+    : [t("Programmare il Chocolate?"), t("Viene scritto il profilo FX-Kit: modo Custom CC, canale 1, A–D = CC80–83 momentanei. Le impostazioni attuali vengono salvate prima della scrittura.")];
+  confirmDialog(title, text, async () => {
+    if (await command({ kind: "chocolate-program", restore })) closeDialog();
+  });
+}
+$("chocolate-program").onclick = () => programChocolate(false);
+$("chocolate-restore").onclick = () => programChocolate(true);
 function confirmDialog(title, text, yes) {
   showDialog(title, "confirm");
   $("modal-body").append(make("p", text, "confirm-text"));
@@ -1145,6 +1175,16 @@ function update(data) {
     (fx.state.connected ? t("Collegato") : t("In attesa"));
   $("chocolate-connection").textContent = "Chocolate · " +
     (data.connections.chocolate_connected ? t("Collegata") : t("Non collegata"));
+  // Shown only while a programmable pedal is connected (today the USB Chocolate).
+  const pedal = data.connections.pedal_programmable;
+  $("chocolate-setup").hidden = !pedal;
+  if (pedal) {
+    const busy = !!data.connections.chocolate_programming;
+    for (const [id, label] of [["chocolate-program", "Programma"], ["chocolate-restore", "Ripristina"]]) {
+      $(id).disabled = busy;
+      $(id).title = t(label) + " " + pedal;
+    }
+  }
   renderChocolate(active);
   updateDialog(data);
 }

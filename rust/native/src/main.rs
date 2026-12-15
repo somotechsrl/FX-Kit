@@ -434,6 +434,13 @@ fn downloads(session: &glib::Object) {
 }
 fn main() -> Result<()> {
     let args = Args::parse();
+    // GTK OpenGL renderer: with Cairo on X11 the previous context panel
+    // flickered after every Chocolate D. An explicit choice is kept, and GTK
+    // falls back to Cairo by itself when OpenGL is not available.
+    if std::env::var_os("GSK_RENDERER").is_none() {
+        // SAFETY: still single-threaded, before GTK and WebKit start.
+        unsafe { std::env::set_var("GSK_RENDERER", "ngl") };
+    }
     glib::set_prgname(Some("fx-kit-gui"));
     glib::set_application_name("FX-Kit");
     webkit::init()?;

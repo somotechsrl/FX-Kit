@@ -598,9 +598,12 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
             time.sleep(seconds)
             pedal.send_control(target,cc,0,subscribe=False)
         command('context',context=3)
+        # A long is Clear: harmless on the empty loop.
         press(80,1.)
-        wait(lambda: not state()['loops'][2]['wait_loop'])
+        time.sleep(.3)
         assert state()['loops'][2]['state']==0
+        command('loop-record-mode',loop=3,enabled=False)
+        wait(lambda: not state()['loops'][2]['wait_loop'])
         press(80)
         wait(lambda: state()['loops'][2]['state']==2)
         time.sleep(.2)
@@ -734,6 +737,20 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
             command('master',action='pause')
             wait(lambda: all(l['state']==4 for l in state()['loops'][:2]))
             aligned()
+            # Loop Pause On/Off resumes from the same point, without waiting for Sync.
+            command('loop',loop=2,action='pause_toggle')
+            wait(lambda: state()['loops'][1]['state']==14 and not state()['loops'][1]['transport_busy'])
+            held=state()['loops'][1]
+            command('loop',loop=2,action='pause_toggle')
+            wait(lambda: state()['loops'][1]['state']==4,seconds=2)
+            moved=(state()['loops'][1]['loop_pos']-held['loop_pos'])%held['loop_seconds']
+            assert moved<.5,(held,state()['loops'][1])
+            # Play while the Master is paused restarts from the bar, aligned.
+            command('master',action='pause')
+            wait(lambda: all(l['state']==14 for l in state()['loops'][:2]))
+            command('master',action='start')
+            wait(lambda: all(l['state']==4 for l in state()['loops'][:2]),seconds=35,describe=transport)
+            aligned()
             command('master',action='stop')
             wait(lambda: all(l['state'] in (0,14) and not l['transport_busy'] for l in state()['loops']))
         # Restarting Sync drums must also align peers that were already playing at different phases.
@@ -757,6 +774,14 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
         wait(lambda: state()['drums']['activity'] == 'playing', seconds=30)
         first = state()['drums']['clock']['fraction']
         wait(lambda: state()['drums']['clock']['fraction'] != first,seconds=5)
+        # Fill on demand from the next bar; a second request waits for the first to end.
+        command('drums', action='fill')
+        try:
+            again=request('/api/command',dict(kind='drums',action='fill'))['ok']
+        except urllib.error.HTTPError:
+            again=False
+        assert not again
+        assert state()['drums']['activity']=='playing'
         command('drums', action='stop')
         wait(lambda: state()['drums']['activity'] == 'stopped')
         command('drum-settings', settings=dict(quantized=True,intro=0,bars=1,tempo=240))

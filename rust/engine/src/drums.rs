@@ -159,11 +159,19 @@ impl Library {
             .into_iter()
             .filter(|n| n.0 < s.bars as f64 * pattern.meter as f64)
             .collect();
-        let hats: Vec<_> = notes
-            .iter()
-            .filter(|n| matches!(n.1, 42 | 44 | 46))
-            .map(|n| (n.0 * frames_per_beat).round() as usize)
-            .collect();
+        let hats = hat_frames(&notes, frames_per_beat);
+        // Fill on demand: one fill bar replacing the phrase bar, then its landing.
+        let fill_notes = fill_bar(pattern);
+        let fill_hats = hat_frames(&fill_notes, frames_per_beat);
+        let bar_frames = (pattern.meter as f64 * frames_per_beat).round() as usize;
+        let mut fill = vec![
+            [0f32; 2];
+            if fill_notes.is_empty() {
+                0
+            } else {
+                2 * bar_frames
+            }
+        ];
         let intro_frames =
             (s.intro as f64 * pattern.meter as f64 * frames_per_beat).round() as usize;
         let mut intro = vec![[0.; 2]; intro_frames];
@@ -188,53 +196,15 @@ impl Library {
         // clicks; do not retain three complete Ogg banks.
         for layer in 0..kit.velocities.len() {
             let decoded = decode(&self.assets.join(format!("{}-{layer}.ogg", s.kit)), rate)?;
-            for (beat, midi, velocity) in &notes {
-                let chosen = (0..kit.velocities.len())
-                    .min_by(|a, b| {
-                        ((kit.velocities[*a] as f64 - velocity * 127.).abs())
-                            .total_cmp(&(kit.velocities[*b] as f64 - velocity * 127.).abs())
-                    })
-                    .context("Banco vuoto")?;
-                if chosen != layer {
-                    continue;
-                }
-                let index = kit
-                    .pitches
-                    .iter()
-                    .position(|p| p == midi)
-                    .context("Nota fuori dal banco")?;
-                let offset = (index as f64 * kit.slot * rate as f64).round() as usize;
-                let hold = (kit.hold * rate as f64).round() as usize;
-                let sound = decoded
-                    .get(offset..offset + hold)
-                    .context("Banco batteria incompleto")?;
-                let start = (beat * frames_per_beat).round() as usize;
-                let count = if matches!(midi, 42 | 44 | 46) {
-                    sound.len().min(
-                        hats.iter()
-                            .copied()
-                            .find(|at| *at > start)
-                            .unwrap_or_else(|| hats.first().copied().unwrap_or(0) + frames)
-                            - start
-                            + (0.025 * rate as f64).round() as usize,
-                    )
-                } else {
-                    sound.len()
-                };
-                let gain = (velocity * 127. / kit.velocities[layer] as f64).min(1.5) as f32;
-                for (i, sample) in sound[..count].iter().enumerate() {
-                    let envelope = envelope(i, sound.len(), rate)
-                        * if count < sound.len() {
-                            release(i, count, (0.025 * rate as f64).round() as usize)
-                        } else {
-                            1.
-                        };
-                    let at = (start + i) % frames;
-                    for ch in 0..2 {
-                        pcm[at][ch] += sample[ch] * gain * envelope;
-                    }
-                }
-            }
+            let voice = Voice {
+                kit,
+                decoded: &decoded,
+                layer,
+                rate,
+                frames_per_beat,
+            };
+            voice.place(&mut pcm, &notes, &hats, true)?;
+            voice.place(&mut fill, &fill_notes, &fill_hats, false)?;
             for (beat, click, _) in clicks.iter().filter(|c| c.2 == layer) {
                 let index = kit
                     .pitches
@@ -261,23 +231,131 @@ impl Library {
         }
         let peak = pcm
             .iter()
+            .chain(&fill)
             .flatten()
             .copied()
             .map(f32::abs)
             .fold(0., f32::max);
         if peak > 0.95 {
-            for v in pcm.iter_mut().flatten() {
+            for v in pcm.iter_mut().chain(fill.iter_mut()).flatten() {
                 *v *= 0.95 / peak;
             }
         }
         Ok(Phrase {
             pcm,
             intro,
+            fill,
+            bar_frames,
             rate,
             tempo: s.tempo,
             meter: pattern.meter,
             bars: s.bars,
         })
+    }
+}
+fn hat_frames(notes: &[Note], frames_per_beat: f64) -> Vec<usize> {
+    notes
+        .iter()
+        .filter(|n| matches!(n.1, 42 | 44 | 46))
+        .map(|n| (n.0 * frames_per_beat).round() as usize)
+        .collect()
+}
+/// The authored fill (fourth bar of the "4" variant), followed by the notes its
+/// landing adds to the groove, such as the crash on the downbeat.
+pub fn fill_bar(p: &Pattern) -> Vec<Note> {
+    let (Some(base), Some(fill)) = (p.variants.get("0"), p.variants.get("4")) else {
+        return vec![];
+    };
+    let meter = p.meter as f64;
+    let within = |n: &&Note, bar: f64| n.0 >= bar * meter && n.0 < (bar + 1.) * meter;
+    let mut notes: Vec<Note> = fill
+        .iter()
+        .filter(|n| within(n, 3.))
+        .map(|n| (n.0 - 3. * meter, n.1, n.2))
+        .collect();
+    notes.extend(
+        fill.iter()
+            .filter(|n| within(n, 4.) && !base.contains(n))
+            .map(|n| (n.0 - 3. * meter, n.1, n.2)),
+    );
+    notes
+}
+struct Voice<'a> {
+    kit: &'a Kit,
+    decoded: &'a [[f32; 2]],
+    layer: usize,
+    rate: u32,
+    frames_per_beat: f64,
+}
+impl Voice<'_> {
+    /// Mixes the notes of this velocity layer; a looped phrase wraps its tails.
+    fn place(
+        &self,
+        pcm: &mut [[f32; 2]],
+        notes: &[Note],
+        hats: &[usize],
+        wrap: bool,
+    ) -> Result<()> {
+        let (kit, rate, frames) = (self.kit, self.rate, pcm.len());
+        if frames == 0 {
+            return Ok(());
+        }
+        for (beat, midi, velocity) in notes {
+            let chosen = (0..kit.velocities.len())
+                .min_by(|a, b| {
+                    ((kit.velocities[*a] as f64 - velocity * 127.).abs())
+                        .total_cmp(&(kit.velocities[*b] as f64 - velocity * 127.).abs())
+                })
+                .context("Banco vuoto")?;
+            if chosen != self.layer {
+                continue;
+            }
+            let index = kit
+                .pitches
+                .iter()
+                .position(|p| p == midi)
+                .context("Nota fuori dal banco")?;
+            let offset = (index as f64 * kit.slot * rate as f64).round() as usize;
+            let hold = (kit.hold * rate as f64).round() as usize;
+            let sound = self
+                .decoded
+                .get(offset..offset + hold)
+                .context("Banco batteria incompleto")?;
+            let start = (beat * self.frames_per_beat).round() as usize;
+            let count = if matches!(midi, 42 | 44 | 46) {
+                sound.len().min(
+                    hats.iter()
+                        .copied()
+                        .find(|at| *at > start)
+                        .unwrap_or_else(|| hats.first().copied().unwrap_or(0) + frames)
+                        - start
+                        + (0.025 * rate as f64).round() as usize,
+                )
+            } else {
+                sound.len()
+            };
+            let gain = (velocity * 127. / kit.velocities[self.layer] as f64).min(1.5) as f32;
+            for (i, sample) in sound[..count].iter().enumerate() {
+                let envelope = envelope(i, sound.len(), rate)
+                    * if count < sound.len() {
+                        release(i, count, (0.025 * rate as f64).round() as usize)
+                    } else {
+                        1.
+                    };
+                let at = start + i;
+                let at = if wrap {
+                    at % frames
+                } else if at < frames {
+                    at
+                } else {
+                    break;
+                };
+                for ch in 0..2 {
+                    pcm[at][ch] += sample[ch] * gain * envelope;
+                }
+            }
+        }
+        Ok(())
     }
 }
 fn release(i: usize, count: usize, fade: usize) -> f32 {
@@ -407,6 +485,9 @@ pub fn decode(path: &Path, rate: u32) -> Result<Vec<[f32; 2]>> {
 pub struct Phrase {
     pub pcm: Vec<[f32; 2]>,
     pub intro: Vec<[f32; 2]>,
+    /// Fill bar plus landing bar, empty when the pattern has no fill.
+    pub fill: Vec<[f32; 2]>,
+    pub bar_frames: usize,
     pub rate: u32,
     pub tempo: u32,
     pub meter: u32,
@@ -420,6 +501,8 @@ pub struct PlaybackState {
     pub peak: AtomicU32,
     pub alive: Arc<AtomicBool>,
     clock: AtomicBool,
+    /// Frame where the requested fill starts; u64::MAX when none is due.
+    fill_at: AtomicU64,
 }
 struct Processor {
     outputs: [jack::Port<jack::AudioOut>; 2],
@@ -442,14 +525,26 @@ impl jack::ProcessHandler for Processor {
         };
         let step = 1. / (self.phrase.rate as f32 * 0.02);
         let mut peak = 0f32;
+        let fill_at = self.state.fill_at.load(Ordering::Acquire);
         for i in 0..left.len() {
             let sample = if running {
                 let at = self.at as usize;
-                let sample = if at < self.phrase.intro.len() {
+                let mut sample = if at < self.phrase.intro.len() {
                     self.phrase.intro[at]
                 } else {
                     self.phrase.pcm[(at - self.phrase.intro.len()) % self.phrase.pcm.len()]
                 };
+                // The fill bar replaces the groove; its landing and tails add to it.
+                if let Some(fill) = (at as u64)
+                    .checked_sub(fill_at)
+                    .and_then(|k| self.phrase.fill.get(k as usize).map(|f| (k as usize, f)))
+                {
+                    if fill.0 < self.phrase.bar_frames {
+                        sample = *fill.1;
+                    } else {
+                        sample = [sample[0] + fill.1[0], sample[1] + fill.1[1]];
+                    }
+                }
                 self.at += 1;
                 sample
             } else {
@@ -461,6 +556,14 @@ impl jack::ProcessHandler for Processor {
             peak = peak.max(left[i].abs()).max(right[i].abs());
         }
         self.state.frames.store(self.at, Ordering::Release);
+        if fill_at != u64::MAX && self.at >= fill_at + self.phrase.fill.len() as u64 {
+            let _ = self.state.fill_at.compare_exchange(
+                fill_at,
+                u64::MAX,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            );
+        }
         peak_max(&self.state.peak, peak);
         jack::Control::Continue
     }
@@ -476,6 +579,8 @@ pub struct Player {
     pub meter: u32,
     pub bars: u32,
     pub name: String,
+    lead: u64,
+    fill_ready: bool,
 }
 impl Player {
     pub fn new(
@@ -511,6 +616,7 @@ impl Player {
             peak: AtomicU32::new(0),
             alive: Arc::new(AtomicBool::new(true)),
             clock: AtomicBool::new(false),
+            fill_at: AtomicU64::new(u64::MAX),
         });
         let rate = phrase.rate;
         let intro = phrase.intro.len() as u64;
@@ -518,6 +624,7 @@ impl Player {
         let tempo = phrase.tempo;
         let meter = phrase.meter;
         let bars = phrase.bars;
+        let fill_ready = !phrase.fill.is_empty();
         let active = client.activate_async(
             Alive(state.alive.clone()),
             Processor {
@@ -612,7 +719,28 @@ impl Player {
             meter,
             bars,
             name: name.into(),
+            lead,
+            fill_ready,
         })
+    }
+    /// Plays the pattern fill from the next bar; returns the seconds until it starts.
+    pub fn fill(&self) -> Result<f64> {
+        ensure!(self.fill_ready, "Fill non disponibile per questo groove");
+        ensure!(
+            self.state.playing.load(Ordering::Acquire)
+                && !self.state.paused.load(Ordering::Acquire),
+            "Avvia la batteria per il Fill"
+        );
+        ensure!(
+            self.state.fill_at.load(Ordering::Acquire) == u64::MAX,
+            "Fill già in corso"
+        );
+        let position = self.position();
+        let bar = self.frames as f64 / self.bars as f64;
+        let from = (position + self.lead).max(self.intro) - self.intro;
+        let at = self.intro + ((from as f64 / bar).ceil() * bar).round() as u64;
+        self.state.fill_at.store(at, Ordering::Release);
+        Ok(at.saturating_sub(position) as f64 / self.rate as f64)
     }
     pub fn start(&self) {
         self.state.playing.store(true, Ordering::Release);
@@ -685,6 +813,30 @@ mod tests {
             vec![(0., 36, 0.8), (4., 36, 0.8), (8., 36, 0.8), (12., 38, 0.9)]
         );
         assert!(notes_for_fill(&pattern, 3).is_err());
+    }
+    #[test]
+    fn fill_bar_takes_the_authored_fill_and_its_landing() {
+        let groove = |crash: bool| {
+            let mut notes: Vec<Note> = (0..5).map(|bar| (bar as f64 * 4., 36, 0.8)).collect();
+            if crash {
+                notes.push((12.5, 38, 0.9));
+                notes.push((16., 49, 0.9));
+            }
+            notes
+        };
+        let pattern = Pattern {
+            id: "p".into(),
+            title: "".into(),
+            genre: "".into(),
+            genre_label: "".into(),
+            tempo: 100,
+            meter: 4,
+            variants: BTreeMap::from([("0".into(), groove(false)), ("4".into(), groove(true))]),
+        };
+        assert_eq!(
+            fill_bar(&pattern),
+            vec![(0., 36, 0.8), (0.5, 38, 0.9), (4., 49, 0.9)]
+        );
     }
     #[test]
     fn envelopes_reach_zero() {

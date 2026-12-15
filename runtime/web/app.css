@@ -15,7 +15,9 @@
   --gesture-button-height: 2.65rem;
   --pedal-group-height: calc(2 * var(--gesture-button-height) + 1.95rem + 2px);
   --gesture-grid-height: var(--pedal-group-height);
-  --chocolate-height: calc(var(--gesture-grid-height) + 2.1rem + var(--status-height) + 2px);
+  /* Heading row of the Chocolate and Audio loop bars, and its controls. */
+  --dock-heading: 1.5rem;
+  --chocolate-height: calc(var(--gesture-grid-height) + var(--dock-heading) + 0.9rem + var(--status-height) + 2px);
   /* Context, gestures and two status lines reserve stable space. */
   --footer-height: calc(var(--chocolate-height) + 0.85rem + 1px);
   font:
@@ -178,11 +180,14 @@ main {
   display: flex;
   flex-direction: column;
   gap: 0.32rem;
-  box-shadow: 0 3px 12px #0002;
+  /* Both states carry the same shadows: only the ring colour changes, so
+     WebKitGTK does not repaint the previous panel's layer on selection. */
+  box-shadow: 0 3px 12px #0002, 0 0 0 1px transparent;
 }
 .panel.selected {
   border-color: #65c7bb;
-  box-shadow: 0 0 0 1px #65c7bb40;
+  background: color-mix(in srgb, var(--panel) 90%, #65c7bb);
+  box-shadow: 0 3px 12px #0002, 0 0 0 1px #65c7bb40;
 }
 .performance .panel-heading { min-height: var(--audio-ring-size); }
 .panel-heading {
@@ -532,7 +537,7 @@ button[data-pedal][aria-pressed="true"] {
 .chocolate-bar.panel {
   padding: 0.3rem 0.5rem;
   display: grid;
-  grid-template-rows: 1.2rem minmax(0, 1fr) var(--status-height);
+  grid-template-rows: var(--dock-heading) minmax(0, 1fr) var(--status-height);
   gap: 0.15rem;
   min-width: 0;
 }
@@ -541,17 +546,43 @@ button[data-pedal][aria-pressed="true"] {
   align-items: center;
   gap: 0.7rem;
   min-width: 0;
+  min-height: var(--dock-heading);
 }
 .dock-label {
   margin-left: auto;
   flex: 0 0 auto;
-  padding: 0 0.4rem;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  /* Same height as the setup buttons beside it. */
+  height: var(--dock-heading);
+  padding: 0 0.55rem;
   border: 1px solid var(--line);
-  border-radius: 4px;
-  font-size: 0.7rem;
-  line-height: 1rem;
+  border-radius: 5px;
+  font-size: 0.75rem;
+  line-height: 1;
   white-space: nowrap;
   color: var(--muted);
+}
+.chocolate-setup[hidden] {
+  display: none;
+}
+.chocolate-setup {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 0.45rem;
+}
+/* Compact but comfortable; the shared heading height keeps both bars aligned. */
+.chocolate-setup button:not(.help) {
+  box-sizing: border-box;
+  height: var(--dock-heading);
+  min-height: var(--dock-heading);
+  padding: 0 0.65rem;
+  border-radius: 5px;
+  font-size: 0.78rem;
+  line-height: 1;
+  white-space: nowrap;
 }
 .chocolate-heading h2 {
   font-size: 0.85rem;
@@ -654,7 +685,7 @@ button[data-pedal][aria-pressed="true"] {
   padding: 0.3rem 0.5rem;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-template-rows: 1.2rem auto auto;
+  grid-template-rows: var(--dock-heading) auto auto;
   align-content: start;
   gap: 0.45rem 0.4rem;
   min-width: 0;
@@ -1425,4 +1456,9 @@ dialog:has(.routing-frame) > .dialog-heading {
   line-height: 1;
   color: var(--text);
   pointer-events: none;
+}
+@media (max-width: 520px) {
+  /* The selected context keeps priority over the descriptive dock label. */
+  .chocolate-heading .dock-label { display: none; }
+  .chocolate-setup { margin-left: auto; }
 }

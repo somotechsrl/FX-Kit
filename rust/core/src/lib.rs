@@ -4,6 +4,7 @@
 compile_error!("FX-Kit supports Linux and Windows");
 pub mod api;
 pub mod audio;
+pub mod chocolate;
 pub mod clock;
 pub mod config;
 pub mod context;

@@ -2,10 +2,11 @@
 set -euo pipefail
 base=${FX_KIT_BASE:-/opt/fx-kit}
 export GDK_BACKEND=${GDK_BACKEND:-x11}
-# Use the GTK software renderer for WebKit windows on the X11 desktop.
-if [[ $GDK_BACKEND == x11 ]]; then
-    export GSK_RENDERER=${GSK_RENDERER:-cairo}
-fi
+# GTK OpenGL renderer on X11: the window manager resizes the window, and the
+# previous context panel no longer flickers after a Chocolate D (it did with
+# the Cairo renderer on X11 and with any renderer on Wayland). GTK falls back
+# to Cairo by itself when OpenGL is not available.
+export GSK_RENDERER=${GSK_RENDERER:-ngl}
 /usr/bin/fx-kit server
 session=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/fx-kit/web.json
 "$base/bin/fx-kit-rust" wait --session "$session"

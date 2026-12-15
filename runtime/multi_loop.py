@@ -47,7 +47,7 @@ def pedal_action(raw):
 class Selection:
     def __init__(self,count=4,contexts=(),bindings=None,hold_bindings=None,*,post_fx=False):
         self.count=count;self.selected=1;self.post_fx=post_fx;self.hold_bindings=hold_bindings or {}
-        self.bindings={0:{'record_play':'master:start','overdub':'master:pause','pause':'master:stop-now'},**(bindings or {})}
+        self.bindings={0:{'record_play':'master:start','overdub':'master:sync-toggle','pause':'master:pause'},**(bindings or {})}
         self.contexts=tuple(range(count+1))+tuple(contexts)
         if len(set(self.contexts))!=len(self.contexts) or any(c not in CONTEXT_NAMES for c in contexts):
             raise ValueError('Contesti Chocolate non validi')
@@ -73,7 +73,7 @@ class Selection:
         if text=='post-fx-toggle':
             target=self.post_fx_target()
             return [(target,text)] if target else []
-        if text in ('drums:toggle','drums:start','drums:stop','drums:pause'):return [(0,text)]
+        if text in ('drums:toggle','drums:start','drums:stop','drums:pause','drums:fill','drums:sync-toggle'):return [(0,text)]
         if text.startswith('master:'):
             return [(0,text)] if text in ('master:start','master:stop','master:stop-now','master:sync-toggle','master:pause','master:toggle') else []
         if text in ('master-hold','master-pause','master-resume'):
@@ -91,9 +91,9 @@ class Selection:
             if data.get('token'):
                 # Tokens are unique to the requesting Kit; others ignore them.
                 return [(i,text) for i in range(1,self.count+1)]
-        if text in ('record','record_play','record_in_place','loop-record-toggle','overdub','undo','pause','stop','stop_fade','clear','save'):
-            # On a loop, C short is the instant stop.
-            return [(self.selected,'stop' if text=='pause' else text)] if isinstance(self.selected,int) and self.selected>0 else []
+        if text in ('record','record_play','record_in_place','loop-record-toggle','overdub','undo','pause','pause_toggle','stop','stop_fade','clear','save'):
+            # On a loop, C short is Pause On/Off.
+            return [(self.selected,'pause_toggle' if text=='pause' else text)] if isinstance(self.selected,int) and self.selected>0 else []
         return []
 
 
@@ -102,7 +102,8 @@ class Selection:
         configured=self.hold_bindings.get(self.selected)
         if configured is not None:actions={80+ACTIONS.index(key):value for key,value in configured.items()}
         elif is_loop:actions={80:'clear',81:'undo',82:'stop_fade'}  # A long Clear, C long stop with fade
-        elif self.selected==0:actions={81:'master:sync-toggle',82:'master:stop'}
+        elif self.selected==0:actions={82:'master:stop'}
+        elif self.selected=='drums':actions={81:'drums:fill',82:'drums:stop'}  # B long Fill, C long stop with fade
         else:actions={}
         if self.selected=='drums' and self.post_fx_target():actions[80]='post-fx-toggle'
         return actions

@@ -131,6 +131,8 @@ impl Selection {
             "drums:start",
             "drums:stop",
             "drums:pause",
+            "drums:fill",
+            "drums:sync-toggle",
             "master:start",
             "master:stop",
             "master:stop-now",
@@ -147,8 +149,8 @@ impl Selection {
         }
         let defaults: BTreeMap<String, String> = [
             ("record_play", "master:start"),
-            ("overdub", "master:pause"),
-            ("pause", "master:stop-now"),
+            ("overdub", "master:sync-toggle"),
+            ("pause", "master:pause"),
         ]
         .into_iter()
         .map(|(k, v)| (k.into(), v.into()))
@@ -215,6 +217,7 @@ impl Selection {
                 "overdub",
                 "undo",
                 "pause",
+                "pause_toggle",
                 "stop",
                 "stop_fade",
                 "clear",
@@ -223,10 +226,14 @@ impl Selection {
             .contains(&text)
                 && self.selected.is_loop()
             {
-                // On a loop, C short is the instant stop.
+                // On a loop, C short is Pause On/Off.
                 Self::at(
                     self.selected.clone(),
-                    if text == "pause" { "stop" } else { text },
+                    if text == "pause" {
+                        "pause_toggle"
+                    } else {
+                        text
+                    },
                 )
             } else {
                 vec![]
@@ -251,9 +258,12 @@ impl Selection {
             result.insert(81, "undo".into());
             result.insert(82, "stop_fade".into());
         } else if self.selected == Context::Number(0) {
-            // B long Sync On/Off, C long stop with fade.
-            result.insert(81, "master:sync-toggle".into());
+            // C long stop with fade.
             result.insert(82, "master:stop".into());
+        } else if self.selected == Context::Name("drums".into()) {
+            // B long Fill, C long stop with fade.
+            result.insert(81, "drums:fill".into());
+            result.insert(82, "drums:stop".into());
         }
         if self.config.looper_post_fx && self.selected == Context::Name("drums".into()) {
             result.insert(80, "post-fx-toggle".into());
@@ -329,6 +339,7 @@ pub fn command_label(action: &str) -> &str {
         "record_in_place" => "REC senza intro",
         "overdub" => "DUB",
         "pause" => "Stop/Restart",
+        "pause_toggle" => "Pause On/Off",
         "stop" => "Stop istantaneo",
         "stop_fade" => "Stop con fade",
         "post-fx-toggle" => "Post FX On/Off",
@@ -337,14 +348,16 @@ pub fn command_label(action: &str) -> &str {
         "clear" => "Clear",
         "save" => "Salva",
         "master:start" => "Play",
-        "master:pause" => "Pausa/Riprendi",
+        "master:pause" => "Pause On/Off",
         "master:stop" => "Stop con fade",
         "master:stop-now" => "Stop istantaneo",
         "master:sync-toggle" => "Sync On/Off",
         "master:toggle" => "Play/Stop",
         "drums:start" => "Start",
-        "drums:stop" => "Stop",
-        "drums:pause" => "Pausa/Riprendi",
+        "drums:stop" => "Stop con fade",
+        "drums:pause" => "Pause On/Off",
+        "drums:fill" => "Fill",
+        "drums:sync-toggle" => "Sync On/Off",
         "drums:toggle" => "Play/Stop",
         "routing:input-next" => "Ingresso successivo",
         "routing:input-previous" => "Ingresso precedente",
