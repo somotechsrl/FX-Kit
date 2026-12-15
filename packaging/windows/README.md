@@ -55,6 +55,12 @@ avvialo prima di FX-Kit.
 5. In una VM Windows 11 senza JACK già attivo, verificare il payload con
    `tests/windows_audio_smoke.ps1 -Bundle <payload> -Probe <jack_signal_probe.exe>`.
 
+Lo staging scarica anche le build ufficiali Windows x64 di libsndfile 1.2.2 e
+libsamplerate 0.2.2 (SHA256 verificato, cache in `.cache-build/windows-native-audio`):
+`sndfile.dll` e `samplerate.dll` servono al motore per importare ed esportare
+l'audio dei loop in WAV, FLAC, OGG, Opus, MP3 e AIFF. Le copie Cygwin restano
+riservate a SooperLooper.
+
 Le sorgenti GPL del looper e le librerie ricompilate sono raccolte sotto
 `licenses` nel payload. I pacchetti Cygwin presenti e le relative licenze
 sono indicati in `licenses/cygwin`. JACK2 è disponibile presso il
