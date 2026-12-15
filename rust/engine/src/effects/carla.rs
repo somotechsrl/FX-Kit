@@ -717,10 +717,12 @@ impl Host {
                     let id = command["id"].as_str().context("Parametro file mancante")?;
                     let path = command["path"].as_str().context("Percorso mancante")?;
                     #[cfg(unix)]
-                    self.set_file(slot, id, Path::new(path))?;
+                    {
+                        self.set_file(slot, id, Path::new(path))?;
+                        self.save(&self.root.join("session.carxp"))?;
+                    }
                     #[cfg(not(unix))]
                     bail!("File plugin non supportati: {id} {path}");
-                    self.save(&self.root.join("session.carxp"))?;
                 }
                 let mut params = self.parameters(slot)?;
                 if op == "set-parameters" {
