@@ -34,7 +34,7 @@ Web. Scarica il pacchetto dalle [release di FX-Kit](https://github.com/somotechs
 e installalo dalla cartella in cui lo hai salvato.
 
 ```bash
-sudo apt install ./fx-kit-bundle_1.0.75_amd64.deb
+sudo apt install ./fx-kit-bundle_1.0.76_amd64.deb
 ```
 
 Per Raspberry Pi 3 Model B+ con Raspberry Pi OS a 32 bit, consulta la
@@ -103,8 +103,8 @@ Il titolo in alto a sinistra si illumina per indicare il pannello attivo.
 
 | Contesto | A | B | C |
 | --- | --- | --- | --- |
-| Loop | REC/PLAY | DUB; lungo Undo | Stop/Restart; lungo Clear |
-| Master | Play | Pause | Stop con Fade |
+| Loop | REC/PLAY; lungo Clear | DUB; lungo Undo | Stop istantaneo; lungo Stop con fade |
+| Master | Play | Pause; lungo Sync On/Off | Stop istantaneo; lungo Stop con fade |
 | Batteria | Start | Stop | Pause |
 | Effetti | Patch successiva; lungo precedente | Effetto successivo; lungo precedente | On/Off |
 | Routings | Ingresso successivo; lungo precedente | PLAY On/Off | — |
@@ -124,9 +124,9 @@ L’editor Xephyr usa la finestra protetta condivisa, con riduzione a icona e in
 
 SonicMaster si apre nella propria finestra nativa, con una sola serie di pulsanti per minimizzare, massimizzare e chiudere. «Apri editor» riporta in primo piano la stessa finestra; cambiando dispositivo viene minimizzata.
 
-**REC/PLAY** registra se il loop è vuoto e chiude la registrazione se REC è già attivo. Se esiste già una registrazione, riavvia PLAY dall’inizio: alla prossima battuta con Sync attivo, immediatamente con Sync disattivato. Per incidere una nuova base, cancella prima il loop con Clear. Nei contesti dei looper, **A lungo** commuta **Loop Restart On/Off** dalla barra Chocolate nella finestra desktop e nel browser. La scelta riguarda l’avvio di REC Sync: Loop On attende il prossimo giro senza riavviare la base, Loop Off ripete l’intro. I pulsanti degli effetti POST sono etichettati **PFX**. Prima del volume, ogni loop ha un knob **Pan L/R** con scatto magnetico sul centro **C**; un doppio clic lo ricentra. Il pan agisce in tempo reale e si conserva nelle sessioni e nelle scene.
+**REC/PLAY** registra se il loop è vuoto e chiude la registrazione se REC è già attivo. Se esiste già una registrazione, riavvia PLAY dall’inizio: alla prossima battuta con Sync attivo, immediatamente con Sync disattivato. Per incidere una nuova base, cancella prima il loop con Clear. Nei contesti dei looper, **A lungo** è **Clear**. **C breve** ferma subito il loop, ignorando Fade; **C lungo** lo ferma con la sfumatura Fade del Master. Nel Master vale lo stesso: **C breve** Stop istantaneo, **C lungo** Stop con fade; **B lungo** commuta **Sync On/Off** come il pulsante Sync della Batteria, utile per avviare o fermare fuori battuta. I pulsanti degli effetti POST sono etichettati **PFX**. Prima del volume, ogni loop ha un knob **Pan L/R** con scatto magnetico sul centro **C**; un doppio clic lo ricentra. Il pan agisce in tempo reale e si conserva nelle sessioni e nelle scene.
 
-La riga superiore contiene **Batteria** e **Master Loop Control**, con altezze uniformi. Allargando o restringendo la finestra i pannelli si ridispongono mantenendo questo ordine. Batteria mostra Kit, Genere e Groove sulla prima riga; BPM, Battute, Intro, Fill e Sync sulla seconda. Batteria e SooperLooper mostrano il cerchio di esecuzione in basso a sinistra, PFX al centro e volume a destra. Nel Master il cerchio è in basso a sinistra e Fade in basso a destra. I comandi di trasporto sono nella barra Chocolate.
+La riga superiore contiene **Batteria** e **Master Loop Control**, con altezze uniformi. Allargando o restringendo la finestra i pannelli si ridispongono mantenendo questo ordine. Batteria mostra Kit, Genere e Groove sulla prima riga; BPM, Battute, Intro e Fill sulla seconda. Batteria e SooperLooper mostrano il cerchio di esecuzione in basso a sinistra, PFX al centro e volume a destra. Nel Master il cerchio è in basso a sinistra; Sync e Fade sono in basso a destra. I comandi di trasporto sono nella barra Chocolate.
 
 Il blocco Ingressi è sostituito dai nodi selezionabili nell’albero di **Routings**, utilizzabili con clic, touch e tastiera. Le entrate sono porte di cattura JACK, senza uscite di Ardour o degli effetti. Le destinazioni sono uscite audio fisiche, il ponte audio del PC e la traccia di ritorno «FX-Kit» di Ardour. Cambiare scelta scollega la precedente soltanto dal kit; le connessioni delle altre applicazioni restano gestite dall’utente.
 
@@ -289,7 +289,7 @@ Ogni uscita in Routings ha un VU stereo post-volume e un controllo da silenzio a
 
 ## Registrazione multitraccia sincronizzata
 
-Seleziona il SooperLooper interessato e usa **A lungo · Loop Restart On/Off** nella barra **Chocolate** in basso: il comando **Lungo** si trova sotto **Breve** nel gruppo **A**. L’opzione è **On per impostazione predefinita**. Con Sync attivo e batteria già in riproduzione, premi REC: la registrazione attende il prossimo inizio del giro sincronizzato senza ripetere l’intro né fermare o riavviare le altre tracce. Il riferimento è il loop più lungo in Play (altrimenti la frase della batteria). Una seconda pressione di REC o Stop annulla l’attesa senza interrompere la base. A batteria ferma viene eseguita l’intro normale; con Loop Off ogni nuovo REC Sync ripete l’intro. Con Sync Off il REC rimane libero. La scelta Loop viene conservata separatamente per ogni traccia.
+L’opzione **Loop Restart** è **On per impostazione predefinita** e viene conservata per ogni traccia; dalla 1.0.76 non ha più un comando Chocolate, perché **A lungo** è Clear. Con Sync attivo e batteria già in riproduzione, premi REC: la registrazione attende il prossimo inizio del giro sincronizzato senza ripetere l’intro né fermare o riavviare le altre tracce. Il riferimento è il loop più lungo in Play (altrimenti la frase della batteria). Una seconda pressione di REC o Stop annulla l’attesa senza interrompere la base. A batteria ferma viene eseguita l’intro normale; con Loop Off ogni nuovo REC Sync ripete l’intro. Con Sync Off il REC rimane libero. La scelta Loop viene conservata separatamente per ogni traccia.
 
 ## Cambio dispositivo durante la riproduzione
 
