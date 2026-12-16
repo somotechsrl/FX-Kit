@@ -65,7 +65,11 @@ def stage(package, arch='armhf'):
     config.update(instances=4, looper_columns=4, loop_seconds=120,
                   desktop_editors=False, looper_post_fx=False, ardour_return_only=False,desktop_audio=False)
     devices = config['effect_control']['devices']
-    config['effect_control']['devices'] = {name: devices[name] for name in ('direct', 'zoom', 'pocket', 'guitarix')}
+    config['effect_control']['devices'] = {name: devices[name] for name in ('direct', 'zoom', 'pocket', 'guitarix', 'carla')}
+    # Headless Carla: the rack comes from a .carxp project loaded in the browser.
+    carla = config['effect_control']['devices']['carla']
+    carla.pop('native_editor', None)
+    carla['empty_text'] = 'Carla · Carica un progetto .carxp con plugin LV2 installati'
     config['effect_control'].update(default_device='guitarix',available_only=True)
     config_path.write_text(json.dumps(config, indent=2) + '\n')
     (base / 'apps/tlzoom-kit/vendor').mkdir()
@@ -99,15 +103,18 @@ def stage(package, arch='armhf'):
         'libgstreamer1.0-0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, '
         'gstreamer1.0-libav, libjack-jackd2-0, libasound2t64, liblo7, libsigc++-2.0-0v5, '
         'libsndfile1, libsamplerate0, librubberband2, libxml2, libstdc++6, '
-        'libgcc-s1, procps, util-linux'
+        'libgcc-s1, libmagic1t64, procps, util-linux'
     )
+    # LV2 plug-ins Carla can load on the board; projects name them by URI.
+    suggests = 'lsp-plugins-lv2, x42-plugins, guitarix-lv2, calf-plugins, dragonfly-reverb-lv2'
     (control / 'control').write_text(
         f'Package: {name}\nVersion: {profile["version"]}\nArchitecture: {profile["arch"]}\n'
         'Maintainer: Somotech <noreply@github.com>\nSection: sound\nPriority: optional\n'
         f'Depends: {dependencies}\n'
+        f'Suggests: {suggests}\n'
         'Replaces: fx-kit-raspberry\nConflicts: fx-kit-raspberry\n'
         f'Description: FX-Kit headless audio engine for {" and ".join(TARGETS[t]["title"] for t in targets)}\n'
-        ' ALSA audio, four loopers, Guitarix and the browser interface.\n'
+        ' ALSA audio, four loopers, Guitarix, Carla (LV2) and the browser interface.\n'
     )
 
 
@@ -123,6 +130,7 @@ def main():
         shutil.copy2(PI / 'Dockerfile', context)
         for patch in sorted((ROOT/'packaging').glob('sooperlooper-*.patch')):
             shutil.copy2(patch,context)
+        shutil.copy2(ROOT/'packaging/carla-lv2-dry-wet.patch',context)
         subprocess.run([*ENGINE, 'build', '--network', 'host',
                         '--build-arg', f'TARGET_ARCH={profile["arch"]}',
                         '--build-arg', f'TARGET_TRIPLET={profile["triplet"]}',

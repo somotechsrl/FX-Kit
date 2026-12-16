@@ -10,7 +10,18 @@ due dispositivi. Il browser si usa da un altro computer.
 Il pacchetto include SooperLooper, quattro loop da due minuti, batteria, accordatore, controllo
 Chocolate e la UI Web. Guitarix funziona senza aprire un editor grafico. Restano
 disponibili i controlli MIDI per Zoom e Pocket Master. Gli editor desktop
-proprietari e il rack Carla non fanno parte di questa build.
+proprietari e Carla Control non fanno parte di questa build.
+
+## Plugin Carla
+
+Il profilo **Carla** carica plugin LV2 senza interfaccia grafica. Prepara il
+rack con Carla sul PC, usando plugin disponibili anche sulla scheda, e salvalo
+come progetto `.carxp`. Dalla UI Web scegli **Carla** e **Carica progetto…**:
+se un plugin manca, il caricamento viene annullato e resta il rack precedente.
+Parametri, file dei plugin (per esempio i modelli NAM) e On/Off si regolano
+dalla UI Web. I plugin si installano dai pacchetti Debian, per esempio
+`lsp-plugins-lv2`, `x42-plugins`, `guitarix-lv2`, `calf-plugins` e
+`dragonfly-reverb-lv2`; i plugin VST3 per PC x86 non funzionano su ARM.
 
 La selezione mostra i motori installati e le pedaliere collegate; Zoom e Pocket
 Master compaiono quando ALSA ne rileva il MIDI. Guitarix è il processore

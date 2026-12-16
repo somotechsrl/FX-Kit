@@ -2,9 +2,10 @@
 
 Pacchetto unico ARMv7 hard-float (`armhf`) per Debian 13 Trixie a 32 bit.
 Usa lo stesso motore e lo stesso profilo Raspberry: quattro loop da due minuti,
-batteria, accordatore, Guitarix, Chocolate, controlli MIDI Zoom e Pocket Master
-e interfaccia Web da un altro computer. Gli editor desktop proprietari e Carla
-non sono inclusi, come nella versione Raspberry.
+batteria, accordatore, Guitarix, Carla con plugin LV2, Chocolate, controlli MIDI
+Zoom e Pocket Master e interfaccia Web da un altro computer. Gli editor desktop
+proprietari e Carla Control non sono inclusi: il rack Carla si carica da un
+progetto `.carxp`, come descritto nella [guida Raspberry](../raspberry/README.md#plugin-carla).
 
 Il pacchetto installa l'applicazione su Debian già funzionante: non contiene
 bootloader, kernel o un'immagine SD. Il NEO non ha uscita HDMI: usare una scheda

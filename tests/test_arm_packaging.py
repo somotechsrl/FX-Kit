@@ -34,7 +34,12 @@ class ArmPackagingTests(unittest.TestCase):
             config = json.loads((package / 'opt/fx-kit/apps/tlzoom-kit/config/kit.json').read_text())
             self.assertEqual(config['instances'], 4)
             self.assertFalse(config['desktop_editors'])
-            self.assertEqual(set(config['effect_control']['devices']), {'direct', 'zoom', 'pocket', 'guitarix'})
+            devices = config['effect_control']['devices']
+            self.assertEqual(set(devices), {'direct', 'zoom', 'pocket', 'guitarix', 'carla'})
+            # Headless Carla: no Carla Control, the rack is loaded from a project.
+            self.assertNotIn('native_editor', devices['carla'])
+            self.assertIn('.carxp', devices['carla']['empty_text'])
+            self.assertIn('libmagic1t64', control)
 
     def test_architecture_labels_distinguish_32_and_64_bit_arm(self):
         for machine, label in [('armv7l', 'ARMHF'), ('aarch64', 'ARM64'), ('x86_64', 'AMD64')]:
