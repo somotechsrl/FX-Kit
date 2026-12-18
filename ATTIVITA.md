@@ -6,6 +6,39 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-18 — 1.0.87: manuale inglese, release, Cornalba e Windows, riordino GitHub
+
+Manuale bilingue: `packaging/build_manual.py` genera ora `docs/manuale-fx-kit.pdf`
+e `docs/fx-kit-manual-en.pdf` dalla stessa impaginazione; l’inglese viene da
+`packaging/manual_en.json` (chiavi = testo italiano, una traduzione mancante
+ferma la build) con schermate inglesi in `docs/guida/images-en`. Deb, payload
+Windows e menu Start dell’MSI includono entrambi. Pacchetti 1.0.87 (amd64,
+armhf, MSI) ricostruiti e verificati (checksum, contenuto, ProductVersion);
+release `v1.0.87` pubblicata in `somotechsrl/FX-Kit` con pacchetti, checksum
+e i due manuali, checksum riverificati dalla release. Correzioni incluse: PFX
+disattivato con POST FX spento (prima la finestra andava in errore), card
+degli effetti con tre righe di nome. Immagini della guida rifatte dalla 1.0.87.
+Cornalba aggiornata su richiesta: SHA256 identico, `dpkg -i` OK, 1.0.87 con
+entrambi i manuali, self-test OK, backup `device.json.pre-1.0.87`; FX-Kit era
+spento e non è stato avviato; VPN `openvpn@yais-cornalba` MainPID 3260 e
+`tun0` 10.200.0.6 invariati. Windows 11 (VM `windows11`, su richiesta): MSI
+copiato e verificato (SHA256 3060EAD9…7F0F17), Desktop aggiornato al posto
+del 1.0.86, `msiexec /qn` codice 0, VERSION 1.0.87, collegamenti ai due
+manuali nel menu Start. Riordino GitHub: l’utente ha chiesto di rendere
+privato FX-Kit tranne le release (non possibile su GitHub), poi il modello di
+Fieldbus Toolkit; è stato creato `FX-Kit-releases` e rinominato
+`FX-Kit-downloads` per conservare le Pages, avviando la copia di tutte le
+release (poche completate). Decisione finale dell’utente: FX-Kit resta
+pubblico con le sue release e i repository `FX-Kit-*` vanno eliminati.
+Eliminati `FX-Kit-Releases` (ex FX-Kit-downloads) e `FX-Kit-releases-staging`
+con «Elimina subito», dopo l’avviso esplicito: sono andate perse le release
+presenti solo lì (v1.0.9, v1.0.14, v1.0.18, v1.0.20, v1.0.22, v1.0.25, v1.0.32,
+v1.0.33 e alcuni pacchetti di v1.0.0 e v1.0.63) e il sito GitHub Pages con la
+guida; i sorgenti del sito restano in `docs/`. README e AGENTS.md aggiornati
+(release solo in FX-Kit, nessun repository separato). Altro: il mouse a scatti
+segnalato dall’utente dipendeva dalla batteria scarica; su sua richiesta è
+stato spento il DUT `dut-ro-rpi3` (voce nel registro NoWireOS-U).
+
 ### 2026-12-18 — 1.0.87 locale: etichette Ingresso, finestra adattata, card compatte, PFX
 
 Modifiche richieste dall’utente dopo la 1.0.86, installate solo su questo PC
