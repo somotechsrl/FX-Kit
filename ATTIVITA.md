@@ -6,6 +6,32 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-18 — 1.0.86 su Cornalba e Windows 11, immagini e sito dei download
+
+Su richiesta dell’utente («aggiorna Cornalba»): pacchetto amd64 1.0.86
+trasferito in `/var/tmp` di `cornalba.yais.vpn`, SHA256 identico, copia di
+`~/.config/fx-kit/device.json` in `device.json.pre-1.0.86`, `sudo -n dpkg -i`
+riuscito, versione 1.0.86 e `fx-kit self-test` OK; FX-Kit era spento prima e
+dopo. VPN `openvpn@yais-cornalba.service` attiva con MainPID 3260 e `tun0`
+10.200.0.6 invariati. Su richiesta esplicita («installalo su windows») l’MSI
+1.0.86 è stato copiato via QGA sulla VM `windows11`, verificato (SHA256
+6C3FB2BC…4392D3), messo sul Desktop di localuser al posto del 1.0.85 e
+installato con `msiexec /qn` (codice 0, VERSION 1.0.86). Il motore 1.0.85 in
+esecuzione (PID 11204) è stato chiuso per l’installazione e non riavviato.
+Segnalazione dell’utente: immagini su GitHub ancora vecchie (guida 1.0.18).
+Rifatte con Chrome headless via DevTools sull’interfaccia reale le catture
+di panoramica, batteria, master, Ingresso, loop, Chocolate, schema Routings,
+matrice JACK e POST FX (accordatore e parametri invariati); testi della guida
+aggiornati, manuale PDF rigenerato e sostituito nella release v1.0.86
+(pacchetti invariati). Il sito pubblico `somotechsrl/FX-Kit-downloads` era
+fermo alla 1.0.63 nelle pagine, pur avendo una release v1.0.85: creata la
+release v1.0.86 con i tre pacchetti e checksum (riverificati dopo il
+download), aggiornati README, pagina iniziale, guida, manuale e pagina
+plug-in Windows (commit `ed5f273`); GitHub Pages ricostruito e immagine
+online verificata. Osservazione aperta: il Chocolate mostra ancora «Canale
+successivo» e «Mute canale», mentre documentazione e pannello parlano di
+«Ingresso»; da allineare in una prossima versione.
+
 ### 2026-12-18 — Release 1.0.86: effetti PRE indipendenti per ogni ingresso
 
 Su proposta dell’utente (basso e chitarra collegati insieme, ciascuno con i
