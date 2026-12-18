@@ -42,6 +42,8 @@ api! {
     webkit_download_set_destination: unsafe extern "C" fn(Ptr,*const c_char),
     webkit_download_set_allow_overwrite: unsafe extern "C" fn(Ptr,i32),
     webkit_download_cancel: unsafe extern "C" fn(Ptr),
+    webkit_file_chooser_request_select_files: unsafe extern "C" fn(Ptr,*const *const c_char),
+    webkit_file_chooser_request_cancel: unsafe extern "C" fn(Ptr),
     webkit_web_view_evaluate_javascript: unsafe extern "C" fn(Ptr,*const c_char,isize,*const c_char,*const c_char,Ptr,Option<Callback>,Ptr),
     webkit_web_view_evaluate_javascript_finish: unsafe extern "C" fn(Ptr,Ptr,*mut *mut glib::ffi::GError)->Ptr,
     jsc_value_to_string: unsafe extern "C" fn(Ptr)->*mut c_char,
