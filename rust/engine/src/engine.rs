@@ -430,6 +430,9 @@ impl Engine {
         let labels = (0..self.channels.len())
             .map(|i| self.channel_label(i))
             .collect::<Vec<_>>();
+        for channel in self.channels.iter_mut().flatten() {
+            channel.measure();
+        }
         for (index, channel) in self.channels.iter_mut().enumerate() {
             let Some(controller) = channel.as_mut().and_then(|c| c.controller.as_mut()) else {
                 continue;
@@ -2039,7 +2042,7 @@ impl Engine {
                     pre_off: runtime.is_some_and(|r| r.controller.is_none()),
                     peak_db: runtime
                         .filter(|r| r.stage.alive())
-                        .map(|r| r.stage.peaks().into_iter().fold(-120., f64::max)),
+                        .map(crate::channels::Runtime::level_db),
                     connected: runtime
                         .and_then(|r| r.controller.as_ref())
                         .is_some_and(|c| c.view.state.connected),

@@ -424,9 +424,14 @@ $("native-editor").onclick = () => command({ kind: "native-editor" });
 const channelName = (channel, index) =>
   channel?.name || (channel?.input_label ? t(channel.input_label) : t("Ingresso ") + (index + 1));
 const selectedChannel = () => state?.selected_channel ?? 0;
-function channelSignal(channel) {
+// Hysteresis: a noise floor near the threshold must not make the dot flicker.
+const channelSignalOn = new Map();
+function channelSignal(channel, index) {
   if (channel.muted) return ["muted", t("Muto")];
-  return (channel.peak_db ?? -120) > -50 ? ["signal", t("Segnale")] : ["quiet", t("Silenzio")];
+  const level = channel.peak_db ?? -120;
+  const on = level > (channelSignalOn.get(index) ? -48 : -40);
+  channelSignalOn.set(index, on);
+  return on ? ["signal", t("Segnale")] : ["quiet", t("Silenzio")];
 }
 let channelKey = "";
 function renderChannels(data) {
@@ -461,7 +466,7 @@ function renderChannels(data) {
     const index = Number(tab.dataset.channel);
     const channel = channels[index];
     if (!channel) return;
-    const [kind, text] = channelSignal(channel);
+    const [kind, text] = channelSignal(channel, index);
     tab.dataset.signal = kind;
     const description = [channelName(channel, index), t(channel.input_label || "Nessun ingresso"),
       channelEffects(channel), text].join(" · ");
@@ -1755,7 +1760,9 @@ function routingDiagram(layout) {
     for (const key of ["x", "y", "width", "height"])
       rect.setAttribute(key, node[key]);
     rect.setAttribute("rx", 8);
-    rect.classList.add(node.connected ? "connected" : "idle");
+    // A PRE in bypass is dashed like the other blocks without processing.
+    const bypassed = String(node.id).startsWith("pre-") && channelBypassed(state?.channels?.[node.channel]);
+    rect.classList.add(node.connected && !bypassed ? "connected" : "idle");
     if (node.selected) rect.classList.add("selected");
     if (node.muted) rect.classList.add("muted");
     const text = document.createElementNS(ns, "text");

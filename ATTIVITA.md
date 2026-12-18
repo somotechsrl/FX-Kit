@@ -59,8 +59,19 @@ con test dedicato. Corretti anche i nomi troncati nelle schede (larghezza
 secondo il nome, mai ellissi), «Nome ingresso» e On compatto su mobile.
 Pacchetto 1.0.86 ricostruito (non ancora distribuito altrove) e reinstallato,
 self-test OK, FX-Kit riavviato: entrambe le istanze GFX stabili, interfaccia
-verificata con catture headless a 1400 e 390 px. Prova d’ascolto con due
-strumenti lasciata all’utente.
+verificata con catture headless a 1400 e 390 px. L’utente ha confermato il
+funzionamento e chiesto il push dei sorgenti «con riserva» (fatto, senza tag né
+release). Poi, su segnalazione dell’utente: pallini degli ingressi che
+lampeggiavano di giallo (ogni lettura dello stato azzerava i picchi JACK, e
+con più client ciascuno leggeva silenzio; inoltre UMC202HD · 3 ha un rumore di
+fondo a circa −52 dB, a ridosso della soglia di −50) → livello misurato una
+volta per ciclo del motore con discesa di 20 dB/s e isteresi nel pannello
+(verde sopra −40, giallo sotto −48); vu-meter spostato in una barra sotto nome
+e M (prima coperto dalla M); nodo PRE in bypass tratteggiato nello schema
+Routings. Pacchetto amd64 1.0.86 ricostruito e reinstallato, self-test OK.
+Richiesta dell’utente «aggiorna tutti i package anche su GitHub»: build ARMHF
+avviata e fermata da me (sorgenti superati dalle correzioni), build Windows
+interrotta dall’utente; ARMHF, MSI e release GitHub 1.0.86 ancora da fare.
 
 ### 2026-12-18 — Windows 11: verifica MSI 1.0.85 e accesso localuser ripristinato
 
