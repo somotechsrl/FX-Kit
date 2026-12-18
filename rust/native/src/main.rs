@@ -158,6 +158,10 @@ fn window(
         };
         win.set_default_size(width, height);
     }
+    view.connect_local("run-file-chooser", false, move |values| {
+        choose_files(values[1].get::<glib::Object>().unwrap());
+        Some(true.to_value())
+    });
     let origin = origin.to_owned();
     let allowed = origin.clone();
     view.connect_local("decide-policy", false, move |values| {
@@ -393,6 +397,64 @@ fn window(
         });
     }
     view
+}
+/// File inputs (Carica progetto…, Importa…) open the system file dialog as a
+/// window of its own: WebKit's default chooser is a modal dialog that GNOME
+/// attaches to the FX-Kit window, where its list could not even be scrolled.
+fn choose_files(request: glib::Object) {
+    let dialog = gtk::FileDialog::builder().title("Apri file FX-Kit").build();
+    if let Some(filter) = request.property::<Option<gtk::FileFilter>>("filter") {
+        dialog.set_default_filter(Some(&filter));
+    }
+    let multiple = request.property::<bool>("select-multiple");
+    let finish = move |paths: Vec<PathBuf>| {
+        let names = paths
+            .iter()
+            .filter_map(|p| CString::new(p.to_string_lossy().as_bytes()).ok())
+            .collect::<Vec<_>>();
+        unsafe {
+            if names.is_empty() {
+                (api().webkit_file_chooser_request_cancel)(ptr(&request));
+            } else {
+                let mut list = names.iter().map(|n| n.as_ptr()).collect::<Vec<_>>();
+                list.push(std::ptr::null());
+                (api().webkit_file_chooser_request_select_files)(ptr(&request), list.as_ptr());
+            }
+        }
+    };
+    if multiple {
+        dialog.open_multiple(
+            None::<&gtk::Window>,
+            None::<&gtk::gio::Cancellable>,
+            move |result| {
+                finish(
+                    result
+                        .map(|files| {
+                            (0..files.n_items())
+                                .filter_map(|i| {
+                                    files.item(i)?.downcast::<gtk::gio::File>().ok()?.path()
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                )
+            },
+        );
+    } else {
+        dialog.open(
+            None::<&gtk::Window>,
+            None::<&gtk::gio::Cancellable>,
+            move |result| {
+                finish(
+                    result
+                        .ok()
+                        .and_then(|file| file.path())
+                        .into_iter()
+                        .collect(),
+                )
+            },
+        );
+    }
 }
 fn downloads(session: &glib::Object) {
     session.connect_local("download-started", false, move |values| {
