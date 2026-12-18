@@ -102,7 +102,8 @@ def main():
         shutil.copy2(ROOT / "runtime" / name, runtime)
     docs = stage / "docs"
     docs.mkdir()
-    shutil.copy2(ROOT / "docs/manuale-fx-kit.pdf", docs)
+    for manual in ("manuale-fx-kit.pdf", "fx-kit-manual-en.pdf"):
+        shutil.copy2(ROOT / "docs" / manual, docs)
     for name in ("sooperlooper-sync-bounds.patch", "sooperlooper-resume-fade.patch"):
         shutil.copy2(ROOT / "packaging" / name, stage / "licenses")
     shutil.copy2(ROOT / "packaging/windows/liblo-loopback.patch", stage / "licenses")

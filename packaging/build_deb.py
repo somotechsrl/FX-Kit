@@ -71,7 +71,8 @@ folder.parent.mkdir(parents=True,exist_ok=True)
 folder.write_text('[Desktop Entry]\nType=Application\nName=FX-Kit\nNoDisplay=true\nExec=/usr/bin/fx-kit folder\nIcon=fx-kit\nTerminal=false\nCategories=AudioVideo;Audio;\nStartupWMClass=fx-kit-gui\n')
 install('README.md','/usr/share/doc/fx-kit/README.md')
 install('docs/images/fx-kit-gui-demo.png','/usr/share/doc/fx-kit/images/fx-kit-gui-demo.png')
-install('docs/manuale-fx-kit.pdf','/usr/share/doc/fx-kit/manuale-fx-kit.pdf')
+for manual in ('manuale-fx-kit.pdf','fx-kit-manual-en.pdf'):
+    install('docs/'+manual,'/usr/share/doc/fx-kit/'+manual)
 # One complete installer owns the engine and both desktop launchers.
 for interface in ('gui','web'):
     package='fx-kit-'+interface

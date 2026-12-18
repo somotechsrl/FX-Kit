@@ -133,6 +133,7 @@ def main():
     add(component,'Shortcut',Id='Guide',Name='FX-Kit - Leggimi Windows',Target='[INSTALLDIR]LEGGIMI.txt',WorkingDirectory='INSTALLDIR')
     add(component,'Shortcut',Id='PluginGuide',Name='FX-Kit - Plug-in audio',Target='[INSTALLDIR]PLUG-IN.html',WorkingDirectory='INSTALLDIR')
     add(component,'Shortcut',Id='Manual',Name='FX-Kit - Manuale',Target='[INSTALLDIR]docs\\manuale-fx-kit.pdf',WorkingDirectory='INSTALLDIR')
+    add(component,'Shortcut',Id='ManualEn',Name='FX-Kit - Manual (English)',Target='[INSTALLDIR]docs\\fx-kit-manual-en.pdf',WorkingDirectory='INSTALLDIR')
     add(component,'RemoveFolder',Id='MenuRemove',On='uninstall')
     add(component,'RegistryValue',Root='HKLM',Key='Software\\Somotech\\FX-Kit',Name='Version',Type='string',Value=args.version,KeyPath='yes')
     feature=add(product,'Feature',Id='Complete',Title='FX-Kit completo',Level=1,Absent='disallow')
