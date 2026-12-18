@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Guida visuale a FX-Kit 1.0.86, dai loop al routing JACK.">
-  <title>FX-Kit 1.0.86 · Guida visuale</title>
+  <meta name="description" content="Guida visuale a FX-Kit 1.0.87, dai loop al routing JACK.">
+  <title>FX-Kit 1.0.87 · Guida visuale</title>
   <link rel="stylesheet" href="guida.css">
   <script src="guida.js" defer></script>
 </head>
 <body>
   <header class="masthead">
-    <strong>FX-Kit <span>1.0.86</span></strong>
+    <strong>FX-Kit <span>1.0.87</span></strong>
     <a href="https://github.com/somotechsrl/FX-Kit">Repository GitHub</a>
   </header>
   <main>
@@ -26,32 +26,32 @@
       <article id="panoramica" class="slide">
         <h2 tabindex="-1">Panoramica</h2>
         <p>FX-Kit GUI e FX-Kit Web controllano lo stesso motore audio. In alto trovi il Master e la Batteria. Sotto ci sono il pannello Ingresso, con gli effetti PRE di ogni ingresso acceso, e i sei pannelli compatti Loop 1…6. Su desktop i loop sono sulla stessa riga. Nelle finestre strette si ridispongono su due righe. L’header riunisce i controlli generali. La barra Chocolate resta in basso e segue il pannello selezionato.</p>
-        <a class="screenshot" href="immagini/panoramica.jpg?v=1.0.86"><img src="immagini/panoramica.jpg?v=1.0.86" alt="Schermata principale con Batteria, Master Loop Control, pannello Ingresso con due ingressi e pannelli Loop"></a>
+        <a class="screenshot" href="immagini/panoramica.jpg?v=1.0.87"><img src="immagini/panoramica.jpg?v=1.0.87" alt="Schermata principale con Batteria, Master Loop Control, pannello Ingresso con due ingressi e pannelli Loop"></a>
         <p>Da <strong>Routings</strong> apri lo schema e la Matrice JACK. Il comando <strong>L↔R</strong> su ciascuna uscita stereo scambia i canali per quella sola destinazione: usalo se l’ascolto risulta invertito. La scelta resta memorizzata. Il pulsante <strong>Motore</strong> agisce sull’audio di entrambi i client.</p>
       </article>
       <article id="batteria" class="slide">
         <h2 tabindex="-1">Batteria</h2>
         <p>Scegli <strong>Kit</strong>, <strong>Genere</strong> e <strong>Groove</strong>. Regola BPM, battute, intro e fill, poi seleziona la Batteria e premi <strong>A breve · Start</strong> nella barra Chocolate. <strong>B · Sync On/Off</strong> commuta Sync, <strong>B lungo · Fill</strong> suona il fill del groove dalla battuta successiva, <strong>C · Pause On/Off</strong> sospende e riprende dallo stesso punto e <strong>C lungo · Stop con fade</strong> ferma con la sfumatura Fade.</p>
-        <a class="screenshot" href="immagini/batteria.jpg?v=1.0.86"><img loading="lazy" src="immagini/batteria.jpg?v=1.0.86" alt="Pannello Batteria con selettori del groove, cerchio di esecuzione in basso a sinistra, PFX al centro e volume a destra"></a>
+        <a class="screenshot" href="immagini/batteria.jpg?v=1.0.87"><img loading="lazy" src="immagini/batteria.jpg?v=1.0.87" alt="Pannello Batteria con selettori del groove, cerchio di esecuzione in basso a sinistra, PFX al centro e volume a destra"></a>
         <p><strong>Sync</strong>, nel Master Loop Control, allinea batteria e loop. Trascina la manopola per cambiare il volume durante la riproduzione. L’anello mostra il livello dopo la regolazione.</p>
       </article>
       <article id="master" class="slide">
         <h2 tabindex="-1">Master Loop Control</h2>
         <p>Seleziona il Master: nella barra Chocolate trovi <strong>A · Play</strong>, che riparte dalla battuta anche durante la pausa, <strong>B · Sync On/Off</strong>, <strong>C breve · Pause On/Off</strong>, che sospende e riprende dallo stesso punto all’istante, e <strong>C lungo · Stop con fade</strong>. Il pulsante <strong>Sync</strong> è in basso a destra, accanto a Fade (s). <strong>Fade (s)</strong> imposta quanti secondi dura la sfumatura dello Stop con fade, anche nei loop. Con 0 anche questo Stop è immediato.</p>
-        <a class="screenshot" href="immagini/master.jpg?v=1.0.86"><img loading="lazy" src="immagini/master.jpg?v=1.0.86" alt="Master Loop Control con cerchio di esecuzione in basso a sinistra, Fade in basso a destra e libreria dei loop"></a>
+        <a class="screenshot" href="immagini/master.jpg?v=1.0.87"><img loading="lazy" src="immagini/master.jpg?v=1.0.87" alt="Master Loop Control con cerchio di esecuzione in basso a sinistra, Fade in basso a destra e libreria dei loop"></a>
         <p>Assegna un nome e premi <strong>Salva</strong> per conservare i sei loop e le impostazioni supportate. Ferma il Master prima di caricare un salvataggio. Le scene precedenti con quattro tracce lasciano vuoti gli ultimi due loop.</p>
       </article>
       <article id="importa-esporta" class="slide">
         <h2 tabindex="-1">Importa ed Esporta</h2>
         <p>Premi <strong>Salva</strong> per conservare le modifiche, poi <strong>Esporta</strong>. Nella GUI si apre la finestra di salvataggio: scegli cartella e nome. Il nome automatico deriva dalla scena ed è modificabile. Il file usa l’estensione <strong>.fxloop</strong>.</p>
-        <a class="screenshot" href="immagini/master.jpg?v=1.0.86"><img loading="lazy" src="immagini/master.jpg?v=1.0.86" alt="Master Loop Control con i comandi Importa ed Esporta"></a>
+        <a class="screenshot" href="immagini/master.jpg?v=1.0.87"><img loading="lazy" src="immagini/master.jpg?v=1.0.87" alt="Master Loop Control con i comandi Importa ed Esporta"></a>
         <p>L’archivio comprende fino a sei WAV con le sessioni dei loop, le impostazioni della batteria e gli effetti PRE supportati. <strong>Routings, ingressi e uscite, livelli del mixer e rack POST FX sono esclusi.</strong> Plugin e risorse esterne devono essere disponibili sul PC di destinazione. Per ToneLib GFX salva prima i parametri nell’editor nativo.</p>
         <p><strong>Importa</strong> aggiunge l’archivio alla libreria senza cambiare l’audio corrente. Se il nome esiste già, aggiunge un suffisso numerico. Ferma il Master e premi <strong>Carica</strong> per usare il loop importato. Nei browser supportati Esporta usa il selettore di destinazione del browser.</p>
       </article>
       <article id="looper" class="slide">
         <h2 tabindex="-1">Loop 1…6</h2>
         <p>Seleziona un loop per vedere i relativi comandi nella barra Chocolate. <strong>REC/PLAY</strong> inizia una registrazione o riavvia un loop esistente; con Sync attivo la ripartenza attende il prossimo giro e il cerchio diventa giallo e mostra il conto alla rovescia dei battiti mancanti; anche un REC in attesa, in rosso, mostra lo stesso conto. <strong>DUB</strong> aggiunge una sovraincisione.</p>
-        <a class="screenshot" href="immagini/looper.jpg?v=1.0.86"><img loading="lazy" src="immagini/looper.jpg?v=1.0.86" alt="Sei schede Loop con cerchio di esecuzione a sinistra, PFX al centro e volume a destra"></a>
+        <a class="screenshot" href="immagini/looper.jpg?v=1.0.87"><img loading="lazy" src="immagini/looper.jpg?v=1.0.87" alt="Sei schede Loop con cerchio di esecuzione a sinistra, PFX al centro e volume a destra"></a>
         <p>Usa <strong>B lungo · Undo</strong> per annullare l’ultima sovraincisione. <strong>A lungo · Clear</strong> cancella il loop. <strong>C breve · Pause On/Off</strong> lo sospende e lo riprende dallo stesso punto, all’istante e fuori battuta; <strong>A</strong> lo fa ripartire dalla battuta. <strong>C lungo</strong> lo ferma con la sfumatura Fade. L’avanzamento indica la posizione nel giro. Il knob <strong>Pan L/R</strong>, prima del volume, sposta il loop a sinistra o destra: il centro C mantiene lo stereo originale. Trascinando vicino al centro si attiva lo scatto magnetico; un doppio clic ripristina C. Frecce e rotella sul knob selezionato consentono regolazioni fini. Il pan viene conservato nelle scene. La manopola del volume regola il livello fino a 0 dB e il suo anello mostra il livello audio.</p>
         <p>Il pannello <strong>Audio loop</strong>, accanto a Chocolate, importa ed esporta solo l’audio di un loop, senza scene né impostazioni. Scegli il loop (segue il pannello selezionato) e il formato: WAV, FLAC, OGG Vorbis, Opus, MP3 o AIFF. <strong>Importa loop</strong> converte il file alla frequenza di JACK e, con Sync attivo, lo tronca a battute intere come una registrazione REC Sync; ferma prima il loop, che resta in pausa pronto per REC/PLAY. <strong>Esporta loop</strong> salva l’audio del loop nel formato scelto.</p>
         <p><strong>Programma</strong> e <strong>Ripristina</strong>, nell’intestazione della barra Chocolate, configurano il Chocolate USB standard (SINCO, modalità U): Programma scrive modo Custom CC, canale 1 e A–D = CC80–83 momentanei, dopo aver salvato le impostazioni attuali; Ripristina riscrive quelle originali. Ogni campo viene verificato con una rilettura.</p>
@@ -60,48 +60,48 @@
         <h2 tabindex="-1">Ingresso ed effetti PRE</h2>
         <p>Ogni ingresso acceso in <strong>Routings</strong> ha una scheda con i propri effetti PRE: gli ingressi accesi suonano insieme, per esempio basso e chitarra, ciascuno con il suo suono. La scheda mostra il nome dell’ingresso, un pallino e una barra di livello e il pulsante <strong>M</strong> (mute). La scheda selezionata riceve i comandi del pannello e del Chocolate: <strong>A</strong> passa all’ingresso successivo, <strong>A lungo</strong> lo mette in mute. <strong>On</strong> accanto al dispositivo spegne gli effetti di Guitarix, Carla e ToneLib GFX: l’ingresso passa diretto e il processore si ferma. ToneLib Zoom e Pocket Master servono un solo ingresso alla volta.</p>
         <p>Scegli <strong>Dispositivo</strong> e <strong>Patch</strong>. <strong>Nessuno (bypass)</strong> invia l’ingresso ai loop senza effetti PRE. Premi <strong>On/Off</strong> sotto il nome di un effetto per attivarlo o disattivarlo con mouse, tastiera o touch. Puoi anche selezionare un effetto con <strong>B breve/lungo</strong> e cambiane lo stato con <strong>C breve · On/Off</strong> nella barra Chocolate. Lo sfondo verde tenue indica On, quello rosso tenue Off; il testo rende lo stato leggibile anche senza distinguere i colori.</p>
-        <a class="screenshot" href="immagini/effetti.jpg?v=1.0.86"><img loading="lazy" src="immagini/effetti.jpg?v=1.0.86" alt="Pannello Ingresso con le schede di due ingressi, la catena effetti e i selettori del dispositivo"></a>
+        <a class="screenshot" href="immagini/effetti.jpg?v=1.0.87"><img loading="lazy" src="immagini/effetti.jpg?v=1.0.87" alt="Pannello Ingresso con le schede di due ingressi, la catena effetti e i selettori del dispositivo"></a>
         <p><strong>Apri editor desktop</strong> apre l’editor del dispositivo scelto. Per ToneLib GFX vengono rispettate le assegnazioni MIDI dei singoli effetti. Gli effetti PRE elaborano il segnale prima che raggiunga i loop.</p>
       </article>
       <article id="parametri" class="slide">
         <h2 tabindex="-1">Parametri in tempo reale</h2>
         <p>Premi il nome di un effetto: si apre un modale con manopole, interruttori e selettori. Le modifiche agiscono subito, senza Applica. Trascina le manopole; Maiusc consente una regolazione fine. Puoi usare frecce, Pagina su/giù o il valore numerico. Chiudi mantiene le modifiche già inviate.</p>
-        <a class="screenshot" href="immagini/parametri.jpg?v=1.0.86"><img loading="lazy" src="immagini/parametri.jpg?v=1.0.86" alt="Modale FD TWNR con manopole e interruttore Bright in tempo reale"></a>
+        <a class="screenshot" href="immagini/parametri.jpg?v=1.0.87"><img loading="lazy" src="immagini/parametri.jpg?v=1.0.87" alt="Modale FD TWNR con manopole e interruttore Bright in tempo reale"></a>
         <p>Il controllo comune vale anche per Carla. ToneLib GFX usa il proprio editor. Routings e gli editor desktop sono finestre indipendenti; le altre sottofinestre sono modali. Durante l’uso di ToneLib Zoom, FX-Kit lascia libero il collegamento MIDI: chiudi l’editor desktop per riprendere i controlli diretti.</p>
         <p>Su Windows 11, <strong>Apri editor desktop</strong> apre Carla Control per regolare il rack caricato. Per aggiungere plug-in usa Carla completo, salva un progetto <strong>.carxp</strong> e aprilo in FX-Kit con <strong>Carica progetto…</strong>. Il menu Start contiene <strong>FX-Kit - Plug-in audio</strong> con i percorsi e le istruzioni.</p>
       </article>
       <article id="chocolate" class="slide">
         <h2 tabindex="-1">Chocolate</h2>
         <p>La barra raccoglie i comandi del pannello selezionato. Ogni gruppo incorniciato mostra una sola lettera <strong>A, B, C o D</strong>, con <strong>Breve</strong> sopra e <strong>Lungo</strong> sotto. Puoi usare la pedaliera oppure premere il comando sullo schermo.</p>
-        <a class="screenshot" href="immagini/chocolate.jpg?v=1.0.86"><img loading="lazy" src="immagini/chocolate.jpg?v=1.0.86" alt="Barra Chocolate: quattro gruppi A B C D con Breve sopra Lungo e stato della connessione in basso a destra"></a>
+        <a class="screenshot" href="immagini/chocolate.jpg?v=1.0.87"><img loading="lazy" src="immagini/chocolate.jpg?v=1.0.87" alt="Barra Chocolate: quattro gruppi A B C D con Breve sopra Lungo e stato della connessione in basso a destra"></a>
         <p><strong>D breve/lungo</strong> mostra direttamente il nome della funzione successiva o precedente. Lo stato di collegamento compare in basso a destra; conferme ed errori usano lo spazio stabile della stessa barra.</p>
       </article>
       <article id="schema" class="slide">
         <h2 tabindex="-1">Routings · Schema</h2>
         <p>Segui il segnale da sinistra a destra, dagli ingressi agli effetti, ai loop e alle uscite. Accendi gli ingressi con <strong>On</strong>, anche più di uno, e scegli le destinazioni nella colonna <strong>Uscite</strong>. Accanto a ogni ingresso acceso c’è il suo nodo <strong>Effetti PRE</strong> con On/Off e M; in bypass è tratteggiato.</p>
-        <a class="screenshot" href="immagini/schema.jpg?v=1.0.86"><img loading="lazy" src="immagini/schema.jpg?v=1.0.86" alt="Schema del percorso audio con due ingressi accesi, i loro effetti PRE, loop, batteria e uscite"></a>
+        <a class="screenshot" href="immagini/schema.jpg?v=1.0.87"><img loading="lazy" src="immagini/schema.jpg?v=1.0.87" alt="Schema del percorso audio con due ingressi accesi, i loro effetti PRE, loop, batteria e uscite"></a>
         <p>Ogni uscita ha una manopola e un VU circolare. Il volume può salire fino a +6 dB. Il rosso segnala un picco vicino alla saturazione.</p>
       </article>
       <article id="matrice" class="slide">
         <h2 tabindex="-1">Routings · Matrice JACK</h2>
         <p>Collega una sorgente sulla sinistra a una destinazione in alto spuntando la loro casella. Le coppie stereo si presentano come una sola voce e le porte esterne appaiono quando JACK le rileva.</p>
-        <a class="screenshot" href="immagini/matrice.jpg?v=1.0.86"><img loading="lazy" src="immagini/matrice.jpg?v=1.0.86" alt="Matrice JACK con sorgenti, destinazioni, caselle di collegamento e manopole"></a>
+        <a class="screenshot" href="immagini/matrice.jpg?v=1.0.87"><img loading="lazy" src="immagini/matrice.jpg?v=1.0.87" alt="Matrice JACK con sorgenti, destinazioni, caselle di collegamento e manopole"></a>
         <p>La manopola agisce solo su quella rotta. Un trattino nella casella indica un collegamento parziale. Nella matrice puoi collegare direttamente anche due applicazioni o dispositivi esterni.</p>
       </article>
       <article id="post-fx" class="slide">
         <h2 tabindex="-1">POST FX</h2>
         <p>Accendi il POST FX del loop o della Batteria nei <strong>Routings</strong>, poi apri <strong>PFX</strong> dalla sua scheda e scegli il dispositivo di elaborazione. Con il POST FX spento il pulsante PFX non è attivo.</p>
-        <a class="screenshot" href="immagini/post-fx.jpg?v=1.0.86"><img loading="lazy" src="immagini/post-fx.jpg?v=1.0.86" alt="Finestra POST FX con interruttore, scelta del dispositivo e accesso all’editor"></a>
+        <a class="screenshot" href="immagini/post-fx.jpg?v=1.0.87"><img loading="lazy" src="immagini/post-fx.jpg?v=1.0.87" alt="Finestra POST FX con interruttore, scelta del dispositivo e accesso all’editor"></a>
         <p>Il rack elabora l’uscita del solo loop o della Batteria da cui l’hai aperto.</p>
       </article>
       <article id="accordatore" class="slide">
         <h2 tabindex="-1">Accordatore</h2>
         <p>Accendi l’ingresso in <strong>Routings</strong> e selezionalo nel pannello Ingresso, apri l’accordatore e suona una corda singola. La scala mostra quanto la nota è alta o bassa rispetto all’intonazione di riferimento.</p>
-        <a class="screenshot" href="immagini/accordatore.jpg?v=1.0.86"><img loading="lazy" src="immagini/accordatore.jpg?v=1.0.86" alt="Accordatore centrato sulla nota E2 a 82,41 Hz"></a>
+        <a class="screenshot" href="immagini/accordatore.jpg?v=1.0.87"><img loading="lazy" src="immagini/accordatore.jpg?v=1.0.87" alt="Accordatore centrato sulla nota E2 a 82,41 Hz"></a>
         <p>Segui l’indicazione sullo schermo fino a leggere <strong>Accordata</strong>.</p>
       </article>
     </section>
   </main>
-  <footer>Schermate di FX-Kit 1.0.86 con dati dimostrativi.</footer>
+  <footer>Schermate di FX-Kit 1.0.87 con dati dimostrativi.</footer>
 </body>
 </html>
