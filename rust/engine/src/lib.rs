@@ -4,6 +4,7 @@
 compile_error!("FX-Kit supports Linux and Windows");
 #[cfg(unix)]
 pub mod bridges;
+pub mod channels;
 pub mod drums;
 pub mod effects;
 pub mod engine;

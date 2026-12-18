@@ -24,7 +24,7 @@ impl Context {
             Self::Name(n) => match n.as_str() {
                 "drums" => "Batteria",
                 "routing" => "Routings",
-                "editor" => "Effetto",
+                "editor" => "Ingresso",
                 _ => n,
             }
             .into(),
@@ -171,6 +171,7 @@ impl Selection {
                 "save",
                 "patch_previous",
                 "effect_previous",
+                "channel_mute",
             ]
             .contains(&text)
         }) {
@@ -367,6 +368,8 @@ pub fn command_label(action: &str) -> &str {
         "editor:effect-next" => "Effetto successivo",
         "editor:effect-previous" => "Effetto precedente",
         "editor:toggle" => "On/Off",
+        "editor:channel-next" => "Canale successivo",
+        "editor:channel-mute" => "Mute canale",
         _ => action,
     }
 }

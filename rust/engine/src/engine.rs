@@ -1,6 +1,6 @@
 //! Shared application owner for native desktop, browser, CLI and pedal commands.
 use crate::outputs::db as output_db;
-use crate::routing::{add_pairs, selected_input, selected_outputs};
+use crate::routing::{add_pairs, channel_inputs, selected_outputs};
 use crate::{
     drums::{Library, Player},
     jack_audio::{Capture, GainStage, Graph, Ports, client_ports},
@@ -38,7 +38,12 @@ type RenderJob = (
     std::thread::JoinHandle<()>,
 );
 pub struct Engine {
-    effects: Option<crate::effects::Controller>,
+    /// PRE of each input slot of `preferences.channels`, running only while
+    /// its input is on.
+    channels: Vec<Option<crate::channels::Runtime>>,
+    /// Inputs a channel can receive and the input of each channel, refreshed by `route`.
+    input_choices: Vec<Endpoint>,
+    channel_inputs: Vec<Vec<String>>,
     #[cfg(unix)]
     bridges: Option<crate::bridges::Bridges>,
     pedals: Option<crate::pedals::Pedals>,
@@ -89,10 +94,13 @@ impl Engine {
         let library = Library::read(&paths.drum_assets())?;
         let settings = paths.drum_settings()?;
         library.validate(&settings)?;
-        let preferences = paths.preferences()?;
+        let mut preferences = paths.preferences()?;
+        preferences.normalize(config.pre_channels);
         let selection = Selection::new(config.loops.clone())?;
         Ok(Self {
-            effects: None,
+            channels: vec![],
+            input_choices: vec![],
+            channel_inputs: vec![],
             pedals: None,
             racks: BTreeMap::new(),
             #[cfg(unix)]
@@ -181,21 +189,8 @@ impl Engine {
         }
         let result = (|| -> Result<()> {
             self.graph = Some(Graph::new("FXKit_Rust_Graph")?);
-            let device = if self
-                .config
-                .effect_control
-                .devices
-                .contains_key(&self.preferences.device)
-            {
-                self.preferences.device.clone()
-            } else {
-                self.config.effect_control.default_device.clone()
-            };
-            self.effects = Some(crate::effects::Controller::new(
-                self.paths.clone(),
-                self.config.effect_control.devices.clone(),
-                device,
-            )?);
+            self.channels.clear();
+            self.sync_channels()?;
             #[cfg(unix)]
             if crate::isolated::directory().is_none() {
                 self.bridges = Some(crate::bridges::Bridges::new(
@@ -255,7 +250,7 @@ impl Engine {
         {
             self.bridges = None;
         }
-        self.effects = None;
+        self.channels.clear();
         self.pedals = None;
         if let Some((_, thread)) = self.render_job.take() {
             let _ = thread.join();
@@ -430,29 +425,44 @@ impl Engine {
                 self.notify(report.unwrap_or_else(|e| e));
             }
         }
-        let notice = if let Some(effects) = &mut self.effects {
-            let previous = effects.view.error.clone();
-            effects.poll()?;
-            effects
+        let mut errors = vec![];
+        let several = self.channels.iter().flatten().count() > 1;
+        let labels = (0..self.channels.len())
+            .map(|i| self.channel_label(i))
+            .collect::<Vec<_>>();
+        for (index, channel) in self.channels.iter_mut().enumerate() {
+            let Some(controller) = channel.as_mut().and_then(|c| c.controller.as_mut()) else {
+                continue;
+            };
+            let previous = controller.view.error.clone();
+            controller.poll()?;
+            if let Some(error) = controller
                 .view
                 .error
                 .clone()
                 .filter(|e| Some(e) != previous.as_ref())
-        } else {
-            None
-        };
-        if let Some(notice) = notice {
-            self.notify(notice);
+            {
+                errors.push(if several {
+                    format!("{} · {error}", labels[index])
+                } else {
+                    error
+                });
+            }
+        }
+        for error in errors {
+            self.notify(error);
         }
         #[cfg(unix)]
         if let Some(bridges) = &mut self.bridges
             && let Some(graph) = &self.graph
         {
-            let profile = self
-                .effects
-                .as_ref()
-                .and_then(|e| self.config.effect_control.devices.get(&e.view.device));
-            let result = bridges.tick(&self.paths, &self.config, profile, &graph.read());
+            let profiles = self
+                .channels
+                .iter()
+                .flatten()
+                .filter_map(|c| c.profile())
+                .collect::<Vec<_>>();
+            let result = bridges.tick(&self.paths, &self.config, &profiles, &graph.read());
             let primary = bridges.primary.clone();
             let inputs = bridges.inputs.clone();
             if let Err(e) = result {
@@ -477,7 +487,7 @@ impl Engine {
                     && inputs.len() == 1
                     && let Some(ports) = inputs[0]["ports"].as_array()
                 {
-                    self.preferences.direct_input = ports
+                    self.preferences.channels[0].input = ports
                         .iter()
                         .filter_map(Value::as_str)
                         .map(str::to_owned)
@@ -897,47 +907,57 @@ impl Engine {
             return Ok(());
         };
         let ports = graph.read();
-        let (input, outputs) = if crate::isolated::directory().is_some() {
+        let (inputs, outputs) = if crate::isolated::directory().is_some() {
             (
-                vec![
+                vec![vec![
                     "FXKit_Bridge:capture_1".into(),
                     "FXKit_Bridge:capture_2".into(),
-                ],
+                ]],
                 vec![vec![
                     "FXKit_Bridge:playback_1".into(),
                     "FXKit_Bridge:playback_2".into(),
                 ]],
             )
         } else {
+            self.input_choices = crate::routing::endpoints(&ports, &self.preferences, &self.config)
+                .into_iter()
+                .filter(|e| e.role == "input")
+                .collect();
             (
-                selected_input(&self.preferences, &ports, &self.config),
+                channel_inputs(&self.preferences, &ports, &self.config),
                 selected_outputs(&self.preferences, &ports, &self.config),
             )
         };
         let mut wanted = BTreeSet::new();
         let mut owned_inputs = BTreeSet::new();
         let mut owned_outputs = BTreeSet::new();
-        let mut processed = input.clone();
-        if let Some(effects) = &self.effects
-            && let Some(profile) = self.config.effect_control.devices.get(&effects.view.device)
-            && !profile.audio_editor.is_null()
-        {
-            let strings = |key: &str| {
-                profile.audio_editor[key]
-                    .as_array()
-                    .map(|a| {
-                        a.iter()
-                            .filter_map(|v| v.as_str().map(str::to_owned))
-                            .collect::<Vec<_>>()
-                    })
-                    .unwrap_or_default()
+        // Each channel: input, its PRE processor if it has ports, then its
+        // gain stage (mute and meter), whose output feeds loops and monitor.
+        let mut channels = vec![];
+        for (index, channel) in self.channels.iter().enumerate() {
+            let Some(channel) = channel else {
+                continue;
             };
-            let ins = strings("input_channels");
-            let outs = strings("outputs");
-            add_pairs(&mut wanted, &input, &ins);
-            owned_inputs.extend(ins);
-            processed = outs;
+            let input = inputs.get(index).cloned().unwrap_or_default();
+            let ins = channel.ports(Some("input_channels"));
+            let outs = channel.ports(Some("outputs"));
+            let source = if outs.is_empty() {
+                input
+            } else {
+                add_pairs(&mut wanted, &input, &ins);
+                owned_inputs.extend(ins);
+                outs
+            };
+            let muted = self.preferences.channels.get(index).is_some_and(|c| c.muted);
+            channel.stage.gain(if muted { 0. } else { 1. });
+            let stage = channel.stage.inputs();
+            add_pairs(&mut wanted, &source, &stage);
+            owned_inputs.extend(stage);
+            let out = channel.stage.outputs().to_vec();
+            owned_outputs.extend(out.clone());
+            channels.push(out);
         }
+        self.channel_inputs = inputs;
         let Some(output) = &self.output else {
             return Ok(());
         };
@@ -951,7 +971,9 @@ impl Engine {
                 .into_iter()
                 .filter(|n| n.contains("common_out"))
                 .collect::<Vec<_>>();
-            add_pairs(&mut wanted, &processed, &ins);
+            for channel in &channels {
+                add_pairs(&mut wanted, channel, &ins);
+            }
             if let Some((ins, rack_out)) = self
                 .racks
                 .get(&l.spec.number.to_string())
@@ -969,7 +991,9 @@ impl Engine {
             owned_outputs.extend(outs);
         }
         if self.preferences.monitor_enabled {
-            add_pairs(&mut wanted, &processed, &mix);
+            for channel in &channels {
+                add_pairs(&mut wanted, channel, &mix);
+            }
         }
         if let Some(p) = &self.player {
             let out = client_ports(&ports, &p.name, true);
@@ -992,6 +1016,11 @@ impl Engine {
         }
         if self.tuner.is_some() {
             let ins = client_ports(&ports, "FXKit_Rust_Tuner", false);
+            let input = self
+                .channel_inputs
+                .get(self.preferences.selected_channel)
+                .cloned()
+                .unwrap_or_default();
             add_pairs(&mut wanted, &input, &ins);
             owned_inputs.extend(ins);
         }
@@ -1071,11 +1100,20 @@ impl Engine {
                 .into(),
                 output_db: p.map(Player::output_db),
             },
-            effects: self
-                .effects
-                .as_ref()
-                .map(|e| e.view.clone())
-                .unwrap_or_default(),
+            effects: self.effects().map(|e| e.view.clone()).unwrap_or_else(|| Effects {
+                device: self
+                    .preferences
+                    .channels
+                    .get(self.preferences.selected_channel)
+                    .map(|c| c.device.clone())
+                    .unwrap_or_default(),
+                available_devices: self.config.effect_control.devices.keys().cloned().collect(),
+                parameter_mode: "api".into(),
+                ..Effects::default()
+            }),
+            channels: self.channel_states(),
+            selected_channel: self.preferences.selected_channel,
+            inputs: self.input_choices.clone(),
             scenes: SceneStore::new(&self.paths.root)?.entries()?,
             status: self
                 .notice
@@ -1125,6 +1163,7 @@ impl Engine {
                     native_editor: !p.native_editor.is_null(),
                     patch_selector: p.patch_selector(),
                     bypass: p.backend == "direct",
+                    switchable: crate::channels::switchable(p),
                     empty_text: p
                         .extra
                         .get("empty_text")
@@ -1144,6 +1183,7 @@ impl Engine {
                 })
                 .collect(),
             desktop_editors: self.config.desktop_editors.unwrap_or(true),
+            max_channels: self.config.pre_channels,
         })
     }
     pub fn routing(&mut self) -> Result<Routing> {
@@ -1155,10 +1195,7 @@ impl Engine {
                 &crate::isolated::project(&ports, &routing),
                 &routing.endpoints,
                 &self.config,
-                self.effects
-                    .as_ref()
-                    .map(|c| c.view.device.as_str())
-                    .unwrap_or(""),
+                &self.channel_nodes(),
                 self.preferences.monitor_enabled,
                 &self
                     .racks
@@ -1187,10 +1224,7 @@ impl Engine {
                 &ports,
                 &endpoints,
                 &self.config,
-                self.effects
-                    .as_ref()
-                    .map(|c| c.view.device.as_str())
-                    .unwrap_or(""),
+                &self.channel_nodes(),
                 self.preferences.monitor_enabled,
                 &self
                     .racks
@@ -1347,12 +1381,19 @@ impl Engine {
                     .label
                     .clone();
                 if target == "pre" {
-                    self.effects
-                        .as_mut()
-                        .context("Effetti non disponibili")?
-                        .select(&device)?;
-                    self.preferences.device = device;
-                    self.paths.save_preferences(&self.preferences)?;
+                    let index = self.preferences.selected_channel;
+                    crate::channels::check_device(
+                        &self.config,
+                        &self.preferences.channels,
+                        index,
+                        &device,
+                    )?;
+                    ensure!(
+                        self.preferences.channels[index].active,
+                        "Accendi prima l’ingresso nei Routings"
+                    );
+                    self.preferences.channels[index].device = device;
+                    self.save_routing()?;
                 } else {
                     let key = target_key(&target)?;
                     self.racks
@@ -1382,6 +1423,50 @@ impl Engine {
                 self.route()?;
                 self.racks.get_mut(&key).unwrap().retire();
                 post_fx_notice(enabled).into()
+            }
+            Command::ChannelSelect { channel } => {
+                self.select_channel(channel)?;
+                format!("Canale attivo · {}", self.channel_label(channel))
+            }
+            Command::ChannelPre { channel, enabled } => {
+                ensure!(
+                    channel < self.preferences.channels.len(),
+                    "Canale non disponibile"
+                );
+                let device = self.preferences.channels[channel].device.clone();
+                ensure!(
+                    self.config
+                        .effect_control
+                        .devices
+                        .get(&device)
+                        .is_some_and(crate::channels::switchable),
+                    "Gli effetti di questo dispositivo non si spengono da FX-Kit"
+                );
+                self.preferences.channels[channel].pre_off = !enabled;
+                self.save_routing()?;
+                format!(
+                    "{} · Effetti PRE {}",
+                    self.channel_label(channel),
+                    if enabled { "On" } else { "Off" }
+                )
+            }
+            Command::ChannelMute { channel, muted } => {
+                self.mute_channel(channel, muted)?;
+                mute_notice(&self.channel_label(channel), muted)
+            }
+            Command::ChannelRename { channel, name } => {
+                ensure!(
+                    channel < self.preferences.channels.len(),
+                    "Canale non disponibile"
+                );
+                let name = name.trim();
+                ensure!(
+                    name.chars().count() <= 24 && !name.chars().any(char::is_control),
+                    "Nome canale non valido"
+                );
+                self.preferences.channels[channel].name = name.into();
+                self.paths.save_preferences(&self.preferences)?;
+                format!("Canale rinominato · {}", self.channel_label(channel))
             }
             Command::Monitor { enabled } => {
                 self.preferences.monitor_enabled = enabled;
@@ -1455,7 +1540,7 @@ impl Engine {
         target: &Value,
     ) -> Result<&mut crate::effects::Controller> {
         if target == "pre" {
-            self.effects.as_mut().context("Effetti non disponibili")
+            self.effects_mut().context("Effetti non disponibili")
         } else {
             let key = target_key(target)?;
             self.racks
@@ -1493,8 +1578,32 @@ impl Engine {
             .collect()
     }
     fn save_routing(&mut self) -> Result<()> {
+        self.preferences.normalize(self.config.pre_channels);
+        let synced = self.sync_channels();
         self.paths.save_preferences(&self.preferences)?;
+        synced?;
         self.route()
+    }
+    /// Starts the PRE of every input that is on and stops the others.
+    fn sync_channels(&mut self) -> Result<()> {
+        let count = self.preferences.channels.len();
+        self.channels.resize_with(count, || None);
+        for index in 0..count {
+            if !self.preferences.channels[index].active {
+                self.channels[index] = None;
+            } else if let Some(runtime) = self.channels[index].as_mut() {
+                runtime.sync(&self.preferences.channels[index])?;
+            } else {
+                let runtime = crate::channels::start(
+                    &self.paths,
+                    &self.config,
+                    &mut self.preferences.channels,
+                    index,
+                )?;
+                self.channels[index] = Some(runtime);
+            }
+        }
+        Ok(())
     }
     fn request_loop_action(&mut self, number: u16, action: &str) -> Result<()> {
         let waiting = self.looper(number)?.state.record_waiting;
@@ -1563,11 +1672,23 @@ impl Engine {
                     } else if let Some(action) = command.action.strip_prefix("routing:") {
                         self.routing_action(action)?;
                         self.notify(action_notice("Routings", &command.action));
+                    } else if command.action == "editor:channel-next" {
+                        let count = self.preferences.channels.len();
+                        let next = (1..=count)
+                            .map(|step| (self.preferences.selected_channel + step) % count)
+                            .find(|i| self.preferences.channels[*i].active)
+                            .context("Nessun ingresso acceso")?;
+                        self.select_channel(next)?;
+                        self.notify(format!("Canale attivo · {}", self.channel_label(next)));
+                    } else if command.action == "editor:channel-mute" {
+                        let index = self.preferences.selected_channel;
+                        let muted = !self.preferences.channels[index].muted;
+                        self.mute_channel(index, muted)?;
+                        self.notify(mute_notice(&self.channel_label(index), muted));
                     } else if let Some(action) = command.action.strip_prefix("editor:") {
                         let effect = json!({"op":action});
                         let message = effect_notice(&effect);
-                        self.effects
-                            .as_mut()
+                        self.effects_mut()
                             .context("Effetti non disponibili")?
                             .enqueue(effect)?;
                         self.notify(message);
@@ -1581,10 +1702,11 @@ impl Engine {
     }
     fn routing_action(&mut self, action: &str) -> Result<()> {
         let routing = self.routing()?;
+        let channel = self.preferences.selected_channel;
         let selected = routing
             .endpoints
             .iter()
-            .find(|e| e.role == "input" && e.active)
+            .find(|e| e.role == "input" && e.channel == Some(channel))
             .map(|e| e.ports.clone())
             .unwrap_or_default();
         let choices = routing
@@ -1612,12 +1734,12 @@ impl Engine {
         };
         self.routing_candidate = choices[index].clone();
         if action == "input-toggle" {
-            let ports = if selected == self.routing_candidate {
-                vec![]
-            } else {
-                self.routing_candidate.clone()
-            };
-            self.command(json!({"kind":"routing","role":"input","ports":ports}))?;
+            let on = routing
+                .endpoints
+                .iter()
+                .any(|e| e.role == "input" && e.active && e.ports == self.routing_candidate);
+            let ports = self.routing_candidate.clone();
+            self.command(json!({"kind":"routing","role":"input","ports":ports,"enabled":!on}))?;
         }
         Ok(())
     }
@@ -1674,27 +1796,59 @@ impl Engine {
             "Attendi la fine di REC, DUB o sfumature"
         );
         ensure!(
-            !self.effects.as_ref().is_some_and(|c| c.view.busy),
+            !self
+                .channels
+                .iter()
+                .flatten()
+                .any(|c| c.controller.as_ref().is_some_and(|c| c.view.busy)),
             "Attendi il completamento del comando effetti"
         );
         fs::create_dir_all(folder)?;
         for l in &mut self.loops {
             l.capture(&folder.join(format!("loop-{}.slsess", l.spec.number)))?;
         }
+        // Channel 1 keeps the format of earlier versions; the others follow
+        // in "pre_channels", each Carla project as effects-pre-N.carxp.
+        let mut others = vec![];
+        for index in 1..self.channels.len() {
+            let number = index + 1;
+            let Some(controller) = self.channels[index]
+                .as_mut()
+                .and_then(|c| c.controller.as_mut())
+            else {
+                continue;
+            };
+            let effects = if controller.view.state.connected {
+                let stage = tempfile::tempdir_in(folder)?;
+                let data = controller.scene("scene-save", stage.path(), None)?;
+                let project = stage.path().join("effects.carxp");
+                if project.is_file() {
+                    fs::rename(project, folder.join(format!("effects-pre-{number}.carxp")))?;
+                }
+                Some(data)
+            } else {
+                None
+            };
+            others.push(json!({"channel":number,"device":controller.view.device,"effects":effects}));
+        }
+        let first = self
+            .channels
+            .first_mut()
+            .and_then(|c| c.as_mut())
+            .and_then(|c| c.controller.as_mut());
+        let device = first.as_ref().map(|c| c.view.device.clone());
         let settings = Settings {
             version: 1,
             instances: self.config.loops.instances,
             drums: self.settings.clone(),
-            effects: self
-                .effects
-                .as_mut()
+            effects: first
                 .filter(|c| c.view.state.connected)
                 .map(|c| c.scene("scene-save", folder, None))
                 .transpose()?,
-            additional: BTreeMap::from([(
-                "effect_device".into(),
-                json!(self.effects.as_ref().map(|c| &c.view.device)),
-            )]),
+            additional: BTreeMap::from([
+                ("effect_device".into(), json!(device)),
+                ("pre_channels".into(), json!(others)),
+            ]),
         };
         atomic_json(&folder.join("scene.json"), &settings)
     }
@@ -1779,7 +1933,12 @@ impl Engine {
         folder: &std::path::Path,
         settings: &Settings,
     ) -> Result<bool> {
-        if let Some(controller) = self.effects.as_mut()
+        let mut compatible = true;
+        if let Some(controller) = self
+            .channels
+            .first_mut()
+            .and_then(|c| c.as_mut())
+            .and_then(|c| c.controller.as_mut())
             && settings
                 .additional
                 .get("effect_device")
@@ -1787,9 +1946,129 @@ impl Engine {
                 == Some(controller.view.device.as_str())
             && let Some(data) = &settings.effects
         {
-            return controller.restore_scene(folder, data);
+            compatible &= controller.restore_scene(folder, data)?;
         }
-        Ok(true)
+        let others = settings
+            .additional
+            .get("pre_channels")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        for saved in others {
+            let Some(number) = saved["channel"].as_u64().map(|n| n as usize) else {
+                continue;
+            };
+            let Some(controller) = number
+                .checked_sub(1)
+                .filter(|i| *i > 0)
+                .and_then(|i| self.channels.get_mut(i))
+                .and_then(|c| c.as_mut())
+                .and_then(|c| c.controller.as_mut())
+            else {
+                continue;
+            };
+            if saved["device"] != controller.view.device.as_str() || saved["effects"].is_null() {
+                continue;
+            }
+            let stage = tempfile::tempdir_in(folder)?;
+            let project = folder.join(format!("effects-pre-{number}.carxp"));
+            if project.is_file() {
+                fs::copy(project, stage.path().join("effects.carxp"))?;
+            }
+            compatible &= controller.restore_scene(stage.path(), &saved["effects"])?;
+        }
+        Ok(compatible)
+    }
+    fn effects(&self) -> Option<&crate::effects::Controller> {
+        self.channels
+            .get(self.preferences.selected_channel)
+            .and_then(Option::as_ref)
+            .and_then(|c| c.controller.as_ref())
+    }
+    fn effects_mut(&mut self) -> Option<&mut crate::effects::Controller> {
+        self.channels
+            .get_mut(self.preferences.selected_channel)
+            .and_then(Option::as_mut)
+            .and_then(|c| c.controller.as_mut())
+    }
+    fn channel_label(&self, index: usize) -> String {
+        self.preferences
+            .channels
+            .get(index)
+            .map(|c| crate::channels::label(c, index, self.input_label(&c.input)))
+            .unwrap_or_default()
+    }
+    fn input_label(&self, ports: &[String]) -> Option<&str> {
+        self.input_choices
+            .iter()
+            .find(|e| e.ports == ports)
+            .map(|e| e.label.as_str())
+    }
+    fn select_channel(&mut self, index: usize) -> Result<()> {
+        ensure!(
+            self.preferences.channels.get(index).is_some_and(|c| c.active),
+            "Ingresso spento"
+        );
+        self.preferences.selected_channel = index;
+        // The tuner listens to the selected channel.
+        self.save_routing()
+    }
+    fn mute_channel(&mut self, index: usize, muted: bool) -> Result<()> {
+        ensure!(
+            index < self.preferences.channels.len(),
+            "Canale non disponibile"
+        );
+        self.preferences.channels[index].muted = muted;
+        self.save_routing()
+    }
+    fn channel_states(&self) -> Vec<ChannelState> {
+        self.preferences
+            .channels
+            .iter()
+            .enumerate()
+            .map(|(index, channel)| {
+                let runtime = self.channels.get(index).and_then(Option::as_ref);
+                let input = self.channel_inputs.get(index).cloned().unwrap_or_default();
+                ChannelState {
+                    name: channel.name.clone(),
+                    input_label: self.input_label(&channel.input).unwrap_or("").into(),
+                    active: channel.active && !input.is_empty(),
+                    input,
+                    device: channel.device.clone(),
+                    muted: channel.muted,
+                    pre_off: runtime.is_some_and(|r| r.controller.is_none()),
+                    peak_db: runtime
+                        .filter(|r| r.stage.alive())
+                        .map(|r| r.stage.peaks().into_iter().fold(-120., f64::max)),
+                    connected: runtime
+                        .and_then(|r| r.controller.as_ref())
+                        .is_some_and(|c| c.view.state.connected),
+                }
+            })
+            .collect()
+    }
+    fn channel_nodes(&self) -> Vec<crate::routing::ChannelNode> {
+        (0..self.preferences.channels.len())
+            .filter_map(|index| {
+                let channel = &self.preferences.channels[index];
+                let input = self.channel_inputs.get(index).filter(|i| !i.is_empty())?;
+                let runtime = self.channels.get(index).and_then(Option::as_ref);
+                let device = self
+                    .config
+                    .effect_control
+                    .devices
+                    .get(&channel.device)
+                    .map(|p| p.label.clone())
+                    .unwrap_or_default();
+                Some(crate::routing::ChannelNode {
+                    index,
+                    label: format!("{} · {device}", self.channel_label(index)),
+                    ports: runtime.map(|r| r.ports(None)).unwrap_or_default(),
+                    input: input.clone(),
+                    muted: channel.muted,
+                })
+            })
+            .collect()
     }
     pub fn export(&self, name: &str, path: &std::path::Path) -> Result<()> {
         let id = self.scene_id(name)?;
@@ -1840,6 +2119,9 @@ fn loop_record_notice(number: u16, enabled: bool) -> String {
         "Attesa prossimo giro disattivata"
     };
     format!("Loop {number} · {mode}")
+}
+fn mute_notice(channel: &str, muted: bool) -> String {
+    format!("{channel} · {}", if muted { "Muto" } else { "Attivo" })
 }
 fn post_fx_notice(enabled: bool) -> &'static str {
     if enabled {

@@ -204,7 +204,7 @@ impl Bridges {
         &mut self,
         paths: &Paths,
         config: &FullConfig,
-        profile: Option<&Profile>,
+        profiles: &[&Profile],
         ports: &Ports,
     ) -> Result<()> {
         if Instant::now() < self.next {
@@ -280,11 +280,16 @@ impl Bridges {
             let mut candidates = if headless {
                 discover(None)
             } else {
-                profile
+                // One USB device per channel using a USB-audio PRE unit.
+                let mut found = profiles
+                    .iter()
                     .filter(|p| p.audio_mode == "usb")
                     .map(|p| discover(Some(p)))
                     .filter(|c| c.len() == 1)
-                    .unwrap_or_default()
+                    .flatten()
+                    .collect::<Vec<_>>();
+                found.dedup_by(|a, b| a.device == b.device);
+                found
             };
             if let Some(explicit) = std::env::var("FX_KIT_AUDIO_INPUT")
                 .ok()
@@ -320,7 +325,8 @@ impl Bridges {
                 if self.capture.contains_key(&card.device) {
                     continue;
                 }
-                let client = if !headless || self.primary.as_ref() == Some(&card.device) {
+                let taken = self.capture.values().any(|(_, c, _)| c == "FXKit_Device_in");
+                let client = if (!headless && !taken) || self.primary.as_ref() == Some(&card.device) {
                     "FXKit_Device_in".into()
                 } else {
                     format!(

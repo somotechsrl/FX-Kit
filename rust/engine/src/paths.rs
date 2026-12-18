@@ -80,6 +80,10 @@ pub struct FullConfig {
     pub clock_transport: String,
     #[serde(default = "pedal")]
     pub pedal_input: bool,
+    /// Inputs with their own PRE settings, kept also while switched off:
+    /// the number of inputs that can be on together (same on every platform).
+    #[serde(default = "pre_channels")]
+    pub pre_channels: usize,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
@@ -105,9 +109,30 @@ fn seconds() -> u32 {
 fn pedal() -> bool {
     true
 }
+fn pre_channels() -> usize {
+    16
+}
+/// One input with its own PRE processor, like a loop with its POST FX. Every
+/// active input is mixed into loops and monitor; the selected one receives
+/// the controls. An input switched off keeps its settings here.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Channel {
+    /// Empty means the input label.
+    pub name: String,
+    pub input: Vec<String>,
+    pub active: bool,
+    pub device: String,
+    pub muted: bool,
+    /// PRE processor switched off, as a POST FX: the input passes straight
+    /// and the processor stops, remembering `device`. Hardware units and the
+    /// bypass have no switch.
+    pub pre_off: bool,
+}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
+    /// Channel 1 copies, kept for versions before the input channels.
     pub device: String,
     pub direct_input: Vec<String>,
     pub direct_output: Vec<String>,
@@ -119,6 +144,8 @@ pub struct Preferences {
     pub bypassed_sources: Vec<String>,
     pub output_levels: Vec<Value>,
     pub output_channel_swaps: Vec<Vec<String>>,
+    pub channels: Vec<Channel>,
+    pub selected_channel: usize,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
@@ -136,6 +163,8 @@ impl Default for Preferences {
             bypassed_sources: vec![],
             output_levels: vec![],
             output_channel_swaps: vec![],
+            channels: vec![],
+            selected_channel: 0,
             extra: BTreeMap::new(),
         }
     }
@@ -262,6 +291,7 @@ impl Paths {
             "pedal_input",
             "midi_transport",
             "desktop_editors",
+            "pre_channels",
         ] {
             if let Some(v) = seed.get(key) {
                 data[key] = v.clone();
@@ -270,6 +300,10 @@ impl Paths {
         let config: FullConfig = serde_json::from_value(data.clone())?;
         config.loops.validate()?;
         ensure!(config.channels == 2, "Stereo loops are required");
+        ensure!(
+            (1..=32).contains(&config.pre_channels),
+            "Numero di canali d’ingresso non valido"
+        );
         atomic_json(&target, &data)?;
         Ok(config)
     }
@@ -297,7 +331,9 @@ impl Paths {
         Preferences::read(&self.device_file())
     }
     pub fn save_preferences(&self, p: &Preferences) -> Result<()> {
-        atomic_json(&self.device_file(), p)
+        let mut saved = p.clone();
+        saved.sync_legacy();
+        atomic_json(&self.device_file(), &saved)
     }
     pub fn drum_file(&self) -> PathBuf {
         let base = if namespace() == "fx-kit" {
@@ -339,6 +375,33 @@ impl Paths {
 }
 
 impl Preferences {
+    /// Gives every configuration exactly `limit` input slots: the first
+    /// inherits the single input and device of earlier versions. The
+    /// selection always falls on an active input when there is one.
+    pub fn normalize(&mut self, limit: usize) {
+        if self.channels.is_empty() {
+            self.channels.push(Channel {
+                name: String::new(),
+                input: self.direct_input.clone(),
+                device: self.device.clone(),
+                active: !(self.input_selection_set && self.direct_input.is_empty()),
+                muted: false,
+                pre_off: false,
+            });
+        }
+        self.channels.resize(limit.max(1), Channel::default());
+        self.selected_channel = self.selected_channel.min(self.channels.len() - 1);
+        if !self.channels[self.selected_channel].active {
+            self.selected_channel = self.channels.iter().position(|c| c.active).unwrap_or(0);
+        }
+        self.sync_legacy();
+    }
+    fn sync_legacy(&mut self) {
+        if let Some(first) = self.channels.first() {
+            self.direct_input = first.input.clone();
+            self.device = first.device.clone();
+        }
+    }
     pub fn read(file: &Path) -> Result<Self> {
         if !file.exists() {
             return Ok(Preferences::default());

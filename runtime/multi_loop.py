@@ -2,7 +2,7 @@
 import json,math,time
 
 ACTIONS=('record_play','overdub','pause','next')
-CONTEXT_NAMES={'drums':'Batteria','routing':'Routings','editor':'Effetto'}
+CONTEXT_NAMES={'drums':'Batteria','routing':'Routings','editor':'Ingresso'}
 
 def context_name(context):
     return CONTEXT_NAMES.get(context, 'Master Loop Control' if context==0 else f'Loop {context}')
@@ -78,7 +78,7 @@ class Selection:
             return [(0,text)] if text in ('master:start','master:stop','master:stop-now','master:sync-toggle','master:pause','master:toggle') else []
         if text in ('master-hold','master-pause','master-resume'):
             return [(i,text) for i in range(1,self.count+1)]
-        if self.selected in self.bindings and text in ('record','record_play','overdub','pause','undo','clear','save','patch_previous','effect_previous'):
+        if self.selected in self.bindings and text in ('record','record_play','overdub','pause','undo','clear','save','patch_previous','effect_previous','channel_mute'):
             action=self.bindings[self.selected].get(text)
             if not action:return []
             target=action.partition(':')[0]

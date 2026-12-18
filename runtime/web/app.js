@@ -218,8 +218,8 @@ const helpers = {
     t("Play avvia la performance e, anche in pausa, riparte dalla battuta. B commuta Sync On/Off. C breve mette in pausa e riprende dallo stesso punto, all’istante; C lungo ferma con la sfumatura Fade. I salvataggi conservano tracce WAV, batteria e impostazioni degli effetti supportati. Ferma il Master prima di caricare. Nuovo azzera tutti i loop correnti dopo la conferma. I routings correnti restano invariati durante salvataggio e caricamento."),
   ],
   effects: [
-    t("Effetti PRE"),
-    t("Seleziona un dispositivo e una patch. Premi il nome di un effetto per i parametri. La barra Chocolate seleziona gli effetti e ne cambia lo stato On/Off. Le modifiche vengono validate e rilette dal dispositivo. Gli editor originali si aprono sul desktop del PC che esegue FX-Kit. Non vengono inviati comandi di salvataggio dei preset alle pedaliere."),
+    t("Ingresso"),
+    t("Ogni ingresso acceso nei Routings ha la sua scheda con i propri effetti PRE; suonano tutti insieme e M ne silenzia uno. La scheda selezionata riceve i comandi del pannello e del Chocolate: A passa all’ingresso successivo, A lungo Mute. On/Off spegne gli effetti di Guitarix, Carla e ToneLib GFX: l’ingresso passa diretto senza usare CPU. ToneLib Zoom e Pocket Master servono un solo ingresso alla volta. Gli ingressi spenti conservano le impostazioni e non consumano CPU né memoria.") + " " + t("Seleziona un dispositivo e una patch. Premi il nome di un effetto per i parametri. La barra Chocolate seleziona gli effetti e ne cambia lo stato On/Off. Le modifiche vengono validate e rilette dal dispositivo. Gli editor originali si aprono sul desktop del PC che esegue FX-Kit. Non vengono inviati comandi di salvataggio dei preset alle pedaliere."),
   ],
   loop: [
     "Loop",
@@ -335,9 +335,10 @@ function options(select, items, selected) {
   const key = JSON.stringify(items);
   if (select.dataset.options !== key) {
     select.replaceChildren(
-      ...items.map(([value, label]) => {
+      ...items.map(([value, label, disabled]) => {
         const option = make("option", label);
         option.value = value;
+        option.disabled = !!disabled;
         return option;
       }),
     );
@@ -418,6 +419,88 @@ $("patch").onchange = () =>
     command: { op: "patch-select", number: Number($("patch").value) },
   });
 $("native-editor").onclick = () => command({ kind: "native-editor" });
+// One tab for each input switched on in the routings: all of them play, the
+// selected one receives the controls of the Input panel and of the Chocolate.
+const channelName = (channel, index) =>
+  channel?.name || (channel?.input_label ? t(channel.input_label) : t("Ingresso ") + (index + 1));
+const selectedChannel = () => state?.selected_channel ?? 0;
+function channelSignal(channel) {
+  if (channel.muted) return ["muted", t("Muto")];
+  return (channel.peak_db ?? -120) > -50 ? ["signal", t("Segnale")] : ["quiet", t("Silenzio")];
+}
+let channelKey = "";
+function renderChannels(data) {
+  const channels = data.channels || [];
+  const selected = data.selected_channel ?? 0;
+  const key = JSON.stringify([channels.map((c) => [c.name, c.muted, c.device, c.input_label, c.pre_off, c.active]),
+    selected]);
+  const tabs = $("channel-tabs");
+  if (key !== channelKey) {
+    channelKey = key;
+    const active = channels.map((channel, index) => [channel, index]).filter(([channel]) => channel.active);
+    if (!active.length) tabs.replaceChildren(make("p", t("Nessun ingresso acceso: accendilo nei Routings."), "muted"));
+    else tabs.replaceChildren(...active.map(([channel, index]) => {
+      const tab = make("div", undefined, "channel-tab" + (index === selected ? " selected" : ""));
+      const pick = make("button", undefined, "channel-pick");
+      pick.type = "button";
+      pick.setAttribute("role", "tab");
+      pick.setAttribute("aria-selected", String(index === selected));
+      pick.onclick = () => command({ kind: "channel-select", channel: index });
+      const meter = make("span", undefined, "channel-meter");
+      meter.append(make("span", undefined, "channel-meter-fill"));
+      pick.append(make("span", undefined, "channel-dot"), make("span", channelName(channel, index), "channel-label"), meter);
+      const mute = button("M", () => command({ kind: "channel-mute", channel: index, muted: !channel.muted }), "channel-mute");
+      mute.setAttribute("aria-label", t("Mute") + " · " + channelName(channel, index));
+      pressed(mute, channel.muted);
+      tab.dataset.channel = String(index);
+      tab.append(pick, mute);
+      return tab;
+    }));
+  }
+  tabs.querySelectorAll(".channel-tab").forEach((tab) => {
+    const index = Number(tab.dataset.channel);
+    const channel = channels[index];
+    if (!channel) return;
+    const [kind, text] = channelSignal(channel);
+    tab.dataset.signal = kind;
+    const description = [channelName(channel, index), t(channel.input_label || "Nessun ingresso"),
+      channelEffects(channel), text].join(" · ");
+    const pick = tab.querySelector(".channel-pick");
+    pick.title = description;
+    pick.setAttribute("aria-label", description);
+    const level = channel.muted ? 0 : Math.min(1, Math.max(0, ((channel.peak_db ?? -120) + 60) / 60));
+    tab.querySelector(".channel-meter-fill").style.width = (100 * level).toFixed(0) + "%";
+  });
+  const current = channels[selected] || {};
+  const name = $("channel-name");
+  name.disabled = !current.active;
+  if (document.activeElement !== name) {
+    name.value = current.name || "";
+    name.placeholder = current.input_label ? t(current.input_label) : channelName(null, selected);
+  }
+  const device = catalog.devices.find((item) => item.id === current.device);
+  const preSwitch = $("channel-pre");
+  preSwitch.disabled = !device?.switchable || !current.active;
+  preSwitch.textContent = device?.switchable && current.pre_off ? "Off" : "On";
+  pressed(preSwitch, !!device?.switchable && !current.pre_off);
+  preSwitch.title = device?.switchable ? t("Effetti PRE On/Off: spenti, l’ingresso passa diretto")
+    : t("Gli effetti di questo dispositivo non si spengono da FX-Kit");
+}
+// No active effect: the input passes straight (bypass).
+function channelBypassed(channel) {
+  const device = catalog.devices.find((item) => item.id === channel?.device);
+  return !!channel && (!!device?.bypass || (!!device?.switchable && channel.pre_off));
+}
+function channelEffects(channel) {
+  const device = catalog.devices.find((item) => item.id === channel.device);
+  return channelBypassed(channel) ? "Bypass" : t(device?.label || channel.device);
+}
+$("channel-name").onchange = () =>
+  command({ kind: "channel-rename", channel: selectedChannel(), name: $("channel-name").value });
+$("channel-pre").onclick = () => {
+  const channel = state?.channels?.[selectedChannel()];
+  if (channel) command({ kind: "channel-pre", channel: selectedChannel(), enabled: !!channel.pre_off });
+};
 $("carla-project").onclick = () => pickCarlaProject("pre");
 $("carla-save").onclick = () => saveCarlaProject("pre");
 let carlaProjectBusy = false;
@@ -1152,9 +1235,19 @@ function update(data) {
   syncValue($("fade"), settings.stop_fade_seconds);
   pressed($("sync"), settings.quantized);
   $("sync").textContent = settings.quantized ? "On" : "Off";
+  renderChannels(data);
   const fx = data.effects;
   const availableDevices = new Set(fx.available_devices || catalog.devices.map(device => device.id));
-  options($("device"), deviceOptions(catalog.devices.filter(device => availableDevices.has(device.id))),
+  // One instance only (ToneLib Zoom, Pocket Master…): busy while another input that is on uses it.
+  const selectedIndex = data.selected_channel ?? 0;
+  const usedBy = (device) => device.bypass || device.switchable ? null : (data.channels || [])
+    .map((channel, index) => [channel, index])
+    .find(([channel, index]) => index !== selectedIndex && channel.active && channel.device === device.id);
+  options($("device"), deviceOptions(catalog.devices.filter(device => availableDevices.has(device.id)))
+    .map(([id, label]) => {
+      const owner = usedBy(catalog.devices.find((device) => device.id === id));
+      return owner ? [id, label + " · " + t("in uso su ") + channelName(owner[0], owner[1]), true] : [id, label];
+    }),
     fx.pending || fx.device);
   const deviceProfile = catalog.devices.find((device) => device.id === fx.device);
   const patchSelector = deviceProfile?.patch_selector !== false;
@@ -1171,10 +1264,15 @@ function update(data) {
   );
   $("patch").disabled = !fx.state.connected || !!fx.pending ||
     !patchSelectionAvailable(deviceProfile, fx.state);
-  $("patch-name").textContent =
-    (patchSelector && (fx.device === "carla" ? t(fx.state.patch_name) : fx.state.patch_name)) ||
-    t(deviceProfile?.label || "—");
+  const channel = data.channels?.[data.selected_channel ?? 0];
+  // Without an active effect the panel shows the input itself, in bypass.
+  const bypassed = channelBypassed(channel);
+  $("patch-name").textContent = !channel?.active ? "—" : bypassed
+    ? channelName(channel, data.selected_channel ?? 0) + " · Bypass"
+    : (patchSelector && (fx.device === "carla" ? t(fx.state.patch_name) : fx.state.patch_name)) ||
+      t(deviceProfile?.label || "—");
   const key = JSON.stringify([
+    bypassed, channel?.active,
     fx.device,
     fx.state.effects,
     fx.state.effect_slot,
@@ -1184,7 +1282,10 @@ function update(data) {
   ]);
   if (key !== effectKey) {
     effectKey = key;
-    renderEffects($("effect-chain"), fx.state, "pre", deviceProfile?.empty_text);
+    renderEffects($("effect-chain"), bypassed ? {} : fx.state, "pre",
+      !channel?.active ? "Nessun ingresso acceso: accendilo nei Routings."
+        : bypassed ? "Bypass: l’ingresso arriva a loop e monitor senza effetti."
+        : deviceProfile?.empty_text);
   }
   const sceneList = JSON.stringify(data.scenes);
   if (sceneKey !== sceneList) {
@@ -1518,15 +1619,27 @@ function routingToggle(label, name, payload, active) {
   if (active !== undefined) pressed(control, active);
   return control;
 }
+function routingNodeLabel(node) {
+  if (!String(node.id).startsWith("pre-")) return t(node.label);
+  const channel = state?.channels?.[node.channel];
+  return channel ? channelName(channel, node.channel) + " · " + channelEffects(channel) : t(node.label);
+}
 function routingNodeControls(node) {
   const controls = [];
-  if (node.role === "input" || node.role === "output") {
+  if (String(node.id).startsWith("pre-")) {
+    // Each input's PRE, as each loop's POST FX: On/Off of the effects, then mute.
+    const channel = state?.channels?.[node.channel];
+    const device = catalog.devices.find((item) => item.id === channel?.device);
+    const on = !!device?.switchable && !channel?.pre_off;
+    const pre = routingToggle(on ? "On" : "Off", routingNodeLabel(node) + " · " + t("Effetti PRE On/Off"),
+      { kind: "channel-pre", channel: node.channel, enabled: !on }, on);
+    pre.disabled = !device?.switchable;
+    controls.push(pre, routingToggle("M", routingNodeLabel(node) + " · " + t("Mute"),
+      { kind: "channel-mute", channel: node.channel, muted: !node.muted }, !!node.muted));
+  } else if (node.role === "input" || node.role === "output") {
     if (!node.ports?.length) return controls;
-    const selection = node.role === "output"
-      ? { ports: node.ports, enabled: !node.selected }
-      : { ports: node.selected ? [] : node.ports };
     controls.push(routingToggle(node.selected ? "On" : "Off", node.label + " · PLAY",
-      { kind: "routing", role: node.role, ...selection }, node.selected));
+      { kind: "routing", role: node.role, ports: node.ports, enabled: !node.selected }, node.selected));
     if (node.role === "input" && node.input_pair?.length) {
       const joined = node.ports.length !== 2;
       const label = joined ? "Stereo" : t("Separa");
@@ -1644,16 +1757,17 @@ function routingDiagram(layout) {
     rect.setAttribute("rx", 8);
     rect.classList.add(node.connected ? "connected" : "idle");
     if (node.selected) rect.classList.add("selected");
+    if (node.muted) rect.classList.add("muted");
     const text = document.createElementNS(ns, "text");
     text.setAttribute("x", node.x + 8);
     const output = node.role === "output" ? routingOutput(node) : null;
     const controls = routingNodeControls(node);
-    const input = node.role === "input" && controls.length > 0;
+    const input = (node.role === "input" || node.role === "channel") && controls.length > 0;
     text.setAttribute("y", output || input ? node.y + 17 : node.y + node.height / 2 + 4);
-    text.textContent = t(node.label);
+    text.textContent = routingNodeLabel(node);
     const title = document.createElementNS(ns, "title");
-    title.textContent =
-      t(node.label) + (node.connected ? t(" · collegato") : t(" · scollegato"));
+    title.textContent = routingNodeLabel(node) + (node.muted ? " · " + t("Muto") : "") +
+      (node.connected ? t(" · collegato") : t(" · scollegato"));
     rect.append(title);
     svg.append(rect, text);
     if (controls.length || output) {

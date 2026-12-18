@@ -310,6 +310,23 @@ pub enum Command {
         #[serde(skip_serializing_if = "Option::is_none")]
         enabled: Option<bool>,
     },
+    /// Inputs that are on: selection for the controls, then their PRE.
+    ChannelSelect {
+        channel: usize,
+    },
+    ChannelMute {
+        channel: usize,
+        muted: bool,
+    },
+    /// PRE processor On/Off, as a POST FX.
+    ChannelPre {
+        channel: usize,
+        enabled: bool,
+    },
+    ChannelRename {
+        channel: usize,
+        name: String,
+    },
     OutputVolume {
         ports: Vec<String>,
         db: f64,
@@ -391,6 +408,24 @@ pub struct Effects {
     pub available_devices: Vec<String>,
     pub parameter_mode: String,
 }
+/// One input channel as shown by the interface: the controls follow the
+/// selected one, whose effect view is `Snapshot::effects`.
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ChannelState {
+    pub name: String,
+    pub input: Vec<String>,
+    pub input_label: String,
+    /// Input switched on in the routings.
+    pub active: bool,
+    pub device: String,
+    pub muted: bool,
+    /// PRE processor switched off: the input passes straight.
+    pub pre_off: bool,
+    /// Peak level after the channel gain, in dB.
+    pub peak_db: Option<f64>,
+    pub connected: bool,
+}
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DrumState {
@@ -434,6 +469,10 @@ pub struct Snapshot {
     pub selected: Context,
     pub loops: Vec<LoopState>,
     pub effects: Effects,
+    pub channels: Vec<ChannelState>,
+    pub selected_channel: usize,
+    /// Inputs that can be assigned to a channel.
+    pub inputs: Vec<Endpoint>,
     pub drums: DrumState,
     pub scenes: Vec<SceneEntry>,
     pub scenes_busy: bool,
@@ -468,6 +507,7 @@ pub struct Catalog {
     pub chocolate: Vec<Legend>,
     pub contexts: Vec<ContextItem>,
     pub desktop_editors: bool,
+    pub max_channels: usize,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Device {
@@ -480,6 +520,10 @@ pub struct Device {
     /// Passes the input straight to the loops; listed first in the selector.
     #[serde(default)]
     pub bypass: bool,
+    /// Processor that runs one instance per input and can be switched off;
+    /// the others (hardware, ToneLib Zoom) serve one input at a time.
+    #[serde(default)]
+    pub switchable: bool,
     /// Shown in the effect chain when the device has no effects to list.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub empty_text: Option<String>,
@@ -534,6 +578,9 @@ pub struct Endpoint {
     pub channels_reversed: bool,
     #[serde(default)]
     pub input_pair: Vec<String>,
+    /// Input slot using these ports while they are on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<usize>,
 }
 #[cfg(test)]
 mod tests {
