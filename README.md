@@ -2,9 +2,9 @@
 
 > Il branch `rust-migration` contiene il motore Rust condiviso, il desktop Rust GTK 4 con interfaccia condivisa WebKitGTK 6 e il client Web. Architettura e verifiche in [rust/MIGRATION.md](rust/MIGRATION.md).
 
-[Guida visuale a slide](https://somotechsrl.github.io/FX-Kit-downloads/guida/)
+[Scarica FX-Kit](https://github.com/somotechsrl/FX-Kit/releases/latest) · [Manuale (PDF)](docs/manuale-fx-kit.pdf) · [Manual in English (PDF)](docs/fx-kit-manual-en.pdf)
 
-![FX-Kit 1.0.86: batteria, Master, pannello Ingresso con due ingressi, sei Loop e barra Chocolate a gruppi A B C D](docs/guida/immagini/panoramica.jpg)
+![FX-Kit 1.0.87: batteria, Master, pannello Ingresso con due ingressi, sei Loop e barra Chocolate a gruppi A B C D](docs/guida/immagini/panoramica.jpg)
 
 **FX-Kit GUI** apre l’interfaccia in una finestra desktop (`fx-kit-gui`).
 **FX-Kit Web** apre il client Web nel browser (`fx-kit-web`).
@@ -30,7 +30,7 @@ Routings identifica esplicitamente il ponte desktop **PipeWire**, anche
 quando usa il servizio compatibile PulseAudio, sia in ingresso sia in uscita.
 
 Su Linux AMD64, il bundle include il motore, la GUI desktop e il lanciatore
-Web. Scarica il pacchetto dalle [release di FX-Kit](https://github.com/somotechsrl/FX-Kit-downloads/releases)
+Web. Scarica il pacchetto dalle [release di FX-Kit](https://github.com/somotechsrl/FX-Kit/releases)
 e installalo dalla cartella in cui lo hai salvato.
 
 ```bash
