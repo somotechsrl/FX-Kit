@@ -1771,7 +1771,9 @@ function routingDiagram(layout) {
     const controls = routingNodeControls(node);
     const input = (node.role === "input" || node.role === "channel") && controls.length > 0;
     text.setAttribute("y", output || input ? node.y + 17 : node.y + node.height / 2 + 4);
-    text.textContent = routingNodeLabel(node);
+    // The PRE sits beside its input: the box shows only its effects.
+    const channel = String(node.id).startsWith("pre-") ? state?.channels?.[node.channel] : null;
+    text.textContent = channel ? channelEffects(channel) : routingNodeLabel(node);
     const title = document.createElementNS(ns, "title");
     title.textContent = routingNodeLabel(node) + (node.muted ? " · " + t("Muto") : "") +
       (node.connected ? t(" · collegato") : t(" · scollegato"));
