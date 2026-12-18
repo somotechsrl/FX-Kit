@@ -1042,8 +1042,11 @@ impl Carla {
             root
         };
         fs::create_dir_all(&root)?;
+        // Unix socket paths are limited to 108 bytes: the state folder of a
+        // scoped instance (PRE of an input, POST rack) is too deep, so the
+        // socket lives in the short runtime folder, named after the state root.
         #[cfg(unix)]
-        let socket = root.join("control.sock");
+        let socket = paths.runtime.join(control_socket_name(&root));
         #[cfg(windows)]
         let socket = paths.runtime.join(format!("carla-{client_name}.sock"));
         if socket.exists() {
@@ -1202,4 +1205,38 @@ fn find_vst3(name: &str) -> Result<PathBuf> {
         .with_context(|| {
             format!("Installa il plug-in VST3 {name} con l’installer ufficiale e riavvia FX-Kit.")
         })
+}
+
+/// Short, stable control socket name for the Carla host of `root`.
+#[cfg(unix)]
+fn control_socket_name(root: &Path) -> String {
+    // FNV-1a: stable across builds, unlike the standard library hasher.
+    let hash = root
+        .as_os_str()
+        .as_encoded_bytes()
+        .iter()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+            (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
+        });
+    format!("carla-{hash:016x}.sock")
+}
+
+#[cfg(all(test, unix))]
+mod socket_tests {
+    use super::control_socket_name;
+    use std::path::Path;
+
+    #[test]
+    fn scoped_hosts_get_short_distinct_sockets() {
+        let deep = Path::new(
+            "/home/localuser/.local/share/fx-kit/tlzoom-kit/kit/state/post-fx/drums/state/native-rust/carla/FXKit_Rust_Rack_drums_gfx",
+        );
+        let other = Path::new(
+            "/home/localuser/.local/share/fx-kit/tlzoom-kit/kit/state/pre-fx/2/state/native-rust/carla/FXKit_Rust_Pre_2_gfx",
+        );
+        let socket = Path::new("/run/user/1000/fx-kit").join(control_socket_name(deep));
+        assert!(socket.as_os_str().len() < 108, "{socket:?}");
+        assert_ne!(control_socket_name(deep), control_socket_name(other));
+        assert_eq!(control_socket_name(deep), control_socket_name(deep));
+    }
 }
