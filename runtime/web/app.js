@@ -876,6 +876,7 @@ effectResize.observe($("modal"));
 
 function renderEffects(container, data, target = "pre", emptyText = "") {
   container.replaceChildren();
+  data ||= {};
   if (!data.effects?.length) {
     container.append(
       make(
@@ -1157,6 +1158,12 @@ function parameterDialog(definition, target = effectTarget) {
     ...(nativeGui ? [nativeGui] : []), ...files.map(file => file.row), grid);
   effectTarget = target;
 }
+// PFX opens only a rack that is on: it is switched on in the Routings.
+function postButton(node, rack) {
+  pressed(node, rack?.enabled);
+  node.disabled = !rack?.enabled;
+  node.title = rack?.enabled ? t("Effetti POST") : t("POST FX spento: accendilo nei Routings");
+}
 function postDialog(target) {
   if (openPanel("post", { target })) return;
   effectTarget = target;
@@ -1319,8 +1326,7 @@ function update(data) {
     view.pan.knob.disabled = !loop.ready || !Number.isFinite(loop.pan);
     view.pan.sync(loop.pan ?? 0);
     view.volume.peak(loop.output_db);
-    pressed(view.post, data.post_fx[index + 1]?.enabled);
-    view.post.disabled = !data.post_fx[index + 1];
+    postButton(view.post, data.post_fx[index + 1]);
 
   });
   const masterRing = $("master-cycle");
@@ -1330,8 +1336,7 @@ function update(data) {
   const masterKind = masterPlaying ? "play" :
     data.master.paused ? "pause" : data.master.loop_seconds > 0 ? "stop" : "empty";
   renderCycleState(masterRing, data.master.ready ? masterKind : "", t("Ciclo Master"));
-  pressed($("post-drums"), data.post_fx.drums?.enabled);
-  $("post-drums").disabled = !data.post_fx.drums;
+  postButton($("post-drums"), data.post_fx.drums);
   const clock = data.drums.clock;
   const drumRing = $("drum-cycle");
   const drumActivity = data.drums.activity;

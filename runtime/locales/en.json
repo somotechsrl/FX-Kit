@@ -437,5 +437,7 @@
   "Effetti PRE On/Off": "PRE effects On/Off",
   "Ogni ingresso acceso nei Routings ha la sua scheda con i propri effetti PRE; suonano tutti insieme e M ne silenzia uno. La scheda selezionata riceve i comandi del pannello e del Chocolate: A passa all’ingresso successivo, A lungo Mute. On/Off spegne gli effetti di Guitarix, Carla e ToneLib GFX: l’ingresso passa diretto senza usare CPU. ToneLib Zoom e Pocket Master servono un solo ingresso alla volta. Gli ingressi spenti conservano le impostazioni e non consumano CPU né memoria.": "Every input switched on in Routings has its own tab with its own PRE effects; all of them play together and M mutes one. The selected tab receives the panel and Chocolate controls: A moves to the next input, A long Mute. On/Off switches off Guitarix, Carla and ToneLib GFX effects: the input passes straight without using CPU. ToneLib Zoom and Pocket Master serve one input at a time. Inputs that are off keep their settings and use no CPU or memory.",
   "Nome ingresso": "Input name",
-  "Ingressi accesi": "Inputs on"
+  "Ingressi accesi": "Inputs on",
+  "POST FX spento: accendilo nei Routings": "POST FX off: switch it on in Routings",
+  "Effetti POST": "POST effects"
 }
