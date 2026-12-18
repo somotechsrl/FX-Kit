@@ -407,10 +407,11 @@ button[aria-pressed="true"] {
   color: var(--muted);
 }
 .effects {
-  margin: 0.45rem 0;
+  margin: 0.3rem 0;
 }
 .effect-chain {
-  --effect-card-height: 6.25rem;
+  /* Compact cards: two lines of name plus the On/Off button. */
+  --effect-card-height: 4.6rem;
   --effect-chain-height: calc(var(--effect-card-height) + 0.4rem + 2px);
   display: flex;
   position: relative;
@@ -447,8 +448,8 @@ button[aria-pressed="true"] {
   border-radius: 7px;
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
-  padding: 0.25rem;
+  gap: 0.2rem;
+  padding: 0.2rem;
   background: #172024;
 }
 .effect-card > .effect-name {
@@ -460,18 +461,18 @@ button[aria-pressed="true"] {
   flex: 1 1 auto;
   overflow: auto;
   height: auto;
-  padding: 0.18rem 0.35rem;
-  font-size: 0.875rem;
-  line-height: 1.15;
+  padding: 0.1rem 0.3rem;
+  font-size: 0.8rem;
+  line-height: 1.1;
 }
 .effect-card.selected {
   border-color: #d6bd64;
 }
 .effect-card > .toggle {
-  height: 1.7rem;
-  min-height: 1.7rem;
+  height: 1.45rem;
+  min-height: 1.45rem;
   margin-top: auto;
-  font-size: 0.8rem;
+  font-size: 0.75rem;
 }
 /* Input channels: one tab each, all of them always mixed. */
 .channel-tabs {
