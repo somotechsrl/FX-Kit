@@ -410,8 +410,13 @@ button[aria-pressed="true"] {
   margin: 0.3rem 0;
 }
 .effect-chain {
-  /* Compact cards: two lines of name plus the On/Off button. */
-  --effect-card-height: 4.6rem;
+  /* Compact cards sized for three lines of name plus the On/Off button,
+     so long plugin names are never cut. */
+  --effect-name-font: 0.78rem;
+  --effect-name-lines: 3;
+  --effect-toggle-height: 1.45rem;
+  --effect-card-height: calc(var(--effect-name-font) * 1.1 * var(--effect-name-lines)
+    + var(--effect-toggle-height) + 0.2rem + 0.2rem + 0.4rem + 0.2rem + 2px);
   --effect-chain-height: calc(var(--effect-card-height) + 0.4rem + 2px);
   display: flex;
   position: relative;
@@ -461,16 +466,16 @@ button[aria-pressed="true"] {
   flex: 1 1 auto;
   overflow: auto;
   height: auto;
-  padding: 0.1rem 0.3rem;
-  font-size: 0.8rem;
+  padding: 0.1rem 0.15rem;
+  font-size: var(--effect-name-font);
   line-height: 1.1;
 }
 .effect-card.selected {
   border-color: #d6bd64;
 }
 .effect-card > .toggle {
-  height: 1.45rem;
-  min-height: 1.45rem;
+  height: var(--effect-toggle-height);
+  min-height: var(--effect-toggle-height);
   margin-top: auto;
   font-size: 0.75rem;
 }
