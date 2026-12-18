@@ -50,6 +50,62 @@ fn disable_x11_frame_sync(surface: &gtk::gdk::Surface) {
         }
     }
 }
+/// Grows the main window once, after the first complete render, so that the
+/// panels fit without scrolling (the input tabs added a row), within the
+/// height of the monitor. The user's later resizing is left alone.
+fn fit_height(win: &gtk::ApplicationWindow, view: &gtk::Widget) {
+    let window = win.downgrade();
+    let source = view.downgrade();
+    let tries = Rc::new(Cell::new(0));
+    glib::timeout_add_local(Duration::from_millis(300), move || {
+        let (Some(win), Some(view)) = (window.upgrade(), source.upgrade()) else {
+            return glib::ControlFlow::Break;
+        };
+        tries.set(tries.get() + 1);
+        if tries.get() > 60 {
+            return glib::ControlFlow::Break;
+        }
+        let done = tries.clone();
+        let target = win.downgrade();
+        webkit::evaluate(
+            &view,
+            r#"(() => {
+                const area = document.querySelector('.workspace');
+                if (!area || !document.querySelector('#loops .loop') ||
+                    !document.querySelector('#chocolate-legend button')) return null;
+                return String(Math.ceil(area.scrollHeight - area.clientHeight));
+            })()"#,
+            move |result| {
+                let Some(win) = target.upgrade() else { return };
+                let Ok(extra) = result.and_then(|v| v.parse::<i32>().map_err(|e| e.to_string()))
+                else {
+                    return;
+                };
+                // Stop polling: the page is ready, whether it needs more room or not.
+                done.set(i32::MAX / 2);
+                if extra <= 0 {
+                    return;
+                }
+                let limit = win
+                    .surface()
+                    .and_then(|surface| {
+                        gtk::prelude::WidgetExt::display(&win).monitor_at_surface(&surface)
+                    })
+                    .map(|monitor| monitor.geometry().height() - 80)
+                    .unwrap_or(i32::MAX);
+                let height = (win.height() + extra + 2).min(limit);
+                if height > win.height() {
+                    win.set_default_size(win.width(), height);
+                }
+            },
+        );
+        if tries.get() >= i32::MAX / 2 {
+            glib::ControlFlow::Break
+        } else {
+            glib::ControlFlow::Continue
+        }
+    });
+}
 fn enable_window_drag(win: &gtk::ApplicationWindow, view: &gtk::Widget) {
     use gtk::gdk::prelude::*;
 
@@ -386,6 +442,7 @@ fn window(
     if parent.is_none() {
         win.present();
         webkit::load(&view, uri);
+        fit_height(&win, &view);
     } else {
         // A mapped surface lets WebKit deliver the first frame while the popup loads.
         let weak = win.downgrade();
