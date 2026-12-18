@@ -22,6 +22,12 @@
 - Non caricare o aggiornare i pacchetti `.deb` su GitHub, salvo nuova richiesta esplicita. Salvare i sorgenti; mantenere i pacchetti per l’installazione in locale.
 - Non allegare archivi ZIP dei sorgenti alle release.
 
+# Repository GitHub — scelta del 18 dicembre 2026
+
+- Come Fieldbus Toolkit: `somotechsrl/FX-Kit` è privato e contiene solo i sorgenti, senza release. L’unico repository pubblico è `somotechsrl/FX-Kit-Releases` (ex FX-Kit-downloads, rinominato), con tutte le release e il sito GitHub Pages (`README.md`, `docs/index.html`, `docs/guida/`, `docs/manuali/`).
+- Ogni nuova release si pubblica soltanto in FX-Kit-Releases: pacchetto completo per piattaforma, checksum e manuali in italiano e inglese (`manuale-fx-kit-X.Y.Z.pdf`, `fx-kit-manual-X.Y.Z-en.pdf`). Aggiornare insieme il sito: versione, guida e relative immagini, manuali.
+- Il token `gh` di questo PC non può attivare le Pages: non ricreare il repository pubblico, che le ha già attive.
+
 # Installer sul Desktop Windows
 
 - Ogni volta che viene creato e verificato un nuovo MSI di FX-Kit, sostituire sul Desktop dell’utente Windows le copie precedenti dell’installer con il nuovo bundle. Usare il Desktop effettivo dell’utente, anche se reindirizzato, e verificare lo SHA256 della nuova copia prima di rimuovere i vecchi MSI di FX-Kit dal Desktop. Conservare i pacchetti in `dist/`.
