@@ -46,10 +46,21 @@ conteneva l’interfaccia vecchia; ricostruito in sequenza e verificato
 (contenuti nuovi, SHA256 OK). Installato `fx-kit-bundle_1.0.86_amd64.deb`
 solo su questo PC (nessun ARMHF, MSI o Cornalba), `fx-kit self-test` OK.
 README e manuale PDF aggiornati (manuale generato in container usa e getta
-con reportlab). NON verificato: il servizio `fx-kit-server` in esecuzione era
-ancora il motore 1.0.85 avviato alle 14:53 con la finestra aperta; non è stato
-riavviato per non perdere eventuali loop non salvati. Interfaccia su desktop
-e mobile e prova reale con due strumenti da verificare dopo il riavvio.
+con reportlab). Su autorizzazione dell’utente FX-Kit è stato riavviato
+(prima il motore 1.0.85 era ancora in esecuzione); migrazione delle preferenze
+corretta (UMC202HD · 2 con Carla conservato) e grafo JACK verificato con due
+ingressi accesi. Durante la prova l’utente ha segnalato che due ToneLib GFX non
+funzionavano: il socket di controllo del secondo host Carla
+(`state/pre-fx/2/.../FXKit_Rust_Pre_2_gfx/control.sock`, 123 caratteri)
+superava il limite Unix di 108 byte e l’host ripartiva di continuo. Lo stesso
+limite colpiva già i rack POST con un VST3 (Batteria: 133 caratteri). I socket
+Carla sono ora in `$XDG_RUNTIME_DIR/fx-kit/carla-<hash FNV della cartella>.sock`
+con test dedicato. Corretti anche i nomi troncati nelle schede (larghezza
+secondo il nome, mai ellissi), «Nome ingresso» e On compatto su mobile.
+Pacchetto 1.0.86 ricostruito (non ancora distribuito altrove) e reinstallato,
+self-test OK, FX-Kit riavviato: entrambe le istanze GFX stabili, interfaccia
+verificata con catture headless a 1400 e 390 px. Prova d’ascolto con due
+strumenti lasciata all’utente.
 
 ### 2026-12-18 — Windows 11: verifica MSI 1.0.85 e accesso localuser ripristinato
 
