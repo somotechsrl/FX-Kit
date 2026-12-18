@@ -6,6 +6,27 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-18 — 1.0.87 locale: etichette Ingresso, finestra adattata, card compatte, PFX
+
+Modifiche richieste dall’utente dopo la 1.0.86, installate solo su questo PC
+(pacchetto `fx-kit-bundle_1.0.87_amd64.deb` in `dist/`, self-test OK, FX-Kit
+riavviato su richiesta). Etichette Chocolate nel contesto Ingresso: «Ingresso
+successivo» e «Mute ingresso» (motore Rust, oracolo Python, lingue). La
+finestra nativa adatta una volta l’altezza al contenuto dopo il primo disegno
+(limite: altezza del monitor meno 80 px). Zona Input più compatta: card degli
+effetti più basse ma dimensionate per tre righe di nome, verificato con il nome
+«LSP Sidechain Compressor Stereo» a 1400, 1050 e 390 px senza tagli. Errore
+«PFX non apre»: con il POST FX spento lo stato del rack non contiene gli effetti
+e la finestra andava in errore (`renderEffects` su `null`). Ora i pulsanti PFX
+dei loop e della Batteria sono disattivati quando il POST FX è spento, con
+suggerimento «accendilo nei Routings», e il renderer tollera lo stato vuoto;
+non provata l’apertura con un POST FX acceso per non alterare la
+configurazione dell’utente. Manuale (sorgente) e guida aggiornati; PDF del
+manuale non rigenerato. Commit 78b584e, a1c8e61, fb85cc6, 3a7849e; push su
+richiesta. Nessun pacchetto o release pubblicati, Cornalba e Windows 11 restano
+alla 1.0.86. Aperto: release 1.0.87 (ARMHF, MSI, GitHub, FX-Kit-downloads)
+solo se richiesta.
+
 ### 2026-12-18 — 1.0.86 su Cornalba e Windows 11, immagini e sito dei download
 
 Su richiesta dell’utente («aggiorna Cornalba»): pacchetto amd64 1.0.86
