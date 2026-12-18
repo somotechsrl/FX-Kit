@@ -16,8 +16,30 @@ pub struct Runtime {
     pub stage: GainStage,
     pub profiles: BTreeMap<String, Profile>,
     paths: Paths,
+    /// Input level for the panel, held between JACK reads (dB).
+    level_db: f64,
+    measured: std::time::Instant,
 }
+/// Fall of the input level once the signal stops, in dB per second.
+const LEVEL_FALL_DB: f64 = 20.;
 impl Runtime {
+    /// Reads the stage peaks once per engine cycle: every client then sees the
+    /// same level, which falls slowly instead of dropping to silence between
+    /// two reads.
+    pub fn measure(&mut self) {
+        let now = std::time::Instant::now();
+        let fallen = self.level_db - LEVEL_FALL_DB * (now - self.measured).as_secs_f64();
+        let peak = if self.stage.alive() {
+            self.stage.peaks().into_iter().fold(-120., f64::max)
+        } else {
+            -120.
+        };
+        self.level_db = peak.max(fallen).max(-120.);
+        self.measured = now;
+    }
+    pub fn level_db(&self) -> f64 {
+        self.level_db
+    }
     pub fn profile(&self) -> Option<&Profile> {
         self.profiles.get(&self.controller.as_ref()?.view.device)
     }
@@ -159,6 +181,8 @@ pub fn start(
         stage: GainStage::new(&format!("FXKit_Rust_Channel_{}", index + 1))?,
         profiles,
         paths: scoped,
+        level_db: -120.,
+        measured: std::time::Instant::now(),
     };
     runtime.sync(&channels[index])?;
     Ok(runtime)

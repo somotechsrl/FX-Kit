@@ -484,6 +484,7 @@ button[aria-pressed="true"] {
   display: none;
 }
 .channel-tab {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 0.3rem;
@@ -496,7 +497,7 @@ button[aria-pressed="true"] {
   border: 1px solid var(--line);
   border-radius: 6px;
   background: #172024;
-  padding: 0 2px 0 0;
+  padding: 0 3px 6px 0;
 }
 .channel-tab.selected {
   border-color: #65c7bb;
@@ -508,6 +509,8 @@ button[aria-pressed="true"] {
 }
 .channel-tab > .channel-pick {
   flex: 1 0 auto;
+  align-self: stretch;
+  height: auto;
   display: flex;
   align-items: center;
   gap: 0.4rem;
@@ -535,9 +538,14 @@ button[aria-pressed="true"] {
 }
 .channel-tab[data-signal="signal"] .channel-dot { background: var(--green); }
 .channel-tab[data-signal="muted"] .channel-dot { background: var(--grey); }
+/* Level bar along the bottom of the tab, under the name and the M button:
+   nothing covers it and the tab keeps its height. */
 .channel-meter {
-  flex: 0 0 2.6rem;
-  height: 0.3rem;
+  position: absolute;
+  left: 0.45rem;
+  right: 0.45rem;
+  bottom: 2px;
+  height: 3px;
   border-radius: 2px;
   background: #0b1012;
   overflow: hidden;
@@ -551,7 +559,7 @@ button[aria-pressed="true"] {
 .channel-tab > .channel-mute {
   flex: 0 0 1.75rem;
   width: 1.75rem;
-  height: calc(var(--control) - 6px);
+  height: calc(var(--control) - 13px);
   padding: 0;
   font-size: 0.8rem;
   font-weight: 700;
