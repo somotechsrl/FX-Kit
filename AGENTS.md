@@ -24,7 +24,7 @@
 
 # Repository GitHub — scelta del 18 dicembre 2026
 
-- Come Fieldbus Toolkit: `somotechsrl/FX-Kit` è privato con i sorgenti; le sue release storiche restano dove sono (decisione dell’utente: non eliminarle), ma non se ne creano di nuove. L’unico repository pubblico è `somotechsrl/FX-Kit-Releases` (ex FX-Kit-downloads, rinominato), con tutte le release e il sito GitHub Pages (`README.md`, `docs/index.html`, `docs/guida/`, `docs/manuali/`).
+- Come Fieldbus Toolkit: `somotechsrl/FX-Kit` è privato e contiene solo i sorgenti, senza release: su richiesta dell’utente le release sono state eliminate dopo averle copiate e verificate in FX-Kit-Releases. L’unico repository pubblico è `somotechsrl/FX-Kit-Releases` (ex FX-Kit-downloads, rinominato), con tutte le release e il sito GitHub Pages (`README.md`, `docs/index.html`, `docs/guida/`, `docs/manuali/`).
 - Ogni nuova release si pubblica soltanto in FX-Kit-Releases: pacchetto completo per piattaforma, checksum e manuali in italiano e inglese (`manuale-fx-kit-X.Y.Z.pdf`, `fx-kit-manual-X.Y.Z-en.pdf`). Aggiornare insieme il sito: versione, guida e relative immagini, manuali.
 - Il token `gh` di questo PC non può attivare le Pages: non ricreare il repository pubblico, che le ha già attive.
 
