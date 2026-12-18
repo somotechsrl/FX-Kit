@@ -72,6 +72,15 @@ Routings. Pacchetto amd64 1.0.86 ricostruito e reinstallato, self-test OK.
 Richiesta dell’utente «aggiorna tutti i package anche su GitHub»: build ARMHF
 avviata e fermata da me (sorgenti superati dalle correzioni), build Windows
 interrotta dall’utente; ARMHF, MSI e release GitHub 1.0.86 ancora da fare.
+Su successive segnalazioni: i riquadri PRE dei Routings mostrano solo
+l’effetto (il nome dell’ingresso è già nel riquadro accanto; resta nel tooltip
+e nelle etichette accessibili); «Carica progetto…» apriva la scelta file di
+WebKit come dialogo modale agganciato da GNOME alla finestra di FX-Kit, con la
+lista non scorribile: la finestra desktop risponde ora a `run-file-chooser`
+con `gtk::FileDialog` senza genitore, come già il salvataggio dei download
+(non provato a schermo da me). Pacchetto amd64 reinstallato con riavvio della
+sola finestra (motore invariato). L’utente vuole provare la versione prima di
+ARMHF, MSI e release; ha chiesto commit e push dei sorgenti.
 
 ### 2026-12-18 — Windows 11: verifica MSI 1.0.85 e accesso localuser ripristinato
 
