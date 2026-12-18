@@ -6,6 +6,51 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-18 — Release 1.0.86: effetti PRE indipendenti per ogni ingresso
+
+Su proposta dell’utente (basso e chitarra collegati insieme, ciascuno con i
+propri effetti, senza cambiare ingresso) è stato prima presentato un mockup
+(artifact claude.ai Design «FX-Kit», tab più piccole, Chocolate D invariato)
+e poi implementato il modello deciso dall’utente nel corso della sessione:
+un PRE per ogni ingresso, come ogni loop ha il suo POST FX. Nei Routings gli
+ingressi restano con On/Off (richiesta esplicita), ma se ne possono accendere
+più di uno; ogni ingresso acceso ha accanto il suo nodo PRE con On/Off e M.
+Il pannello principale si chiama ora «Ingresso» (anche il contesto Chocolate,
+prima «Effetto») e mostra una scheda per ogni ingresso acceso, intitolata con
+il nome dell’ingresso (rinominabile), con indicatore di segnale e mute.
+Chocolate: D invariato, A = ingresso successivo, A lungo = mute, B/C come
+prima; la selezione della patch da Chocolate è stata sacrificata su richiesta.
+On/Off spegne gli effetti di Guitarix, Carla e ToneLib GFX (ingresso diretto,
+processore fermo, dispositivo ricordato); ToneLib Zoom e Pocket Master hanno
+una sola istanza e servono un solo ingresso acceso alla volta (segnalato
+dall’utente; controllo nel motore e opzione disabilitata nella tendina). Senza
+effetto attivo il pannello mostra «<ingresso> · Bypass». Un ingresso spento
+conserva le impostazioni e non avvia processori né stadi JACK (nessuna CPU o
+memoria, come chiesto). Porte fisiche mai condivise fra ingressi accesi:
+accendere una coppia spegne i singoli sovrapposti, l’unione di due porte già
+accese è rifiutata. Slot ricordati: `pre_channels` = 16 nel kit. Istanze
+separate per ingresso (`FXKit_Rust_Pre_<n>_*`, RPC 19960+n, stato
+`state/pre-fx/<n>`) tramite la funzione condivisa `effects::scoped`, ora usata
+anche dai rack POST. Scene: il primo ingresso resta nel formato precedente,
+gli altri in `additional.pre_channels` con `effects-pre-N.carxp`. Preferenze
+migrate automaticamente; copia di sicurezza di `~/.config/fx-kit/device.json`
+nello scratchpad della sessione prima dell’installazione.
+
+Verifiche: cargo build/test/clippy senza errori né avvisi; 25 test Python e
+conformità Rust verdi; `validate_audio_runtime.py --rust-isolated` riuscito;
+`--rust-engine` fallito una volta su un passo di Sync sensibile ai tempi
+(PC con load average 10–12 durante le build Docker) e riuscito interamente
+alla ripetizione. Primo bundle 1.0.86 scartato: l’immagine Docker era stata
+costruita mentre `prepare.py` rigenerava il contesto in un altro job, e
+conteneva l’interfaccia vecchia; ricostruito in sequenza e verificato
+(contenuti nuovi, SHA256 OK). Installato `fx-kit-bundle_1.0.86_amd64.deb`
+solo su questo PC (nessun ARMHF, MSI o Cornalba), `fx-kit self-test` OK.
+README e manuale PDF aggiornati (manuale generato in container usa e getta
+con reportlab). NON verificato: il servizio `fx-kit-server` in esecuzione era
+ancora il motore 1.0.85 avviato alle 14:53 con la finestra aperta; non è stato
+riavviato per non perdere eventuali loop non salvati. Interfaccia su desktop
+e mobile e prova reale con due strumenti da verificare dopo il riavvio.
+
 ### 2026-12-18 — Windows 11: verifica MSI 1.0.85 e accesso localuser ripristinato
 
 Su richiesta di installare il pacchetto Windows 11 è stato verificato via QGA

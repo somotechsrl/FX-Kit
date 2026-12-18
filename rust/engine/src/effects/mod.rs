@@ -201,6 +201,74 @@ impl Backend {
         }
     }
 }
+/// One more instance of the processors, for a POST rack or a PRE channel.
+pub struct Scope {
+    /// JACK client prefix; the device id is appended.
+    pub client: String,
+    pub root: std::path::PathBuf,
+    pub midi_port: String,
+    pub rpc_port: u64,
+    /// Editor window title, before the device label.
+    pub title: String,
+}
+/// Processors that can run more than once: the others are devices or bypass.
+pub fn multi_instance(profile: &Profile) -> bool {
+    ["carla", "tonelib-gfx", "guitarix"].contains(&profile.backend.as_str())
+}
+/// Shared by POST racks and PRE channels: each processor that can run more
+/// than once gets its own JACK client, MIDI and RPC ports and state folder;
+/// bypass and hardware devices are returned unchanged.
+pub fn scoped(
+    paths: &Paths,
+    devices: &BTreeMap<String, Profile>,
+    scope: &Scope,
+) -> Result<(Paths, BTreeMap<String, Profile>)> {
+    use serde_json::json;
+    ensure!(scope.rpc_port < 65536, "Porte processori non valide");
+    let mut scoped = paths.clone();
+    scoped.root = scope.root.clone();
+    std::fs::create_dir_all(scoped.root.join("log"))?;
+    let mut profiles = BTreeMap::new();
+    for (id, base) in devices {
+        let mut profile = base.clone();
+        if multi_instance(base) {
+            let client = format!("{}_{id}", scope.client);
+            if let Some(io) = profile.audio_editor.as_object_mut() {
+                for ports in io.values_mut() {
+                    if let Some(ports) = ports.as_array_mut() {
+                        for port in ports {
+                            if let Some(old) = port.as_str() {
+                                *port = json!(format!(
+                                    "{client}:{}",
+                                    old.split_once(':').map_or(old, |(_, name)| name)
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+            profile.extra.insert("client_name".into(), json!(client));
+            profile
+                .extra
+                .insert("midi_port".into(), json!(scope.midi_port));
+            if profile.backend == "guitarix" {
+                profile.extra.insert("rpc_port".into(), json!(scope.rpc_port));
+                profile.native_editor["command"] = json!([
+                    "guitarix",
+                    "-G",
+                    "-H",
+                    "127.0.0.1",
+                    "-p",
+                    scope.rpc_port.to_string()
+                ]);
+            }
+            profile.native_editor["title"] =
+                json!(format!("{} · {}", scope.title, profile.label));
+        }
+        profiles.insert(id.clone(), profile);
+    }
+    Ok((scoped, profiles))
+}
 /// A bounded queue prevents slow USB devices from starving audio and HTTP refreshes.
 pub struct Controller {
     tx: Sender<Work>,

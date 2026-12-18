@@ -21,55 +21,29 @@ pub struct Rack {
 }
 impl Rack {
     pub fn new(paths: &Paths, config: &FullConfig, key: &str, ordinal: u16) -> Result<Self> {
-        let mut scoped = paths.clone();
-        scoped.root = paths.root.join("state/post-fx").join(key);
-        fs::create_dir_all(scoped.root.join("log"))?;
-        let mut profiles = BTreeMap::new();
-        for (id, base) in &config.effect_control.devices {
-            if !["carla", "tonelib-gfx", "guitarix"].contains(&base.backend.as_str()) {
-                continue;
-            }
-            let mut profile = base.clone();
-            let client = format!("FXKit_Rust_Rack_{key}_{id}");
-            if let Some(io) = profile.audio_editor.as_object_mut() {
-                for ports in io.values_mut() {
-                    if let Some(ports) = ports.as_array_mut() {
-                        for port in ports {
-                            if let Some(old) = port.as_str() {
-                                *port = json!(format!(
-                                    "{client}:{}",
-                                    old.split_once(':').map_or(old, |(_, name)| name)
-                                ));
-                            }
-                        }
-                    }
-                }
-            }
-            profile.extra.insert("client_name".into(), json!(client));
-            profile
-                .extra
-                .insert("midi_port".into(), json!(format!("FXKit Post FX {key}")));
-            if profile.backend == "guitarix" {
-                let port = config
-                    .extra
-                    .get("post_fx_rpc_base")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(19940)
-                    + ordinal as u64;
-                ensure!(port < 65536, "Porte rack non valide");
-                profile.extra.insert("rpc_port".into(), json!(port));
-                profile.native_editor["command"] =
-                    json!(["guitarix", "-G", "-H", "127.0.0.1", "-p", port.to_string()]);
-            }
-            let title = if key == "drums" {
-                "Batteria".into()
-            } else {
-                format!("Loop {key}")
-            };
-            profile.native_editor["title"] =
-                json!(format!("{title} · Post FX · {}", profile.label));
-            profiles.insert(id.clone(), profile);
-        }
+        let title: String = if key == "drums" {
+            "Batteria".into()
+        } else {
+            format!("Loop {key}")
+        };
+        let rpc_port = config
+            .extra
+            .get("post_fx_rpc_base")
+            .and_then(Value::as_u64)
+            .unwrap_or(19940)
+            + ordinal as u64;
+        let (scoped, mut profiles) = super::scoped(
+            paths,
+            &config.effect_control.devices,
+            &super::Scope {
+                client: format!("FXKit_Rust_Rack_{key}"),
+                root: paths.root.join("state/post-fx").join(key),
+                midi_port: format!("FXKit Post FX {key}"),
+                rpc_port,
+                title: format!("{title} · Post FX"),
+            },
+        )?;
+        profiles.retain(|_, p| super::multi_instance(p));
         let default = if profiles.contains_key("carla") {
             Some("carla".into())
         } else {

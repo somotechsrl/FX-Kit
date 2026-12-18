@@ -62,12 +62,10 @@ pub fn sources(ports: &Ports, config: &FullConfig) -> Vec<String> {
 pub fn inputs(ports: &Ports, prefs: &Preferences, config: &FullConfig) -> Vec<Vec<String>> {
     let sources = sources(ports, config);
     let mut groups = prefs.input_groups.clone();
-    if prefs.direct_input.len() == 2
-        && !groups
-            .iter()
-            .any(|g| g.iter().any(|p| prefs.direct_input.contains(p)))
-    {
-        groups.push(prefs.direct_input.clone());
+    for (input, _) in stored_inputs(prefs) {
+        if input.len() == 2 && !groups.iter().any(|g| g.iter().any(|p| input.contains(p))) {
+            groups.push(input);
+        }
     }
     groups.retain(|g| g.len() == 2 && g[0] != g[1] && g.iter().all(|n| sources.contains(n)));
     if let Some(pair) = pipewire(ports, true) {
@@ -161,11 +159,21 @@ pub fn pair_candidate(port: &str, sources: &[String]) -> Vec<String> {
     }
 }
 
+/// An input channel in the routing layout: its processor ports, when it has
+/// any, and the input it receives.
+pub struct ChannelNode {
+    /// Input slot, as in the preferences.
+    pub index: usize,
+    pub label: String,
+    pub ports: Vec<String>,
+    pub input: Vec<String>,
+    pub muted: bool,
+}
 pub fn layout(
     ports: &Ports,
     endpoints: &[fx_kit_core::api::Endpoint],
     config: &FullConfig,
-    device: &str,
+    channels: &[ChannelNode],
     monitor: bool,
     racks: &BTreeMap<String, serde_json::Value>,
 ) -> serde_json::Value {
@@ -206,20 +214,14 @@ pub fn layout(
             serde_json::to_value(e).unwrap_or_default(),
         );
     }
-    if let Some(profile) = config.effect_control.devices.get(device)
-        && !profile.audio_editor.is_null()
-    {
-        let names = profile
-            .audio_editor
-            .as_object()
-            .into_iter()
-            .flat_map(|o| o.values())
-            .filter_map(Value::as_array)
-            .flatten()
-            .filter_map(Value::as_str)
-            .map(str::to_owned)
-            .collect();
-        add("pre".into(), profile.label.clone(), 1, names, json!({}));
+    for channel in channels {
+        add(
+            format!("pre-{}", channel.index),
+            channel.label.clone(),
+            1,
+            channel.ports.clone(),
+            json!({"channel":channel.index,"muted":channel.muted,"role":"channel"}),
+        );
     }
     for (key, title, client) in (1..=config.loops.instances)
         .filter_map(|n| {
@@ -307,6 +309,38 @@ pub fn layout(
     }
     // An edge reached both ways belongs to the mix.
     direct.retain(|edge| !mixed.contains(edge));
+    // Bypass and hardware channels have no ports of their own: their input
+    // reaches the loops directly, drawn through the channel node.
+    let column = |id: &str| {
+        nodes
+            .iter()
+            .find(|n| n["id"] == id)
+            .and_then(|n| n["column"].as_u64())
+            .unwrap_or(0)
+    };
+    for channel in channels {
+        if !channel.ports.is_empty() {
+            continue;
+        }
+        let id = format!("pre-{}", channel.index);
+        let sources = channel
+            .input
+            .iter()
+            .filter_map(|p| membership.get(p))
+            .collect::<BTreeSet<_>>();
+        let through = edges
+            .iter()
+            .filter(|edge| {
+                sources.contains(&edge.0) && !direct.contains(*edge) && column(&edge.1) >= 2
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        for (a, b) in through {
+            edges.remove(&(a.clone(), b.clone()));
+            edges.insert((a, id.clone()));
+            edges.insert((id.clone(), b));
+        }
+    }
     // The monitor occupies the same stage as loops, including when switched off.
     if config.direct_pre_monitor {
         nodes.push(json!({"id":"monitor","client":"FXKit_Monitor","label":"Monitor","column":2,"order":0,"width":154,"height":34,"connected":false}));
@@ -319,7 +353,7 @@ pub fn layout(
             node["order"] = json!(0);
         }
         node["height"] = json!(match node["role"].as_str() {
-            Some("input") => 48,
+            Some("input" | "channel") => 48,
             Some("output") => 78,
             _ => 34,
         });
@@ -377,6 +411,20 @@ pub fn layout(
             )
         })
         .collect::<BTreeMap<_, _>>();
+    // Each PRE sits beside its input, as each POST FX beside its loop.
+    let input_rows = nodes
+        .iter()
+        .filter(|n| n["role"] == "input")
+        .map(|n| (n["ports"].clone(), n["y"].clone()))
+        .collect::<Vec<_>>();
+    for channel in channels {
+        let id = format!("pre-{}", channel.index);
+        if let Some((_, y)) = input_rows.iter().find(|(p, _)| *p == json!(channel.input))
+            && let Some(node) = nodes.iter_mut().find(|n| n["id"] == id)
+        {
+            node["y"] = y.clone();
+        }
+    }
     for node in &mut nodes {
         if let Some(client) = node["post_fx"]["source"].as_str()
             && let Some(y) = sources.get(client)
@@ -424,19 +472,58 @@ pub fn layout(
     json!({"width":948,"height":content+101,"nodes":nodes,"edges":lines,"headings":{"0":"ENTRATE","1":"EFFETTI PRE","2":"LOOP / BATTERIA","3":"POST FX","4":"USCITE"},"column_x":{"0":20,"1":216,"2":412,"3":578,"4":774}})
 }
 
-pub fn selected_input(prefs: &Preferences, ports: &Ports, config: &FullConfig) -> Vec<String> {
-    if prefs.input_selection_set || !prefs.direct_input.is_empty() {
-        prefs.direct_input.clone()
+/// Inputs stored for each slot, with whether they are on; preferences of
+/// earlier versions are the first slot.
+fn stored_inputs(prefs: &Preferences) -> Vec<(Vec<String>, bool)> {
+    if prefs.channels.is_empty() {
+        vec![(
+            prefs.direct_input.clone(),
+            !(prefs.input_selection_set && prefs.direct_input.is_empty()),
+        )]
     } else {
-        inputs(ports, prefs, config)
-            .into_iter()
-            .find(|p| {
-                p.iter()
-                    .all(|n| n.starts_with("PipeWire:") || n.starts_with("FXKit_PC_in:"))
-            })
-            .or_else(|| inputs(ports, prefs, config).into_iter().next())
-            .unwrap_or_default()
+        prefs
+            .channels
+            .iter()
+            .map(|c| (c.input.clone(), c.active))
+            .collect()
     }
+}
+/// Ports feeding input slot `index`, empty when it is off. Until an input
+/// is chosen, the first slot uses the desktop audio, then the first input.
+pub fn channel_input(
+    prefs: &Preferences,
+    ports: &Ports,
+    config: &FullConfig,
+    index: usize,
+) -> Vec<String> {
+    let stored = stored_inputs(prefs);
+    let Some((input, active)) = stored.get(index) else {
+        return vec![];
+    };
+    if !active {
+        return vec![];
+    }
+    if index > 0 || prefs.input_selection_set || !input.is_empty() {
+        return input.clone();
+    }
+    let free = inputs(ports, prefs, config)
+        .into_iter()
+        .filter(|p| !stored.iter().any(|(s, on)| *on && s.iter().any(|n| p.contains(n))))
+        .collect::<Vec<_>>();
+    free.iter()
+        .find(|p| {
+            p.iter()
+                .all(|n| n.starts_with("PipeWire:") || n.starts_with("FXKit_PC_in:"))
+        })
+        .or_else(|| free.first())
+        .cloned()
+        .unwrap_or_default()
+}
+/// The ports of every input slot, empty for those switched off.
+pub fn channel_inputs(prefs: &Preferences, ports: &Ports, config: &FullConfig) -> Vec<Vec<String>> {
+    (0..stored_inputs(prefs).len())
+        .map(|i| channel_input(prefs, ports, config, i))
+        .collect()
 }
 pub fn selected_outputs(
     prefs: &Preferences,
@@ -486,7 +573,7 @@ pub fn change(
     config: &FullConfig,
     command: fx_kit_core::api::Command,
 ) -> anyhow::Result<()> {
-    use anyhow::{bail, ensure};
+    use anyhow::{Context, bail, ensure};
     use fx_kit_core::api::Command;
     match command {
         Command::Routing {
@@ -496,13 +583,52 @@ pub fn change(
         } => match role.as_str() {
             "input" => {
                 ensure!(
-                    names.len() <= 2
+                    (1..=2).contains(&names.len())
                         && names.iter().collect::<BTreeSet<_>>().len() == names.len()
                         && names.iter().all(|p| sources(ports, config).contains(p)),
                     "Ingresso non disponibile"
                 );
-                prefs.direct_input = names;
+                let current = channel_inputs(prefs, ports, config);
+                prefs.normalize(config.pre_channels);
+                // The automatic first input becomes an explicit choice.
+                if !prefs.input_selection_set && prefs.channels[0].input.is_empty() {
+                    prefs.channels[0].input = current[0].clone();
+                }
                 prefs.input_selection_set = true;
+                let on = current.iter().position(|p| p == &names);
+                match (on, enabled.unwrap_or(true)) {
+                    (Some(index), false) => prefs.channels[index].active = false,
+                    (None, true) => {
+                        // A port feeds one input only.
+                        for other in prefs.channels.iter_mut() {
+                            if other.active && other.input.iter().any(|p| names.contains(p)) {
+                                other.active = false;
+                            }
+                        }
+                        // The settings kept for this input, else a free slot.
+                        let free = |c: &crate::paths::Channel| !c.active;
+                        let slot = prefs
+                            .channels
+                            .iter()
+                            .position(|c| free(c) && c.input == names)
+                            .or_else(|| prefs.channels.iter().position(|c| free(c) && c.input.is_empty()))
+                            .or_else(|| prefs.channels.iter().position(free))
+                            .with_context(|| {
+                                format!("Al massimo {} ingressi accesi insieme", config.pre_channels)
+                            })?;
+                        let channel = &mut prefs.channels[slot];
+                        if channel.input != names {
+                            *channel = crate::paths::Channel {
+                                input: names,
+                                ..Default::default()
+                            };
+                        }
+                        channel.active = true;
+                        prefs.selected_channel = slot;
+                    }
+                    _ => {}
+                }
+                prefs.normalize(config.pre_channels);
             }
             "output" => {
                 ensure!(
@@ -528,7 +654,15 @@ pub fn change(
                 names.len() == 2 && names[0] != names[1],
                 "Coppia non valida"
             );
-            let selected = selected_input(prefs, ports, config);
+            let effective = channel_inputs(prefs, ports, config);
+            prefs.normalize(config.pre_channels);
+            // Inputs switched off keep their ports for the next time.
+            let current = prefs
+                .channels
+                .iter()
+                .zip(&effective)
+                .map(|(c, e)| if c.active { e.clone() } else { c.input.clone() })
+                .collect::<Vec<_>>();
             if joined {
                 ensure!(
                     pair_candidate(&names[0], &sources(ports, config)) == names,
@@ -541,22 +675,33 @@ pub fn change(
                         .any(|g| g.iter().any(|p| names.contains(p))),
                     "Separa prima la coppia esistente"
                 );
+                ensure!(
+                    effective
+                        .iter()
+                        .filter(|input| input.iter().any(|p| names.contains(p)))
+                        .count()
+                        <= 1,
+                    "Spegni prima uno dei due ingressi"
+                );
                 prefs.input_groups.push(names.clone());
-                if selected.len() == 1 && names.contains(&selected[0]) {
-                    prefs.direct_input = names;
-                    prefs.input_selection_set = true;
+                for (channel, input) in prefs.channels.iter_mut().zip(&current) {
+                    if input.len() == 1 && names.contains(&input[0]) {
+                        channel.input = names.clone();
+                    }
                 }
             } else {
                 ensure!(
-                    prefs.input_groups.contains(&names) || selected == names,
+                    prefs.input_groups.contains(&names) || current.contains(&names),
                     "Coppia non disponibile"
                 );
                 prefs.input_groups.retain(|p| p != &names);
-                if selected == names {
-                    prefs.direct_input = vec![names[0].clone()];
-                    prefs.input_selection_set = true;
+                for (channel, input) in prefs.channels.iter_mut().zip(&current) {
+                    if input == &names {
+                        channel.input = vec![names[0].clone()];
+                    }
                 }
             }
+            prefs.input_selection_set = true;
         }
         Command::OutputVolume { ports: names, db } => {
             ensure!(
@@ -612,9 +757,13 @@ pub fn endpoints(
         } else {
             crate::routing::outputs(ports, config)
         };
+        let assigned = channel_inputs(preferences, ports, config);
         for names in choices {
+            let channel = output
+                .then(|| assigned.iter().position(|p| p == &names))
+                .flatten();
             let active = if output {
-                selected_input(preferences, ports, config) == names
+                channel.is_some()
             } else {
                 selected_outputs(preferences, ports, config).contains(&names)
             };
@@ -640,6 +789,7 @@ pub fn endpoints(
                 } else {
                     vec![]
                 },
+                channel,
                 ports: names,
             });
         }
@@ -728,8 +878,15 @@ mod tests {
             },
         );
         let racks = BTreeMap::from([("1".into(), serde_json::json!({"enabled":false}))]);
-        let before = layout(&ports, &endpoints, &config, "carla", false, &racks);
-        let after = layout(&ports, &endpoints, &config, "carla", true, &racks);
+        let channels = [ChannelNode {
+            index: 0,
+            label: "Ingresso 1 · Carla".into(),
+            ports: vec!["FXKit_Carla:audio-in1".into()],
+            input: vec![],
+            muted: false,
+        }];
+        let before = layout(&ports, &endpoints, &config, &channels, false, &racks);
+        let after = layout(&ports, &endpoints, &config, &channels, true, &racks);
         assert_eq!(before["width"], 948);
         let geometry = |view: &serde_json::Value| {
             view["nodes"]
@@ -801,6 +958,87 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(selected_input(&prefs, &ports, &config), pair);
+        assert_eq!(channel_input(&prefs, &ports, &config, 0), pair);
+    }
+    fn switch(prefs: &mut Preferences, ports: &Ports, names: &[&str], on: bool) -> anyhow::Result<()> {
+        change(
+            prefs,
+            ports,
+            &config(),
+            fx_kit_core::api::Command::Routing {
+                ports: names.iter().map(|n| n.to_string()).collect(),
+                role: "input".into(),
+                enabled: Some(on),
+            },
+        )
+    }
+    #[test]
+    fn every_input_switched_on_has_its_own_pre_and_keeps_it() {
+        let config = config();
+        let ports = graph();
+        let mut prefs = Preferences::default();
+        prefs.normalize(config.pre_channels);
+        prefs.input_selection_set = true;
+        prefs.channels[0].active = false;
+        switch(&mut prefs, &ports, &["USB:capture_1"], true).unwrap();
+        switch(&mut prefs, &ports, &["USB:capture_2"], true).unwrap();
+        assert_eq!(
+            channel_inputs(&prefs, &ports, &config)[..2],
+            [vec!["USB:capture_1"], vec!["USB:capture_2"]]
+        );
+        assert_eq!(prefs.selected_channel, 1);
+        prefs.channels[0].device = "guitarix".into();
+        // Off: the slot keeps its settings and comes back with the input.
+        switch(&mut prefs, &ports, &["USB:capture_1"], false).unwrap();
+        assert!(channel_inputs(&prefs, &ports, &config)[0].is_empty());
+        switch(&mut prefs, &ports, &["USB:capture_1"], true).unwrap();
+        assert_eq!(prefs.channels[0].device, "guitarix");
+        let endpoints = endpoints(&ports, &prefs, &config);
+        let owner = |name: &str| {
+            endpoints
+                .iter()
+                .find(|e| e.role == "input" && e.ports == [name])
+                .and_then(|e| e.channel)
+        };
+        assert_eq!((owner("USB:capture_1"), owner("USB:capture_2")), (Some(0), Some(1)));
+        // A pair cannot be joined while its ports feed two inputs that are on.
+        assert!(
+            change(
+                &mut prefs,
+                &ports,
+                &config,
+                fx_kit_core::api::Command::InputPair {
+                    ports: vec!["USB:capture_1".into(), "USB:capture_2".into()],
+                    joined: true,
+                },
+            )
+            .is_err()
+        );
+        // Every slot in use: the limit is reported.
+        let mut full = prefs.clone();
+        for (i, channel) in full.channels.iter_mut().enumerate() {
+            channel.active = true;
+            channel.input = vec![format!("Other:capture_{i}")];
+        }
+        assert!(switch(&mut full, &ports, &["USB:capture_1"], true).is_err());
+    }
+    #[test]
+    fn earlier_single_input_settings_become_channel_one() {
+        let mut prefs: Preferences = serde_json::from_value(serde_json::json!({
+            "device": "guitarix",
+            "direct_input": ["USB:capture_1"],
+            "input_selection_set": true
+        }))
+        .unwrap();
+        prefs.normalize(4);
+        assert_eq!(prefs.channels.len(), 4);
+        assert_eq!(prefs.channels[0].device, "guitarix");
+        assert_eq!(prefs.channels[0].input, ["USB:capture_1"]);
+        assert!(prefs.channels[0].active);
+        assert_eq!(prefs.channels[1], Default::default());
+        // The selection moves to an input that is on.
+        prefs.selected_channel = 3;
+        prefs.normalize(4);
+        assert_eq!(prefs.selected_channel, 0);
     }
 }

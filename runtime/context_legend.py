@@ -12,6 +12,7 @@ COMMAND_LABELS={
     'routing:input-toggle':'PLAY On/Off',
     'editor:patch-next':'Patch successiva','editor:patch-previous':'Patch precedente',
     'editor:effect-next':'Effetto successivo','editor:effect-previous':'Effetto precedente','editor:toggle':'On/Off',
+    'editor:channel-next':'Canale successivo','editor:channel-mute':'Mute canale',
 }
 
 

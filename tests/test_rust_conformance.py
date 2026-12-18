@@ -80,7 +80,7 @@ class RustConformance(unittest.TestCase):
         requests, expected = [], []
         for selected in [0, 1, 2, 3, 4, 'drums', 'editor', 'routing']:
             for action in ['next', 'previous', 'record', 'record_play', 'record_in_place',
-                    'overdub', 'pause', 'undo', 'clear', 'save', 'patch_previous',
+                    'overdub', 'pause', 'undo', 'clear', 'save', 'patch_previous', 'channel_mute',
                     'effect_previous', 'post-fx-toggle', 'loop-record-toggle',
                     'master:start', 'master:pause', 'master:stop', 'master:stop-now', 'master:sync-toggle', 'pause_toggle', 'stop', 'stop_fade', 'drums:start',
                     'drums:stop', 'drums:pause', 'drums:fill', 'drums:sync-toggle', 'master-hold', 'master-resume',

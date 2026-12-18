@@ -115,7 +115,7 @@ Il pannello attivo ha la cornice verde acqua e uno sfondo leggermente tinto dell
 | Loop | REC/PLAY; lungo Clear | DUB; lungo Undo | Pause On/Off; lungo Stop con fade |
 | Master | Play | Sync On/Off | Pause On/Off; lungo Stop con fade |
 | Batteria | Start | Sync On/Off; lungo Fill | Pause On/Off; lungo Stop con fade |
-| Effetti | Patch successiva; lungo precedente | Effetto successivo; lungo precedente | On/Off |
+| Ingresso | Ingresso successivo; lungo Mute | Effetto successivo; lungo precedente | On/Off |
 | Routings | Ingresso successivo; lungo precedente | PLAY On/Off | — |
 
 Il **Fill** (B lungo nella Batteria) suona il fill del groove al posto della battuta successiva e poi il suo crash di atterraggio, senza cambiare la frase.
@@ -126,6 +126,17 @@ Le pressioni lunghe durano 0,8 secondi. Il circolo del master segue il loop
 registrato più lungo; senza loop usa l'avanzamento della batteria.
 Nel contesto Routings, A evidenzia la sorgente candidata senza cambiare l’audio;
 B attiva o disattiva il suo PLAY. La navigazione include tutti gli ingressi fisici disponibili. D conserva il cambio di contesto.
+
+## Ingressi e effetti PRE
+
+Ogni ingresso acceso nei Routings ha i propri effetti PRE, come ogni loop ha il suo POST FX. Il pannello **Ingresso** mostra una scheda per ogni ingresso acceso, intitolata con il nome dell’ingresso (rinominabile, al massimo 24 caratteri), con indicatore di segnale e pulsante **M** (mute). Gli ingressi accesi suonano insieme; la scheda selezionata riceve i comandi del pannello e del Chocolate (A ingresso successivo, A lungo Mute).
+
+- **On/Off** spegne gli effetti di Guitarix, Carla e ToneLib GFX: l’ingresso passa diretto e il processore si ferma, conservando il dispositivo. Ogni ingresso usa istanze proprie (client JACK, porte MIDI/RPC e stato in `state/pre-fx/<n>`).
+- **ToneLib Zoom** e **Pocket Master** hanno una sola istanza: servono un solo ingresso acceso alla volta e nella tendina risultano occupati dall’altro ingresso.
+- Senza effetto attivo il pannello mostra l’ingresso con «Bypass».
+- Un ingresso spento conserva le impostazioni e non avvia processori né stadi JACK: nessun consumo di CPU o memoria. Si ricordano fino a 16 ingressi (`pre_channels` nel kit).
+- Una porta fisica appartiene a un solo ingresso acceso: accendere una coppia stereo spegne gli ingressi singoli che la usano; unire due porte già accese separatamente è rifiutato.
+- Le scene salvano dispositivo, impostazioni e progetto Carla di ogni ingresso; il primo resta nel formato precedente.
 
 ## Interfaccia
 
@@ -147,7 +158,7 @@ Effetti occupa una riga propria; seguono i sei pannelli compatti **Loop 1…6**,
 
 L’header è riquadrato e, sotto il titolo FX-Kit, ospita Motore, Routings, Tuner, lingua, contatore battuta/beat e connessione FX. La barra inferiore è riquadrata, con il titolo Chocolate, il contesto attivo e la connessione Chocolate in basso a destra; contiene soltanto i comandi e lo stato operativo, senza linee di separazione.
 Routings apre una finestra indipendente, ridimensionabile e massimizzabile, con i soli flussi audio da sinistra a destra: entrate, elaborazioni e uscite, batteria compresa. I blocchi di ogni colonna sono centrati verticalmente. I canali stereo sono uniti in un flusso logico con diramazioni e linee ortogonali dagli angoli smussati. Sono visibili tutti gli ingressi fisici, anche inutilizzati, e i collegamenti effettivi del kit. I flussi convergono su una linea comune prima di ogni uscita. La batteria resta visibile anche da ferma, con bordo tratteggiato quando non ha collegamenti audio. Il popup Tuner legge il segnale
-pulito dell’unico ingresso PLAY, prima degli effetti, con
+pulito dell’ingresso selezionato, prima degli effetti, con
 riferimento A4 a 440 Hz, frequenza e scarto in cent. L’acquisizione termina alla
 chiusura del popup; senza PLAY non entra alcun segnale.
 La finestra segue l'altezza del contenuto e scorre su schermi più piccoli.

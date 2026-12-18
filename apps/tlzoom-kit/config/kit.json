@@ -10,6 +10,7 @@
   "instances": 6,
   "primary_client": true,
   "direct_pre_monitor": true,
+  "pre_channels": 16,
   "instance_prefix": "tlzoom-kit",
   "stop_drums": false,
   "looper_columns": 6,
@@ -30,8 +31,8 @@
       "pause": "drums:pause"
     },
     "editor": {
-      "record_play": "editor:patch-next",
-      "patch_previous": "editor:patch-previous",
+      "record_play": "editor:channel-next",
+      "channel_mute": "editor:channel-mute",
       "overdub": "editor:effect-next",
       "effect_previous": "editor:effect-previous",
       "pause": "editor:toggle"
@@ -42,7 +43,7 @@
       "record_play": "undo"
     },
     "editor": {
-      "record_play": "patch_previous",
+      "record_play": "channel_mute",
       "overdub": "effect_previous"
     }
   },

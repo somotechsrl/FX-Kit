@@ -473,6 +473,105 @@ button[aria-pressed="true"] {
   margin-top: auto;
   font-size: 0.8rem;
 }
+/* Input channels: one tab each, all of them always mixed. */
+.channel-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+.channel-tabs[hidden] {
+  display: none;
+}
+.channel-tab {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex: 0 1 12.5rem;
+  min-width: 9.5rem;
+  height: var(--control);
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #172024;
+  padding: 0 2px 0 0;
+}
+.channel-tab.selected {
+  border-color: #65c7bb;
+  background: #18302e;
+}
+.channel-tabs button {
+  height: calc(var(--control) - 2px);
+  min-height: 0;
+}
+.channel-tab > .channel-pick {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  border: 0;
+  background: none;
+  padding: 0 0.3rem 0 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.channel-tab > .channel-pick:hover:enabled {
+  background: none;
+  color: #68ddce;
+}
+.channel-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+.channel-dot {
+  flex: 0 0 0.55rem;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: var(--yellow);
+}
+.channel-tab[data-signal="signal"] .channel-dot { background: var(--green); }
+.channel-tab[data-signal="muted"] .channel-dot { background: var(--grey); }
+.channel-meter {
+  flex: 0 0 2.6rem;
+  height: 0.3rem;
+  border-radius: 2px;
+  background: #0b1012;
+  overflow: hidden;
+}
+.channel-meter-fill {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--green);
+}
+.channel-tab > .channel-mute {
+  flex: 0 0 1.75rem;
+  width: 1.75rem;
+  height: calc(var(--control) - 6px);
+  padding: 0;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.channel-tab > .channel-mute[aria-pressed="true"] {
+  background: #5a2a2c;
+  border-color: var(--red);
+  color: #f6d9db;
+}
+.effect-footer .channel-name-field {
+  width: 9rem;
+}
+.effect-footer > #channel-pre {
+  min-width: 2.6rem;
+}
+.effect-footer .channel-name-field[hidden],
+.effect-footer > button[hidden] {
+  display: none;
+}
 .effect-footer {
   display: flex;
   align-items: end;
@@ -1070,6 +1169,9 @@ dialog::backdrop {
   .effect-footer > button {
     flex: 1;
   }
+  .effect-footer .channel-name-field {
+    width: calc(50% - 0.25rem);
+  }
   .parameter-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1211,6 +1313,19 @@ dialog:has(.routing-frame) > .dialog-heading {
 }
 .routing-diagram .idle {
   stroke-dasharray: 4 3;
+}
+.routing-diagram rect.muted {
+  stroke: var(--grey);
+  stroke-dasharray: 2 3;
+}
+.routing-canvas .routing-node-select {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  min-height: 0;
+  padding: 0 1.2rem 0 4px;
+  font-size: 13px;
+  background-position: right 0.3rem center;
 }
 .routing-diagram path.direct {
   stroke: #c79b39;

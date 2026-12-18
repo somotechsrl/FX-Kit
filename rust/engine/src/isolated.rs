@@ -208,7 +208,7 @@ pub fn public(paths: Paths, dir: PathBuf) -> Result<()> {
                 };
                 let _ = writeln!(socket, "{data}");
             }
-            let input = routing::selected_input(&prefs, &ports, &config);
+            let input = routing::channel_input(&prefs, &ports, &config, 0);
             let selected = routing::selected_outputs(&prefs, &ports, &config);
             let ins = vec!["FX-Kit:input_1".into(), "FX-Kit:input_2".into()];
             let out = vec!["FX-Kit:output_1".into(), "FX-Kit:output_2".into()];
