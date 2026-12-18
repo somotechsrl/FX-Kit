@@ -4,7 +4,7 @@
 
 [Guida visuale a slide](https://somotechsrl.github.io/FX-Kit-downloads/guida/)
 
-![FX-Kit 1.0.14: batteria, Master, effetti PRE e quattro Loop e barra Chocolate a gruppi A B C D](docs/guida/immagini/panoramica.jpg)
+![FX-Kit 1.0.86: batteria, Master, pannello Ingresso con due ingressi, sei Loop e barra Chocolate a gruppi A B C D](docs/guida/immagini/panoramica.jpg)
 
 **FX-Kit GUI** apre l’interfaccia in una finestra desktop (`fx-kit-gui`).
 **FX-Kit Web** apre il client Web nel browser (`fx-kit-web`).
