@@ -80,7 +80,16 @@ lista non scorribile: la finestra desktop risponde ora a `run-file-chooser`
 con `gtk::FileDialog` senza genitore, come già il salvataggio dei download
 (non provato a schermo da me). Pacchetto amd64 reinstallato con riavvio della
 sola finestra (motore invariato). L’utente vuole provare la versione prima di
-ARMHF, MSI e release; ha chiesto commit e push dei sorgenti.
+ARMHF, MSI e release; ha chiesto commit e push dei sorgenti. Dopo le prove ha
+chiesto ARMHF, MSI e release: costruiti `fx-kit-bundle_1.0.86_armhf.deb`
+(`build_raspberry_deb.py`, test packaging ARM OK) e
+`fx-kit-bundle_1.0.86_windows11-x64.msi` (clippy Windows senza avvisi,
+payload da `.cache-build/windows-rust/release-1.0.86`, differenze rispetto
+alla 1.0.85 solo nei file attesi). Tag `v1.0.86` e release GitHub con i tre
+pacchetti, checksum e `manuale-fx-kit-1.0.86.pdf`; checksum riverificati
+scaricando gli asset. L’MSI non è stato copiato né installato sulla VM
+`windows11` (nessuna richiesta) e non è stato provato su Windows; ARMHF non
+installato su schede; Cornalba non aggiornata.
 
 ### 2026-12-18 — Windows 11: verifica MSI 1.0.85 e accesso localuser ripristinato
 
