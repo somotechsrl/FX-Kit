@@ -368,8 +368,8 @@ pub fn command_label(action: &str) -> &str {
         "editor:effect-next" => "Effetto successivo",
         "editor:effect-previous" => "Effetto precedente",
         "editor:toggle" => "On/Off",
-        "editor:channel-next" => "Canale successivo",
-        "editor:channel-mute" => "Mute canale",
+        "editor:channel-next" => "Ingresso successivo",
+        "editor:channel-mute" => "Mute ingresso",
         _ => action,
     }
 }
