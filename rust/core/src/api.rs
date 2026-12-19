@@ -546,6 +546,9 @@ pub struct Device {
     /// sharing the one connection.
     #[serde(default)]
     pub shared: bool,
+    /// The pedal stores the current patch in its memory (Salva patch).
+    #[serde(default)]
+    pub patch_save: bool,
     /// Shown in the effect chain when the device has no effects to list.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub empty_text: Option<String>,

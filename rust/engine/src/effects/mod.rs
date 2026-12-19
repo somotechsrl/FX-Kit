@@ -221,6 +221,10 @@ pub fn step_patch(current: i64, count: i64, op: &str) -> i64 {
     let step = if op == "patch-next" { 1 } else { -1 };
     (current + step).rem_euclid(count.max(1))
 }
+/// Pedals whose current patch FX-Kit can store in their memory.
+pub fn saves_patches(profile: &Profile) -> bool {
+    matches!(profile.backend.as_str(), "zoom-g-series" | "pocket-master")
+}
 /// An external pedal (Zoom, Pocket Master) controlled by MIDI: any input can
 /// choose it, whatever its audio source, and all share one MIDI connection.
 pub fn shared(profile: &Profile) -> bool {
