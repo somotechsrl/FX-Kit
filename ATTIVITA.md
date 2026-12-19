@@ -6,6 +6,10 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-19 — Windows 11 aggiornato alla 3.0.5
+
+Su richiesta esplicita dell'utente («aggiorna windows 11») costruito l'MSI 3.0.5 (motore incrociato `x86_64-pc-windows-gnu`, stage con gli stessi asset audio/Carla della 2.0.4, `dist/fx-kit-bundle_3.0.5_windows11-x64.msi`, SHA256 9af814ef…c263 verificato). Trasferito sulla VM `windows11` tramite server HTTP temporaneo legato solo a 172.29.240.1 (chiuso subito dopo), SHA256 verificato nella VM, processi FX-Kit chiusi prima di installare, `msiexec /qn` riuscito (stato di errore 0, VERSION 3.0.5). MSI sulla Scrivania di localuser sostituito (hash identico, ora c'è solo il 3.0.5) e FX-Kit riavviato nella sessione dell'utente: launcher, motore e jackd attivi. Le funzioni nuove della 3.0.x non sono state provate su Windows (Salva patch, pedale A); le correzioni dei ponti zita della 3.0.3–3.0.5 riguardano solo Linux. Nessuna release pubblicata, nessun push, Cornalba non aggiornato.
+
 ### 2026-12-19 — 3.0.5: Routings stabile, schede ALSA sempre elencate
 
 Richiesta dell'utente: la schermata Routings deve restare stabile e cambiare solo per collegamenti/scollegamenti fisici; disattivando un ingresso la scheda spariva e poi riappariva. Causa: in `bridges.rs` una scheda veniva saltata del tutto (non elencata) finché non era «libera» da 5 secondi (FREE_DELAY) e i segnaposto escludevano le schede con un ponte registrato ma porte JACK non ancora presenti. Ora ogni scheda presente in /proc/asound viene sempre elencata in entrambe le direzioni; il ritardo FREE_DELAY e le richieste decidono solo se aprire il ponte. I segnaposto coprono tutte le schede rilevate e le porte JACK reali, quando ci sono, prendono il loro posto (`listed_ports` usa or_insert). Installata 3.0.5 in locale, self-test OK, motore riavviato. Verifica visiva della schermata Routings (disattivando/riattivando un ingresso) lasciata all'utente: l'API di stato richiede il token e non l'ho usato.
