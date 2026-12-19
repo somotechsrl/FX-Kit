@@ -31,14 +31,36 @@ pub struct OwnedProcess {
 }
 impl OwnedProcess {
     pub fn spawn(command: &mut Command, title: &str, log: &Path) -> Result<Self> {
+        Self::spawn_with(command, title, log, None)
+    }
+    /// Like `spawn`, but every standard output line goes first to `lines`,
+    /// on a reader thread; only the lines it returns true for reach the log.
+    pub fn spawn_reading(
+        command: &mut Command,
+        title: &str,
+        log: &Path,
+        lines: impl FnMut(&str) -> bool + Send + 'static,
+    ) -> Result<Self> {
+        Self::spawn_with(command, title, log, Some(Box::new(lines)))
+    }
+    #[allow(clippy::type_complexity)]
+    fn spawn_with(
+        command: &mut Command,
+        title: &str,
+        log: &Path,
+        lines: Option<Box<dyn FnMut(&str) -> bool + Send>>,
+    ) -> Result<Self> {
         let output = std::fs::OpenOptions::new()
             .append(true)
             .create(true)
             .open(log)?;
-        command
-            .stdin(Stdio::null())
-            .stdout(output.try_clone()?)
-            .stderr(output);
+        let stdout = if lines.is_some() {
+            Stdio::piped()
+        } else {
+            output.try_clone()?.into()
+        };
+        let mut copy = output.try_clone()?;
+        command.stdin(Stdio::null()).stdout(stdout).stderr(output);
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;
@@ -50,9 +72,22 @@ impl OwnedProcess {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             command.creation_flags(CREATE_NO_WINDOW);
         }
-        let child = command
+        let mut child = command
             .spawn()
             .with_context(|| format!("Cannot start {title}"))?;
+        if let (Some(mut lines), Some(stdout)) = (lines, child.stdout.take()) {
+            std::thread::spawn(move || {
+                use std::io::{BufRead, Write};
+                for line in std::io::BufReader::new(stdout)
+                    .lines()
+                    .map_while(Result::ok)
+                {
+                    if lines(&line) {
+                        let _ = writeln!(copy, "{line}");
+                    }
+                }
+            });
+        }
         #[cfg(windows)]
         let (child, job) = {
             let mut child = child;

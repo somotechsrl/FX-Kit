@@ -66,7 +66,11 @@ impl Catalog {
             return Ok(found.clone());
         }
         // A plug-in installed after the first lookup appears on a rescan.
-        if self.index.as_ref().is_none_or(|index| !index.contains_key(uri)) {
+        if self
+            .index
+            .as_ref()
+            .is_none_or(|index| !index.contains_key(uri))
+        {
             self.index = Some(index(&self.roots));
         }
         let found = match self.index.as_ref().and_then(|index| index.get(uri)) {
@@ -110,7 +114,9 @@ fn parse(file: &Path) -> Vec<Triple> {
         return vec![];
     };
     // Every file of a bundle sits in the bundle folder: one base fits all.
-    let Ok(parser) = TurtleParser::new().lenient().with_base_iri(format!("{BUNDLE_BASE}bundle.ttl"))
+    let Ok(parser) = TurtleParser::new()
+        .lenient()
+        .with_base_iri(format!("{BUNDLE_BASE}bundle.ttl"))
     else {
         return vec![];
     };
@@ -150,7 +156,9 @@ fn index(roots: &[PathBuf]) -> HashMap<String, Description> {
             let statements = parse(&manifest);
             let plugins: Vec<String> = statements
                 .iter()
-                .filter(|t| t.predicate.as_str() == RDF_TYPE && named(&t.object) == Some(LV2_PLUGIN))
+                .filter(|t| {
+                    t.predicate.as_str() == RDF_TYPE && named(&t.object) == Some(LV2_PLUGIN)
+                })
                 .filter_map(|t| subject(&t.subject).map(str::to_owned))
                 .collect();
             for plugin in plugins {
@@ -161,7 +169,8 @@ fn index(roots: &[PathBuf]) -> HashMap<String, Description> {
                 for statement in &statements {
                     if subject(&statement.subject) == Some(plugin.as_str())
                         && statement.predicate.as_str() == RDFS_SEE_ALSO
-                        && let Some(file) = named(&statement.object).and_then(|iri| bundle_file(&bundle, iri))
+                        && let Some(file) =
+                            named(&statement.object).and_then(|iri| bundle_file(&bundle, iri))
                         && !files.contains(&file)
                     {
                         files.push(file);
@@ -206,7 +215,9 @@ fn object<'a>(statements: &'a [Triple], node: &str, predicate: &str) -> Option<&
 fn file_properties(statements: &[Triple], plugin: &str) -> Vec<FileProperty> {
     let mut result: Vec<FileProperty> = vec![];
     for statement in statements {
-        if subject(&statement.subject) != Some(plugin) || statement.predicate.as_str() != PATCH_WRITABLE {
+        if subject(&statement.subject) != Some(plugin)
+            || statement.predicate.as_str() != PATCH_WRITABLE
+        {
             continue;
         }
         let Some(property) = named(&statement.object) else {
@@ -266,7 +277,8 @@ mod tests {
                  patch:writable <#gain>, <http://example.org/amp#model>;
                  lv2:port [ a lv2:InputPort; lv2:index 0 ] ."#,
         );
-        let mut catalog = Catalog::with_roots(vec![root.path().into(), root.path().join("missing")]);
+        let mut catalog =
+            Catalog::with_roots(vec![root.path().into(), root.path().join("missing")]);
         assert_eq!(
             catalog.file_properties(PLUGIN).unwrap(),
             vec![FileProperty {
@@ -275,7 +287,12 @@ mod tests {
                 extensions: vec!["nam".into(), "json".into()],
             }]
         );
-        assert!(catalog.file_properties("http://example.org/other").unwrap().is_empty());
+        assert!(
+            catalog
+                .file_properties("http://example.org/other")
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]

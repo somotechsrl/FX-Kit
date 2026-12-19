@@ -151,7 +151,11 @@ pub fn check_device(
             .enumerate()
             .find(|(i, c)| *i != index && c.active && c.device == device)
     {
-        bail!("{} è già usato da {}", profile.label, label(channel, owner, None));
+        bail!(
+            "{} è già usato da {}",
+            profile.label,
+            label(channel, owner, None)
+        );
     }
     Ok(())
 }
@@ -225,16 +229,25 @@ mod tests {
         let config = config();
         let (first, unchanged) = profiles(&paths, &config, 0).unwrap();
         assert_eq!(first.root, paths.root);
-        assert_eq!(unchanged["guitarix"].audio_editor, config.effect_control.devices["guitarix"].audio_editor);
+        assert_eq!(
+            unchanged["guitarix"].audio_editor,
+            config.effect_control.devices["guitarix"].audio_editor
+        );
         let (second, scoped) = profiles(&paths, &config, 1).unwrap();
         assert_eq!(second.root, paths.root.join("state/pre-fx/2"));
-        assert_eq!(scoped["carla"].extra["client_name"], "FXKit_Rust_Pre_2_carla");
+        assert_eq!(
+            scoped["carla"].extra["client_name"],
+            "FXKit_Rust_Pre_2_carla"
+        );
         assert_eq!(scoped["guitarix"].extra["rpc_port"], 19962);
         assert_eq!(
             scoped["guitarix"].audio_editor["outputs"][0],
             "FXKit_Rust_Pre_2_guitarix:out_0"
         );
         // Hardware and bypass keep their profiles.
-        assert_eq!(scoped["pocket"].extra, config.effect_control.devices["pocket"].extra);
+        assert_eq!(
+            scoped["pocket"].extra,
+            config.effect_control.devices["pocket"].extra
+        );
     }
 }

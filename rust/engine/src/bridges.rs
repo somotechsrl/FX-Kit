@@ -376,9 +376,15 @@ pub struct Bridges {
     desktop: BTreeMap<String, Pipeline>,
     driver: String,
     retry: Instant,
-    capture: BTreeMap<String, (Capture, String, OwnedProcess)>,
+    capture: BTreeMap<String, (Capture, String, Bridge)>,
     /// Automatically detected USB outputs, by device.
-    playback: BTreeMap<String, (Capture, OwnedProcess)>,
+    playback: BTreeMap<String, (Capture, Bridge)>,
+    /// Automatic restarts of each bridge, by device, for their limit.
+    restarts: BTreeMap<String, std::collections::VecDeque<Instant>>,
+    /// Devices whose automatic restarts are suspended, already reported.
+    suspended: BTreeSet<String>,
+    /// Messages for the status bar, taken by the engine.
+    pub notices: Vec<String>,
     /// Since when each free USB stream has been free, by `device:c|p`.
     free_since: BTreeMap<String, Instant>,
     /// USB and HDMI outputs found free (or already ours), opened on demand.
@@ -400,6 +406,9 @@ impl Bridges {
             capture: BTreeMap::new(),
             playback: BTreeMap::new(),
             free_since: BTreeMap::new(),
+            restarts: BTreeMap::new(),
+            suspended: BTreeSet::new(),
+            notices: vec![],
             detected_outputs: vec![],
             detected_inputs: vec![],
             inputs: vec![],
@@ -527,6 +536,41 @@ impl Bridges {
             let mut wake = BTreeMap::new();
             if !headless {
                 let now = Instant::now();
+                // A bridge whose sync wavers restarts at once, within its limits.
+                let mut unstable = vec![];
+                for (device, (_, client, bridge)) in &self.capture {
+                    if let Some(why) = bridge.verdict() {
+                        unstable.push((format!("{device}:c"), client.clone(), why));
+                    }
+                }
+                for (device, (card, bridge)) in &self.playback {
+                    if let Some(why) = bridge.verdict() {
+                        let client = card.client.clone().unwrap_or_default();
+                        unstable.push((format!("{device}:p"), client, why));
+                    }
+                }
+                for (key, client, why) in unstable {
+                    let (device, direction) = key.rsplit_once(':').unwrap_or((&key, "c"));
+                    let history = self.restarts.entry(key.clone()).or_default();
+                    if crate::bridge_watch::may_restart(history, now) {
+                        history.push_back(now);
+                        if direction == "c" {
+                            self.capture.remove(device);
+                        } else {
+                            self.playback.remove(device);
+                        }
+                        // Reopened as soon as the card is free again.
+                        self.free_since.insert(key.clone(), now - FREE_DELAY);
+                        self.suspended.remove(&key);
+                        self.notices
+                            .push(format!("Ponte {client}: {why}, riavviato"));
+                    } else if self.suspended.insert(key.clone()) {
+                        self.notices.push(format!(
+                            "Ponte {client}: {why}; riavvii automatici sospesi (già {} in 10 minuti)",
+                            crate::bridge_watch::MAX_RESTARTS
+                        ));
+                    }
+                }
                 // A bridge that failed (busy USB bus, unsupported format) retries later.
                 let mut failed = vec![];
                 for (device, (card, _, process)) in &mut self.capture {
@@ -653,27 +697,7 @@ impl Bridges {
                             .replace(|c: char| !c.is_ascii_alphanumeric(), "_")
                     )
                 };
-                let mut command = Command::new("zita-a2j");
-                command.args([
-                    "-d",
-                    &card.device,
-                    "-r",
-                    &card.rate.to_string(),
-                    "-p",
-                    "256",
-                    "-n",
-                    "3",
-                    "-c",
-                    &card.channels.to_string(),
-                    "-j",
-                    &client,
-                ]);
-                let process = OwnedProcess::spawn(
-                    &mut command,
-                    "USB audio",
-                    &paths.root.join("log/usb-audio-rust.log"),
-                )?
-                .interrupt_to_stop();
+                let process = Bridge::spawn("zita-a2j", &card, &client, paths)?;
                 if let Some(rate) = wake.get(&card.device) {
                     wake_playback(&card.device, *rate);
                 }
@@ -692,27 +716,7 @@ impl Bridges {
                     continue;
                 }
                 let client = card.client.clone().unwrap_or_default();
-                let mut command = Command::new("zita-j2a");
-                command.args([
-                    "-d",
-                    &card.device,
-                    "-r",
-                    &card.rate.to_string(),
-                    "-p",
-                    "256",
-                    "-n",
-                    "3",
-                    "-c",
-                    &card.channels.to_string(),
-                    "-j",
-                    &client,
-                ]);
-                let process = OwnedProcess::spawn(
-                    &mut command,
-                    "USB audio",
-                    &paths.root.join("log/usb-audio-rust.log"),
-                )?
-                .interrupt_to_stop();
+                let process = Bridge::spawn("zita-j2a", &card, &client, paths)?;
                 self.playback.insert(card.device.clone(), (card, process));
             }
             self.inputs=self.capture.values().map(|(card,client,_)|serde_json::json!({"device":card.device,"label":card.device,"client":client,"rate":card.rate,"channels":card.channels,"ports":(1..=card.channels).map(|n|format!("{client}:capture_{n}")).collect::<Vec<_>>()})).collect();
@@ -765,6 +769,51 @@ impl Bridges {
         ports
     }
 }
+/// A running zita bridge and the verdict of its supervision.
+struct Bridge {
+    process: OwnedProcess,
+    verdict: std::sync::Arc<std::sync::Mutex<Option<&'static str>>>,
+}
+impl Bridge {
+    /// Starts `program` (zita-a2j or zita-j2a) on `card` with its `-v` trace
+    /// read by a detector: the trace stays out of the log.
+    fn spawn(program: &str, card: &Capture, client: &str, paths: &Paths) -> Result<Self> {
+        // HDMI/DP outputs (devices after 0) need more room than USB cards.
+        let periods = if card.device.ends_with(",DEV=0") {
+            "2"
+        } else {
+            "4"
+        };
+        let mut command = Command::new(program);
+        command.args(["-v", "-d", &card.device, "-r", &card.rate.to_string()]);
+        command.args(["-p", "256", "-n", periods, "-c", &card.channels.to_string()]);
+        command.args(["-j", client]);
+        let verdict = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let found = verdict.clone();
+        let mut detector = crate::bridge_watch::Detector::new(Instant::now());
+        let process = OwnedProcess::spawn_reading(
+            &mut command,
+            "USB audio",
+            &paths.root.join("log/usb-audio-rust.log"),
+            move |line| {
+                if let Some(why) = detector.feed(line, Instant::now())
+                    && let Ok(mut slot) = found.lock()
+                {
+                    *slot = Some(why);
+                }
+                crate::bridge_watch::telemetry(line).is_none()
+            },
+        )?
+        .interrupt_to_stop();
+        Ok(Self { process, verdict })
+    }
+    fn alive(&mut self) -> bool {
+        self.process.alive()
+    }
+    fn verdict(&self) -> Option<&'static str> {
+        self.verdict.lock().ok().and_then(|mut v| v.take())
+    }
+}
 /// Runs the playback of `device` for a second with silence, in the
 /// background: an implicit-feedback card that captures only zeros after
 /// connection starts sending audio once its playback has run.
@@ -774,7 +823,9 @@ fn wake_playback(device: &str, rate: u32) {
         // Let the capture bridge start first.
         std::thread::sleep(Duration::from_secs(1));
         let _ = Command::new("aplay")
-            .args(["-q", "-D", &device, "-f", "S16_LE", "-c", "2", "-t", "raw", "-d", "1"])
+            .args([
+                "-q", "-D", &device, "-f", "S16_LE", "-c", "2", "-t", "raw", "-d", "1",
+            ])
             .args(["-r", &rate.to_string(), "/dev/zero"])
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())

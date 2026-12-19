@@ -98,8 +98,16 @@ mod windows {
             release: unsafe extern "system" fn(*mut Store) -> u32,
             get_count: usize,
             get_at: usize,
-            get_value: unsafe extern "system" fn(*mut Store, *const PROPERTYKEY, *mut PropVariant) -> HRESULT,
-            set_value: unsafe extern "system" fn(*mut Store, *const PROPERTYKEY, *const PropVariant) -> HRESULT,
+            get_value: unsafe extern "system" fn(
+                *mut Store,
+                *const PROPERTYKEY,
+                *mut PropVariant,
+            ) -> HRESULT,
+            set_value: unsafe extern "system" fn(
+                *mut Store,
+                *const PROPERTYKEY,
+                *const PropVariant,
+            ) -> HRESULT,
             commit: unsafe extern "system" fn(*mut Store) -> HRESULT,
         }
 
@@ -109,7 +117,10 @@ mod windows {
         }
 
         fn key(pid: u32) -> PROPERTYKEY {
-            PROPERTYKEY { fmtid: APP_USER_MODEL, pid }
+            PROPERTYKEY {
+                fmtid: APP_USER_MODEL,
+                pid,
+            }
         }
 
         fn wide(text: &str) -> Vec<u16> {
@@ -158,14 +169,22 @@ mod windows {
                 return;
             }
             let vtbl = unsafe { &*(*store).vtbl };
-            let mut current = PropVariant { vt: 0, reserved: [0; 3], value: std::ptr::null_mut(), padding: 0 };
+            let mut current = PropVariant {
+                vt: 0,
+                reserved: [0; 3],
+                value: std::ptr::null_mut(),
+                padding: 0,
+            };
             let tagged = unsafe { (vtbl.get_value)(store, &key(ID), &mut current) } >= 0
                 && current.vt == VT_LPWSTR
                 && !current.value.is_null()
                 && {
-                    let length = (0..).take_while(|&i| unsafe { *current.value.add(i) } != 0).count();
-                    String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(current.value, length) })
-                        == APP_ID
+                    let length = (0..)
+                        .take_while(|&i| unsafe { *current.value.add(i) } != 0)
+                        .count();
+                    String::from_utf16_lossy(unsafe {
+                        std::slice::from_raw_parts(current.value, length)
+                    }) == APP_ID
                 };
             if current.vt == VT_LPWSTR && !current.value.is_null() {
                 unsafe { CoTaskMemFree(current.value as *const _) };

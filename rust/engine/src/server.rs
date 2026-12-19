@@ -165,8 +165,14 @@ fn command_body(
         ensure!(request.method().as_str() == "POST", "Metodo non supportato");
         let name = plugin_files::decode(name)?;
         plugin_files::valid_name(&name)?;
-        let upload = body_file(request, plugin_files::UPLOAD_LIMIT, &plugin_files::incoming(kit))?;
-        return Ok(CommandBody::PluginFile(plugin_files::store(kit, &upload, &name)?));
+        let upload = body_file(
+            request,
+            plugin_files::UPLOAD_LIMIT,
+            &plugin_files::incoming(kit),
+        )?;
+        return Ok(CommandBody::PluginFile(plugin_files::store(
+            kit, &upload, &name,
+        )?));
     }
     if let Some(number) = path.strip_prefix(LOOP_AUDIO_ROUTE) {
         let number = number.parse::<u16>().context("Loop non valido")?;
@@ -315,8 +321,8 @@ impl HttpServer {
             .name("FX-Kit HTTP bodies".into())
             .spawn(move || {
                 while let Ok(mut request) = uploads.recv() {
-                    let value = command_body(&mut request, &audio_folder, &kit)
-                        .map_err(|e| e.to_string());
+                    let value =
+                        command_body(&mut request, &audio_folder, &kit).map_err(|e| e.to_string());
                     if parsed.send((request, value)).is_err() {
                         break;
                     }

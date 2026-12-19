@@ -504,12 +504,18 @@ impl Host {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             self.idle()?;
-            if self.file_parameters(slot)?.first().and_then(|f| f["value"].as_str())
+            if self
+                .file_parameters(slot)?
+                .first()
+                .and_then(|f| f["value"].as_str())
                 == Some(wanted.as_str())
             {
                 return Ok(());
             }
-            ensure!(Instant::now() < deadline, "Il plugin non ha confermato il file");
+            ensure!(
+                Instant::now() < deadline,
+                "Il plugin non ha confermato il file"
+            );
             std::thread::sleep(Duration::from_millis(50));
         }
     }
