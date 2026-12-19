@@ -171,7 +171,7 @@ impl Selection {
                 "save",
                 "patch_previous",
                 "effect_previous",
-                "channel_next",
+                "patch_next",
             ]
             .contains(&text)
         }) {

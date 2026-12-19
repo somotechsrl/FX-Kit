@@ -115,7 +115,7 @@ Il pannello attivo ha la cornice verde acqua e uno sfondo leggermente tinto dell
 | Loop | REC/PLAY; lungo Clear | DUB; lungo Undo | Pause On/Off; lungo Stop con fade |
 | Master | Play | Sync On/Off | Pause On/Off; lungo Stop con fade |
 | Batteria | Start | Sync On/Off; lungo Fill | Pause On/Off; lungo Stop con fade |
-| Ingresso | Patch successiva (dopo l’ultima torna alla prima); lungo Ingresso successivo | Effetto successivo; lungo precedente | On/Off |
+| Ingresso | Ingresso successivo; lungo Patch successiva (dopo l’ultima torna alla prima) | Effetto successivo; lungo precedente | On/Off |
 | Routings | Ingresso successivo; lungo precedente | PLAY On/Off | — |
 
 Il **Fill** (B lungo nella Batteria) suona il fill del groove al posto della battuta successiva e poi il suo crash di atterraggio, senza cambiare la frase.
@@ -129,7 +129,7 @@ B attiva o disattiva il suo PLAY. La navigazione include tutti gli ingressi fisi
 
 ## Ingressi e effetti PRE
 
-Ogni ingresso acceso nei Routings ha i propri effetti PRE, come ogni loop ha il suo POST FX. Il pannello **Ingresso** mostra una scheda per ogni ingresso acceso, intitolata con il nome dell’ingresso (rinominabile, al massimo 24 caratteri), con indicatore di segnale. Suona solo l’ingresso selezionato, gli altri restano muti; la scheda selezionata riceve i comandi del pannello e del Chocolate (A patch successiva a rotazione, A lungo ingresso successivo).
+Ogni ingresso acceso nei Routings ha i propri effetti PRE, come ogni loop ha il suo POST FX. Il pannello **Ingresso** mostra una scheda per ogni ingresso acceso, intitolata con il nome dell’ingresso (rinominabile, al massimo 24 caratteri), con indicatore di segnale. Suona solo l’ingresso selezionato, gli altri restano muti; la scheda selezionata riceve i comandi del pannello e del Chocolate (A ingresso successivo, A lungo patch successiva, entrambi a rotazione).
 
 - **On/Off** spegne gli effetti di Guitarix, Carla e ToneLib GFX: l’ingresso passa diretto e il processore si ferma, conservando il dispositivo. Ogni ingresso usa istanze proprie (client JACK, porte MIDI/RPC e stato in `state/pre-fx/<n>`).
 - **ToneLib Zoom** e **Pocket Master** hanno una sola istanza: servono un solo ingresso acceso alla volta e nella tendina risultano occupati dall’altro ingresso.
