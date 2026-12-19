@@ -13,6 +13,7 @@ pub mod gfx;
 pub mod midi;
 pub mod osc;
 pub mod parameters;
+pub mod pedal_map;
 pub mod pitch;
 pub mod pocket;
 pub mod progress;

@@ -178,14 +178,17 @@ impl Engine {
                         .collect()
                 })
                 .unwrap_or_else(|| vec!["SINCO".into(), "Chocolate".into()]);
-            self.pedals = Some(crate::pedals::Pedals::new(
+            let mut pedals = crate::pedals::Pedals::new(
                 names,
                 self.config
                     .extra
                     .get("pedal_allow_virtual")
                     .and_then(Value::as_bool)
                     .unwrap_or(false),
-            ));
+            );
+            let device = self.pedal_device();
+            pedals.configure(device.clone(), self.pedal_map(device.as_deref()));
+            self.pedals = Some(pedals);
         }
         let result = (|| -> Result<()> {
             self.graph = Some(Graph::new("FXKit_Rust_Graph")?);
@@ -423,6 +426,24 @@ impl Engine {
             }
             if let Some(report) = self.pedals.as_mut().and_then(|p| p.take_report()) {
                 self.notify(report.unwrap_or_else(|e| e));
+            }
+            let learned = self.pedals.as_mut().and_then(|p| {
+                let map = p.take_learned()?;
+                Some((p.device()?.to_owned(), map))
+            });
+            if let Some((device, map)) = learned {
+                let maps = self
+                    .preferences
+                    .extra
+                    .entry("pedal_maps".into())
+                    .or_insert_with(|| json!({}));
+                if !maps.is_object() {
+                    *maps = json!({});
+                }
+                maps[device.as_str()] = map.to_value();
+                if let Err(e) = self.paths.save_preferences(&self.preferences) {
+                    self.notify(format!("Pedaliera · salvataggio non riuscito: {e}"));
+                }
             }
         }
         let mut errors = vec![];
@@ -951,7 +972,11 @@ impl Engine {
                 owned_inputs.extend(ins);
                 outs
             };
-            let muted = self.preferences.channels.get(index).is_some_and(|c| c.muted);
+            let muted = self
+                .preferences
+                .channels
+                .get(index)
+                .is_some_and(|c| c.muted);
             channel.stage.gain(if muted { 0. } else { 1. });
             let stage = channel.stage.inputs();
             add_pairs(&mut wanted, &source, &stage);
@@ -1135,9 +1160,27 @@ impl Engine {
             tuner: json!({"pitch": self.pitch}),
             matrix_levels: external.as_ref().map(|s|s.matrix_levels.clone()).unwrap_or_else(||self.matrix.levels()),
             output_levels: external.as_ref().map(|s|s.levels.clone()).unwrap_or_else(||json!({"ready":self.phase=="running","outputs":self.output_stages.iter().map(|(ports,stage)|json!({"ports":ports,"peaks":stage.peaks(),"db":output_db(&self.preferences,ports)})).collect::<Vec<_>>(),"jack":self.graph.as_ref().map(|g|json!({"sample_rate":g.rate(),"buffer_size":g.buffer()}))})),
-            connections: json!({"audio_ready":self.phase=="running","chocolate_connected":self.pedals.as_ref().is_some_and(|p|p.connected()),"chocolate_programming":self.pedals.as_ref().is_some_and(|p|p.programming()),"pedal_programmable":self.pedals.as_ref().and_then(|p|p.programmable())}),
+            connections: json!({"audio_ready":self.phase=="running","pedal":self.pedals.as_ref().map(|p|p.snapshot()),"chocolate_connected":self.pedals.as_ref().is_some_and(|p|p.connected()),"chocolate_programming":self.pedals.as_ref().is_some_and(|p|p.programming()),"pedal_programmable":self.pedals.as_ref().and_then(|p|p.programmable())}),
             ..Snapshot::default()
         })
+    }
+    /// The pedal device chosen in the selector, if any.
+    fn pedal_device(&self) -> Option<String> {
+        self.preferences
+            .extra
+            .get("pedal_device")
+            .and_then(Value::as_str)
+            .filter(|d| !d.is_empty())
+            .map(str::to_owned)
+    }
+    /// The learned A..D map of `device`, or the Chocolate CC80..83 profile.
+    fn pedal_map(&self, device: Option<&str>) -> fx_kit_core::pedal_map::PedalMap {
+        fx_kit_core::pedal_map::PedalMap::from_value(device.and_then(|d| {
+            self.preferences
+                .extra
+                .get("pedal_maps")
+                .and_then(|m| m.get(d))
+        }))
     }
     pub fn catalog(&self) -> Result<Catalog> {
         let (kits, patterns) = self.library.choices();
@@ -1309,6 +1352,53 @@ impl Engine {
                 } else {
                     "Chocolate · programmazione in corso…".into()
                 }
+            }
+            Command::PedalDevice { device } => {
+                let device = Some(device).filter(|d| !d.is_empty());
+                let map = self.pedal_map(device.as_deref());
+                self.pedals
+                    .as_mut()
+                    .context("Pedaliera non configurata")?
+                    .configure(device.clone(), map);
+                match device {
+                    Some(name) => self
+                        .preferences
+                        .extra
+                        .insert("pedal_device".into(), json!(name)),
+                    None => self.preferences.extra.remove("pedal_device"),
+                };
+                self.paths.save_preferences(&self.preferences)?;
+                format!(
+                    "Pedaliera · {}",
+                    self.pedal_device()
+                        .unwrap_or_else(|| "automatica (Chocolate)".into())
+                )
+            }
+            Command::PedalLearn { letter } => {
+                let pedals = self.pedals.as_mut().context("Pedaliera non configurata")?;
+                if letter.is_empty() {
+                    pedals.cancel_learn();
+                    "Learn annullato".into()
+                } else {
+                    pedals.start_learn(&letter)?;
+                    format!("Learn {letter} · premi il tasto sulla pedaliera")
+                }
+            }
+            Command::PedalReset => {
+                let device = self.pedal_device().context("scegli prima la pedaliera")?;
+                if let Some(maps) = self
+                    .preferences
+                    .extra
+                    .get_mut("pedal_maps")
+                    .and_then(Value::as_object_mut)
+                {
+                    maps.remove(&device);
+                }
+                self.paths.save_preferences(&self.preferences)?;
+                if let Some(pedals) = self.pedals.as_mut() {
+                    pedals.configure(Some(device.clone()), Default::default());
+                }
+                format!("Pedaliera {device} · mappa predefinita CC80–83")
             }
             Command::Context { context } => {
                 ensure!(
@@ -1832,7 +1922,8 @@ impl Engine {
             } else {
                 None
             };
-            others.push(json!({"channel":number,"device":controller.view.device,"effects":effects}));
+            others
+                .push(json!({"channel":number,"device":controller.view.device,"effects":effects}));
         }
         let first = self
             .channels
@@ -2009,7 +2100,10 @@ impl Engine {
     }
     fn select_channel(&mut self, index: usize) -> Result<()> {
         ensure!(
-            self.preferences.channels.get(index).is_some_and(|c| c.active),
+            self.preferences
+                .channels
+                .get(index)
+                .is_some_and(|c| c.active),
             "Ingresso spento"
         );
         self.preferences.selected_channel = index;

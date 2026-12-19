@@ -226,7 +226,8 @@ const helpers = {
     t("Pan L/R sposta il loop a sinistra o destra; il centro C conserva lo stereo originale. Trascinando vicino al centro il knob scatta su C; doppio clic ripristina C. PFX apre gli effetti POST. REC/PLAY registra un loop vuoto, chiude REC oppure riavvia una registrazione esistente. DUB aggiunge una sovraincisione; Undo annulla l’ultimo DUB. Clear cancella. C breve mette in pausa e riprende dallo stesso punto, all’istante e fuori battuta; REC/PLAY riparte dalla battuta. C lungo ferma con la sfumatura Fade del Master. Chocolate: A REC/PLAY, A lungo Clear, B DUB, B lungo Undo, C Pause On/Off, C lungo Stop con fade; D cambia contesto."),
   ],
   chocolateSetup: [
-    t("Programmazione Chocolate"),
+    t("Pedaliera"),
+    t("Il selettore sceglie il dispositivo MIDI usato come pedaliera. Automatica usa il Chocolate con A–D = CC80–83. Con un altro dispositivo, Learn associa A, B, C e D ai suoi tasti: premi Learn accanto alla lettera, poi il tasto sulla pedaliera entro 15 secondi. Sono riconosciuti Control Change, Program Change e note. Il Program Change non segnala il rilascio: per quei tasti è disponibile solo la pressione breve. La mappa è salvata per ogni dispositivo; Mappa predefinita torna a CC80–83.") + " " +
     t("Programma scrive nel Chocolate USB standard (SINCO, modalità U) il profilo FX-Kit: modo Custom CC, canale 1, A–D = CC80–83 momentanei. Prima di scrivere legge e salva le impostazioni attuali; la prima copia resta come originale. Ogni campo viene verificato con una rilettura. Ripristina riscrive le impostazioni originali. Durante la programmazione i tasti del Chocolate sono ignorati. Chocolate Plus e Bluetooth non sono supportati."),
   ],
   loopAudio: [
@@ -298,6 +299,7 @@ function closeDialog() {
   pendingParameters = null;
   if (parameterSession) { parameterSession.close(); parameterSession = null; }
   if (modalKind === "tuner") command({ kind: "tuner", client: tunerClient, enabled: false });
+  if (modalKind === "pedal-learn" && lastPedal?.learning) command({ kind: "pedal-learn", letter: "" });
   activeDialog.close();
   if (dialogStack.length) {
     activeDialog.remove();
@@ -729,6 +731,44 @@ function programChocolate(restore) {
   });
 }
 $("chocolate-program").onclick = () => programChocolate(false);
+$("pedal-device").onchange = () => command({ kind: "pedal-device", device: $("pedal-device").value });
+$("pedal-learn").onclick = () => {
+  showDialog(t("Learn pedaliera"), "pedal-learn");
+  $("modal-body").dataset.state = "";
+  renderPedalLearn(lastPedal);
+};
+let lastPedal = null;
+// One row per switch: binding learned from the device, or the CC80–83 default.
+function renderPedalLearn(pedal) {
+  const body = $("modal-body");
+  const key = JSON.stringify(pedal);
+  if (!pedal || body.dataset.state === key) return;
+  body.dataset.state = key;
+  const table = make("table", undefined, "pedal-map");
+  const head = make("tr");
+  for (const label of [t("Tasto"), t("Messaggio"), t("Lungo"), ""]) head.append(make("th", label));
+  table.append(make("thead"));
+  table.tHead.append(head);
+  const rows = make("tbody");
+  [..."ABCD"].forEach((letter, index) => {
+    const binding = pedal.map[index];
+    const learning = pedal.learning === letter;
+    const row = make("tr");
+    const action = button(learning ? t("Annulla") : "Learn", () =>
+      command({ kind: "pedal-learn", letter: learning ? "" : letter }));
+    pressed(action, learning);
+    row.append(make("td", letter), make("td", learning ? t("In attesa del tasto…") : binding?.label ?? "—"),
+      make("td", binding ? (binding.hold ? t("Sì") : t("No")) : "—"), make("td"));
+    row.lastChild.append(action);
+    rows.append(row);
+  });
+  table.append(rows);
+  const actions = make("div", undefined, "actions");
+  const reset = button(t("Mappa predefinita"), () => command({ kind: "pedal-reset" }));
+  reset.disabled = pedal.default_map;
+  actions.append(reset);
+  body.replaceChildren(make("p", (pedal.device || "—")), table, actions);
+}
 $("chocolate-restore").onclick = () => programChocolate(true);
 function confirmDialog(title, text, yes) {
   showDialog(title, "confirm");
@@ -1357,17 +1397,25 @@ function update(data) {
   $("connections").textContent =
     "FX · " +
     (fx.state.connected ? t("Collegato") : t("In attesa"));
-  $("chocolate-connection").textContent = "Chocolate · " +
+  const pedalState = data.connections.pedal;
+  lastPedal = pedalState;
+  $("chocolate-connection").textContent = (pedalState?.device || "Chocolate") + " · " +
     (data.connections.chocolate_connected ? t("Collegata") : t("Non collegata"));
+  const choices = [["", t("Automatica (Chocolate)")],
+    ...(pedalState?.devices || []).map(name => [name, name])];
+  if (pedalState?.device && !pedalState.devices.includes(pedalState.device))
+    choices.push([pedalState.device, pedalState.device + " · " + t("non collegata")]);
+  options($("pedal-device"), choices);
+  syncValue($("pedal-device"), pedalState?.device || "");
+  $("pedal-device").disabled = !pedalState;
+  $("pedal-learn").disabled = !pedalState?.device;
+  $("pedal-learn").title = pedalState?.device ? "" : t("Scegli prima la pedaliera");
   // Shown only while a programmable pedal is connected (today the USB Chocolate).
   const pedal = data.connections.pedal_programmable;
-  $("chocolate-setup").hidden = !pedal;
-  if (pedal) {
-    const busy = !!data.connections.chocolate_programming;
-    for (const [id, label] of [["chocolate-program", "Programma"], ["chocolate-restore", "Ripristina"]]) {
-      $(id).disabled = busy;
-      $(id).title = t(label) + " " + pedal;
-    }
+  for (const [id, label] of [["chocolate-program", "Programma"], ["chocolate-restore", "Ripristina"]]) {
+    $(id).hidden = !pedal;
+    $(id).disabled = !pedal || !!data.connections.chocolate_programming;
+    $(id).title = pedal ? t(label) + " " + pedal : "";
   }
   renderChocolate(active);
   updateDialog(data);
@@ -1425,6 +1473,7 @@ function updateDialog(data) {
   if (modalKind === "tuner") {
     renderTuner(data.tuner);
   }
+  if (modalKind === "pedal-learn") renderPedalLearn(data.connections.pedal);
 }
 
 function renderCycleState(ring, kind, label, fallback, countdown) {
