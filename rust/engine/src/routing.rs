@@ -51,7 +51,8 @@ pub fn sources(ports: &Ports, config: &FullConfig) -> Vec<String> {
                     && ["playback_fl", "playback_fr"].contains(&label.as_str()))
                     || (p.physical
                         || client == "FXKit_PC_in"
-                        || client.starts_with("FXKit_Device_in"))
+                        || client.starts_with("FXKit_Device_in")
+                        || crate::routing_labels::is_detected(client))
                         && !["playback", "monitor", "midi", "common_out"]
                             .iter()
                             .any(|s| label.contains(s)))
@@ -274,8 +275,11 @@ pub fn layout(
         if !ports.get(source).is_some_and(|p| p.output) {
             continue;
         }
-        let mut pending: Vec<(String, bool)> =
-            ports[source].connections.iter().map(|t| (t.clone(), true)).collect();
+        let mut pending: Vec<(String, bool)> = ports[source]
+            .connections
+            .iter()
+            .map(|t| (t.clone(), true))
+            .collect();
         let mut seen = BTreeSet::new();
         while let Some((target, only_matrix)) = pending.pop() {
             if !seen.insert((target.clone(), only_matrix)) {
@@ -285,7 +289,8 @@ pub fn layout(
                 if other != id {
                     let edge = (id.clone(), other.clone());
                     // The matrix links device endpoints to each other only.
-                    if only_matrix && id.starts_with("endpoint-") && other.starts_with("endpoint-") {
+                    if only_matrix && id.starts_with("endpoint-") && other.starts_with("endpoint-")
+                    {
                         direct.insert(edge.clone());
                     } else {
                         mixed.insert(edge.clone());
@@ -508,7 +513,11 @@ pub fn channel_input(
     }
     let free = inputs(ports, prefs, config)
         .into_iter()
-        .filter(|p| !stored.iter().any(|(s, on)| *on && s.iter().any(|n| p.contains(n))))
+        .filter(|p| {
+            !stored
+                .iter()
+                .any(|(s, on)| *on && s.iter().any(|n| p.contains(n)))
+        })
         .collect::<Vec<_>>();
     free.iter()
         .find(|p| {
@@ -611,10 +620,18 @@ pub fn change(
                             .channels
                             .iter()
                             .position(|c| free(c) && c.input == names)
-                            .or_else(|| prefs.channels.iter().position(|c| free(c) && c.input.is_empty()))
+                            .or_else(|| {
+                                prefs
+                                    .channels
+                                    .iter()
+                                    .position(|c| free(c) && c.input.is_empty())
+                            })
                             .or_else(|| prefs.channels.iter().position(free))
                             .with_context(|| {
-                                format!("Al massimo {} ingressi accesi insieme", config.pre_channels)
+                                format!(
+                                    "Al massimo {} ingressi accesi insieme",
+                                    config.pre_channels
+                                )
                             })?;
                         let channel = &mut prefs.channels[slot];
                         if channel.input != names {
@@ -960,7 +977,12 @@ mod tests {
         .unwrap();
         assert_eq!(channel_input(&prefs, &ports, &config, 0), pair);
     }
-    fn switch(prefs: &mut Preferences, ports: &Ports, names: &[&str], on: bool) -> anyhow::Result<()> {
+    fn switch(
+        prefs: &mut Preferences,
+        ports: &Ports,
+        names: &[&str],
+        on: bool,
+    ) -> anyhow::Result<()> {
         change(
             prefs,
             ports,
@@ -1000,7 +1022,10 @@ mod tests {
                 .find(|e| e.role == "input" && e.ports == [name])
                 .and_then(|e| e.channel)
         };
-        assert_eq!((owner("USB:capture_1"), owner("USB:capture_2")), (Some(0), Some(1)));
+        assert_eq!(
+            (owner("USB:capture_1"), owner("USB:capture_2")),
+            (Some(0), Some(1))
+        );
         // A pair cannot be joined while its ports feed two inputs that are on.
         assert!(
             change(

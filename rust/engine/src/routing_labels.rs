@@ -6,7 +6,27 @@ use crate::{
 };
 use regex::Regex;
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, sync::OnceLock};
+use std::{
+    collections::BTreeMap,
+    sync::{Mutex, OnceLock},
+};
+/// Physical names of the cards FX-Kit bridges itself, by JACK client.
+fn detected() -> &'static Mutex<BTreeMap<String, String>> {
+    static DETECTED: OnceLock<Mutex<BTreeMap<String, String>>> = OnceLock::new();
+    DETECTED.get_or_init(Default::default)
+}
+/// Whether the client is a card bridged by FX-Kit itself.
+pub fn is_detected(client: &str) -> bool {
+    detected()
+        .lock()
+        .is_ok_and(|labels| labels.contains_key(client))
+}
+/// Updated by the bridges at every scan of the sound cards.
+pub fn set_detected(labels: BTreeMap<String, String>) {
+    if let Ok(mut current) = detected().lock() {
+        *current = labels;
+    }
+}
 fn channel() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(||Regex::new(r"(?i)^(?:common_|audio[ _-])?(?:input|output|capture|playback|in|out|send|receive)(?:_jackaudio(?:sink|src)\d+)?[ _-]?(\d+|FL|FR|L|R|left|right)$").unwrap())
@@ -51,6 +71,13 @@ pub fn client_label(client: &str, prefs: &Preferences) -> String {
                 return label.trim().into();
             }
         }
+    }
+    if let Some(label) = detected()
+        .lock()
+        .ok()
+        .and_then(|labels| labels.get(client).cloned())
+    {
+        return label;
     }
     static LABELS: OnceLock<BTreeMap<String, String>> = OnceLock::new();
     let labels = LABELS.get_or_init(|| {
@@ -124,7 +151,8 @@ pub fn matrix(ports: Ports, config: &FullConfig, prefs: &Preferences) -> Value {
         if !p.audio || p.dummy || !external(&name, config) {
             continue;
         }
-        p.connections.retain(|n| external(n, config) && !dummy.contains(n));
+        p.connections
+            .retain(|n| external(n, config) && !dummy.contains(n));
         let (client, port) = split_port(&name);
         let (track, terminal) = port.rsplit_once('/').unwrap_or(("", port));
         let (detail, stereo) = if let Some(c) = channel().captures(terminal) {
@@ -196,8 +224,14 @@ mod tests {
             connections: connections.iter().map(|c| c.to_string()).collect(),
         };
         let ports: Ports = [
-            ("system:capture_1".to_string(), port(true, true, &["PipeWire:capture_FL"])),
-            ("PipeWire:capture_FL".to_string(), port(false, false, &["system:capture_1"])),
+            (
+                "system:capture_1".to_string(),
+                port(true, true, &["PipeWire:capture_FL"]),
+            ),
+            (
+                "PipeWire:capture_FL".to_string(),
+                port(false, false, &["system:capture_1"]),
+            ),
         ]
         .into_iter()
         .collect();
@@ -246,23 +280,47 @@ mod tests {
             "OBS Studio: JACK Input Client:in_1".into(),
             "OBS Studio: JACK Input Client:in_2".into(),
         ];
-        assert_eq!(split_port(&names[0]), ("OBS Studio: JACK Input Client", "in_1"));
-        assert_eq!(split_port("PipeWire:playback_FL"), ("PipeWire", "playback_FL"));
-        assert_eq!(split_port("a2j:SINCO (capture): SINCO MIDI 1"), ("a2j", "SINCO (capture): SINCO MIDI 1"));
+        assert_eq!(
+            split_port(&names[0]),
+            ("OBS Studio: JACK Input Client", "in_1")
+        );
+        assert_eq!(
+            split_port("PipeWire:playback_FL"),
+            ("PipeWire", "playback_FL")
+        );
+        assert_eq!(
+            split_port("a2j:SINCO (capture): SINCO MIDI 1"),
+            ("a2j", "SINCO (capture): SINCO MIDI 1")
+        );
         let ports = names
             .iter()
             .map(|n| {
                 (
                     n.clone(),
-                    PortInfo { audio: true, output: false, physical: false, dummy: false, connections: vec![] },
+                    PortInfo {
+                        audio: true,
+                        output: false,
+                        physical: false,
+                        dummy: false,
+                        connections: vec![],
+                    },
                 )
             })
             .collect();
         let view = matrix(ports, &config, &prefs);
-        assert_eq!(view[&names[0]]["label"]["client"], "OBS Studio: JACK Input Client");
-        assert_eq!(view[&names[0]]["label"]["stereo"][0], view[&names[1]]["label"]["stereo"][0]);
+        assert_eq!(
+            view[&names[0]]["label"]["client"],
+            "OBS Studio: JACK Input Client"
+        );
+        assert_eq!(
+            view[&names[0]]["label"]["stereo"][0],
+            view[&names[1]]["label"]["stereo"][0]
+        );
         assert_eq!(view[&names[0]]["label"]["stereo"][1], 0);
         assert_eq!(view[&names[1]]["label"]["stereo"][1], 1);
-        assert_eq!(endpoint_label(&names, &prefs), "OBS Studio: JACK Input Client · 1 + 2");
+        assert_eq!(
+            endpoint_label(&names, &prefs),
+            "OBS Studio: JACK Input Client · 1 + 2"
+        );
     }
 }

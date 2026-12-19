@@ -486,7 +486,14 @@ impl Engine {
                 .flatten()
                 .filter_map(|c| c.profile())
                 .collect::<Vec<_>>();
-            let result = bridges.tick(&self.paths, &self.config, &profiles, &graph.read());
+            let ports = graph.read();
+            // Output bridges open only for the destinations chosen in Routings.
+            let wanted = selected_outputs(&self.preferences, &ports, &self.config)
+                .into_iter()
+                .flatten()
+                .filter_map(|name| name.split_once(':').map(|(client, _)| client.to_owned()))
+                .collect::<BTreeSet<_>>();
+            let result = bridges.tick(&self.paths, &self.config, &profiles, &ports, &wanted);
             let primary = bridges.primary.clone();
             let inputs = bridges.inputs.clone();
             if let Err(e) = result {
@@ -1164,6 +1171,16 @@ impl Engine {
             ..Snapshot::default()
         })
     }
+    /// JACK ports plus the detected outputs whose bridge opens on demand.
+    fn listed_ports(&self, mut ports: Ports) -> Ports {
+        #[cfg(unix)]
+        if let Some(bridges) = &self.bridges {
+            for (name, info) in bridges.placeholders() {
+                ports.entry(name).or_insert(info);
+            }
+        }
+        ports
+    }
     /// The pedal device chosen in the selector, if any.
     fn pedal_device(&self) -> Option<String> {
         self.preferences
@@ -1255,6 +1272,7 @@ impl Engine {
             routing.candidate = self.routing_candidate.clone();
             return Ok(routing);
         }
+        let ports = self.listed_ports(ports);
         let endpoints = crate::routing::endpoints(&ports, &self.preferences, &self.config);
         Ok(Routing {
             ports: ports
@@ -1579,6 +1597,8 @@ impl Engine {
             | Command::OutputVolume { .. }
             | Command::OutputOrder { .. }) => {
                 let ports = self.graph.as_ref().context("JACK non disponibile")?.read();
+                // Outputs not yet open can be chosen: their bridge opens afterwards.
+                let ports = self.listed_ports(ports);
                 crate::routing::change(&mut self.preferences, &ports, &self.config, command)?;
                 self.save_routing()?;
                 routing_message.into()
