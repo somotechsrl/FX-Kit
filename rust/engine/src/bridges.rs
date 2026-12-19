@@ -648,7 +648,8 @@ impl Bridges {
                     &mut command,
                     "USB audio",
                     &paths.root.join("log/usb-audio-rust.log"),
-                )?;
+                )?
+                .interrupt_to_stop();
                 self.capture
                     .insert(card.device.clone(), (card, client, process));
                 opened_input = true;
@@ -682,7 +683,8 @@ impl Bridges {
                     &mut command,
                     "USB audio",
                     &paths.root.join("log/usb-audio-rust.log"),
-                )?;
+                )?
+                .interrupt_to_stop();
                 self.playback.insert(card.device.clone(), (card, process));
             }
             self.inputs=self.capture.values().map(|(card,client,_)|serde_json::json!({"device":card.device,"label":card.device,"client":client,"rate":card.rate,"channels":card.channels,"ports":(1..=card.channels).map(|n|format!("{client}:capture_{n}")).collect::<Vec<_>>()})).collect();

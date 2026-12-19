@@ -386,5 +386,9 @@
   "Learn": "Learn",
   "Tasto dedicato": "Tasto dedicato",
   "lungo": "lungo",
-  "Per le pedaliere con più tasti e senza rilascio, A lungo … D lungo assegnano a un tasto libero la funzione lunga della lettera.": "Per le pedaliere con più tasti e senza rilascio, A lungo … D lungo assegnano a un tasto libero la funzione lunga della lettera."
+  "Per le pedaliere con più tasti e senza rilascio, A lungo … D lungo assegnano a un tasto libero la funzione lunga della lettera.": "Per le pedaliere con più tasti e senza rilascio, A lungo … D lungo assegnano a un tasto libero la funzione lunga della lettera.",
+  "Audio predefinito di Windows cambiato: JACK riavviato": "Audio predefinito di Windows cambiato: JACK riavviato",
+  "Driver audio fermo: JACK riavviato": "Driver audio fermo: JACK riavviato",
+  "Volume PRE regolato": "Volume PRE regolato",
+  "Volume POST FX regolato": "Volume POST FX regolato"
 }

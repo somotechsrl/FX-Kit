@@ -137,6 +137,13 @@ Ogni ingresso acceso nei Routings ha i propri effetti PRE, come ogni loop ha il 
 - Un ingresso spento conserva le impostazioni e non avvia processori né stadi JACK: nessun consumo di CPU o memoria. Si ricordano fino a 16 ingressi (`pre_channels` nel kit).
 - Una porta fisica appartiene a un solo ingresso acceso: accendere una coppia stereo spegne gli ingressi singoli che la usano; unire due porte già accese separatamente è rifiutato.
 - Le scene salvano dispositivo, impostazioni e progetto Carla di ogni ingresso; il primo resta nel formato precedente.
+- Ogni ingresso ha un **volume dopo gli effetti PRE**, con indicatore di livello, nel pannello Ingresso e nel suo blocco in Routings; anche ogni **POST FX** ha il proprio volume, attivo quando il POST FX è acceso.
+
+## Schede audio e parametri JACK
+
+FX-Kit rileva da solo le schede audio USB e le uscite HDMI con un monitor collegato, anche se vengono collegate durante la sessione, e apre i relativi ponti JACK (`zita-a2j`/`zita-j2a`, dipendenza del pacchetto). Gli ingressi sono sempre disponibili; un’uscita si apre quando la scegli in Routings, per non esaurire la banda del bus USB condiviso. In Routings ogni scheda compare con il suo nome fisico breve (per esempio «TSMEGA», «UMC404HD 192k»). Non servono script o driver personalizzati.
+
+**I parametri di JACK non si impostano in FX-Kit.** Frequenza di campionamento, dimensione del buffer (frame per periodo) e driver vanno configurati con gli strumenti di JACK, ad esempio **QjackCtl** (o `jack_control` per jackdbus), e restano salvati nella configurazione di JACK. FX-Kit li legge e li mostra nell’intestazione; i ponti seguono la frequenza di JACK e ricampionano le schede che non la supportano. Su Windows FX-Kit avvia JACK in duplex sui dispositivi audio predefiniti di Windows e lo riavvia quando cambiano.
 
 ## Interfaccia
 
@@ -265,9 +272,14 @@ python3 packaging/build_deb.py
 ```
 
 Per preparare una release stabile usa `python3 packaging/versioning.py next --write`.
-Il comando alloca la prossima patch da `VERSION` e dai tag locali e aggiorna
-gli esempi di installazione. Usa `next minor --write` o `next major --write`
-per cambiare il livello dell’incremento. Esegui `git fetch --tags` prima di
+Il livello si calcola da solo rispetto all’ultima release pubblicata (tag `v*`):
+**major** se è stato rimosso o rinominato un comando API (`Command` in
+`rust/core/src/api.rs`) o un’impostazione salvata (`Preferences`, `Channel`,
+`Profile`), **minor** se ne è stato aggiunto uno, altrimenti una versione
+**interna** (patch); raggiunto il livello richiesto, le build successive sono
+interne. Il motivo della scelta appare sullo standard error. Il comando aggiorna
+anche gli esempi di installazione; `next patch|minor|major --write` forza il
+livello. Esegui `git fetch --tags` prima di
 allocare una release se i tag locali potrebbero essere indietro.
 
 Per una build di sviluppo, esegui `export FX_KIT_VERSION="$(python3 packaging/versioning.py snapshot)"`

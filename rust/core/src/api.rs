@@ -303,6 +303,11 @@ pub enum Command {
         target: Value,
         enabled: bool,
     },
+    /// Volume after the POST FX of a loop or of the drums, in dB.
+    PostFxVolume {
+        target: Value,
+        db: f64,
+    },
     Scene {
         action: String,
         #[serde(default)]
@@ -327,6 +332,11 @@ pub enum Command {
     ChannelMute {
         channel: usize,
         muted: bool,
+    },
+    /// Volume after the PRE effects of an input, in dB.
+    ChannelVolume {
+        channel: usize,
+        db: f64,
     },
     /// PRE processor On/Off, as a POST FX.
     ChannelPre {
@@ -432,6 +442,8 @@ pub struct ChannelState {
     pub muted: bool,
     /// PRE processor switched off: the input passes straight.
     pub pre_off: bool,
+    /// Volume after the PRE effects, in dB.
+    pub db: f64,
     /// Peak level after the channel gain, in dB.
     pub peak_db: Option<f64>,
     pub connected: bool,

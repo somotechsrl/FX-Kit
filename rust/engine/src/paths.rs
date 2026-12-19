@@ -128,6 +128,8 @@ pub struct Channel {
     /// and the processor stops, remembering `device`. Hardware units and the
     /// bypass have no switch.
     pub pre_off: bool,
+    /// Volume after the PRE effects, in dB (-60 silences).
+    pub db: f64,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -387,6 +389,7 @@ impl Preferences {
                 active: !(self.input_selection_set && self.direct_input.is_empty()),
                 muted: false,
                 pre_off: false,
+                db: 0.,
             });
         }
         self.channels.resize(limit.max(1), Channel::default());

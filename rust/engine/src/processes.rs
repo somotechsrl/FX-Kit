@@ -24,6 +24,10 @@ pub struct OwnedProcess {
     #[cfg(windows)]
     job: std::os::windows::io::OwnedHandle,
     pub title: String,
+    /// Signal that asks the program to close: SIGTERM, or SIGINT for programs
+    /// that close their JACK client only on SIGINT (zita bridges).
+    #[cfg(unix)]
+    stop_signal: i32,
 }
 impl OwnedProcess {
     pub fn spawn(command: &mut Command, title: &str, log: &Path) -> Result<Self> {
@@ -66,7 +70,19 @@ impl OwnedProcess {
             #[cfg(windows)]
             job,
             title: title.into(),
+            #[cfg(unix)]
+            stop_signal: libc::SIGTERM,
         })
+    }
+    /// Closes the process with SIGINT. zita-a2j/j2a leave JACK without closing
+    /// their client on SIGTERM, and JACK stalls 213 ms (an audible pop).
+    #[cfg_attr(windows, allow(unused_mut))]
+    pub fn interrupt_to_stop(mut self) -> Self {
+        #[cfg(unix)]
+        {
+            self.stop_signal = libc::SIGINT;
+        }
+        self
     }
     pub fn exit_success(&mut self) -> Option<bool> {
         self.child.try_wait().ok().flatten().map(|s| s.success())
@@ -90,7 +106,7 @@ impl OwnedProcess {
         }
         let pid = self.child.id() as i32;
         unsafe {
-            libc::kill(-pid, libc::SIGTERM);
+            libc::kill(-pid, self.stop_signal);
         }
         let deadline = Instant::now() + Duration::from_secs(3);
         while self.alive() && Instant::now() < deadline {

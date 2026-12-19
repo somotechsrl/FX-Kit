@@ -293,13 +293,20 @@ impl Engine {
     #[cfg(windows)]
     fn recover_jack(&mut self) -> bool {
         let now = Instant::now();
-        if !self.graph.as_ref().is_some_and(Graph::stalled) {
-            self.audio_stall = None;
-            return false;
-        }
-        let since = *self.audio_stall.get_or_insert(now);
-        if now.duration_since(since) < Duration::from_secs(3) {
-            return false;
+        // Default device changed in Windows: JACK follows it at once.
+        let changed = self
+            .jack
+            .as_ref()
+            .is_some_and(crate::runtime::WindowsJack::defaults_changed);
+        if !changed {
+            if !self.graph.as_ref().is_some_and(Graph::stalled) {
+                self.audio_stall = None;
+                return false;
+            }
+            let since = *self.audio_stall.get_or_insert(now);
+            if now.duration_since(since) < Duration::from_secs(3) {
+                return false;
+            }
         }
         self.audio_stall = None;
         let result = match self.jack.as_mut() {
@@ -319,7 +326,11 @@ impl Engine {
             .map_or(Ok(()), crate::runtime::WindowsJack::launch)
             .and_then(|()| self.start());
         match result {
-            Ok(()) => self.notify("Driver audio fermo: JACK riavviato"),
+            Ok(()) => self.notify(if changed {
+                "Audio predefinito di Windows cambiato: JACK riavviato"
+            } else {
+                "Driver audio fermo: JACK riavviato"
+            }),
             Err(e) => {
                 self.error = Some(e.to_string());
                 self.notify(format!("Riavvio audio non riuscito: {e}"));
@@ -979,12 +990,9 @@ impl Engine {
                 owned_inputs.extend(ins);
                 outs
             };
-            let muted = self
-                .preferences
-                .channels
-                .get(index)
-                .is_some_and(|c| c.muted);
-            channel.stage.gain(if muted { 0. } else { 1. });
+            if let Some(settings) = self.preferences.channels.get(index) {
+                channel.stage.gain(channel_gain(settings));
+            }
             let stage = channel.stage.inputs();
             add_pairs(&mut wanted, &source, &stage);
             owned_inputs.extend(stage);
@@ -1009,19 +1017,13 @@ impl Engine {
             for channel in &channels {
                 add_pairs(&mut wanted, channel, &ins);
             }
-            if let Some((ins, rack_out)) = self
-                .racks
-                .get(&l.spec.number.to_string())
-                .and_then(|r| r.io())
-                .filter(|(ins, outs)| ins.iter().chain(outs).all(|p| ports.contains_key(p)))
-            {
-                add_pairs(&mut wanted, &outs, &ins);
-                add_pairs(&mut wanted, &rack_out, &mix);
-                owned_inputs.extend(ins);
-                owned_outputs.extend(rack_out);
-            } else {
-                add_pairs(&mut wanted, &outs, &mix);
-            }
+            route_post_fx(
+                self.racks.get(&l.spec.number.to_string()),
+                &ports,
+                &outs,
+                &mix,
+                (&mut wanted, &mut owned_inputs, &mut owned_outputs),
+            );
             owned_inputs.extend(ins);
             owned_outputs.extend(outs);
         }
@@ -1033,19 +1035,13 @@ impl Engine {
         if let Some(p) = &self.player {
             let out = client_ports(&ports, &p.name, true);
             if !self.preferences.bypassed_sources.contains(&p.name) {
-                if let Some((ins, rack_out)) = self
-                    .racks
-                    .get("drums")
-                    .and_then(|r| r.io())
-                    .filter(|(ins, outs)| ins.iter().chain(outs).all(|p| ports.contains_key(p)))
-                {
-                    add_pairs(&mut wanted, &out, &ins);
-                    add_pairs(&mut wanted, &rack_out, &mix);
-                    owned_inputs.extend(ins);
-                    owned_outputs.extend(rack_out);
-                } else {
-                    add_pairs(&mut wanted, &out, &mix);
-                }
+                route_post_fx(
+                    self.racks.get("drums"),
+                    &ports,
+                    &out,
+                    &mix,
+                    (&mut wanted, &mut owned_inputs, &mut owned_outputs),
+                );
             }
             owned_outputs.extend(out);
         }
@@ -1172,6 +1168,7 @@ impl Engine {
         })
     }
     /// JACK ports plus the detected outputs whose bridge opens on demand.
+    #[cfg_attr(windows, allow(unused_mut))]
     fn listed_ports(&self, mut ports: Ports) -> Ports {
         #[cfg(unix)]
         if let Some(bridges) = &self.bridges {
@@ -1528,6 +1525,14 @@ impl Engine {
                 rack.open_native()?;
                 format!("Apertura editor desktop · {device}")
             }
+            Command::PostFxVolume { target, db } => {
+                let key = target_key(&target)?;
+                self.racks
+                    .get_mut(&key)
+                    .context("POST FX non disponibile")?
+                    .set_volume(db)?;
+                "Volume POST FX regolato".into()
+            }
             Command::PostFx { target, enabled } => {
                 let key = target_key(&target)?;
                 self.racks
@@ -1563,6 +1568,21 @@ impl Engine {
                     self.channel_label(channel),
                     if enabled { "On" } else { "Off" }
                 )
+            }
+            Command::ChannelVolume { channel, db } => {
+                ensure!(db.is_finite(), "Volume non valido");
+                let settings = self
+                    .preferences
+                    .channels
+                    .get_mut(channel)
+                    .context("Canale non disponibile")?;
+                settings.db = db.clamp(-60., 6.);
+                let gain = channel_gain(settings);
+                if let Some(Some(runtime)) = self.channels.get(channel) {
+                    runtime.stage.gain(gain);
+                }
+                self.paths.save_preferences(&self.preferences)?;
+                format!("{} · Volume PRE regolato", self.channel_label(channel))
             }
             Command::ChannelMute { channel, muted } => {
                 self.mute_channel(channel, muted)?;
@@ -2157,6 +2177,7 @@ impl Engine {
                     device: channel.device.clone(),
                     muted: channel.muted,
                     pre_off: runtime.is_some_and(|r| r.controller.is_none()),
+                    db: channel.db,
                     peak_db: runtime
                         .filter(|r| r.stage.alive())
                         .map(crate::channels::Runtime::level_db),
@@ -2291,4 +2312,52 @@ fn target_key(target: &Value) -> Result<String> {
         ensure!(n > 0 && n <= u16::MAX as u64, "Rack non valido");
         Ok(n.to_string())
     }
+}
+
+/// Gain of an input after its PRE effects: mute, else its volume (-60 dB silences).
+fn channel_gain(channel: &crate::paths::Channel) -> f64 {
+    if channel.muted || channel.db <= -60. {
+        0.
+    } else {
+        fx_kit_core::audio::db_gain(channel.db)
+    }
+}
+
+type Wiring<'a> = (
+    &'a mut BTreeSet<(String, String)>,
+    &'a mut BTreeSet<String>,
+    &'a mut BTreeSet<String>,
+);
+/// A source through its POST FX, when on and connected, and then the POST FX
+/// volume, into the mix; else straight into the mix.
+fn route_post_fx(
+    rack: Option<&crate::effects::rack::Rack>,
+    ports: &crate::jack_audio::Ports,
+    source: &[String],
+    mix: &[String],
+    (wanted, owned_inputs, owned_outputs): Wiring,
+) {
+    let Some(rack) = rack else {
+        add_pairs(wanted, source, mix);
+        return;
+    };
+    let Some((ins, rack_out)) = rack
+        .io()
+        .filter(|(ins, outs)| ins.iter().chain(outs).all(|p| ports.contains_key(p)))
+    else {
+        add_pairs(wanted, source, mix);
+        return;
+    };
+    add_pairs(wanted, source, &ins);
+    owned_inputs.extend(ins);
+    match rack.stage() {
+        Some(stage) => {
+            add_pairs(wanted, &rack_out, &stage.inputs());
+            add_pairs(wanted, &stage.outputs(), mix);
+            owned_inputs.extend(stage.inputs());
+            owned_outputs.extend(stage.outputs());
+        }
+        None => add_pairs(wanted, &rack_out, mix),
+    }
+    owned_outputs.extend(rack_out);
 }

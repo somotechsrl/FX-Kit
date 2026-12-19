@@ -1304,7 +1304,34 @@ dialog:has(.routing-frame) > .dialog-heading {
 }
 .routing-canvas {
   position: relative;
-  min-width: 47rem;
+}
+/* The diagram fills the window and scales to it (fitDiagram): no scrolling. */
+dialog[open]:has(.routing-fit) {
+  display: flex;
+  flex-direction: column;
+  width: calc(100vw - 1rem);
+  max-width: none;
+  height: calc(100dvh - 1rem);
+  max-height: calc(100dvh - 1rem);
+  overflow: hidden;
+}
+dialog[open]:has(.routing-fit) > [data-dialog-part="modal-body"] {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+.routing-fit {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-bottom: 0;
+  overflow: hidden;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+}
+.routing-fit > .routing-canvas {
+  flex: none;
 }
 .routing-control {
   position: absolute;
@@ -1316,6 +1343,7 @@ dialog:has(.routing-frame) > .dialog-heading {
 }
 .routing-node-controls {
   display: flex;
+  align-items: center;
   gap: 5px;
 }
 .routing-canvas .routing-node-toggle {
@@ -1371,15 +1399,6 @@ dialog:has(.routing-frame) > .dialog-heading {
 .routing-diagram path.direct {
   stroke: #c79b39;
   stroke-dasharray: 7 4;
-}
-.routing-output {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: var(--audio-ring-size);
-}
-.routing-output > .routing-node-controls {
-  min-width: 3.25rem;
 }
 #engine-controls {
   min-inline-size: 0;

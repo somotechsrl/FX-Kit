@@ -185,7 +185,7 @@ pub fn layout(
     let mut add = |id: String, label: String, column: usize, names: Vec<String>, extra: Value| {
         let y = rows[column];
         rows[column] += 1;
-        let mut node = json!({"id":id,"client":names.first().and_then(|n|n.split_once(':')).map(|(c,_)|c).unwrap_or(""),"label":label,"column":column,"order":y,"x":20+column*196,"y":y,"width":154,"height":34,"connected":names.iter().any(|n|ports.get(n).is_some_and(|p|!p.connections.is_empty()))});
+        let mut node = json!({"id":id,"client":names.first().and_then(|n|n.split_once(':')).map(|(c,_)|c).unwrap_or(""),"label":label,"column":column,"order":y,"x":20+column*196,"y":y,"width":154,"height":NODE_HEIGHT,"connected":names.iter().any(|n|ports.get(n).is_some_and(|p|!p.connections.is_empty()))});
         if let Some(extra) = extra.as_object() {
             for (k, v) in extra {
                 node[k] = v.clone();
@@ -348,7 +348,7 @@ pub fn layout(
     }
     // The monitor occupies the same stage as loops, including when switched off.
     if config.direct_pre_monitor {
-        nodes.push(json!({"id":"monitor","client":"FXKit_Monitor","label":"Monitor","column":2,"order":0,"width":154,"height":34,"connected":false}));
+        nodes.push(json!({"id":"monitor","client":"FXKit_Monitor","label":"Monitor","column":2,"order":0,"width":154,"height":NODE_HEIGHT,"connected":false}));
     }
     for node in &mut nodes {
         if node["column"] == 2 {
@@ -357,11 +357,8 @@ pub fn layout(
         if node["id"] == "monitor" {
             node["order"] = json!(0);
         }
-        node["height"] = json!(match node["role"].as_str() {
-            Some("input" | "channel") => 48,
-            Some("output") => 78,
-            _ => 34,
-        });
+        // One size for every box: name, a row of buttons, the knob on the right.
+        node["height"] = json!(NODE_HEIGHT);
     }
     if monitor {
         // Split PRE-to-output monitoring from the loop path in the display graph.
@@ -752,6 +749,8 @@ pub fn change(
     Ok(())
 }
 
+/// Height of every box in the routing map: name, buttons and a standard knob.
+const NODE_HEIGHT: u64 = 50;
 pub fn add_pairs(wanted: &mut BTreeSet<(String, String)>, sources: &[String], targets: &[String]) {
     if sources.is_empty() || targets.is_empty() {
         return;
