@@ -1257,6 +1257,8 @@ dialog::backdrop {
 }
 
 .tool-window { --footer-height: 2.6rem; }
+.tool-window.without-status { --footer-height: 0px; }
+.tool-window.without-status > .status-bar { display: none; }
 .tool-window > .workspace,
 .tool-window > .app-header,
 .tool-window > main,

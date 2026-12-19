@@ -55,6 +55,9 @@ const panelOptions = new URLSearchParams(location.search);
 const panelKind = ["routing", "tuner", "post", "parameters", "help"].includes(panelOptions.get("panel"))
   ? panelOptions.get("panel") : null;
 document.body.classList.toggle("tool-window", !!panelKind);
+// Routings needs no status strip: the engine's messages reach the main
+// window's status bar.
+document.body.classList.toggle("without-status", panelKind === "routing");
 if (panelKind) document.querySelector(".status-bar").append($("status"));
 let panelInitialized = false;
 const panelWindows = new Map();
