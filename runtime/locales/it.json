@@ -331,7 +331,6 @@
   "Si rimuove l’ultimo canale": "Si rimuove l’ultimo canale",
   "Rimuovere il canale?": "Rimuovere il canale?",
   "Canale": "Canale",
-  "Mute ingresso": "Mute ingresso",
   "Canale attivo": "Canale attivo",
   "Canale aggiunto": "Canale aggiunto",
   "Canale rimosso": "Canale rimosso",
@@ -342,8 +341,6 @@
   "Nome canale non valido": "Nome canale non valido",
   "Canale non disponibile": "Canale non disponibile",
   "I due canali dell’ingresso sono usati da canali FX-Kit diversi": "I due canali dell’ingresso sono usati da canali FX-Kit diversi",
-  "A · Ingresso successivo": "A · Ingresso successivo",
-  "A lungo · Mute ingresso": "A lungo · Mute ingresso",
   "Ingresso ": "Ingresso ",
   "in uso su ": "in uso su ",
   "Nessun ingresso acceso: accendilo nei Routings.": "Nessun ingresso acceso: accendilo nei Routings.",
@@ -390,5 +387,6 @@
   "Audio predefinito di Windows cambiato: JACK riavviato": "Audio predefinito di Windows cambiato: JACK riavviato",
   "Driver audio fermo: JACK riavviato": "Driver audio fermo: JACK riavviato",
   "Volume PRE regolato": "Volume PRE regolato",
-  "Volume POST FX regolato": "Volume POST FX regolato"
+  "Volume POST FX regolato": "Volume POST FX regolato",
+  "A lungo · Ingresso successivo": "A lungo · Ingresso successivo"
 }

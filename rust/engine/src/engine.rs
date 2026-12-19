@@ -1029,7 +1029,10 @@ impl Engine {
                 outs
             };
             if let Some(settings) = self.preferences.channels.get(index) {
-                channel.stage.gain(channel_gain(settings));
+                channel.stage.gain(channel_gain(
+                    settings,
+                    index == self.preferences.selected_channel,
+                ));
             }
             let stage = channel.stage.inputs();
             add_pairs(&mut wanted, &source, &stage);
@@ -1619,16 +1622,12 @@ impl Engine {
                     .get_mut(channel)
                     .context("Canale non disponibile")?;
                 settings.db = db.clamp(-60., 6.);
-                let gain = channel_gain(settings);
+                let gain = channel_gain(settings, channel == self.preferences.selected_channel);
                 if let Some(Some(runtime)) = self.channels.get(channel) {
                     runtime.stage.gain(gain);
                 }
                 self.paths.save_preferences(&self.preferences)?;
                 format!("{} · Volume PRE regolato", self.channel_label(channel))
-            }
-            Command::ChannelMute { channel, muted } => {
-                self.mute_channel(channel, muted)?;
-                mute_notice(&self.channel_label(channel), muted)
             }
             Command::ChannelRename { channel, name } => {
                 ensure!(
@@ -1890,15 +1889,11 @@ impl Engine {
                         let count = self.preferences.channels.len();
                         let next = (1..=count)
                             .map(|step| (self.preferences.selected_channel + step) % count)
-                            .find(|i| self.preferences.channels[*i].active)
+                            // Only inputs in use: on and with their card present.
+                            .find(|i| self.channels.get(*i).is_some_and(Option::is_some))
                             .context("Nessun ingresso acceso")?;
                         self.select_channel(next)?;
                         self.notify(format!("Canale attivo · {}", self.channel_label(next)));
-                    } else if command.action == "editor:channel-mute" {
-                        let index = self.preferences.selected_channel;
-                        let muted = !self.preferences.channels[index].muted;
-                        self.mute_channel(index, muted)?;
-                        self.notify(mute_notice(&self.channel_label(index), muted));
                     } else if let Some(action) = command.action.strip_prefix("editor:") {
                         let effect = json!({"op":action});
                         let message = effect_notice(&effect);
@@ -2241,14 +2236,6 @@ impl Engine {
         // The tuner listens to the selected channel.
         self.save_routing()
     }
-    fn mute_channel(&mut self, index: usize, muted: bool) -> Result<()> {
-        ensure!(
-            index < self.preferences.channels.len(),
-            "Canale non disponibile"
-        );
-        self.preferences.channels[index].muted = muted;
-        self.save_routing()
-    }
     fn channel_states(&self) -> Vec<ChannelState> {
         self.preferences
             .channels
@@ -2267,7 +2254,7 @@ impl Engine {
                     active: channel.active && !input.is_empty(),
                     input,
                     device: channel.device.clone(),
-                    muted: channel.muted,
+                    muted: index != self.preferences.selected_channel,
                     pre_off: runtime.is_some() && controller.is_none(),
                     db: channel.db,
                     peak_db: runtime
@@ -2296,7 +2283,7 @@ impl Engine {
                     label: format!("{} · {device}", self.channel_label(index)),
                     ports: runtime.map(|r| r.ports(None)).unwrap_or_default(),
                     input: input.clone(),
-                    muted: channel.muted,
+                    muted: index != self.preferences.selected_channel,
                 })
             })
             .collect()
@@ -2351,9 +2338,6 @@ fn loop_record_notice(number: u16, enabled: bool) -> String {
     };
     format!("Loop {number} · {mode}")
 }
-fn mute_notice(channel: &str, muted: bool) -> String {
-    format!("{channel} · {}", if muted { "Muto" } else { "Attivo" })
-}
 fn post_fx_notice(enabled: bool) -> &'static str {
     if enabled {
         "POST FX attivo"
@@ -2405,8 +2389,9 @@ fn target_key(target: &Value) -> Result<String> {
 }
 
 /// Gain of an input after its PRE effects: mute, else its volume (-60 dB silences).
-fn channel_gain(channel: &crate::paths::Channel) -> f64 {
-    if channel.muted || channel.db <= -60. {
+/// Only the selected input sounds: the others are silent.
+fn channel_gain(channel: &crate::paths::Channel, selected: bool) -> f64 {
+    if !selected || channel.db <= -60. {
         0.
     } else {
         fx_kit_core::audio::db_gain(channel.db)

@@ -562,19 +562,6 @@ button[aria-pressed="true"] {
   width: 0;
   background: var(--green);
 }
-.channel-tab > .channel-mute {
-  flex: 0 0 1.75rem;
-  width: 1.75rem;
-  height: calc(var(--control) - 13px);
-  padding: 0;
-  font-size: 0.8rem;
-  font-weight: 700;
-}
-.channel-tab > .channel-mute[aria-pressed="true"] {
-  background: #5a2a2c;
-  border-color: var(--red);
-  color: #f6d9db;
-}
 .effect-footer .channel-name-field {
   width: 9rem;
 }

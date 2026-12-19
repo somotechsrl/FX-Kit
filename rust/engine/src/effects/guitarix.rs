@@ -321,8 +321,7 @@ impl Guitarix {
                 let number = if op == "patch-select" {
                     command["number"].as_i64().context("Preset non valido")? - 1
                 } else {
-                    (current + if op == "patch-next" { 1 } else { -1 })
-                        .clamp(0, self.presets.len() as i64 - 1)
+                    super::step_patch(current, self.presets.len() as i64, op)
                 };
                 ensure!(
                     number >= 0 && number < self.presets.len() as i64,

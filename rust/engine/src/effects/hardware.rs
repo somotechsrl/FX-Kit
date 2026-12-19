@@ -457,8 +457,7 @@ impl Hardware {
                         .context("Numero patch non valido")?
                         - 1
                 } else {
-                    (current + if op == "patch-next" { 1 } else { -1 })
-                        .clamp(0, self.count as i64 - 1)
+                    super::step_patch(current, self.count as i64, op)
                 };
                 ensure!(
                     target >= 0 && target < self.count as i64,

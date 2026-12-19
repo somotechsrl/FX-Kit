@@ -215,6 +215,12 @@ pub struct Scope {
 pub fn multi_instance(profile: &Profile) -> bool {
     ["carla", "tonelib-gfx", "guitarix"].contains(&profile.backend.as_str())
 }
+/// The patch reached by patch-next/patch-previous from `current` (0-based)
+/// among `count`: past the last it starts again from the first, and back.
+pub fn step_patch(current: i64, count: i64, op: &str) -> i64 {
+    let step = if op == "patch-next" { 1 } else { -1 };
+    (current + step).rem_euclid(count.max(1))
+}
 /// An external pedal (Zoom, Pocket Master) controlled by MIDI: any input can
 /// choose it, whatever its audio source, and all share one MIDI connection.
 pub fn shared(profile: &Profile) -> bool {

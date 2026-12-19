@@ -123,7 +123,6 @@ pub struct Channel {
     pub input: Vec<String>,
     pub active: bool,
     pub device: String,
-    pub muted: bool,
     /// PRE processor switched off, as a POST FX: the input passes straight
     /// and the processor stops, remembering `device`. Hardware units and the
     /// bypass have no switch.
@@ -387,7 +386,6 @@ impl Preferences {
                 input: self.direct_input.clone(),
                 device: self.device.clone(),
                 active: !(self.input_selection_set && self.direct_input.is_empty()),
-                muted: false,
                 pre_off: false,
                 db: 0.,
             });
