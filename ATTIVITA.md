@@ -6,6 +6,12 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-19 — Release 2.0.1 pubblicata su GitHub; finestra a comparsa bloccata sopra Master Loop Control
+
+Su richiesta dell'utente («pubblica .msi e .deb, con note rilasci e tutti i manuali aggiornati») pubblicata la release `v2.0.1` in `somotechsrl/FX-Kit` (pubblico), contrassegnata come più recente. Allegati: `fx-kit-bundle_2.0.1_amd64.deb`, `fx-kit-bundle_2.0.1_armhf.deb`, `fx-kit-bundle_2.0.1_windows11-x64.msi`, i rispettivi `.sha256`, `manuale-fx-kit-2.0.1.pdf` e `fx-kit-manual-2.0.1-en.pdf`; nessun archivio ZIP dei sorgenti allegato (restano solo quelli automatici di GitHub). Note di rilascio in italiano con le novità dalla 1.0.87 (rilevamento automatico schede USB/HDMI, etichette brevi, ponti zita senza pop, volumi PRE e POST FX, Routings adattivi e ridimensionabili, duplex Windows, versioni automatiche, ordine del pannello Ingresso, parametri JACK da impostare con QjackCtl). Durante il controllo prima della pubblicazione è emerso che il primo `.deb` amd64 conteneva ancora i manuali precedenti: ricostruito con i PDF aggiornati, reinstallato sul PC (`fx-kit self-test` riuscito). Commit `dfa704a` (manuali rigenerati) e tag annotato `v2.0.1` inviati a `origin`. Verifica dopo la pubblicazione: tutti gli allegati riscaricati, SHA256 corretti per i tre pacchetti, manuali identici a quelli in `docs/`. Il pacchetto MSI non è stato provato su Windows e non è stato copiato nella VM windows11 (nessuna richiesta esplicita); il duplex Windows resta da collaudare.
+
+Segnalazione dell'utente: il titolo «Master Loop Control» non rispondeva al clic. Nella pagina il titolo non è coperto e il clic simulato in Chrome senza finestra seleziona correttamente il contesto. Causa trovata nella finestra nativa: una superficie a comparsa trasparente (override-redirect, 642×530, processo `fx-kit-native`) rimasta mappata sopra il titolo, probabilmente il menu di un selettore WebKitGTK non richiuso. Chiusa e riaperta soltanto la finestra (`fx-kit-gui`); motore `fx-kit-server` rimasto attivo; la superficie è sparita. Da capire quale controllo la lasci appesa, se il problema si ripresenta.
+
 ### 2026-12-19 — 2.0.1 locale: ordine del pannello Ingresso, verifica delle istanze effetto
 
 Prima versione numerata in automatico (interna). Su richiesta dell’utente il
