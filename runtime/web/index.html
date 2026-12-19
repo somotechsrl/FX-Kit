@@ -155,12 +155,14 @@
     <footer class="status-bar">
       <div class="chocolate-bar panel">
         <div class="chocolate-heading">
-          <h2>Chocolate</h2>
+          <h2>Pedaliera</h2>
+          <select id="pedal-device" aria-label="Pedaliera MIDI"></select>
           <strong id="chocolate-context"></strong>
-          <span id="chocolate-setup" class="chocolate-setup" hidden>
-            <button id="chocolate-program" type="button" disabled>Programma</button>
-            <button id="chocolate-restore" type="button" disabled>Ripristina</button>
-            <button id="chocolate-help" class="help" type="button" aria-label="Informazioni programmazione Chocolate">i</button>
+          <span id="chocolate-setup" class="chocolate-setup">
+            <button id="chocolate-program" type="button" disabled hidden>Programma</button>
+            <button id="chocolate-restore" type="button" disabled hidden>Ripristina</button>
+            <button id="pedal-learn" type="button" disabled>Learn</button>
+            <button id="chocolate-help" class="help" type="button" aria-label="Informazioni pedaliera">i</button>
           </span>
         </div>
         <nav id="chocolate-legend" aria-label="Chocolate"></nav>

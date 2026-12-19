@@ -6,6 +6,36 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-19 — 1.0.88 locale: selettore pedaliera e Learn A–D (Tone Shifter Mega)
+
+L’utente ha collegato un MeloAudio Tone Shifter Mega (client ALSA `TSMEGA`,
+USB 2eee:0012, anche interfaccia audio) e ha chiesto di usarne i tasti come
+A–D al posto del Chocolate, con un selettore dei dispositivi e una procedura di
+learn. Cattura con `aseqdump`: A–D inviano Program Change 0–3 sul canale 1,
+solo alla pressione e senza rilascio. Implementato un unico motore condiviso:
+nuovo `rust/core/src/pedal_map.rs` traduce CC, Program Change e note
+imparati nei frame CC80–83 del riconoscitore esistente (il Chocolate resta la
+mappa predefinita). Con il Program Change, privo di rilascio, è disponibile
+solo la pressione breve. Motore: dispositivo scelto (`pedal_device`) e mappe
+per dispositivo (`pedal_maps`) in `device.json`, comandi `pedal-device`,
+`pedal-learn` (finestra di 15 s, annullabile) e `pedal-reset`, elenco degli
+ingressi MIDI su ALSA e WinMM. Interfaccia: barra inferiore intitolata
+«Pedaliera», con selettore, pulsante Learn e finestra con la mappa A–D;
+Programma/Ripristina restano visibili solo con il Chocolate USB. Lingue, guida
+e sorgente del manuale (IT/EN) aggiornati; PDF non rigenerato. Test Rust
+(inclusi 3 nuovi), clippy, conformità Python e `cargo check` per Windows OK.
+Durante la sessione l’utente ha segnalato l’assenza di audio: misure in sola
+lettura con `jack_rec` mostravano zeri esatti da `TSMEGA_in`; risolto
+dall’utente ricollegando il pedale. La build Docker ha dovuto ricompilare
+Carla perché sul PC non c’erano più immagini `fx-kit-runtime` (né
+`ubuntu:24.04`), rimosse prima della sessione; due tentativi falliti per
+errore SSL temporaneo (curl 35), il terzo riuscito. Pacchetto
+`fx-kit-bundle_1.0.88_amd64.deb` installato su questo PC, self-test OK; il
+motore in esecuzione non è stato riavviato dall’agente. Non provato dal vivo
+il learn con il TSMEGA. `cargo fmt` ha riformattato anche file non toccati
+(solo formattazione, non committati e lasciati nella copia di lavoro).
+Nessuna release, Cornalba e Windows non aggiornati.
+
 ### 2026-12-18 — 1.0.87: manuale inglese, release, Cornalba e Windows, riordino GitHub
 
 Manuale bilingue: `packaging/build_manual.py` genera ora `docs/manuale-fx-kit.pdf`

@@ -76,6 +76,24 @@ impl Midi {
             })
             .collect()
     }
+    /// Names of the MIDI devices that can be read, for the pedal selector.
+    pub fn input_names(&self, allow_virtual: bool) -> Vec<String> {
+        let own = self.seq.client_id().ok();
+        let mut names: Vec<String> = ClientIter::new(&self.seq)
+            .filter(|c| {
+                Some(c.get_client()) != own
+                    && (allow_virtual || c.get_card().is_ok())
+                    && PortIter::new(&self.seq, c.get_client()).any(|p| {
+                        p.get_capability()
+                            .contains(PortCap::READ | PortCap::SUBS_READ)
+                    })
+            })
+            .filter_map(|c| c.get_name().ok().map(str::to_owned))
+            .collect();
+        names.sort();
+        names.dedup();
+        names
+    }
     pub fn clients_present(&self, names: &[String]) -> bool {
         ClientIter::new(&self.seq).any(|c| {
             names

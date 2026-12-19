@@ -264,6 +264,16 @@ pub enum Command {
         #[serde(default)]
         restore: bool,
     },
+    /// Chooses the MIDI device used as pedal; empty returns to the Chocolate.
+    PedalDevice {
+        device: String,
+    },
+    /// Learns the next message of the selected pedal as switch `letter`; empty cancels.
+    PedalLearn {
+        letter: String,
+    },
+    /// Returns the selected pedal to the CC80..83 map.
+    PedalReset,
     Context {
         context: Context,
     },

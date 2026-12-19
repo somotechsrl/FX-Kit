@@ -4,6 +4,7 @@ use anyhow::{Context, Result, bail, ensure};
 use fx_kit_core::{
     chocolate::{self, DISCOVERY, DISCOVERY_REPLY, FX_KIT_PROFILE, READ, READ_REPLY, WRITE_ACK},
     context::{PedalGestures, Selection},
+    pedal_map::{Binding, LETTERS, PedalMap},
     scenes::atomic_write,
 };
 use serde_json::{Value, json};
@@ -17,6 +18,12 @@ pub struct Pedals {
     next_discovery: Instant,
     epoch: Instant,
     names: Vec<String>,
+    /// The device chosen in the selector; `None` uses the configured names.
+    device: Option<String>,
+    map: PedalMap,
+    available: Vec<String>,
+    learning: Option<(usize, Instant)>,
+    learned: bool,
     sources: Vec<Addr>,
     allow_virtual: bool,
     programmer: Option<Programmer>,
@@ -25,6 +32,8 @@ pub struct Pedals {
 }
 /// Pedals whose settings FX-Kit can write: ALSA/WinMM client name and label.
 const PROGRAMMABLE: [(&str, &str); 1] = [("SINCO", "Chocolate")];
+/// How long a learn waits for the switch.
+const LEARN_WINDOW: Duration = Duration::from_secs(15);
 impl Pedals {
     pub fn new(names: Vec<String>, allow_virtual: bool) -> Self {
         Self {
@@ -33,6 +42,11 @@ impl Pedals {
             next_discovery: Instant::now(),
             epoch: Instant::now(),
             names,
+            device: None,
+            map: PedalMap::default(),
+            available: vec![],
+            learning: None,
+            learned: false,
             sources: vec![],
             allow_virtual,
             programmer: None,
@@ -47,7 +61,12 @@ impl Pedals {
                 self.midi = Some(Midi::new("FX-Kit Rust pedals")?);
             }
             let midi = self.midi.as_mut().unwrap();
-            let sources = midi.sources(&self.names, self.allow_virtual);
+            self.available = midi.input_names(self.allow_virtual);
+            let names = self
+                .device
+                .clone()
+                .map_or_else(|| self.names.clone(), |d| vec![d]);
+            let sources = midi.sources(&names, self.allow_virtual);
             if sources != self.sources {
                 self.gestures.reset();
                 #[cfg(windows)]
@@ -75,11 +94,30 @@ impl Pedals {
                         replies.push(raw);
                     }
                 } else if self.sources.contains(&source)
-                    && let Some(action) = self.gestures.feed(&raw, now, &holds)
+                    && let Some((index, _)) = self.learning
                 {
-                    actions.push(action);
+                    // The learned switch only teaches: it does not trigger an action.
+                    if let Some(binding) = Binding::learn(&raw) {
+                        self.learn(index, binding);
+                    }
+                } else if self.sources.contains(&source) {
+                    for frame in self.map.translate(&raw) {
+                        if let Some(action) = self.gestures.feed(&frame, now, &holds) {
+                            actions.push(action);
+                        }
+                    }
                 }
             }
+        }
+        if self
+            .learning
+            .is_some_and(|(_, deadline)| Instant::now() >= deadline)
+        {
+            let (index, _) = self.learning.take().unwrap();
+            self.report = Some(Err(format!(
+                "Learn {} · nessun messaggio ricevuto",
+                LETTERS[index]
+            )));
         }
         if let (Some(programmer), Some(midi)) = (&mut self.programmer, &mut self.midi) {
             let outcome = programmer.step(midi, &replies);
@@ -97,6 +135,60 @@ impl Pedals {
             actions.push(action);
         }
         Ok(actions)
+    }
+    /// Selects the pedal device and its map; `None` returns to the configured names.
+    pub fn configure(&mut self, device: Option<String>, map: PedalMap) {
+        if self.device != device {
+            self.next_discovery = Instant::now();
+            self.learning = None;
+        }
+        self.device = device;
+        self.map = map;
+        self.gestures.reset();
+    }
+    pub fn device(&self) -> Option<&str> {
+        self.device.as_deref()
+    }
+    /// Waits for the next press of the switch `letter` on the selected device.
+    pub fn start_learn(&mut self, letter: &str) -> Result<()> {
+        ensure!(self.device.is_some(), "scegli prima la pedaliera");
+        ensure!(!self.programming(), "Programmazione Chocolate in corso");
+        let index = LETTERS
+            .iter()
+            .position(|l| *l == letter)
+            .context("Tasto non valido")?;
+        self.gestures.reset();
+        self.learning = Some((index, Instant::now() + LEARN_WINDOW));
+        Ok(())
+    }
+    pub fn cancel_learn(&mut self) {
+        self.learning = None;
+    }
+    fn learn(&mut self, index: usize, binding: Binding) {
+        self.learning = None;
+        let moved = self.map.assign(index, binding);
+        self.learned = true;
+        let mut message = format!("Learn {} · {}", LETTERS[index], binding.label());
+        if !binding.has_release() {
+            message += " · solo pressione breve";
+        }
+        if let Some(letter) = moved {
+            message += &format!(" · tolto da {letter}");
+        }
+        self.report = Some(Ok(message));
+    }
+    /// The map changed by a learn, to be saved once.
+    pub fn take_learned(&mut self) -> Option<PedalMap> {
+        std::mem::take(&mut self.learned).then(|| self.map.clone())
+    }
+    pub fn snapshot(&self) -> Value {
+        json!({
+            "device": self.device,
+            "devices": self.available,
+            "map": self.map.labels(),
+            "default_map": self.map.default,
+            "learning": self.learning.map(|(i, _)| LETTERS[i]),
+        })
     }
     pub fn connected(&self) -> bool {
         !self.sources.is_empty()
@@ -121,6 +213,7 @@ impl Pedals {
             self.programmable.is_some(),
             "nessuna pedaliera programmabile collegata"
         );
+        self.learning = None;
         let midi = self.midi.as_mut().context("MIDI non ancora disponibile")?;
         // Only the standard USB Chocolate speaks this protocol; Plus and Bluetooth do not.
         let targets = midi.sources(&[PROGRAMMABLE[0].0.into()], false);

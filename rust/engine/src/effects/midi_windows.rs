@@ -70,6 +70,21 @@ impl Midi {
             .collect()
     }
 
+    /// Names of the MIDI devices that can be read, for the pedal selector.
+    pub fn input_names(&self, _: bool) -> Vec<String> {
+        let Ok(input) = MidiInput::new(&self.name) else {
+            return vec![];
+        };
+        let mut names: Vec<String> = input
+            .ports()
+            .iter()
+            .filter_map(|port| input.port_name(port).ok())
+            .collect();
+        names.sort();
+        names.dedup();
+        names
+    }
+
     pub fn clients_present(&self, names: &[String]) -> bool {
         !names.is_empty() && !self.sources(names, true).is_empty()
     }

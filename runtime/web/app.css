@@ -660,8 +660,33 @@ button[data-pedal][aria-pressed="true"] {
   min-width: 0;
   min-height: var(--dock-heading);
 }
-.chocolate-setup[hidden] {
+.chocolate-setup [hidden] {
   display: none;
+}
+/* Sized to the device name, with the shared heading height. */
+#pedal-device {
+  box-sizing: border-box;
+  height: var(--dock-heading);
+  min-height: var(--dock-heading);
+  width: auto;
+  max-width: 11rem;
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 0 0.4rem;
+  font-size: 0.78rem;
+}
+.pedal-map {
+  border-collapse: collapse;
+  width: 100%;
+}
+.pedal-map th,
+.pedal-map td {
+  padding: 0.25rem 0.5rem;
+  text-align: left;
+  white-space: nowrap;
+}
+.pedal-map td:last-child {
+  text-align: right;
 }
 .chocolate-setup {
   margin-left: auto;
