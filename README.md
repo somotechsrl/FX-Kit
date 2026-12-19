@@ -329,7 +329,7 @@ L’opzione **Loop Restart** è **On per impostazione predefinita** e viene cons
 
 ## Cambio dispositivo durante la riproduzione
 
-Il cambio di Dispositivo modifica i collegamenti audio mantenendo aperti i motori già avviati. Loop e batteria continuano a girare; JACK e i bridge zita non vengono riavviati. Tornando a un dispositivo già usato viene riutilizzato il suo motore, con le impostazioni correnti. Solo il dispositivo selezionato riceve l’ingresso e raggiunge il mix: quelli inattivi restano scollegati. I motori vengono liberati alla chiusura di FX-Kit; mantenerli pronti richiede memoria e risorse audio per i dispositivi usati nella sessione.
+Il cambio di Dispositivo chiude il motore effetti precedente e avvia quello scelto, per risparmiare memoria e CPU. Loop e batteria continuano a girare; JACK e i bridge zita non vengono riavviati. Restano attive soltanto le istanze degli effetti accesi: un ingresso spento o con PRE su Off e un POST FX spento non avviano alcun motore né stadio di volume.
 
 ## Continuità degli indicatori grafici
 

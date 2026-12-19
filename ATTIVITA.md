@@ -6,6 +6,21 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-19 — 2.0.1 locale: ordine del pannello Ingresso, verifica delle istanze effetto
+
+Prima versione numerata in automatico (interna). Su richiesta dell’utente il
+piede del pannello Ingresso segue il percorso del segnale: a sinistra
+Dispositivo, Patch, Carica/Salva progetto, Apri editor desktop; a destra Nome
+ingresso, On/Off e manopola del volume PRE (verificato con screenshot). Su
+richiesta verificato che restino attive solo le istanze degli effetti accesi:
+dal codice, un ingresso spento o con PRE Off e un POST FX spento non hanno
+controller né stadio; il cambio dispositivo rilascia il backend e il suo
+processo `carla-host` (Host::drop), la chiusura del controller ferma il thread e
+gli editor. A sistema avviato un solo motore effetti, il PRE dell’unico ingresso
+acceso (`FXKit_Rust_Pre_6_gfx`). Corretti manuale (it/en, PDF) e README, che
+descrivevano ancora motori lasciati aperti fino alla chiusura. Installata in
+locale la 2.0.1 (self-test, riavvio dal lanciatore).
+
 ### 2026-12-19 — 1.0.96–2.0.0 locali: niente pop dai ponti zita, volumi PRE e POST FX, nuovi Routings, duplex Windows, versioni automatiche
 
 **Crepitii/pop zita** (segnalati dall’utente): a regime nessun xrun; gli xrun da
