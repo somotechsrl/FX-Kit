@@ -30,11 +30,13 @@ pub fn jack_probe() -> bool {
     jack::Client::new("FXKit_Probe", jack::ClientOptions::NO_START_SERVER).is_ok()
 }
 /// The Windows default devices JACK opens: the input with its channel count,
-/// and the output.
+/// the output, and the output's own sample rate (a card such as the Zoom
+/// G Series works only at 44.1 kHz and refuses any other rate).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WindowsDefaults {
     pub input: Option<(String, u32)>,
     pub output: Option<String>,
+    pub rate: Option<u32>,
 }
 /// Reads the default devices from `jackd -d portaudio -l`: one block per
 /// device ("-------- device #N ---"), marked "[ Default Windows WASAPI Input ]"
@@ -55,6 +57,10 @@ pub fn portaudio_defaults(list: &str) -> WindowsDefaults {
                 block,
                 field("Name"),
                 field("Max inputs").and_then(|n| n.parse::<u32>().ok()),
+                field("Default sample rate")
+                    .and_then(|r| r.parse::<f64>().ok())
+                    .filter(|r| *r >= 8000.)
+                    .map(|r| r.round() as u32),
             )
         })
         .collect::<Vec<_>>();
@@ -65,18 +71,20 @@ pub fn portaudio_defaults(list: &str) -> WindowsDefaults {
         ]
         .iter()
         .find_map(|heading| {
-            blocks.iter().find(|(block, name, _)| {
+            blocks.iter().find(|(block, name, ..)| {
                 block.contains(heading.as_str()) && name.as_ref().is_some_and(|n| !n.is_empty())
             })
         })
         .cloned()
     };
+    let output = find("Output");
     WindowsDefaults {
-        input: find("Input").and_then(|(_, name, inputs)| {
+        input: find("Input").and_then(|(_, name, inputs, _)| {
             let inputs = inputs.filter(|n| *n > 0)?.min(8);
             Some((name?, inputs))
         }),
-        output: find("Output").and_then(|(_, name, _)| name),
+        rate: output.as_ref().and_then(|(.., rate)| *rate),
+        output: output.and_then(|(_, name, ..)| name),
     }
 }
 #[cfg(windows)]
@@ -114,10 +122,13 @@ pub fn windows_jack(paths: &Paths) -> Result<(Option<OwnedProcess>, WindowsDefau
         attempts.push(Some((capture.clone(), *channels)));
     }
     attempts.push(None);
+    // The output card's own rate: the input must accept it too, otherwise
+    // the duplex attempt fails and JACK starts on the output only.
+    let rate = defaults.rate.unwrap_or(48000);
     let mut last = None;
     for input in attempts {
         let missing_input = input.is_none() && defaults.input.is_some();
-        match start_windows_jack(paths, &jack_dir, &playback, input) {
+        match start_windows_jack(paths, &jack_dir, &playback, input, rate) {
             Ok(process) => return Ok((Some(process), defaults, missing_input)),
             Err(e) => last = Some(e),
         }
@@ -130,6 +141,7 @@ fn start_windows_jack(
     jack_dir: &std::path::Path,
     playback: &str,
     input: Option<(String, u32)>,
+    rate: u32,
 ) -> Result<OwnedProcess> {
     let mut command = Command::new(paths.resources.join("bin/bash.exe"));
     command.current_dir(jack_dir).args([
@@ -140,7 +152,7 @@ fn start_windows_jack(
         "-d",
         "portaudio",
         "-r",
-        "48000",
+        &rate.to_string(),
         "-p",
         "512",
     ]);
@@ -510,6 +522,7 @@ Max outputs                 = 0
 Name                        = Windows WASAPI::Altoparlanti (Realtek)
 Max inputs                  = 0
 Max outputs                 = 2
+Default sample rate         = 44100.00
 ";
         let defaults = portaudio_defaults(list);
         assert_eq!(
@@ -520,10 +533,12 @@ Max outputs                 = 2
             defaults.output.as_deref(),
             Some("Windows WASAPI::Altoparlanti (Realtek)")
         );
+        assert_eq!(defaults.rate, Some(44100));
         // Same device default in both directions, without WASAPI.
         let shared = "-------- device #0 ---\n[ Default Input ]\n[ Default Output ]\nName = MME::Mapper\nMax inputs = 0\n";
         let defaults = portaudio_defaults(shared);
         assert_eq!(defaults.input, None);
         assert_eq!(defaults.output.as_deref(), Some("MME::Mapper"));
+        assert_eq!(defaults.rate, None);
     }
 }

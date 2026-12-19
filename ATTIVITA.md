@@ -6,6 +6,10 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-19 — 3.0.6: JACK Windows alla frequenza della scheda predefinita
+
+Dopo l'aggiornamento a 3.0.5, FX-Kit su Windows 11 si fermava con «Avvio JACK non riuscito … exit code 127». Il log JACK della VM mostrava `Pa_OpenStream error = Invalid device`: l'utente aveva passato la Zoom G5n alla VM, che era diventata scheda predefinita di Windows (ingresso e uscita), e la Zoom funziona solo a 44,1 kHz mentre il motore avviava JACK sempre a 48 kHz. Correzione in `runtime.rs`: `portaudio_defaults` legge anche la «Default sample rate» dell'uscita predefinita e JACK parte a quella frequenza (48 kHz se manca); test aggiornato, clippy Windows pulito. Costruiti MSI 3.0.6 (SHA256 verificato) e deb amd64 3.0.6 (installato sul PC, self-test OK, motore Linux non riavviato). MSI 3.0.6 NON installato su Windows: nel frattempo l'utente aveva spostato la UMC alla VM e FX-Kit Windows funzionava; l'utente riferisce che su Windows l'audio è comunque scadente («come previsto»). Sul PC Linux l'audio di FX-Kit era stato fermato dall'utente alle 20:33 per spostare le schede: non riavviato da me.
+
 ### 2026-12-19 — Windows 11 aggiornato alla 3.0.5
 
 Su richiesta esplicita dell'utente («aggiorna windows 11») costruito l'MSI 3.0.5 (motore incrociato `x86_64-pc-windows-gnu`, stage con gli stessi asset audio/Carla della 2.0.4, `dist/fx-kit-bundle_3.0.5_windows11-x64.msi`, SHA256 9af814ef…c263 verificato). Trasferito sulla VM `windows11` tramite server HTTP temporaneo legato solo a 172.29.240.1 (chiuso subito dopo), SHA256 verificato nella VM, processi FX-Kit chiusi prima di installare, `msiexec /qn` riuscito (stato di errore 0, VERSION 3.0.5). MSI sulla Scrivania di localuser sostituito (hash identico, ora c'è solo il 3.0.5) e FX-Kit riavviato nella sessione dell'utente: launcher, motore e jackd attivi. Le funzioni nuove della 3.0.x non sono state provate su Windows (Salva patch, pedale A); le correzioni dei ponti zita della 3.0.3–3.0.5 riguardano solo Linux. Nessuna release pubblicata, nessun push, Cornalba non aggiornato.
