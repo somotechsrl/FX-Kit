@@ -6,6 +6,30 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-19 — 1.0.91–1.0.95 locali: rilevamento automatico delle schede USB e HDMI sul PC
+
+Su richiesta dell’utente (tutto automatico, nessuna configurazione personalizzata,
+rilevamento dinamico; FX-Kit potrà sostituire QjackCtl) il motore apre da sé i
+ponti zita verso le schede audio sul PC. Ogni secondo legge `/proc/asound`: schede
+USB in entrambe le direzioni (stream0) e uscite HDMI/DP con monitor collegato
+(controlli `HDMI/DP,pcm=N Jack`, nome del monitor dall’ELD); la scheda integrata PCH
+resta a PipeWire. Gli ingressi si aprono sempre; le uscite solo se scelte in
+Routings (scelta dell’utente «Su richiesta»), perché le schede condividono il bus
+USB 2.0 e con tutte le uscite aperte zita-a2j falliva con ENOSPC (banda esaurita,
+verificato con strace): ingressi Zoom e A100 mancanti in 1.0.91–1.0.92. Le uscite
+non aperte compaiono comunque in Routings. Ponti falliti: ritentati dopo 25 s,
+non ogni secondo. In 1.0.93–1.0.94 i client si chiamavano `FXKit_Device_in_<scheda>`
+e i canali salvati con `U192k_in`/`TSMEGA_in` (canali 1 e 6, Carla) restavano
+scollegati: dalla 1.0.95 i nomi sono quelli consueti `<scheda>_in`/`<scheda>_out`
+e i canali si ricollegano (verificato con jack_lsp). Su richiesta dell’utente le
+etichette mostrano solo il nome breve fisico (es. «TSMEGA · 1 + 2», «UMC404HD 192k»,
+«LG FULL HD 1»), senza prefissi né in/out. Installata e verificata in locale la
+1.0.95 (self-test, riavvio tramite lanciatore). Da fare: l’utente riseleziona in
+Routings le uscite HDMI salvate col vecchio nome `hdmi_spkr` e ridefinisce gli
+ingressi in Ardour; Windows «duplex predefinito» non ancora fatto. Notato ancora
+attivo dal mattino un vecchio dockerd privato `/usr/lib/fx-kit-guitarix` (non
+FX-Kit attuale): non toccato.
+
 ### 2026-12-19 — 1.0.90 locale: arresto del motore in 2 s, sessioni salvate in chiusura
 
 Su richiesta dell’utente analizzato l’arresto lento del motore (26–45 s, a volte

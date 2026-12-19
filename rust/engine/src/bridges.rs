@@ -7,10 +7,10 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use libloading::Library;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     ffi::{CString, c_char, c_void},
     fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::Command,
     time::{Duration, Instant},
 };
@@ -104,11 +104,215 @@ struct Capture {
     device: String,
     rate: u32,
     channels: u32,
+    /// Fixed JACK client name of an automatically detected card.
+    client: Option<String>,
 }
-fn discover(profile: Option<&Profile>) -> Vec<Capture> {
-    let root = std::env::var_os("FX_KIT_ASOUND_ROOT")
+fn asound_root() -> PathBuf {
+    std::env::var_os("FX_KIT_ASOUND_ROOT")
         .map(PathBuf::from)
-        .unwrap_or_else(|| "/proc/asound".into());
+        .unwrap_or_else(|| "/proc/asound".into())
+}
+/// One direction of a USB card, or a connected HDMI/DP output, as ALSA describes it.
+struct CardStream {
+    id: String,
+    /// The PCM device number: 0 for USB cards.
+    dev: u32,
+    /// Physical name shown in Routings: USB product or HDMI monitor.
+    label: String,
+    capture: bool,
+    rates: Vec<u32>,
+    channels: u32,
+    /// Nobody (JACK, another bridge, an application) has the PCM open.
+    free: bool,
+}
+impl CardStream {
+    fn device(&self) -> String {
+        format!("hw:CARD={},DEV={}", self.id, self.dev)
+    }
+    /// Stable JACK client name, from the card and device.
+    fn client(&self) -> String {
+        // The usual "<card>_in" / "<card>_out" names (as with alsa_in, zita
+        // and QjackCtl bridges), so saved selections keep working.
+        let mut name = self.id.replace(|c: char| !c.is_ascii_alphanumeric(), "_");
+        if self.dev > 0 {
+            name += &format!("_{}", self.dev);
+        }
+        name + if self.capture { "_in" } else { "_out" }
+    }
+    /// The JACK rate when the card supports it, otherwise its first rate.
+    fn rate(&self, preferred: u32) -> u32 {
+        if self.rates.contains(&preferred) {
+            preferred
+        } else {
+            self.rates.first().copied().unwrap_or(preferred)
+        }
+    }
+}
+/// Short names of the cards by id, from /proc/asound/cards.
+fn short_names(root: &Path) -> BTreeMap<String, String> {
+    fs::read_to_string(root.join("cards"))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| {
+            let (_, rest) = line.split_once('[')?;
+            let (id, rest) = rest.split_once(']')?;
+            let (_, name) = rest.split_once(" - ")?;
+            Some((id.trim().to_owned(), name.trim().to_owned()))
+        })
+        .filter(|(_, name)| !name.is_empty())
+        .collect()
+}
+/// The monitor name in the ELD of an HDMI/DP output (CEA-861 ELD, version 2).
+fn monitor_name(ctl: &alsa::hctl::HCtl, dev: u32) -> Option<String> {
+    let elem = ctl.elem_iter().find(|elem| {
+        elem.get_id()
+            .is_ok_and(|id| id.get_device() == dev && id.get_name().is_ok_and(|name| name == "ELD"))
+    })?;
+    let value = elem.read().ok()?;
+    let eld = value.get_bytes()?;
+    let length = usize::from(*eld.get(4)? & 0x1f);
+    let name = String::from_utf8_lossy(eld.get(20..20 + length)?)
+        .trim()
+        .to_owned();
+    (!name.is_empty()).then_some(name)
+}
+/// Labels by client; same names in the same direction (two outputs to the
+/// same monitor model) get a number.
+fn short_labels(streams: &[CardStream]) -> BTreeMap<String, String> {
+    let mut labels = BTreeMap::new();
+    for stream in streams {
+        let twins = streams
+            .iter()
+            .filter(|s| s.capture == stream.capture && s.label == stream.label)
+            .collect::<Vec<_>>();
+        let label = match twins.iter().position(|s| std::ptr::eq(*s, stream)) {
+            Some(index) if twins.len() > 1 => format!("{} {}", stream.label, index + 1),
+            _ => stream.label.clone(),
+        };
+        labels.insert(stream.client(), label);
+    }
+    labels
+}
+/// HDMI/DP outputs of a card whose jack reports a connected monitor.
+fn hdmi_streams(card: &str, id: &str, path: &Path) -> Vec<CardStream> {
+    let Ok(ctl) = alsa::hctl::HCtl::new(&format!("hw:{card}"), false) else {
+        return vec![];
+    };
+    if ctl.load().is_err() {
+        return vec![];
+    }
+    let pattern = regex::Regex::new(r"^HDMI/DP,pcm=([0-9]+) Jack$").unwrap();
+    ctl.elem_iter()
+        .filter_map(|elem| {
+            let id_info = elem.get_id().ok()?;
+            let dev = pattern
+                .captures(id_info.get_name().ok()?)?
+                .get(1)?
+                .as_str()
+                .parse::<u32>()
+                .ok()?;
+            elem.read().ok()?.get_boolean(0).filter(|on| *on)?;
+            let output = fs::read_to_string(path.join(format!("pcm{dev}p/info")))
+                .ok()
+                .and_then(|info| {
+                    info.lines()
+                        .find_map(|l| l.strip_prefix("name: ").map(|n| n.trim().to_owned()))
+                })
+                .unwrap_or_else(|| format!("HDMI {dev}"));
+            let label = monitor_name(&ctl, dev).unwrap_or(output);
+            let free = fs::read_to_string(path.join(format!("pcm{dev}p/sub0/status")))
+                .is_ok_and(|status| status.trim() == "closed");
+            Some(CardStream {
+                id: id.into(),
+                dev,
+                label,
+                capture: false,
+                rates: vec![48000, 44100],
+                channels: 2,
+                free,
+            })
+        })
+        .collect()
+}
+/// Every USB audio card in both directions, and the connected HDMI/DP outputs.
+fn card_streams(root: &Path) -> Vec<CardStream> {
+    let numbers = regex::Regex::new(r"[0-9]+").unwrap();
+    let mut found = Vec::new();
+    for entry in fs::read_dir(root).into_iter().flatten().flatten() {
+        if !entry.file_name().to_string_lossy().starts_with("card") {
+            continue;
+        }
+        let Ok(id) = fs::read_to_string(entry.path().join("id")) else {
+            continue;
+        };
+        let Ok(stream) = fs::read_to_string(entry.path().join("stream0")) else {
+            // Not USB: only HDMI/DP outputs with a monitor; the built-in card stays
+            // with the desktop audio server.
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if let Some(card) = name.strip_prefix("card") {
+                found.extend(hdmi_streams(card, id.trim(), &entry.path()));
+            }
+            continue;
+        };
+        // Short card name from /proc/asound/cards ("8 [TSMEGA ]: USB-Audio - TSMEGA"),
+        // else the product in stream0 ("MeloAudio TSMEGA at usb-…").
+        let first = stream.lines().next().unwrap_or("");
+        let product = short_names(root).remove(id.trim()).unwrap_or_else(|| {
+            first
+                .split(" at usb-")
+                .next()
+                .unwrap_or(first)
+                .trim()
+                .to_owned()
+        });
+        for (heading, capture, pcm) in [("Capture:", true, "pcm0c"), ("Playback:", false, "pcm0p")]
+        {
+            let Some((_, section)) = stream.split_once(heading) else {
+                continue;
+            };
+            let other = if capture { "\nPlayback:" } else { "\nCapture:" };
+            let section = section.split(other).next().unwrap_or(section);
+            let field = |name: &str| {
+                section
+                    .lines()
+                    .find_map(|l| l.trim().strip_prefix(name).map(str::to_owned))
+            };
+            let rates = field("Rates:")
+                .map(|r| {
+                    numbers
+                        .find_iter(&r)
+                        .filter_map(|n| n.as_str().parse().ok())
+                        .collect::<Vec<u32>>()
+                })
+                .unwrap_or_default();
+            let Some(channels) = field("Channels:").and_then(|c| c.trim().parse().ok()) else {
+                continue;
+            };
+            if rates.is_empty() {
+                continue;
+            }
+            let free = fs::read_to_string(entry.path().join(pcm).join("sub0/status"))
+                .is_ok_and(|status| status.trim() == "closed");
+            found.push(CardStream {
+                id: id.trim().into(),
+                dev: 0,
+                label: product.clone(),
+                capture,
+                rates,
+                channels,
+                free,
+            });
+        }
+    }
+    found
+}
+/// A card must stay free this long before FX-Kit opens it, so the desktop JACK
+/// setup (QjackCtl scripts, other bridges) keeps priority after a reconnection.
+const FREE_DELAY: Duration = Duration::from_secs(5);
+/// Extra wait after a bridge stopped by itself, before opening the card again.
+const RETRY_DELAY: Duration = Duration::from_secs(25);
+fn discover(profile: Option<&Profile>) -> Vec<Capture> {
+    let root = asound_root();
     let rates = regex::Regex::new(r"Rates:\s*([0-9]+)").unwrap();
     let counts = regex::Regex::new(r"Channels:\s*([0-9]+)").unwrap();
     let mut found = Vec::new();
@@ -153,6 +357,7 @@ fn discover(profile: Option<&Profile>) -> Vec<Capture> {
                         .and_then(|v| v.parse().ok())
                         .unwrap_or(2),
                 ),
+                client: None,
             });
         }
     }
@@ -163,6 +368,12 @@ pub struct Bridges {
     driver: String,
     retry: Instant,
     capture: BTreeMap<String, (Capture, String, OwnedProcess)>,
+    /// Automatically detected USB outputs, by device.
+    playback: BTreeMap<String, (Capture, OwnedProcess)>,
+    /// Since when each free USB stream has been free, by `device:c|p`.
+    free_since: BTreeMap<String, Instant>,
+    /// USB and HDMI outputs found free (or already ours), opened on demand.
+    detected_outputs: Vec<Capture>,
     pub inputs: Vec<serde_json::Value>,
     pub primary: Option<String>,
     next: Instant,
@@ -176,6 +387,9 @@ impl Bridges {
             driver: String::new(),
             retry: Instant::now(),
             capture: BTreeMap::new(),
+            playback: BTreeMap::new(),
+            free_since: BTreeMap::new(),
+            detected_outputs: vec![],
             inputs: vec![],
             primary: std::env::var("FX_KIT_AUDIO_INPUT")
                 .ok()
@@ -206,6 +420,7 @@ impl Bridges {
         config: &FullConfig,
         profiles: &[&Profile],
         ports: &Ports,
+        wanted_outputs: &BTreeSet<String>,
     ) -> Result<()> {
         if Instant::now() < self.next {
             return Ok(());
@@ -291,6 +506,74 @@ impl Bridges {
                 found.dedup_by(|a, b| a.device == b.device);
                 found
             };
+            // Every other free USB card, in both directions, with a stable name.
+            let mut outputs = vec![];
+            let mut detected = vec![];
+            if !headless {
+                let now = Instant::now();
+                // A bridge that failed (busy USB bus, unsupported format) retries later.
+                let mut failed = vec![];
+                for (device, (card, _, process)) in &mut self.capture {
+                    if card.client.is_some() && !process.alive() {
+                        failed.push(format!("{device}:c"));
+                    }
+                }
+                for (device, (_, process)) in &mut self.playback {
+                    if !process.alive() {
+                        failed.push(format!("{device}:p"));
+                    }
+                }
+                for key in failed {
+                    self.free_since.insert(key, now + RETRY_DELAY);
+                }
+                // Forgotten at once, so the retry waits instead of respawning next tick.
+                self.capture
+                    .retain(|_, (card, _, process)| card.client.is_none() || process.alive());
+                self.playback.retain(|_, (_, process)| process.alive());
+                let streams = card_streams(&asound_root());
+                crate::routing_labels::set_detected(short_labels(&streams));
+                self.free_since.retain(|key, _| {
+                    streams.iter().any(|s| {
+                        s.free
+                            && *key
+                                == format!("{}:{}", s.device(), if s.capture { "c" } else { "p" })
+                    })
+                });
+                for stream in &streams {
+                    let device = stream.device();
+                    let key = format!("{device}:{}", if stream.capture { "c" } else { "p" });
+                    if stream.free {
+                        self.free_since.entry(key.clone()).or_insert(now);
+                    }
+                    let owned = if stream.capture {
+                        self.capture.contains_key(&device)
+                    } else {
+                        self.playback.contains_key(&device)
+                    };
+                    let ready = self
+                        .free_since
+                        .get(&key)
+                        .is_some_and(|since| now.duration_since(*since) >= FREE_DELAY);
+                    if !owned && !ready {
+                        continue;
+                    }
+                    let card = Capture {
+                        device,
+                        rate: stream.rate(config.sample_rate),
+                        channels: stream.channels,
+                        client: Some(stream.client()),
+                    };
+                    if !stream.capture {
+                        // Listed in Routings; opened only while chosen there.
+                        detected.push(card.clone());
+                        if wanted_outputs.contains(card.client.as_deref().unwrap_or_default()) {
+                            outputs.push(card);
+                        }
+                    } else if !found_device(&candidates, &card.device) {
+                        candidates.push(card);
+                    }
+                }
+            }
             if let Some(explicit) = std::env::var("FX_KIT_AUDIO_INPUT")
                 .ok()
                 .filter(|v| !v.is_empty())
@@ -307,6 +590,7 @@ impl Bridges {
                             .ok()
                             .and_then(|v| v.parse().ok())
                             .unwrap_or(1),
+                        client: None,
                     });
                 }
             }
@@ -318,15 +602,25 @@ impl Bridges {
             self.capture.retain(|device, (card, _, process)| {
                 candidates.iter().any(|c| &c.device == device && c == card) && process.alive()
             });
-            if self.primary.is_none() && candidates.len() == 1 {
-                self.primary = Some(candidates[0].device.clone());
+            let profiled = candidates
+                .iter()
+                .filter(|c| c.client.is_none())
+                .collect::<Vec<_>>();
+            if self.primary.is_none() && profiled.len() == 1 {
+                self.primary = Some(profiled[0].device.clone());
             }
+            let mut opened_input = false;
             for card in candidates {
                 if self.capture.contains_key(&card.device) {
                     continue;
                 }
-                let taken = self.capture.values().any(|(_, c, _)| c == "FXKit_Device_in");
-                let client = if (!headless && !taken) || self.primary.as_ref() == Some(&card.device) {
+                let taken = self
+                    .capture
+                    .values()
+                    .any(|(_, c, _)| c == "FXKit_Device_in");
+                let client = if let Some(client) = &card.client {
+                    client.clone()
+                } else if (!headless && !taken) || self.primary.as_ref() == Some(&card.device) {
                     "FXKit_Device_in".into()
                 } else {
                     format!(
@@ -357,11 +651,73 @@ impl Bridges {
                 )?;
                 self.capture
                     .insert(card.device.clone(), (card, client, process));
+                opened_input = true;
+            }
+            // Inputs first: they share the USB bus bandwidth with the outputs.
+            self.detected_outputs = detected;
+            self.playback.retain(|device, (card, process)| {
+                outputs.iter().any(|c| &c.device == device && c == card) && process.alive()
+            });
+            for card in outputs.into_iter().filter(|_| !opened_input) {
+                if self.playback.contains_key(&card.device) {
+                    continue;
+                }
+                let client = card.client.clone().unwrap_or_default();
+                let mut command = Command::new("zita-j2a");
+                command.args([
+                    "-d",
+                    &card.device,
+                    "-r",
+                    &card.rate.to_string(),
+                    "-p",
+                    "256",
+                    "-n",
+                    "3",
+                    "-c",
+                    &card.channels.to_string(),
+                    "-j",
+                    &client,
+                ]);
+                let process = OwnedProcess::spawn(
+                    &mut command,
+                    "USB audio",
+                    &paths.root.join("log/usb-audio-rust.log"),
+                )?;
+                self.playback.insert(card.device.clone(), (card, process));
             }
             self.inputs=self.capture.values().map(|(card,client,_)|serde_json::json!({"device":card.device,"label":card.device,"client":client,"rate":card.rate,"channels":card.channels,"ports":(1..=card.channels).map(|n|format!("{client}:capture_{n}")).collect::<Vec<_>>()})).collect();
         }
         Ok(())
     }
+}
+
+impl Bridges {
+    /// The detected outputs not yet open, as ports Routings can list and select.
+    pub fn placeholders(&self) -> Ports {
+        let mut ports = Ports::new();
+        for card in &self.detected_outputs {
+            if self.playback.contains_key(&card.device) {
+                continue;
+            }
+            let client = card.client.as_deref().unwrap_or_default();
+            for n in 1..=card.channels {
+                ports.insert(
+                    format!("{client}:playback_{n}"),
+                    crate::jack_audio::PortInfo {
+                        audio: true,
+                        output: false,
+                        physical: true,
+                        connections: vec![],
+                        dummy: false,
+                    },
+                );
+            }
+        }
+        ports
+    }
+}
+fn found_device(cards: &[Capture], device: &str) -> bool {
+    cards.iter().any(|c| c.device == device)
 }
 
 pub fn self_test() -> Result<()> {
@@ -370,4 +726,39 @@ pub fn self_test() -> Result<()> {
     std::thread::sleep(Duration::from_millis(30));
     drop(pipe);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::card_streams;
+    use std::fs;
+
+    const TSMEGA: &str = "MeloAudio TSMEGA at usb-0000:00:14.0-4, high speed : USB Audio\n\n\
+Playback:\n  Status: Stop\n  Interface 1\n    Altset 1\n    Format: S32_LE\n    Channels: 2\n\
+    Rates: 44100, 48000, 88200, 96000\n\nCapture:\n  Status: Stop\n  Interface 2\n\
+    Altset 1\n    Format: S32_LE\n    Channels: 4\n    Rates: 44100\n";
+
+    #[test]
+    fn usb_cards_are_found_in_both_directions_with_their_state() {
+        let root = tempfile::tempdir().unwrap();
+        let card = root.path().join("card8");
+        fs::create_dir_all(card.join("pcm0c/sub0")).unwrap();
+        fs::create_dir_all(card.join("pcm0p/sub0")).unwrap();
+        fs::write(card.join("id"), "TSMEGA\n").unwrap();
+        fs::write(card.join("stream0"), TSMEGA).unwrap();
+        fs::write(card.join("pcm0c/sub0/status"), "closed\n").unwrap();
+        fs::write(card.join("pcm0p/sub0/status"), "state: RUNNING\n").unwrap();
+        let streams = card_streams(root.path());
+        assert_eq!(streams.len(), 2);
+        let capture = streams.iter().find(|s| s.capture).unwrap();
+        assert!(capture.free);
+        assert_eq!(capture.channels, 4);
+        assert_eq!(capture.rate(48000), 44100);
+        assert_eq!(capture.device(), "hw:CARD=TSMEGA,DEV=0");
+        assert_eq!(capture.client(), "TSMEGA_in");
+        let playback = streams.iter().find(|s| !s.capture).unwrap();
+        assert!(!playback.free);
+        assert_eq!(playback.rate(48000), 48000);
+        assert_eq!(playback.client(), "TSMEGA_out");
+    }
 }
