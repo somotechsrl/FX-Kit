@@ -467,5 +467,6 @@
   "Driver audio fermo: JACK riavviato": "Audio driver stopped: JACK restarted",
   "Volume PRE regolato": "PRE volume adjusted",
   "Volume POST FX regolato": "POST FX volume adjusted",
-  "A lungo · Ingresso successivo": "A long · Next input"
+  "A · Ingresso successivo": "A · Next input",
+  "A lungo · Patch successiva": "A long · Next patch"
 }

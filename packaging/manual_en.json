@@ -43,7 +43,7 @@
  "Start": "Start",
  "Sync On/Off; lungo Fill": "Sync On/Off; long Fill",
  "Ingresso": "Input",
- "Patch successiva, a rotazione; lungo Ingresso successivo": "Next patch, wrapping around; long Next input",
+ "Ingresso successivo; lungo Patch successiva, a rotazione": "Next input; long Next patch, wrapping around",
  "Effetto successivo; lungo precedente": "Next effect; long previous",
  "On/Off": "On/Off",
  "Routings": "Routings",
