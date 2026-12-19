@@ -124,6 +124,10 @@ struct CardStream {
     channels: u32,
     /// Nobody (JACK, another bridge, an application) has the PCM open.
     free: bool,
+    /// Playback clocked by the capture endpoint (ALSA "Implicit Feedback
+    /// Mode"): some such cards, like the Tone Shifter Mega, capture only
+    /// zeros after connection until their playback has run once.
+    implicit_feedback: bool,
 }
 impl CardStream {
     fn device(&self) -> String {
@@ -230,6 +234,7 @@ fn hdmi_streams(card: &str, id: &str, path: &Path) -> Vec<CardStream> {
                 rates: vec![48000, 44100],
                 channels: 2,
                 free,
+                implicit_feedback: false,
             })
         })
         .collect()
@@ -293,6 +298,9 @@ fn card_streams(root: &Path) -> Vec<CardStream> {
             }
             let free = fs::read_to_string(entry.path().join(pcm).join("sub0/status"))
                 .is_ok_and(|status| status.trim() == "closed");
+            let implicit_feedback = section
+                .lines()
+                .any(|l| l.trim() == "Implicit Feedback Mode: Yes");
             found.push(CardStream {
                 id: id.trim().into(),
                 dev: 0,
@@ -301,6 +309,7 @@ fn card_streams(root: &Path) -> Vec<CardStream> {
                 rates,
                 channels,
                 free,
+                implicit_feedback,
             });
         }
     }
@@ -374,6 +383,8 @@ pub struct Bridges {
     free_since: BTreeMap<String, Instant>,
     /// USB and HDMI outputs found free (or already ours), opened on demand.
     detected_outputs: Vec<Capture>,
+    /// USB inputs found free (or already ours), opened only while an input uses them.
+    detected_inputs: Vec<Capture>,
     pub inputs: Vec<serde_json::Value>,
     pub primary: Option<String>,
     next: Instant,
@@ -390,6 +401,7 @@ impl Bridges {
             playback: BTreeMap::new(),
             free_since: BTreeMap::new(),
             detected_outputs: vec![],
+            detected_inputs: vec![],
             inputs: vec![],
             primary: std::env::var("FX_KIT_AUDIO_INPUT")
                 .ok()
@@ -421,6 +433,7 @@ impl Bridges {
         profiles: &[&Profile],
         ports: &Ports,
         wanted_outputs: &BTreeSet<String>,
+        wanted_inputs: &BTreeSet<String>,
     ) -> Result<()> {
         if Instant::now() < self.next {
             return Ok(());
@@ -509,6 +522,9 @@ impl Bridges {
             // Every other free USB card, in both directions, with a stable name.
             let mut outputs = vec![];
             let mut detected = vec![];
+            let mut detected_inputs = vec![];
+            // Free playbacks of implicit-feedback cards, woken after their capture opens.
+            let mut wake = BTreeMap::new();
             if !headless {
                 let now = Instant::now();
                 // A bridge that failed (busy USB bus, unsupported format) retries later.
@@ -563,14 +579,22 @@ impl Bridges {
                         channels: stream.channels,
                         client: Some(stream.client()),
                     };
+                    // Listed in Routings in both directions; a bridge opens only
+                    // while an input or a destination uses the card.
+                    let client = card.client.as_deref().unwrap_or_default();
                     if !stream.capture {
-                        // Listed in Routings; opened only while chosen there.
+                        if stream.implicit_feedback && stream.free {
+                            wake.insert(card.device.clone(), card.rate);
+                        }
                         detected.push(card.clone());
-                        if wanted_outputs.contains(card.client.as_deref().unwrap_or_default()) {
+                        if wanted_outputs.contains(client) {
                             outputs.push(card);
                         }
                     } else if !found_device(&candidates, &card.device) {
-                        candidates.push(card);
+                        detected_inputs.push(card.clone());
+                        if wanted_inputs.contains(client) {
+                            candidates.push(card);
+                        }
                     }
                 }
             }
@@ -650,12 +674,16 @@ impl Bridges {
                     &paths.root.join("log/usb-audio-rust.log"),
                 )?
                 .interrupt_to_stop();
+                if let Some(rate) = wake.get(&card.device) {
+                    wake_playback(&card.device, *rate);
+                }
                 self.capture
                     .insert(card.device.clone(), (card, client, process));
                 opened_input = true;
             }
             // Inputs first: they share the USB bus bandwidth with the outputs.
             self.detected_outputs = detected;
+            self.detected_inputs = detected_inputs;
             self.playback.retain(|device, (card, process)| {
                 outputs.iter().any(|c| &c.device == device && c == card) && process.alive()
             });
@@ -694,9 +722,28 @@ impl Bridges {
 }
 
 impl Bridges {
-    /// The detected outputs not yet open, as ports Routings can list and select.
+    /// The detected cards not yet open, as ports Routings and the inputs can
+    /// list and select: their bridge opens once chosen.
     pub fn placeholders(&self) -> Ports {
         let mut ports = Ports::new();
+        for card in &self.detected_inputs {
+            if self.capture.contains_key(&card.device) {
+                continue;
+            }
+            let client = card.client.as_deref().unwrap_or_default();
+            for n in 1..=card.channels {
+                ports.insert(
+                    format!("{client}:capture_{n}"),
+                    crate::jack_audio::PortInfo {
+                        audio: true,
+                        output: true,
+                        physical: true,
+                        connections: vec![],
+                        dummy: false,
+                    },
+                );
+            }
+        }
         for card in &self.detected_outputs {
             if self.playback.contains_key(&card.device) {
                 continue;
@@ -718,6 +765,22 @@ impl Bridges {
         ports
     }
 }
+/// Runs the playback of `device` for a second with silence, in the
+/// background: an implicit-feedback card that captures only zeros after
+/// connection starts sending audio once its playback has run.
+fn wake_playback(device: &str, rate: u32) {
+    let device = device.replacen("hw:", "plughw:", 1);
+    std::thread::spawn(move || {
+        // Let the capture bridge start first.
+        std::thread::sleep(Duration::from_secs(1));
+        let _ = Command::new("aplay")
+            .args(["-q", "-D", &device, "-f", "S16_LE", "-c", "2", "-t", "raw", "-d", "1"])
+            .args(["-r", &rate.to_string(), "/dev/zero"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    });
+}
 fn found_device(cards: &[Capture], device: &str) -> bool {
     cards.iter().any(|c| c.device == device)
 }
@@ -737,7 +800,7 @@ mod tests {
 
     const TSMEGA: &str = "MeloAudio TSMEGA at usb-0000:00:14.0-4, high speed : USB Audio\n\n\
 Playback:\n  Status: Stop\n  Interface 1\n    Altset 1\n    Format: S32_LE\n    Channels: 2\n\
-    Rates: 44100, 48000, 88200, 96000\n\nCapture:\n  Status: Stop\n  Interface 2\n\
+    Rates: 44100, 48000, 88200, 96000\n    Implicit Feedback Mode: Yes\n\nCapture:\n  Status: Stop\n  Interface 2\n\
     Altset 1\n    Format: S32_LE\n    Channels: 4\n    Rates: 44100\n";
 
     #[test]
@@ -762,5 +825,7 @@ Playback:\n  Status: Stop\n  Interface 1\n    Altset 1\n    Format: S32_LE\n    
         assert!(!playback.free);
         assert_eq!(playback.rate(48000), 48000);
         assert_eq!(playback.client(), "TSMEGA_out");
+        assert!(playback.implicit_feedback);
+        assert!(!capture.implicit_feedback);
     }
 }

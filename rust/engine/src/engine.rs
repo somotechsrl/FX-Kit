@@ -504,7 +504,21 @@ impl Engine {
                 .flatten()
                 .filter_map(|name| name.split_once(':').map(|(client, _)| client.to_owned()))
                 .collect::<BTreeSet<_>>();
-            let result = bridges.tick(&self.paths, &self.config, &profiles, &ports, &wanted);
+            // Input bridges too: only the cards an input slot uses.
+            let wanted_inputs = self
+                .channel_inputs
+                .iter()
+                .flatten()
+                .filter_map(|name| name.split_once(':').map(|(client, _)| client.to_owned()))
+                .collect::<BTreeSet<_>>();
+            let result = bridges.tick(
+                &self.paths,
+                &self.config,
+                &profiles,
+                &ports,
+                &wanted,
+                &wanted_inputs,
+            );
             let primary = bridges.primary.clone();
             let inputs = bridges.inputs.clone();
             if let Err(e) = result {
@@ -948,7 +962,8 @@ impl Engine {
         let Some(graph) = &self.graph else {
             return Ok(());
         };
-        let ports = graph.read();
+        // Cards whose bridge is closed stay selectable as inputs.
+        let ports = self.listed_ports(graph.read());
         let (inputs, outputs) = if crate::isolated::directory().is_some() {
             (
                 vec![vec![
@@ -1167,7 +1182,7 @@ impl Engine {
             ..Snapshot::default()
         })
     }
-    /// JACK ports plus the detected outputs whose bridge opens on demand.
+    /// JACK ports plus the detected cards whose bridge opens on demand.
     #[cfg_attr(windows, allow(unused_mut))]
     fn listed_ports(&self, mut ports: Ports) -> Ports {
         #[cfg(unix)]
