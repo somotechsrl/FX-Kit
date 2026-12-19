@@ -1381,7 +1381,10 @@ impl Engine {
                     "Learn annullato".into()
                 } else {
                     pedals.start_learn(&letter)?;
-                    format!("Learn {letter} · premi il tasto sulla pedaliera")
+                    format!(
+                        "Learn {} · premi il tasto sulla pedaliera",
+                        letter.replace("-long", " lungo")
+                    )
                 }
             }
             Command::PedalReset => {

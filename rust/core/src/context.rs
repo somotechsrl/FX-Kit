@@ -290,11 +290,7 @@ impl PedalGestures {
         }
         let cc = raw[1];
         self.last_cc = Some(cc);
-        let action = if cc == 83 {
-            Some("previous".into())
-        } else {
-            holds.get(&cc).cloned()
-        };
+        let action = Self::long_action(cc, holds);
         if ![81, 82].contains(&cc) && action.is_none() && !self.pressed.contains_key(&cc) {
             return (raw[2] > 0).then(|| ACTIONS[(cc - 80) as usize].into());
         }
@@ -315,6 +311,22 @@ impl PedalGestures {
                 Some(ACTIONS[(cc - 80) as usize].into())
             }
         }
+    }
+    /// The long gesture of CC80..83 in the current context: D goes back.
+    fn long_action(cc: u8, holds: &BTreeMap<u8, String>) -> Option<String> {
+        if cc == 83 {
+            Some("previous".into())
+        } else {
+            holds.get(&cc).cloned()
+        }
+    }
+    /// The long gesture from a dedicated switch, without timing the press.
+    pub fn long(&mut self, cc: u8, holds: &BTreeMap<u8, String>) -> Option<String> {
+        if !(80..=83).contains(&cc) {
+            return None;
+        }
+        self.last_cc = Some(cc);
+        Self::long_action(cc, holds)
     }
     pub fn poll(&mut self, now: f64) -> Option<String> {
         for (cc, press) in &mut self.pressed {

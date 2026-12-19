@@ -228,6 +228,7 @@ const helpers = {
   chocolateSetup: [
     t("Pedaliera"),
     t("Il selettore sceglie il dispositivo MIDI usato come pedaliera. Automatica usa il Chocolate con A–D = CC80–83. Con un altro dispositivo, Learn associa A, B, C e D ai suoi tasti: premi Learn accanto alla lettera, poi il tasto sulla pedaliera entro 15 secondi. Sono riconosciuti Control Change, Program Change e note. Il Program Change non segnala il rilascio: per quei tasti è disponibile solo la pressione breve. La mappa è salvata per ogni dispositivo; Mappa predefinita torna a CC80–83.") + " " +
+    t("Per le pedaliere con più tasti e senza rilascio, A lungo … D lungo assegnano a un tasto libero la funzione lunga della lettera.") + " " +
     t("Programma scrive nel Chocolate USB standard (SINCO, modalità U) il profilo FX-Kit: modo Custom CC, canale 1, A–D = CC80–83 momentanei. Prima di scrivere legge e salva le impostazioni attuali; la prima copia resta come originale. Ogni campo viene verificato con una rilettura. Ripristina riscrive le impostazioni originali. Durante la programmazione i tasti del Chocolate sono ignorati. Chocolate Plus e Bluetooth non sono supportati."),
   ],
   loopAudio: [
@@ -750,15 +751,20 @@ function renderPedalLearn(pedal) {
   table.append(make("thead"));
   table.tHead.append(head);
   const rows = make("tbody");
-  [..."ABCD"].forEach((letter, index) => {
+  // A..D, then the dedicated long switches for pedals without a release message.
+  ["A", "B", "C", "D", "A-long", "B-long", "C-long", "D-long"].forEach((key, index) => {
     const binding = pedal.map[index];
-    const learning = pedal.learning === letter;
+    const learning = pedal.learning === key;
     const row = make("tr");
     const action = button(learning ? t("Annulla") : "Learn", () =>
-      command({ kind: "pedal-learn", letter: learning ? "" : letter }));
+      command({ kind: "pedal-learn", letter: learning ? "" : key }));
     pressed(action, learning);
-    row.append(make("td", letter), make("td", learning ? t("In attesa del tasto…") : binding?.label ?? "—"),
-      make("td", binding ? (binding.hold ? t("Sì") : t("No")) : "—"), make("td"));
+    const long = index < 4
+      ? (binding?.hold ? t("Sì") : pedal.map[index + 4] ? t("Tasto dedicato") : binding ? t("No") : "—")
+      : "—";
+    row.append(make("td", index < 4 ? key : key[0] + " " + t("lungo")),
+      make("td", learning ? t("In attesa del tasto…") : binding?.label ?? "—"),
+      make("td", long), make("td"));
     row.lastChild.append(action);
     rows.append(row);
   });

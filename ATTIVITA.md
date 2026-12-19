@@ -34,7 +34,18 @@ errore SSL temporaneo (curl 35), il terzo riuscito. Pacchetto
 motore in esecuzione non è stato riavviato dall’agente. Non provato dal vivo
 il learn con il TSMEGA. `cargo fmt` ha riformattato anche file non toccati
 (solo formattazione, non committati e lasciati nella copia di lavoro).
-Nessuna release, Cornalba e Windows non aggiornati.
+Seguito (1.0.89): l’utente ha bisogno delle funzioni lunghe, che con i
+Program Change del TSMEGA (senza rilascio, profilo B) non sono possibili; dalle
+fonti trovate il pedale non ha tasti momentanei e non esiste un protocollo
+SysEx documentato per programmarlo come il Chocolate. Aggiunte quattro righe di
+learn «A lungo … D lungo» (chiavi `A-long`…`D-long`): un tasto libero esegue
+direttamente l’azione lunga della lettera tramite lo stesso riconoscitore
+(`PedalGestures::long`). Test, clippy OK; 1.0.89 installata, self-test OK. Il
+riavvio del motore delle 11:13 (su richiesta) si è sovrapposto a un reset
+audio lanciato da un terminale dell’utente (alsa-state, killall pipewire):
+JACK si è chiuso, il vecchio motore è stato terminato con SIGKILL dopo il
+timeout e la 1.0.88 è poi uscita senza JACK; l’utente ha ripristinato JACK e
+FX-Kit (motore attivo dalle 11:14:49, ancora 1.0.88 in memoria). Nessuna release, Cornalba e Windows non aggiornati.
 
 ### 2026-12-18 — 1.0.87: manuale inglese, release, Cornalba e Windows, riordino GitHub
 
