@@ -6,6 +6,19 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-19 — Rimosso dal PC il vecchio pacchetto fx-kit-guitarix
+
+Su richiesta dell’utente rimosso il pacchetto storico `fx-kit-guitarix` 0.1.15-1
+(«Guitarix standalone offline audio kit»), il cui servizio di sistema
+`fx-kit-guitarix-engine` teneva attivi dal mattino un dockerd/containerd privati
+(socket `/run/fx-kit-guitarix`). Verificato prima: nessun container né volume,
+solo immagini (3,3 GB in `/var/lib/fx-kit-guitarix`), nessun dato dell’utente.
+`dpkg -r` (il prerm ha fermato e disabilitato il servizio), poi rimossi
+`/var/lib/fx-kit-guitarix` e `/run/fx-kit-guitarix`. Nessun processo residuo;
+Docker di sistema e `docker0` intatti; VPN `openvpn@yais-lodi` attiva, MainPID
+22644 e `tun0` 10.200.0.26 invariati prima e dopo. Lasciati i pacchetti
+`guitarix` di Ubuntu e il gruppo `fx-kit`. FX-Kit 1.0.95 non toccato.
+
 ### 2026-12-19 — 1.0.91–1.0.95 locali: rilevamento automatico delle schede USB e HDMI sul PC
 
 Su richiesta dell’utente (tutto automatico, nessuna configurazione personalizzata,
