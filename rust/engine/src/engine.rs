@@ -1000,6 +1000,14 @@ impl Engine {
                 selected_outputs(&self.preferences, &ports, &self.config),
             )
         };
+        // A card plugged or unplugged starts or stops its input slot.
+        let present =
+            |inputs: &[Vec<String>]| inputs.iter().map(|i| !i.is_empty()).collect::<Vec<_>>();
+        if present(&inputs) != present(&self.channel_inputs) {
+            self.channel_inputs = inputs;
+            // Wired at the next routing pass, with the slots now running.
+            return self.sync_channels();
+        }
         let mut wanted = BTreeSet::new();
         let mut owned_inputs = BTreeSet::new();
         let mut owned_outputs = BTreeSet::new();
@@ -1525,7 +1533,10 @@ impl Engine {
                     let index = self.preferences.selected_channel;
                     crate::channels::check_device(
                         &self.config,
-                        &self.preferences.channels,
+                        &crate::channels::running(
+                            &self.preferences.channels,
+                            &self.present_inputs(),
+                        ),
                         index,
                         &device,
                     )?;
@@ -1751,11 +1762,22 @@ impl Engine {
         self.route()
     }
     /// Starts the PRE of every input that is on and stops the others.
+    /// Which slots have their input present (cards plugged in).
+    fn present_inputs(&self) -> Vec<bool> {
+        (0..self.preferences.channels.len())
+            .map(|i| {
+                self.channel_inputs
+                    .get(i)
+                    .is_some_and(|input| !input.is_empty())
+            })
+            .collect()
+    }
     fn sync_channels(&mut self) -> Result<()> {
         let count = self.preferences.channels.len();
         self.channels.resize_with(count, || None);
+        let present = self.present_inputs();
         for index in 0..count {
-            if !self.preferences.channels[index].active {
+            if !self.preferences.channels[index].active || !present[index] {
                 self.channels[index] = None;
             } else if let Some(runtime) = self.channels[index].as_mut() {
                 runtime.sync(&self.preferences.channels[index])?;
@@ -1764,6 +1786,7 @@ impl Engine {
                     &self.paths,
                     &self.config,
                     &mut self.preferences.channels,
+                    &present,
                     index,
                 )?;
                 self.channels[index] = Some(runtime);

@@ -26,7 +26,7 @@ container=[*ENGINE,'run','--rm','--network','none','--ipc','private','--env','FX
            '--mount',f'type=bind,src={ROOT},dst=/work','--workdir','/work']
 if args.carla_gfx is None:
     desktop = args.rust_desktop or args.rust_carla_editor
-    subprocess.run([*container, '--init', '--shm-size', '256m', '--user', '0', '--device', '/dev/snd/seq', '--env', 'FX_KIT_QA_RUST_BINARY='+binary, '--env', 'PYTHONPATH=/work/runtime', '--env', 'FX_KIT_QA_PRIVATE_IPC=1', '--env', 'FX_KIT_QA_RUST_ISOLATED='+str(int(args.rust_isolated)), '--env','FX_KIT_QA_SYNC_ONLY='+str(int(args.rust_sync)),
+    subprocess.run([*container, '--init', '--shm-size', '256m', '--user', '0', '--device', '/dev/snd/seq', '--env', 'FX_KIT_QA_RUST_BINARY='+binary, '--env', 'PYTHONPATH=/work/tests', '--env', 'FX_KIT_QA_PRIVATE_IPC=1', '--env', 'FX_KIT_QA_RUST_ISOLATED='+str(int(args.rust_isolated)), '--env','FX_KIT_QA_SYNC_ONLY='+str(int(args.rust_sync)),
                     '--env', 'FX_KIT_QA_RUST_DESKTOP='+str(int(desktop)), '--env', 'FX_KIT_QA_PAN_ONLY='+str(int(args.rust_pan)),
                     '--env', 'FX_KIT_QA_CARLA_EDITOR='+str(int(args.rust_carla_editor)),
                     '--entrypoint', '/usr/bin/xvfb-run' if desktop else '/usr/bin/python3', image,

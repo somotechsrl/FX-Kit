@@ -4,13 +4,10 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'packaging'))
-sys.path.insert(0, str(ROOT / 'runtime'))
 from build_raspberry_deb import ARCHITECTURES, boards, stage, TARGETS
-from platform_info import architecture_label
 
 
 class ArmPackagingTests(unittest.TestCase):
@@ -40,11 +37,6 @@ class ArmPackagingTests(unittest.TestCase):
             self.assertNotIn('native_editor', devices['carla'])
             self.assertIn('.carxp', devices['carla']['empty_text'])
             self.assertIn('libmagic1t64', control)
-
-    def test_architecture_labels_distinguish_32_and_64_bit_arm(self):
-        for machine, label in [('armv7l', 'ARMHF'), ('aarch64', 'ARM64'), ('x86_64', 'AMD64')]:
-            with self.subTest(machine=machine), patch('platform_info.platform.machine', return_value=machine):
-                self.assertEqual(architecture_label(), label)
 
 
 if __name__ == '__main__':

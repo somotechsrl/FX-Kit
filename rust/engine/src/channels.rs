@@ -160,19 +160,32 @@ pub fn check_device(
     Ok(())
 }
 
+/// The slots that really run: switched on and with their input present.
+/// A slot whose card is unplugged keeps its settings but holds no device.
+pub fn running(channels: &[Channel], present: &[bool]) -> Vec<Channel> {
+    channels
+        .iter()
+        .enumerate()
+        .map(|(i, c)| Channel {
+            active: c.active && present.get(i).copied().unwrap_or(false),
+            ..c.clone()
+        })
+        .collect()
+}
 /// Starts input slot `index`, only while its input is on; a device that is
-/// missing or already used by an earlier slot is replaced by the default
-/// (first slot) or the bypass, and written back into `channels`.
+/// missing or already used by another running slot is replaced by the
+/// default (first slot) or the bypass, and written back into `channels`.
 pub fn start(
     paths: &Paths,
     config: &FullConfig,
     channels: &mut [Channel],
+    present: &[bool],
     index: usize,
 ) -> Result<Runtime> {
     let (scoped, profiles) = profiles(paths, config, index)?;
     let wanted = channels[index].device.clone();
     if !profiles.contains_key(&wanted)
-        || check_device(config, &channels[..index], index, &wanted).is_err()
+        || check_device(config, &running(channels, present), index, &wanted).is_err()
     {
         channels[index].device = if index == 0 {
             config.effect_control.default_device.clone()
