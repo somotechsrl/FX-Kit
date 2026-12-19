@@ -79,18 +79,72 @@ pub fn client_label(client: &str, prefs: &Preferences) -> String {
     {
         return label;
     }
-    static LABELS: OnceLock<BTreeMap<String, String>> = OnceLock::new();
-    let labels = LABELS.get_or_init(|| {
-        serde_json::from_str(include_str!("../../../runtime/audio_device_labels.json"))
-            .expect("valid device labels")
-    });
-    if let Some(label) = labels.get(device) {
-        return label.clone();
+    if client == "system" {
+        return jack_card().unwrap_or_else(|| "JACK".into());
     }
     if client == "FXKit_PC_in" || client == "FXKit_PC_out" {
         return "Audio PC".into();
     }
     device.replace('_', " ")
+}
+/// Short names of the cards by id, from `<root>/cards` (/proc/asound).
+pub fn card_names(root: &std::path::Path) -> BTreeMap<String, String> {
+    std::fs::read_to_string(root.join("cards"))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| {
+            let (_, rest) = line.split_once('[')?;
+            let (id, rest) = rest.split_once(']')?;
+            let (_, name) = rest.split_once(" - ")?;
+            Some((id.trim().to_owned(), name.trim().to_owned()))
+        })
+        .filter(|(_, name)| !name.is_empty())
+        .collect()
+}
+/// The ALSA card JACK runs on, by name, read from the jackdbus settings
+/// and /proc/asound; none with other drivers (dummy, PortAudio).
+fn jack_card() -> Option<String> {
+    static CACHE: Mutex<Option<(std::time::Instant, Option<String>)>> = Mutex::new(None);
+    let mut cache = CACHE.lock().ok()?;
+    if let Some((at, name)) = cache.as_ref()
+        && at.elapsed() < std::time::Duration::from_secs(2)
+    {
+        return name.clone();
+    }
+    let name = (|| {
+        let home = std::env::var_os("HOME")?;
+        let conf =
+            std::fs::read_to_string(std::path::Path::new(&home).join(".config/jack/conf.xml"))
+                .ok()?;
+        let option = |section: &str, key: &str| {
+            Regex::new(&format!(
+                r#"(?s){section}.*?<option name="{key}">([^<]*)</option>"#
+            ))
+            .ok()?
+            .captures(&conf)
+            .map(|c| c[1].trim().to_owned())
+        };
+        if option("<engine>|<driver>|<drivers>", "driver").as_deref() != Some("alsa") {
+            return None;
+        }
+        let device = option(r#"<driver name="alsa">"#, "device")?;
+        let card = device.strip_prefix("hw:")?;
+        let card = card.strip_prefix("CARD=").unwrap_or(card);
+        let card = card.split(',').next()?.to_owned();
+        let root = std::path::PathBuf::from(
+            std::env::var_os("FX_KIT_ASOUND_ROOT").unwrap_or_else(|| "/proc/asound".into()),
+        );
+        let id = match card.parse::<u32>() {
+            Ok(index) => std::fs::read_to_string(root.join(format!("card{index}/id")))
+                .ok()?
+                .trim()
+                .to_owned(),
+            Err(_) => card,
+        };
+        card_names(&root).remove(&id)
+    })();
+    *cache = Some((std::time::Instant::now(), name.clone()));
+    name
 }
 pub fn endpoint_label(names: &[String], prefs: &Preferences) -> String {
     let Some((client, _)) = names.first().map(|n| split_port(n)) else {
@@ -243,7 +297,12 @@ mod tests {
     fn endpoint_and_matrix_share_device_names_and_keep_port_identity() {
         let prefs = Preferences::default();
         let names = vec!["U192k_in:capture_1".into(), "U192k_in:capture_2".into()];
-        assert_eq!(endpoint_label(&names, &prefs), "UMC202HD · 1 + 2");
+        // Names come from the cards ALSA reports, registered by the bridges.
+        set_detected(BTreeMap::from([(
+            "U192k_in".into(),
+            "UMC404HD 192k".into(),
+        )]));
+        assert_eq!(endpoint_label(&names, &prefs), "UMC404HD 192k · 1 + 2");
         let config: FullConfig =
             serde_json::from_str(include_str!("../../../apps/tlzoom-kit/config/kit.json")).unwrap();
         let ports = names
@@ -262,7 +321,7 @@ mod tests {
             })
             .collect();
         let view = matrix(ports, &config, &prefs);
-        assert_eq!(view[&names[0]]["label"]["client"], "UMC202HD");
+        assert_eq!(view[&names[0]]["label"]["client"], "UMC404HD 192k");
         assert_eq!(view[&names[0]]["label"]["detail"], json!(["Canale ", "1"]));
         assert_eq!(view[&names[1]]["label"]["stereo"][1], 1);
         let mut prefs = prefs;

@@ -148,20 +148,6 @@ impl CardStream {
         }
     }
 }
-/// Short names of the cards by id, from /proc/asound/cards.
-fn short_names(root: &Path) -> BTreeMap<String, String> {
-    fs::read_to_string(root.join("cards"))
-        .unwrap_or_default()
-        .lines()
-        .filter_map(|line| {
-            let (_, rest) = line.split_once('[')?;
-            let (id, rest) = rest.split_once(']')?;
-            let (_, name) = rest.split_once(" - ")?;
-            Some((id.trim().to_owned(), name.trim().to_owned()))
-        })
-        .filter(|(_, name)| !name.is_empty())
-        .collect()
-}
 /// The monitor name in the ELD of an HDMI/DP output (CEA-861 ELD, version 2).
 fn monitor_name(ctl: &alsa::hctl::HCtl, dev: u32) -> Option<String> {
     let elem = ctl.elem_iter().find(|elem| {
@@ -257,14 +243,16 @@ fn card_streams(root: &Path) -> Vec<CardStream> {
         // Short card name from /proc/asound/cards ("8 [TSMEGA ]: USB-Audio - TSMEGA"),
         // else the product in stream0 ("MeloAudio TSMEGA at usb-…").
         let first = stream.lines().next().unwrap_or("");
-        let product = short_names(root).remove(id.trim()).unwrap_or_else(|| {
-            first
-                .split(" at usb-")
-                .next()
-                .unwrap_or(first)
-                .trim()
-                .to_owned()
-        });
+        let product = crate::routing_labels::card_names(root)
+            .remove(id.trim())
+            .unwrap_or_else(|| {
+                first
+                    .split(" at usb-")
+                    .next()
+                    .unwrap_or(first)
+                    .trim()
+                    .to_owned()
+            });
         for (heading, capture, pcm) in [("Capture:", true, "pcm0c"), ("Playback:", false, "pcm0p")]
         {
             let Some((_, section)) = stream.split_once(heading) else {

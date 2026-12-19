@@ -6,6 +6,9 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-19 — 2.0.16: nomi delle schede solo dinamici
+
+Su richiesta dell'utente («i nomi devono essere generati dinamicamente, non voglio cose statiche») eliminata la tabella fissa `runtime/audio_device_labels.json` (dava tra l'altro «UMC202HD» alla UMC404HD). I nomi vengono da ALSA (`routing_labels::card_names`, condivisa con i ponti); il client `system` prende il nome della scheda ALSA su cui gira JACK, letto da `~/.config/jack/conf.xml` e /proc/asound, altrimenti «JACK» (driver dummy). Restano i nomi personalizzati scelti dall'utente. Corretto un mio errore della 2.0.6: `bridge_watch` era stato inserito tra `#[cfg(unix)]` e `bridges`, lasciando `bridges` senza la limitazione a Linux (la build Windows ora passa `cargo check`). Test, clippy puliti; 2.0.16 installata e riavviata. Pocket Master muto: misurato rumore a −72 dB su `Master_in`, poi segnale a −26 dB con l'uscita USB del Pocket aperta, ma l'utente ha indicato che la causa era la catena di effetti del Pocket: la modifica che apriva anche l'uscita delle schede in ingresso è stata scritta e annullata prima della build, perché non dimostrata.
 ### 2026-12-19 — Pulizia delle impostazioni: tolti i nomi di schede non più esistenti
 
 Su richiesta dell'utente («Pulisci tutto!»), a motore fermo e con copia del file nello scratchpad della sessione, tolti da `~/.config/fx-kit/device.json` i riferimenti a client JACK che non corrispondono più a nessuna scheda (vecchi nomi dello script QjackCtl e del vecchio `FXKit_Device_in`): ingressi 5 (`A100_in`) e 7 (`FXKit_Device_in_TSMEGA`) svuotati; coppie `PocketMaster_in` e `A100_in`; uscita selezionata `hdmi_spkr`; inversione L↔R `hdmi_head`; volumi `A80_out`, `hdmi_head`, `hdmi_spkr`. Conservati i nomi canonici, compresi TSMEGA e Webcam (schede ora scollegate). Verificato dopo il riavvio della 2.0.15: nessun nome vecchio rimasto nel file, a2jmidid attivo.
