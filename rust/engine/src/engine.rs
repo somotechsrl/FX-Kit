@@ -504,13 +504,10 @@ impl Engine {
                 .flatten()
                 .filter_map(|name| name.split_once(':').map(|(client, _)| client.to_owned()))
                 .collect::<BTreeSet<_>>();
-            // Input bridges too: only the cards an input slot uses.
-            let wanted_inputs = self
-                .channel_inputs
-                .iter()
-                .flatten()
-                .filter_map(|name| name.split_once(':').map(|(client, _)| client.to_owned()))
-                .collect::<BTreeSet<_>>();
+            // Input bridges too: only the cards an input slot is set to use.
+            // Taken from the settings, not from the ports present: a bridge
+            // that is down has no ports, and would never be asked back up.
+            let wanted_inputs = crate::routing::input_clients(&self.preferences);
             let result = bridges.tick(
                 &self.paths,
                 &self.config,

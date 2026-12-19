@@ -489,6 +489,16 @@ fn stored_inputs(prefs: &Preferences) -> Vec<(Vec<String>, bool)> {
             .collect()
     }
 }
+/// JACK clients the active input slots are set to read, whether their ports
+/// exist or not: their bridges must open for the ports to appear at all.
+pub fn input_clients(prefs: &Preferences) -> std::collections::BTreeSet<String> {
+    stored_inputs(prefs)
+        .into_iter()
+        .filter(|(_, active)| *active)
+        .flat_map(|(input, _)| input)
+        .filter_map(|name| name.split_once(':').map(|(client, _)| client.to_owned()))
+        .collect()
+}
 /// Ports feeding input slot `index`, empty when it is off. Until an input
 /// is chosen, the first slot uses the desktop audio, then the first input.
 pub fn channel_input(
