@@ -29,32 +29,104 @@ pub fn stop_flag() -> Result<Arc<AtomicBool>> {
 pub fn jack_probe() -> bool {
     jack::Client::new("FXKit_Probe", jack::ClientOptions::NO_START_SERVER).is_ok()
 }
-#[cfg(windows)]
-pub fn windows_jack(paths: &Paths) -> Result<Option<OwnedProcess>> {
-    use std::os::windows::process::CommandExt;
-
-    if jack_probe() {
-        return Ok(None);
+/// The Windows default devices JACK opens: the input with its channel count,
+/// and the output.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WindowsDefaults {
+    pub input: Option<(String, u32)>,
+    pub output: Option<String>,
+}
+/// Reads the default devices from `jackd -d portaudio -l`: one block per
+/// device ("-------- device #N ---"), marked "[ Default Windows WASAPI Input ]"
+/// (preferred) or "[ Default Input ]", and the same for the output.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn portaudio_defaults(list: &str) -> WindowsDefaults {
+    let blocks = list
+        .split("-------- device #")
+        .skip(1)
+        .map(|block| {
+            let field = |name: &str| {
+                block.lines().find_map(|line| {
+                    let (key, value) = line.split_once('=')?;
+                    (key.trim() == name).then(|| value.trim().to_owned())
+                })
+            };
+            (
+                block,
+                field("Name"),
+                field("Max inputs").and_then(|n| n.parse::<u32>().ok()),
+            )
+        })
+        .collect::<Vec<_>>();
+    let find = |direction: &str| {
+        [
+            format!("[ Default Windows WASAPI {direction} ]"),
+            format!("[ Default {direction} ]"),
+        ]
+        .iter()
+        .find_map(|heading| {
+            blocks.iter().find(|(block, name, _)| {
+                block.contains(heading.as_str()) && name.as_ref().is_some_and(|n| !n.is_empty())
+            })
+        })
+        .cloned()
+    };
+    WindowsDefaults {
+        input: find("Input").and_then(|(_, name, inputs)| {
+            let inputs = inputs.filter(|n| *n > 0)?.min(8);
+            Some((name?, inputs))
+        }),
+        output: find("Output").and_then(|(_, name, _)| name),
     }
+}
+#[cfg(windows)]
+fn windows_defaults(jack_dir: &std::path::Path) -> Result<WindowsDefaults> {
+    use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let jack_dir = paths.resources.join("jack");
     // JACK's device-list mode prints the endpoints before exiting.
     let devices = Command::new(jack_dir.join("jackd.exe"))
         .args(["-d", "portaudio", "-l"])
-        .current_dir(&jack_dir)
+        .current_dir(jack_dir)
         .creation_flags(CREATE_NO_WINDOW)
         .output()?;
-    let devices = String::from_utf8_lossy(&devices.stdout);
-    let playback = ["[ Default Windows WASAPI Output ]", "[ Default Output ]"]
-        .into_iter()
-        .find_map(|heading| {
-            let (_, details) = devices.split_once(heading)?;
-            let (key, device) = details.lines().nth(1)?.split_once('=')?;
-            (key.trim() == "Name")
-                .then(|| device.trim())
-                .filter(|name| !name.is_empty())
-        })
+    let mut list = String::from_utf8_lossy(&devices.stdout).into_owned();
+    list += &String::from_utf8_lossy(&devices.stderr);
+    Ok(portaudio_defaults(&list))
+}
+/// Starts JACK in duplex on the Windows default input and output; without a
+/// default input, or when the duplex stream cannot open, on the output only.
+#[cfg(windows)]
+pub fn windows_jack(paths: &Paths) -> Result<(Option<OwnedProcess>, WindowsDefaults)> {
+    if jack_probe() {
+        return Ok((None, WindowsDefaults::default()));
+    }
+    let jack_dir = paths.resources.join("jack");
+    let defaults = windows_defaults(&jack_dir)?;
+    let playback = defaults
+        .output
+        .clone()
         .context("Uscita audio predefinita di Windows non disponibile")?;
+    let mut attempts = vec![];
+    if let Some((capture, channels)) = &defaults.input {
+        attempts.push(Some((capture.clone(), *channels)));
+    }
+    attempts.push(None);
+    let mut last = None;
+    for input in attempts {
+        match start_windows_jack(paths, &jack_dir, &playback, input) {
+            Ok(process) => return Ok((Some(process), defaults)),
+            Err(e) => last = Some(e),
+        }
+    }
+    Err(last.unwrap_or_else(|| anyhow::anyhow!("JACK non avviato")))
+}
+#[cfg(windows)]
+fn start_windows_jack(
+    paths: &Paths,
+    jack_dir: &std::path::Path,
+    playback: &str,
+    input: Option<(String, u32)>,
+) -> Result<OwnedProcess> {
     let mut command = Command::new(paths.resources.join("bin/bash.exe"));
     command.current_dir(jack_dir).args([
         "--noprofile",
@@ -67,13 +139,16 @@ pub fn windows_jack(paths: &Paths) -> Result<Option<OwnedProcess>> {
         "48000",
         "-p",
         "512",
-        "-i",
-        "0",
-        "-o",
-        "2",
-        "-P",
-        playback,
     ]);
+    match &input {
+        Some((capture, channels)) => {
+            command.args(["-i", &channels.to_string(), "-C", capture]);
+        }
+        None => {
+            command.args(["-i", "0"]);
+        }
+    }
+    command.args(["-o", "2", "-P", playback]);
     let mut process = OwnedProcess::spawn(&mut command, "JACK", &paths.root.join("log/jack.log"))?;
     let deadline = std::time::Instant::now() + Duration::from_secs(20);
     while std::time::Instant::now() < deadline {
@@ -81,10 +156,11 @@ pub fn windows_jack(paths: &Paths) -> Result<Option<OwnedProcess>> {
             .check()
             .context("Avvio JACK non riuscito: consulta il log audio")?;
         if jack_probe() {
-            return Ok(Some(process));
+            return Ok(process);
         }
         std::thread::sleep(Duration::from_millis(100));
     }
+    let _ = process.terminate();
     anyhow::bail!("JACK non risponde: consulta log/jack.log oppure configura l’audio con QjackCtl")
 }
 #[cfg(windows)]
@@ -94,13 +170,38 @@ pub const EXTERNAL_JACK_STALLED: &str = "Driver audio JACK fermo: riavvia il ser
 pub struct WindowsJack {
     paths: Paths,
     process: Option<OwnedProcess>,
+    /// Defaults JACK was started with, and the latest read by the watcher.
+    started: WindowsDefaults,
+    latest: Arc<std::sync::Mutex<Option<WindowsDefaults>>>,
 }
 #[cfg(windows)]
 impl WindowsJack {
     pub fn start(paths: &Paths) -> Result<Self> {
+        let (process, started) = windows_jack(paths)?;
+        let latest = Arc::new(std::sync::Mutex::new(None));
+        // Reads the defaults every 5 s off the engine thread: the device list
+        // takes a moment. The thread ends with the engine.
+        let watcher = Arc::downgrade(&latest);
+        let jack_dir = paths.resources.join("jack");
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(Duration::from_secs(5));
+                let Ok(defaults) = windows_defaults(&jack_dir) else {
+                    continue;
+                };
+                let Some(latest) = watcher.upgrade() else {
+                    break;
+                };
+                if let Ok(mut latest) = latest.lock() {
+                    *latest = Some(defaults);
+                }
+            }
+        });
         Ok(Self {
             paths: paths.clone(),
-            process: windows_jack(paths)?,
+            process,
+            started,
+            latest,
         })
     }
     /// Stops the server started by FX-Kit; a server started by the user is left running.
@@ -109,8 +210,24 @@ impl WindowsJack {
         process.terminate()
     }
     pub fn launch(&mut self) -> Result<()> {
-        self.process = windows_jack(&self.paths)?;
+        let (process, started) = windows_jack(&self.paths)?;
+        self.process = process;
+        self.started = started;
+        if let Ok(mut latest) = self.latest.lock() {
+            *latest = None;
+        }
         Ok(())
+    }
+    /// True when FX-Kit owns the server and the Windows default input or output
+    /// changed since it started (a card plugged in or chosen in Windows).
+    pub fn defaults_changed(&self) -> bool {
+        self.process.is_some()
+            && self
+                .latest
+                .lock()
+                .ok()
+                .and_then(|l| l.clone())
+                .is_some_and(|latest| latest.output.is_some() && latest != self.started)
     }
 }
 pub fn jack_server() -> Result<()> {
@@ -347,4 +464,45 @@ pub fn headless(options: HeadlessOptions) -> Result<()> {
         "Motore headless arrestato in modo inatteso: consulta i log audio"
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn portaudio_defaults_prefer_wasapi_and_read_channels() {
+        let list = "\
+******** Devices list, 3 detected ********
+-------- device #0 ------------------------------------------------
+[ Default Input ]
+[ Default Output ]
+Name                        = MME::Microsoft Sound Mapper
+Max inputs                  = 2
+Max outputs                 = 2
+-------- device #1 ------------------------------------------------
+[ Default Windows WASAPI Input ]
+Name                        = Windows WASAPI::Microfono (UMC404HD 192k)
+Max inputs                  = 4
+Max outputs                 = 0
+-------- device #2 ------------------------------------------------
+[ Default Windows WASAPI Output ]
+Name                        = Windows WASAPI::Altoparlanti (Realtek)
+Max inputs                  = 0
+Max outputs                 = 2
+";
+        let defaults = portaudio_defaults(list);
+        assert_eq!(
+            defaults.input,
+            Some(("Windows WASAPI::Microfono (UMC404HD 192k)".into(), 4))
+        );
+        assert_eq!(
+            defaults.output.as_deref(),
+            Some("Windows WASAPI::Altoparlanti (Realtek)")
+        );
+        // Same device default in both directions, without WASAPI.
+        let shared = "-------- device #0 ---\n[ Default Input ]\n[ Default Output ]\nName = MME::Mapper\nMax inputs = 0\n";
+        let defaults = portaudio_defaults(shared);
+        assert_eq!(defaults.input, None);
+        assert_eq!(defaults.output.as_deref(), Some("MME::Mapper"));
+    }
 }

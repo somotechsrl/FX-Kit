@@ -493,6 +493,7 @@ function renderChannels(data) {
   pressed(preSwitch, !!device?.switchable && !current.pre_off);
   preSwitch.title = device?.switchable ? t("Effetti PRE On/Off: spenti, l’ingresso passa diretto")
     : t("Gli effetti di questo dispositivo non si spengono da FX-Kit");
+  renderChannelVolume(current, selected);
 }
 // No active effect: the input passes straight (bypass).
 function channelBypassed(channel) {
@@ -505,6 +506,25 @@ function channelEffects(channel) {
 }
 $("channel-name").onchange = () =>
   command({ kind: "channel-rename", channel: selectedChannel(), name: $("channel-name").value });
+// Volume after the PRE effects of the selected input: the same control sits on
+// each PRE in the Routings.
+function channelVolumeKnob(index, channel) {
+  return volumeKnob({
+    db: channel?.db ?? 0, label: channelName(channel, index) + " · " + t("Effetti PRE"), step: 0.1,
+    active: !!channel?.active,
+    payload: db => ({ kind: "channel-volume", channel: index, db }),
+  });
+}
+let channelVolume = null;
+function renderChannelVolume(current, selected) {
+  if (channelVolume?.index !== selected) {
+    channelVolume = { index: selected, ...channelVolumeKnob(selected, current) };
+    $("channel-volume").replaceChildren(channelVolume.box);
+  }
+  channelVolume.knob.disabled = !current.active;
+  channelVolume.sync(current.db ?? 0);
+  channelVolume.peak(current.muted ? -60 : current.peak_db);
+}
 $("channel-pre").onclick = () => {
   const channel = state?.channels?.[selectedChannel()];
   if (channel) command({ kind: "channel-pre", channel: selectedChannel(), enabled: !!channel.pre_off });
@@ -1645,30 +1665,55 @@ function liveValue(control, initial, payload, restore) {
   };
 }
 
-function routingOutput(node) {
-  const endpoint = routes.endpoints.find((item) =>
+function outputEndpoint(node) {
+  return routes.endpoints.find((item) =>
     item.role === "output" && JSON.stringify(item.ports) === JSON.stringify(node.ports));
-  if (!endpoint) return null;
-  const panel = make("div", undefined, "routing-output");
-  panel.dataset.ports = JSON.stringify(endpoint.ports);
-  const volume = volumeKnob({
-    db: endpoint.db ?? 0, label: t(endpoint.label), step: 0.1,
-    payload: db => ({ kind: "output-volume", ports: endpoint.ports, db }),
-  });
-  volume.knob.dataset.route = "output:" + panel.dataset.ports;
-  panel.volume = volume;
-  panel.append(volume.box);
-  if (endpoint.ports.length === 2) panel.append(routingToggle("L↔R", t("Scambia i canali sinistro e destro") + " · " + endpoint.label,
-    { kind: "output-order", ports: endpoint.ports, reversed: !endpoint.channels_reversed }, !!endpoint.channels_reversed));
-  return panel;
+}
+// The volume knob of a box: outputs, each input's PRE and each POST FX.
+function routingKnob(node) {
+  if (node.role === "output") {
+    const endpoint = outputEndpoint(node);
+    if (!endpoint) return null;
+    const volume = volumeKnob({
+      db: endpoint.db ?? 0, label: t(endpoint.label), step: 0.1,
+      payload: db => ({ kind: "output-volume", ports: endpoint.ports, db }),
+    });
+    volume.box.dataset.outputPorts = JSON.stringify(endpoint.ports);
+    volume.knob.dataset.route = "output:" + volume.box.dataset.outputPorts;
+    return volume;
+  }
+  if (String(node.id).startsWith("pre-")) {
+    const volume = channelVolumeKnob(node.channel, state?.channels?.[node.channel]);
+    volume.box.dataset.channelVolume = String(node.channel);
+    volume.knob.dataset.route = "pre-volume:" + node.channel;
+    return volume;
+  }
+  if (node.post_fx) {
+    const { target, enabled } = node.post_fx;
+    const key = String(target);
+    const volume = volumeKnob({
+      db: state?.post_fx?.[key]?.db ?? 0, label: node.label + " · Post FX", step: 0.1, active: enabled,
+      payload: db => ({ kind: "post-fx-volume", target, db }),
+    });
+    volume.box.dataset.postFx = key;
+    volume.knob.dataset.route = "post-volume:" + key;
+    return volume;
+  }
+  return null;
 }
 function updateRoutingMeters(levels) {
   if (modalKind !== "routing") return;
   const peaks = new Map((levels?.outputs || []).map((item) =>
     [JSON.stringify(item.ports), item.peaks]));
-  for (const node of document.querySelectorAll(".routing-output")) {
-    node.volume.peak(Math.max(-60, ...(peaks.get(node.dataset.ports) || [])));
+  const meter = (box, db) => paintDialMeter(box.querySelector(".dial-meter"), db);
+  for (const box of document.querySelectorAll(".routing-canvas [data-output-ports]"))
+    meter(box, Math.max(-60, ...(peaks.get(box.dataset.outputPorts) || [])));
+  for (const box of document.querySelectorAll(".routing-canvas [data-channel-volume]")) {
+    const channel = state?.channels?.[Number(box.dataset.channelVolume)];
+    meter(box, !channel || channel.muted ? -60 : channel.peak_db);
   }
+  for (const box of document.querySelectorAll(".routing-canvas [data-post-fx]"))
+    meter(box, state?.post_fx?.[box.dataset.postFx]?.peak_db ?? -60);
 }
 function routingToggle(label, name, payload, active) {
   const control = button(label, async () => {
@@ -1703,6 +1748,9 @@ function routingNodeControls(node) {
       { kind: "channel-mute", channel: node.channel, muted: !node.muted }, !!node.muted));
   } else if (node.role === "input" || node.role === "output") {
     if (!node.ports?.length) return controls;
+    const endpoint = node.role === "output" ? outputEndpoint(node) : null;
+    if (endpoint?.ports.length === 2) controls.push(routingToggle("L↔R", t("Scambia i canali sinistro e destro") + " · " + endpoint.label,
+      { kind: "output-order", ports: endpoint.ports, reversed: !endpoint.channels_reversed }, !!endpoint.channels_reversed));
     controls.push(routingToggle(node.selected ? "On" : "Off", node.label + " · PLAY",
       { kind: "routing", role: node.role, ports: node.ports, enabled: !node.selected }, node.selected));
     if (node.role === "input" && node.input_pair?.length) {
@@ -1827,10 +1875,12 @@ function routingDiagram(layout) {
     if (node.muted) rect.classList.add("muted");
     const text = document.createElementNS(ns, "text");
     text.setAttribute("x", node.x + 8);
-    const output = node.role === "output" ? routingOutput(node) : null;
+    // Every box has the same size: name on top, buttons below, knob on the right.
+    const knob = routingKnob(node);
     const controls = routingNodeControls(node);
-    const input = (node.role === "input" || node.role === "channel") && controls.length > 0;
-    text.setAttribute("y", output || input ? node.y + 17 : node.y + node.height / 2 + 4);
+    const side = knob ? 46 : 0;
+    const stacked = controls.length > 0 || !!knob;
+    text.setAttribute("y", stacked ? node.y + 17 : node.y + node.height / 2 + 4);
     // The PRE sits beside its input: the box shows only its effects.
     const channel = String(node.id).startsWith("pre-") ? state?.channels?.[node.channel] : null;
     text.textContent = channel ? channelEffects(channel) : routingNodeLabel(node);
@@ -1839,28 +1889,25 @@ function routingDiagram(layout) {
       (node.connected ? t(" · collegato") : t(" · scollegato"));
     rect.append(title);
     svg.append(rect, text);
-    if (controls.length || output) {
-      // Clip long names before the control, retaining the full name in its tooltip.
+    if (stacked) {
+      // Clip long names before the knob, retaining the full name in its tooltip.
       const clip = document.createElementNS(ns, "clipPath");
       const clipId = "routing-label-" + svg.childElementCount;
       clip.id = clipId;
       const area = document.createElementNS(ns, "rect");
       area.setAttribute("x", node.x + 8);
       area.setAttribute("y", node.y);
-      area.setAttribute("width", node.width - (input || output ? 16 : 73));
+      area.setAttribute("width", node.width - 16 - side);
       area.setAttribute("height", node.height);
       clip.append(area);
       svg.append(clip);
       text.setAttribute("clip-path", `url(#${clipId})`);
-      const group = make("div", undefined, "routing-node-controls");
-      group.append(...controls);
-      if (output) {
-        output.append(group);
-        placeControl(output, node.x + 8, node.y + 25, node.width - 16);
-      } else {
-        placeControl(group, input ? node.x + 8 : node.x + node.width - 53,
-          node.y + (input ? 22 : (node.height - 22) / 2), input ? node.width - 16 : 47);
+      if (controls.length) {
+        const group = make("div", undefined, "routing-node-controls");
+        group.append(...controls);
+        placeControl(group, node.x + 8, node.y + 24, node.width - 16 - side);
       }
+      if (knob) placeControl(knob.box, node.x + node.width - 48, node.y + (node.height - 40) / 2, 40);
     }
   }
   return canvas;
@@ -2076,6 +2123,19 @@ function routingMatrix(ports, volumes = []) {
    share is computed from the frame, not from the cells, so growing controls
    cannot feed back into the measure. */
 let matrixFit = null;
+// The whole diagram, knobs included, scales to the window: no scrolling.
+function fitDiagram(frame, layout) {
+  const canvas = frame.querySelector(".routing-canvas");
+  canvas.style.width = layout.width + "px";
+  canvas.style.height = layout.height + "px";
+  const fit = () => {
+    const scale = Math.min(frame.clientWidth / layout.width, frame.clientHeight / layout.height);
+    if (scale > 0) canvas.style.zoom = String(scale);
+  };
+  matrixFit = new ResizeObserver(fit);
+  matrixFit.observe(frame);
+  fit();
+}
 function fitMatrix(frame) {
   matrixFit?.disconnect();
   const table = frame.querySelector("table");
@@ -2129,10 +2189,10 @@ function renderRouting() {
       frame.scrollTop = previousTop;
     }
   } else if (routes.layout) {
-    const frame = make("div", undefined, "routing-frame");
+    const frame = make("div", undefined, "routing-frame routing-fit");
     frame.append(routingDiagram(routes.layout));
     body.append(frame);
-    frame.scrollLeft = previousScroll;
+    fitDiagram(frame, routes.layout);
     updateRoutingMeters(state?.output_levels || routes.levels);
   }
   if (previousRoute) {

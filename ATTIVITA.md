@@ -6,6 +6,42 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-19 — 1.0.96–2.0.0 locali: niente pop dai ponti zita, volumi PRE e POST FX, nuovi Routings, duplex Windows, versioni automatiche
+
+**Crepitii/pop zita** (segnalati dall’utente): a regime nessun xrun; gli xrun da
+213 ms comparivano solo quando i ponti si chiudevano (riavvii, aggiornamenti).
+Prova sul ponte inutilizzato della webcam: con SIGTERM zita esce senza chiudere il
+client JACK e JACK si blocca 213 ms (pop); con SIGINT esce pulito. Dalla 1.0.96 i
+ponti zita si chiudono con SIGINT (`OwnedProcess::interrupt_to_stop`); verificato
+con due riavvii: 1.0.95 sette xrun dai ponti, 1.0.96 nessuno. Restano 3 xrun dalla
+chiusura dei SooperLooper, solo all’arresto del motore.
+
+**Volume PRE** (1.0.97): manopola standard nel pannello Ingresso e sul blocco PRE
+in Routings, guadagno nello stadio `FXKit_Rust_Channel_N` già presente dopo
+l’effetto, salvato in `Channel.db`. **Volume POST FX** (2.0.0): nuovo stadio
+`FXKit_Rust_PostFx_<loop|drums>` tra rack e mix, attivo con il POST FX acceso,
+salvato in `rack.json`. **Routings** (2.0.0): tutti i blocchi della stessa altezza
+(50), nome in alto, pulsanti sotto, manopola a destra; lo schema si adatta alla
+finestra (zoom CSS, nessuno scorrimento); la finestra senza cornice si
+ridimensiona dai bordi (fx-kit-native). Verificato con screenshot headless.
+**Windows «duplex predefinito»**: JACK parte sui dispositivi predefiniti di
+ingresso e uscita (elenco PortAudio letto a blocchi, WASAPI preferito), ricade
+sulla sola uscita se il duplex non si apre e si riavvia quando i predefiniti
+cambiano (controllo ogni 5 s fuori dal thread del motore). Compilato e clippy
+puliti per `x86_64-pc-windows-gnu`; **non provato su Windows**, MSI non
+costruito, VM windows11 non toccata.
+
+Su richiesta dell’utente la versione è passata a **2.0.0**, e
+`packaging/versioning.py next` calcola ora da solo il livello rispetto
+all’ultima release pubblicata (tag): major se spariscono comandi API o
+impostazioni salvate, minor se ne compaiono, altrimenti interna (patch); con
+2.0.0 la prossima sarà 2.0.1. Pannello impostazioni JACK iniziato e poi
+annullato dall’utente («usiamo i defaults»): nessun file scritto. Su richiesta,
+manuale (it/en, PDF rigenerati) e README spiegano che i parametri di JACK si
+impostano con QjackCtl o `jack_control`, mentre FX-Kit carica da sé i ponti
+delle schede. Installata e verificata in locale la 2.0.0 (self-test, riavvio dal
+lanciatore). Nessun push, nessuna release GitHub, Cornalba non aggiornata.
+
 ### 2026-12-19 — Rimosso dal PC il vecchio pacchetto fx-kit-guitarix
 
 Su richiesta dell’utente rimosso il pacchetto storico `fx-kit-guitarix` 0.1.15-1

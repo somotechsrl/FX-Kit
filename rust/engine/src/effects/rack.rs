@@ -1,6 +1,9 @@
 //! Opt-in POST racks reuse exactly the same controllers and profiles as PRE.
 use super::Controller;
-use crate::paths::{FullConfig, Paths, Profile};
+use crate::{
+    jack_audio::GainStage,
+    paths::{FullConfig, Paths, Profile},
+};
 use anyhow::{Context, Result, ensure};
 use fx_kit_core::scenes::atomic_json;
 use serde::{Deserialize, Serialize};
@@ -10,12 +13,19 @@ use std::{collections::BTreeMap, fs, path::PathBuf};
 struct Saved {
     device: String,
     enabled: bool,
+    /// Volume after the effects, in dB (-60 silences).
+    #[serde(default)]
+    db: f64,
 }
 pub struct Rack {
     pub enabled: bool,
     pub device: String,
     pub profiles: BTreeMap<String, Profile>,
     pub controller: Option<Controller>,
+    /// Volume after the effects, in dB, applied by `stage` while the rack is on.
+    pub db: f64,
+    stage: Option<GainStage>,
+    client: String,
     paths: Paths,
     saved: PathBuf,
 }
@@ -57,6 +67,7 @@ impl Rack {
             Saved {
                 device: default,
                 enabled: false,
+                db: 0.,
             }
         };
         ensure!(
@@ -68,6 +79,9 @@ impl Rack {
             device: selection.device,
             profiles,
             controller: None,
+            db: selection.db,
+            stage: None,
+            client: format!("FXKit_Rust_PostFx_{key}"),
             paths: scoped,
             saved,
         };
@@ -84,7 +98,24 @@ impl Rack {
                 self.device.clone(),
             )?);
         }
+        if self.stage.is_none() {
+            let stage = GainStage::new(&self.client)?;
+            stage.gain(gain(self.db));
+            self.stage = Some(stage);
+        }
         Ok(())
+    }
+    /// The gain stage after the effects, while the rack is on.
+    pub fn stage(&self) -> Option<&GainStage> {
+        self.stage.as_ref().filter(|_| self.enabled)
+    }
+    pub fn set_volume(&mut self, db: f64) -> Result<()> {
+        ensure!(db.is_finite(), "Volume non valido");
+        self.db = db.clamp(-60., 6.);
+        if let Some(stage) = &self.stage {
+            stage.gain(gain(self.db));
+        }
+        self.save()
     }
     fn save(&self) -> Result<()> {
         atomic_json(
@@ -92,6 +123,7 @@ impl Rack {
             &Saved {
                 device: self.device.clone(),
                 enabled: self.enabled,
+                db: self.db,
             },
         )
     }
@@ -105,6 +137,7 @@ impl Rack {
     pub fn retire(&mut self) {
         if !self.enabled {
             self.controller = None;
+            self.stage = None;
         }
     }
     pub fn select(&mut self, device: &str) -> Result<()> {
@@ -140,10 +173,22 @@ impl Rack {
     }
     pub fn snapshot(&self) -> Value {
         let view = self.controller.as_ref().map(|c| &c.view);
-        json!({"enabled":self.enabled,"device":self.device,"devices":self.profiles.iter().map(|(id,p)|json!({"id":id,"label":p.label})).collect::<Vec<_>>(),"busy":view.is_some_and(|v|v.busy),"effects":view.map(|v|&v.state),"error":view.and_then(|v|v.error.as_ref()),"revision":view.map(|v|v.revision).unwrap_or(0),"parameter_mode":view.map(|v|v.parameter_mode.as_str()).unwrap_or("api")})
+        let peak = self
+            .stage()
+            .map(|s| s.peaks().into_iter().fold(-120., f64::max));
+        json!({"enabled":self.enabled,"db":self.db,"peak_db":peak,"device":self.device,"devices":self.profiles.iter().map(|(id,p)|json!({"id":id,"label":p.label})).collect::<Vec<_>>(),"busy":view.is_some_and(|v|v.busy),"effects":view.map(|v|&v.state),"error":view.and_then(|v|v.error.as_ref()),"revision":view.map(|v|v.revision).unwrap_or(0),"parameter_mode":view.map(|v|v.parameter_mode.as_str()).unwrap_or("api")})
     }
     pub fn control(&mut self) -> Result<&mut Controller> {
         ensure!(self.enabled, "Attiva prima POST FX");
         self.controller.as_mut().context("Rack non disponibile")
+    }
+}
+
+/// -60 dB silences, as the other volume controls.
+fn gain(db: f64) -> f64 {
+    if db <= -60. {
+        0.
+    } else {
+        fx_kit_core::audio::db_gain(db)
     }
 }

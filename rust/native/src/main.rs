@@ -144,10 +144,36 @@ fn enable_window_drag(win: &gtk::ApplicationWindow, view: &gtk::Widget) {
         glib::ControlFlow::Continue
     });
 
+    // Without a frame the window manager offers no resize border: the outer
+    // pixels of the window start a resize, with the matching cursor.
+    let motion = gtk::EventControllerMotion::new();
+    motion.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let hovered = win.downgrade();
+    motion.connect_motion(move |_, x, y| {
+        if let Some(win) = hovered.upgrade() {
+            let cursor = resize_edge(&win, x, y).map(|(_, name)| name);
+            win.set_cursor_from_name(cursor);
+        }
+    });
+    win.add_controller(motion);
     let controller = gtk::EventControllerLegacy::new();
     controller.set_propagation_phase(gtk::PropagationPhase::Capture);
     let weak = win.downgrade();
     controller.connect_event(move |_, event| {
+        if event.event_type() == gtk::gdk::EventType::ButtonPress
+            && event
+                .downcast_ref::<gtk::gdk::ButtonEvent>()
+                .is_some_and(|button| button.button() == 1)
+            && let Some((x, y)) = event.position()
+            && let Some(win) = weak.upgrade()
+            && let Some((edge, _)) = resize_edge(&win, x, y)
+            && let Some(device) = event.device()
+            && let Some(surface) = win.surface()
+            && let Ok(toplevel) = surface.downcast::<gtk::gdk::Toplevel>()
+        {
+            toplevel.begin_resize(edge, Some(&device), 1, x, y, event.time());
+            return glib::Propagation::Stop;
+        }
         if event.event_type() == gtk::gdk::EventType::ButtonPress
             && event
                 .downcast_ref::<gtk::gdk::ButtonEvent>()
@@ -166,6 +192,29 @@ fn enable_window_drag(win: &gtk::ApplicationWindow, view: &gtk::Widget) {
         glib::Propagation::Proceed
     });
     win.add_controller(controller);
+}
+/// The window edge under the pointer, within the resize border, and its cursor.
+fn resize_edge(
+    win: &gtk::ApplicationWindow,
+    x: f64,
+    y: f64,
+) -> Option<(gtk::gdk::SurfaceEdge, &'static str)> {
+    use gtk::gdk::SurfaceEdge;
+    const BORDER: f64 = 6.;
+    let (width, height) = (f64::from(win.width()), f64::from(win.height()));
+    let (left, right) = (x < BORDER, x > width - BORDER);
+    let (top, bottom) = (y < BORDER, y > height - BORDER);
+    Some(match (top, bottom, left, right) {
+        (true, _, true, _) => (SurfaceEdge::NorthWest, "nw-resize"),
+        (true, _, _, true) => (SurfaceEdge::NorthEast, "ne-resize"),
+        (_, true, true, _) => (SurfaceEdge::SouthWest, "sw-resize"),
+        (_, true, _, true) => (SurfaceEdge::SouthEast, "se-resize"),
+        (true, ..) => (SurfaceEdge::North, "n-resize"),
+        (_, true, ..) => (SurfaceEdge::South, "s-resize"),
+        (_, _, true, _) => (SurfaceEdge::West, "w-resize"),
+        (_, _, _, true) => (SurfaceEdge::East, "e-resize"),
+        _ => return None,
+    })
 }
 fn window(
     app: &gtk::Application,

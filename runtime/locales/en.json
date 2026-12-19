@@ -465,5 +465,9 @@
   "Learn": "Learn",
   "Tasto dedicato": "Dedicated switch",
   "lungo": "long",
-  "Per le pedaliere con più tasti e senza rilascio, A lungo … D lungo assegnano a un tasto libero la funzione lunga della lettera.": "For pedalboards with more switches and no release, A long … D long give a spare switch the long function of the letter."
+  "Per le pedaliere con più tasti e senza rilascio, A lungo … D lungo assegnano a un tasto libero la funzione lunga della lettera.": "For pedalboards with more switches and no release, A long … D long give a spare switch the long function of the letter.",
+  "Audio predefinito di Windows cambiato: JACK riavviato": "Windows default audio changed: JACK restarted",
+  "Driver audio fermo: JACK riavviato": "Audio driver stopped: JACK restarted",
+  "Volume PRE regolato": "PRE volume adjusted",
+  "Volume POST FX regolato": "POST FX volume adjusted"
 }
