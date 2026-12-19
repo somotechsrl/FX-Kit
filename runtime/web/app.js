@@ -1321,7 +1321,7 @@ function update(data) {
   const availableDevices = new Set(fx.available_devices || catalog.devices.map(device => device.id));
   // One instance only (ToneLib Zoom, Pocket Master…): busy while another input that is on uses it.
   const selectedIndex = data.selected_channel ?? 0;
-  const usedBy = (device) => device.bypass || device.switchable ? null : (data.channels || [])
+  const usedBy = (device) => device.bypass || device.switchable || device.shared ? null : (data.channels || [])
     .map((channel, index) => [channel, index])
     .find(([channel, index]) => index !== selectedIndex && channel.active && channel.device === device.id);
   options($("device"), deviceOptions(catalog.devices.filter(device => availableDevices.has(device.id)))

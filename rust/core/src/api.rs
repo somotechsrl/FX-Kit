@@ -546,6 +546,10 @@ pub struct Device {
     /// the others (hardware, ToneLib Zoom) serve one input at a time.
     #[serde(default)]
     pub switchable: bool,
+    /// External pedal controlled by MIDI: any input can choose it, all
+    /// sharing the one connection.
+    #[serde(default)]
+    pub shared: bool,
     /// Shown in the effect chain when the device has no effects to list.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub empty_text: Option<String>,

@@ -215,6 +215,11 @@ pub struct Scope {
 pub fn multi_instance(profile: &Profile) -> bool {
     ["carla", "tonelib-gfx", "guitarix"].contains(&profile.backend.as_str())
 }
+/// An external pedal (Zoom, Pocket Master) controlled by MIDI: any input can
+/// choose it, whatever its audio source, and all share one MIDI connection.
+pub fn shared(profile: &Profile) -> bool {
+    profile.external_device && profile.backend != "direct" && !multi_instance(profile)
+}
 /// Shared by POST racks and PRE channels: each processor that can run more
 /// than once gets its own JACK client, MIDI and RPC ports and state folder;
 /// bypass and hardware devices are returned unchanged.

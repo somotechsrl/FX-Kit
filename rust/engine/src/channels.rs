@@ -43,9 +43,10 @@ impl Runtime {
     pub fn profile(&self) -> Option<&Profile> {
         self.profiles.get(&self.controller.as_ref()?.view.device)
     }
-    /// Starts, switches or stops the processor to match the channel settings.
-    pub fn sync(&mut self, channel: &Channel) -> Result<()> {
-        if !channel.active || switched_off(&self.profiles, channel) {
+    /// Starts, switches or stops the processor to match the channel settings;
+    /// `shared`: the pedal is already controlled by another input.
+    pub fn sync(&mut self, channel: &Channel, shared: bool) -> Result<()> {
+        if !channel.active || shared || switched_off(&self.profiles, channel) {
             self.controller = None;
         } else if let Some(controller) = &mut self.controller {
             if controller.view.device != channel.device {
@@ -146,6 +147,7 @@ pub fn check_device(
         .context("Dispositivo non valido")?;
     if profile.backend != "direct"
         && !effects::multi_instance(profile)
+        && !effects::shared(profile)
         && let Some((owner, channel)) = channels
             .iter()
             .enumerate()
@@ -181,6 +183,7 @@ pub fn start(
     channels: &mut [Channel],
     present: &[bool],
     index: usize,
+    shared: bool,
 ) -> Result<Runtime> {
     let (scoped, profiles) = profiles(paths, config, index)?;
     let wanted = channels[index].device.clone();
@@ -201,7 +204,7 @@ pub fn start(
         level_db: -120.,
         measured: std::time::Instant::now(),
     };
-    runtime.sync(&channels[index])?;
+    runtime.sync(&channels[index], shared)?;
     Ok(runtime)
 }
 
@@ -219,11 +222,11 @@ mod tests {
         }
     }
     #[test]
-    fn hardware_serves_one_channel_and_processors_several() {
+    fn pedals_are_shared_and_processors_run_per_channel() {
         let config = config();
         let channels = [channel("pocket"), channel("guitarix")];
-        let error = check_device(&config, &channels, 1, "pocket").unwrap_err();
-        assert_eq!(error.to_string(), "Pocket Master è già usato da Ingresso 1");
+        // External pedals are shared: any input can choose them.
+        assert!(check_device(&config, &channels, 1, "pocket").is_ok());
         assert!(check_device(&config, &channels, 0, "pocket").is_ok());
         assert!(check_device(&config, &channels, 0, "guitarix").is_ok());
         assert!(check_device(&config, &channels, 1, "direct").is_ok());
