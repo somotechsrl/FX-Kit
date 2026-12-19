@@ -210,6 +210,59 @@ impl Hardware {
         }
         bail!("Pocket Master non risponde")
     }
+    /// Reads the names of the next page of Zoom patches not yet known
+    /// (command 0x46, patch from memory); true if any name was added.
+    fn zoom_names(&mut self) -> Result<bool> {
+        let page = self
+            .profile
+            .extra
+            .get("page_size")
+            .and_then(Value::as_u64)
+            .unwrap_or(12)
+            .max(1) as usize;
+        let missing = (0..self.count)
+            .filter(|n| !self.names.contains_key(n))
+            .take(page)
+            .collect::<Vec<_>>();
+        let slots = self
+            .profile
+            .extra
+            .get("max_effect_slots")
+            .and_then(Value::as_u64)
+            .unwrap_or(9) as usize;
+        for number in &missing {
+            let (bank, index) = (number / self.bank_size, number % self.bank_size);
+            let body = [
+                0x46,
+                0,
+                0,
+                (bank & 127) as u8,
+                (bank >> 7) as u8,
+                (index & 127) as u8,
+                (index >> 7) as u8,
+            ];
+            let prefix = self.prefix.clone();
+            let raw = self.request(&body, |r| {
+                r.len() > 13
+                    && r[..4] == prefix[..]
+                    && matches!(r[4], 0x45 | 0x47)
+                    && r[5..11] == body[1..]
+            })?;
+            let mut frame = self.prefix.clone();
+            frame.extend([0x64, 0x12, 1]);
+            frame.extend(&raw[11..]);
+            let name = zoom::decode_patch(&frame, slots)
+                .map(|p| p.name)
+                .unwrap_or_default();
+            self.names.insert(*number, name);
+        }
+        Ok(!missing.is_empty())
+    }
+    fn patch_list(&self) -> Value {
+        (0..self.count)
+            .map(|n| json!({"number":n+1,"name":self.names.get(&n).cloned().unwrap_or_default()}))
+            .collect()
+    }
     fn current_zoom(&mut self) -> Result<u32> {
         self.midi.discard()?;
         self.send(&[0x33])?;
@@ -296,7 +349,7 @@ impl Hardware {
         self.names.insert(number, name.clone());
         self.selected = self.selected.min(effects.len().saturating_sub(1));
         let selected = effects.get(self.selected).cloned().unwrap_or(Value::Null);
-        self.state = json!({"connected":true,"patch_number":number+1,"patch_count":self.count,"patch_name":name,"effects":effects,"effect_count":effects.len(),"effect_number":if effects.is_empty(){0}else{self.selected+1},"effect_slot":selected["slot"],"effect_name":selected["name"],"enabled":selected["enabled"],"patches":(0..self.count).map(|n|json!({"number":n+1,"name":self.names.get(&n).cloned().unwrap_or_default()})).collect::<Vec<_>>()});
+        self.state = json!({"connected":true,"patch_number":number+1,"patch_count":self.count,"patch_name":name,"effects":effects,"effect_count":effects.len(),"effect_number":if effects.is_empty(){0}else{self.selected+1},"effect_slot":selected["slot"],"effect_name":selected["name"],"enabled":selected["enabled"],"patches":self.patch_list()});
         Ok(self.state.clone())
     }
     fn parameters(&self) -> Result<Vec<Value>> {
@@ -367,6 +420,11 @@ impl Hardware {
     pub fn execute(&mut self, command: Option<Value>) -> Result<Value> {
         let mut state = self.snapshot()?;
         let Some(command) = command else {
+            // While idle, the Zoom patch list fills one page per poll.
+            if self.zoom() && self.zoom_names()? {
+                state["patches"] = self.patch_list();
+                self.state["patches"] = state["patches"].clone();
+            }
             return Ok(state);
         };
         let op = command["op"]
