@@ -39,8 +39,10 @@ start_unit() {
     local environment
     unit_environment environment
     systemctl --user reset-failed "$unit" >/dev/null 2>&1 || true
+    # mixed: SIGTERM reaches only the main process, which closes its children in
+    # order (the loopers save their sessions first); leftovers get SIGKILL after it.
     systemd-run --user --quiet --collect --unit="$unit" --description="$description" \
-        --property=TimeoutStopSec=45 "${environment[@]}" "$@"
+        --property=KillMode=mixed --property=TimeoutStopSec=45 "${environment[@]}" "$@"
 }
 
 if ! user_units; then

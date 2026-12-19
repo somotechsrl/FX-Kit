@@ -6,6 +6,25 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-19 — 1.0.90 locale: arresto del motore in 2 s, sessioni salvate in chiusura
+
+Su richiesta dell’utente analizzato l’arresto lento del motore (26–45 s, a volte
+SIGKILL). Misura reale con campionamento dei processi figli e stack gdb: le
+unità transitorie create da `bin/fx-kit` usavano il KillMode predefinito, quindi
+systemd inviava SIGTERM anche ai SooperLooper insieme al motore; i looper
+smettevano di rispondere e `Engine::stop` attendeva 4 s per ciascuna delle 6
+conferme di salvataggio (`wait_ack`), tutte scadute: il salvataggio finale
+delle sessioni non avveniva (file `looper*.slsess` fermi alle 11:04 dopo
+l’arresto delle 11:30; restavano i salvataggi periodici). Correzione nella
+funzione condivisa `start_unit`: `KillMode=mixed`, come il profilo Raspberry;
+il SIGTERM arriva solo al processo principale, che chiude i figli in ordine.
+Pacchetto 1.0.90 installato, self-test OK; arresto misurato in 2,3 s senza
+errori e sessioni dei 6 looper salvate all’arresto. FX-Kit riaperto dal
+lanciatore (1.0.90, KillMode=mixed, pedali sul TSMEGA, JACK sempre attivo).
+Nota operativa: `systemctl --user restart` riusa l’unità transitoria con il
+vecchio ambiente (versione mostrata errata); riavviare con stop e lanciatore.
+Su Windows nessuna modifica (nessuna unità systemd). Nessuna release.
+
 ### 2026-12-19 — 1.0.88 locale: selettore pedaliera e Learn A–D (Tone Shifter Mega)
 
 L’utente ha collegato un MeloAudio Tone Shifter Mega (client ALSA `TSMEGA`,
