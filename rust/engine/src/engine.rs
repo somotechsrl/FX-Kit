@@ -1262,6 +1262,7 @@ impl Engine {
                     patch_selector: p.patch_selector(),
                     bypass: p.backend == "direct",
                     switchable: crate::channels::switchable(p),
+                    shared: crate::effects::shared(p),
                     empty_text: p
                         .extra
                         .get("empty_text")
@@ -1776,11 +1777,27 @@ impl Engine {
         let count = self.preferences.channels.len();
         self.channels.resize_with(count, || None);
         let present = self.present_inputs();
+        // A shared pedal is controlled by the first running input that chose it.
+        let mut owners = BTreeSet::new();
+        let shared = (0..count)
+            .map(|index| {
+                let channel = &self.preferences.channels[index];
+                channel.active
+                    && present[index]
+                    && self
+                        .config
+                        .effect_control
+                        .devices
+                        .get(&channel.device)
+                        .is_some_and(crate::effects::shared)
+                    && !owners.insert(channel.device.clone())
+            })
+            .collect::<Vec<_>>();
         for index in 0..count {
             if !self.preferences.channels[index].active || !present[index] {
                 self.channels[index] = None;
             } else if let Some(runtime) = self.channels[index].as_mut() {
-                runtime.sync(&self.preferences.channels[index])?;
+                runtime.sync(&self.preferences.channels[index], shared[index])?;
             } else {
                 let runtime = crate::channels::start(
                     &self.paths,
@@ -1788,9 +1805,17 @@ impl Engine {
                     &mut self.preferences.channels,
                     &present,
                     index,
+                    shared[index],
                 )?;
                 self.channels[index] = Some(runtime);
             }
+        }
+        // The panel follows a running input: the selected one may have lost its card.
+        let selected = self.preferences.selected_channel;
+        if self.channels.get(selected).is_none_or(Option::is_none)
+            && let Some(first) = self.channels.iter().position(Option::is_some)
+        {
+            self.preferences.selected_channel = first;
         }
         Ok(())
     }
@@ -2169,17 +2194,27 @@ impl Engine {
         }
         Ok(compatible)
     }
+    /// The input whose controller serves input `index`: itself, or for a
+    /// shared pedal the running input that holds its MIDI connection.
+    fn controller_slot(&self, index: usize) -> Option<usize> {
+        let runtime = self.channels.get(index)?.as_ref()?;
+        if runtime.controller.is_some() {
+            return Some(index);
+        }
+        let device = &self.preferences.channels.get(index)?.device;
+        self.channels.iter().position(|c| {
+            c.as_ref()
+                .and_then(|r| r.controller.as_ref())
+                .is_some_and(|c| &c.view.device == device)
+        })
+    }
     fn effects(&self) -> Option<&crate::effects::Controller> {
-        self.channels
-            .get(self.preferences.selected_channel)
-            .and_then(Option::as_ref)
-            .and_then(|c| c.controller.as_ref())
+        let slot = self.controller_slot(self.preferences.selected_channel)?;
+        self.channels[slot].as_ref()?.controller.as_ref()
     }
     fn effects_mut(&mut self) -> Option<&mut crate::effects::Controller> {
-        self.channels
-            .get_mut(self.preferences.selected_channel)
-            .and_then(Option::as_mut)
-            .and_then(|c| c.controller.as_mut())
+        let slot = self.controller_slot(self.preferences.selected_channel)?;
+        self.channels[slot].as_mut()?.controller.as_mut()
     }
     fn channel_label(&self, index: usize) -> String {
         self.preferences
@@ -2221,6 +2256,10 @@ impl Engine {
             .enumerate()
             .map(|(index, channel)| {
                 let runtime = self.channels.get(index).and_then(Option::as_ref);
+                let controller = self
+                    .controller_slot(index)
+                    .and_then(|slot| self.channels[slot].as_ref())
+                    .and_then(|r| r.controller.as_ref());
                 let input = self.channel_inputs.get(index).cloned().unwrap_or_default();
                 ChannelState {
                     name: channel.name.clone(),
@@ -2229,14 +2268,12 @@ impl Engine {
                     input,
                     device: channel.device.clone(),
                     muted: channel.muted,
-                    pre_off: runtime.is_some_and(|r| r.controller.is_none()),
+                    pre_off: runtime.is_some() && controller.is_none(),
                     db: channel.db,
                     peak_db: runtime
                         .filter(|r| r.stage.alive())
                         .map(crate::channels::Runtime::level_db),
-                    connected: runtime
-                        .and_then(|r| r.controller.as_ref())
-                        .is_some_and(|c| c.view.state.connected),
+                    connected: controller.is_some_and(|c| c.view.state.connected),
                 }
             })
             .collect()
