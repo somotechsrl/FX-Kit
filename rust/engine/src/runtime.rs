@@ -83,9 +83,11 @@ pub fn portaudio_defaults(list: &str) -> WindowsDefaults {
 fn windows_defaults(jack_dir: &std::path::Path) -> Result<WindowsDefaults> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    // JACK's device-list mode prints the endpoints before exiting.
+    // JACK's device-list mode prints the endpoints before exiting. Under its
+    // own server name: with the default name it stops at "server already
+    // active" while FX-Kit's JACK runs, and the watcher would see nothing.
     let devices = Command::new(jack_dir.join("jackd.exe"))
-        .args(["-d", "portaudio", "-l"])
+        .args(["-n", "fxkit-devices", "-d", "portaudio", "-l"])
         .current_dir(jack_dir)
         .creation_flags(CREATE_NO_WINDOW)
         .output()?;
@@ -95,10 +97,11 @@ fn windows_defaults(jack_dir: &std::path::Path) -> Result<WindowsDefaults> {
 }
 /// Starts JACK in duplex on the Windows default input and output; without a
 /// default input, or when the duplex stream cannot open, on the output only.
+/// The flag is true when a default input existed but could not be opened.
 #[cfg(windows)]
-pub fn windows_jack(paths: &Paths) -> Result<(Option<OwnedProcess>, WindowsDefaults)> {
+pub fn windows_jack(paths: &Paths) -> Result<(Option<OwnedProcess>, WindowsDefaults, bool)> {
     if jack_probe() {
-        return Ok((None, WindowsDefaults::default()));
+        return Ok((None, WindowsDefaults::default(), false));
     }
     let jack_dir = paths.resources.join("jack");
     let defaults = windows_defaults(&jack_dir)?;
@@ -113,8 +116,9 @@ pub fn windows_jack(paths: &Paths) -> Result<(Option<OwnedProcess>, WindowsDefau
     attempts.push(None);
     let mut last = None;
     for input in attempts {
+        let missing_input = input.is_none() && defaults.input.is_some();
         match start_windows_jack(paths, &jack_dir, &playback, input) {
-            Ok(process) => return Ok((Some(process), defaults)),
+            Ok(process) => return Ok((Some(process), defaults, missing_input)),
             Err(e) => last = Some(e),
         }
     }
@@ -173,11 +177,18 @@ pub struct WindowsJack {
     /// Defaults JACK was started with, and the latest read by the watcher.
     started: WindowsDefaults,
     latest: Arc<std::sync::Mutex<Option<WindowsDefaults>>>,
+    /// The default input could not be opened: a card just plugged in is often
+    /// not ready yet, so the duplex start is retried a few times.
+    missing_input: bool,
+    retries: u8,
 }
+/// Duplex attempts after the first one when the default input does not open.
+#[cfg(windows)]
+const INPUT_RETRIES: u8 = 3;
 #[cfg(windows)]
 impl WindowsJack {
     pub fn start(paths: &Paths) -> Result<Self> {
-        let (process, started) = windows_jack(paths)?;
+        let (process, started, missing_input) = windows_jack(paths)?;
         let latest = Arc::new(std::sync::Mutex::new(None));
         // Reads the defaults every 5 s off the engine thread: the device list
         // takes a moment. The thread ends with the engine.
@@ -202,6 +213,8 @@ impl WindowsJack {
             process,
             started,
             latest,
+            missing_input,
+            retries: 0,
         })
     }
     /// Stops the server started by FX-Kit; a server started by the user is left running.
@@ -210,24 +223,32 @@ impl WindowsJack {
         process.terminate()
     }
     pub fn launch(&mut self) -> Result<()> {
-        let (process, started) = windows_jack(&self.paths)?;
+        let (process, started, missing_input) = windows_jack(&self.paths)?;
+        self.retries = if missing_input && self.missing_input && started == self.started {
+            self.retries.saturating_add(1)
+        } else {
+            0
+        };
         self.process = process;
         self.started = started;
+        self.missing_input = missing_input;
         if let Ok(mut latest) = self.latest.lock() {
             *latest = None;
         }
         Ok(())
     }
     /// True when FX-Kit owns the server and the Windows default input or output
-    /// changed since it started (a card plugged in or chosen in Windows).
+    /// changed since it started (a card plugged in or chosen in Windows), or
+    /// the default input did not open and a retry is still due.
     pub fn defaults_changed(&self) -> bool {
+        let retry = self.missing_input && self.retries < INPUT_RETRIES;
         self.process.is_some()
             && self
                 .latest
                 .lock()
                 .ok()
                 .and_then(|l| l.clone())
-                .is_some_and(|latest| latest.output.is_some() && latest != self.started)
+                .is_some_and(|latest| latest.output.is_some() && (latest != self.started || retry))
     }
 }
 pub fn jack_server() -> Result<()> {
