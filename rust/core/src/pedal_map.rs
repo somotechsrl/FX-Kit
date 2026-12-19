@@ -4,10 +4,31 @@
 //! profile). Every other controller is learned: one CC, Program Change or note
 //! per switch, translated into the same CC80..83 press/release frames. A
 //! Program Change has no release, so it becomes an immediate press and release:
-//! only the short gesture is available for it.
+//! only the short gesture is available for it. Four more learnable switches
+//! (`A-long`..`D-long`) give the long gesture of A..D directly, for pedals
+//! with spare footswitches and no release message.
 use serde_json::{Map, Value};
 
 pub const LETTERS: [&str; 4] = ["A", "B", "C", "D"];
+/// Persistent keys of the learnable switches: A..D, then their long gestures.
+pub const KEYS: [&str; 8] = ["A", "B", "C", "D", "A-long", "B-long", "C-long", "D-long"];
+/// Readable switch name: `A` or `A lungo`.
+pub fn switch_name(index: usize) -> String {
+    if index < 4 {
+        LETTERS[index].into()
+    } else {
+        format!("{} lungo", LETTERS[index - 4])
+    }
+}
+
+/// What a message means for the shared recognizer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Switch {
+    /// A CC80..83 press (`true`) or release frame.
+    Edge(u8, bool),
+    /// The long gesture of CC80..83, from a dedicated switch.
+    Long(u8),
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -114,7 +135,7 @@ impl Binding {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PedalMap {
-    pub switches: [Option<Binding>; 4],
+    pub switches: [Option<Binding>; 8],
     /// True while the map is the built-in Chocolate profile.
     pub default: bool,
 }
@@ -124,7 +145,7 @@ impl Default for PedalMap {
     fn default() -> Self {
         Self {
             switches: std::array::from_fn(|i| {
-                Some(Binding {
+                (i < 4).then_some(Binding {
                     kind: Kind::Cc,
                     channel: None,
                     number: 80 + i as u8,
@@ -144,7 +165,7 @@ impl PedalMap {
         Self {
             switches: std::array::from_fn(|i| {
                 object
-                    .get(LETTERS[i])
+                    .get(KEYS[i])
                     .and_then(Value::as_str)
                     .and_then(Binding::decode)
             }),
@@ -153,8 +174,7 @@ impl PedalMap {
     }
     pub fn to_value(&self) -> Value {
         Value::Object(
-            LETTERS
-                .iter()
+            KEYS.iter()
                 .zip(&self.switches)
                 .map(|(letter, binding)| {
                     (
@@ -166,8 +186,8 @@ impl PedalMap {
         )
     }
     /// Assigns `binding` to `index`, removing it from any other switch; returns
-    /// the letter that lost it.
-    pub fn assign(&mut self, index: usize, binding: Binding) -> Option<&'static str> {
+    /// the switch that lost it.
+    pub fn assign(&mut self, index: usize, binding: Binding) -> Option<String> {
         let mut cleared = None;
         for (other, current) in self.switches.iter_mut().enumerate() {
             if other != index
@@ -180,23 +200,31 @@ impl PedalMap {
                 })
             {
                 *current = None;
-                cleared = Some(LETTERS[other]);
+                cleared = Some(switch_name(other));
             }
         }
         self.switches[index] = Some(binding);
         self.default = false;
         cleared
     }
-    /// The CC80..83 frames the shared recognizer understands.
-    pub fn translate(&self, raw: &[u8]) -> Vec<[u8; 3]> {
+    /// The CC80..83 gestures the shared recognizer understands.
+    pub fn translate(&self, raw: &[u8]) -> Vec<Switch> {
         for (index, binding) in self.switches.iter().enumerate() {
             let Some(state) = binding.and_then(|b| b.state(raw)) else {
                 continue;
             };
-            let cc = 80 + index as u8;
+            let cc = 80 + (index % 4) as u8;
+            if index >= 4 {
+                // A dedicated long switch acts on the press only.
+                return if state != Some(false) {
+                    vec![Switch::Long(cc)]
+                } else {
+                    vec![]
+                };
+            }
             return match state {
-                Some(pressed) => vec![[0xb0, cc, if pressed { 127 } else { 0 }]],
-                None => vec![[0xb0, cc, 127], [0xb0, cc, 0]],
+                Some(pressed) => vec![Switch::Edge(cc, pressed)],
+                None => vec![Switch::Edge(cc, true), Switch::Edge(cc, false)],
             };
         }
         vec![]
@@ -220,8 +248,11 @@ mod tests {
     #[test]
     fn default_map_passes_the_chocolate_profile_through() {
         let map = PedalMap::default();
-        assert_eq!(map.translate(&[0xb3, 81, 127]), vec![[0xb0, 81, 127]]);
-        assert_eq!(map.translate(&[0xb0, 83, 0]), vec![[0xb0, 83, 0]]);
+        assert_eq!(
+            map.translate(&[0xb3, 81, 127]),
+            vec![Switch::Edge(81, true)]
+        );
+        assert_eq!(map.translate(&[0xb0, 83, 0]), vec![Switch::Edge(83, false)]);
         assert!(map.translate(&[0xb0, 84, 127]).is_empty());
         assert!(map.translate(&[0xc0, 1]).is_empty());
     }
@@ -234,9 +265,14 @@ mod tests {
         }
         assert_eq!(
             map.translate(&[0xc0, 2]),
-            vec![[0xb0, 82, 127], [0xb0, 82, 0]]
+            vec![Switch::Edge(82, true), Switch::Edge(82, false)]
         );
         assert!(map.translate(&[0xc1, 2]).is_empty());
+        // Spare switches give the long gestures of A..D.
+        let long = Binding::learn(&[0xc0, 5]).unwrap();
+        assert_eq!(map.assign(5, long), None);
+        assert_eq!(map.translate(&[0xc0, 5]), vec![Switch::Long(81)]);
+        assert_eq!(switch_name(5), "B lungo");
         let saved = PedalMap::from_value(Some(&map.to_value()));
         assert_eq!(saved.switches, map.switches);
         assert_eq!(map.switches[0].unwrap().encode(), "pc:1:0");
@@ -247,9 +283,12 @@ mod tests {
         let mut map = PedalMap::default();
         let note = Binding::learn(&[0x92, 60, 100]).unwrap();
         assert_eq!(map.assign(0, note), None);
-        assert_eq!(map.translate(&[0x82, 60, 0]), vec![[0xb0, 80, 0]]);
-        assert_eq!(map.translate(&[0x92, 60, 0]), vec![[0xb0, 80, 0]]);
-        assert_eq!(map.assign(1, note), Some("A"));
+        assert_eq!(map.translate(&[0x82, 60, 0]), vec![Switch::Edge(80, false)]);
+        assert_eq!(map.translate(&[0x92, 60, 0]), vec![Switch::Edge(80, false)]);
+        assert_eq!(map.assign(1, note), Some("A".into()));
+        assert_eq!(map.assign(7, note), Some("B".into()));
+        assert_eq!(map.translate(&[0x92, 60, 90]), vec![Switch::Long(83)]);
+        assert!(map.translate(&[0x82, 60, 0]).is_empty());
         assert_eq!(map.switches[0], None);
         assert!(Binding::learn(&[0xb0, 80, 0]).is_none());
         assert_eq!(Binding::decode("cc:*:81").unwrap().channel, None);

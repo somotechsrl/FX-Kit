@@ -4,7 +4,7 @@ use anyhow::{Context, Result, bail, ensure};
 use fx_kit_core::{
     chocolate::{self, DISCOVERY, DISCOVERY_REPLY, FX_KIT_PROFILE, READ, READ_REPLY, WRITE_ACK},
     context::{PedalGestures, Selection},
-    pedal_map::{Binding, LETTERS, PedalMap},
+    pedal_map::{Binding, KEYS, PedalMap, Switch, switch_name},
     scenes::atomic_write,
 };
 use serde_json::{Value, json};
@@ -101,10 +101,16 @@ impl Pedals {
                         self.learn(index, binding);
                     }
                 } else if self.sources.contains(&source) {
-                    for frame in self.map.translate(&raw) {
-                        if let Some(action) = self.gestures.feed(&frame, now, &holds) {
-                            actions.push(action);
-                        }
+                    for switch in self.map.translate(&raw) {
+                        let action = match switch {
+                            Switch::Edge(cc, pressed) => self.gestures.feed(
+                                &[0xb0, cc, if pressed { 127 } else { 0 }],
+                                now,
+                                &holds,
+                            ),
+                            Switch::Long(cc) => self.gestures.long(cc, &holds),
+                        };
+                        actions.extend(action);
                     }
                 }
             }
@@ -116,7 +122,7 @@ impl Pedals {
             let (index, _) = self.learning.take().unwrap();
             self.report = Some(Err(format!(
                 "Learn {} · nessun messaggio ricevuto",
-                LETTERS[index]
+                switch_name(index)
             )));
         }
         if let (Some(programmer), Some(midi)) = (&mut self.programmer, &mut self.midi) {
@@ -153,7 +159,7 @@ impl Pedals {
     pub fn start_learn(&mut self, letter: &str) -> Result<()> {
         ensure!(self.device.is_some(), "scegli prima la pedaliera");
         ensure!(!self.programming(), "Programmazione Chocolate in corso");
-        let index = LETTERS
+        let index = KEYS
             .iter()
             .position(|l| *l == letter)
             .context("Tasto non valido")?;
@@ -168,8 +174,8 @@ impl Pedals {
         self.learning = None;
         let moved = self.map.assign(index, binding);
         self.learned = true;
-        let mut message = format!("Learn {} · {}", LETTERS[index], binding.label());
-        if !binding.has_release() {
+        let mut message = format!("Learn {} · {}", switch_name(index), binding.label());
+        if index < 4 && !binding.has_release() {
             message += " · solo pressione breve";
         }
         if let Some(letter) = moved {
@@ -187,7 +193,7 @@ impl Pedals {
             "devices": self.available,
             "map": self.map.labels(),
             "default_map": self.map.default,
-            "learning": self.learning.map(|(i, _)| LETTERS[i]),
+            "learning": self.learning.map(|(i, _)| KEYS[i]),
         })
     }
     pub fn connected(&self) -> bool {
