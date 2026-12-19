@@ -4,7 +4,8 @@
 use std::{env, fs, path::PathBuf, process::Command};
 
 fn main() {
-    let icon = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../assets/icons/fx-kit.ico");
+    let icon = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap())
+        .join("../../assets/icons/fx-kit.ico");
     println!("cargo:rerun-if-changed={}", icon.display());
     println!("cargo:rerun-if-env-changed=WINDRES");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows")
@@ -22,7 +23,10 @@ fn main() {
     let script = out.join("launcher.rc");
     fs::write(
         &script,
-        format!("1 ICON \"{}\"\n", icon.display().to_string().replace('\\', "/")),
+        format!(
+            "1 ICON \"{}\"\n",
+            icon.display().to_string().replace('\\', "/")
+        ),
     )
     .unwrap();
     let object = out.join("launcher-icon.o");
@@ -38,5 +42,8 @@ fn main() {
         .status()
         .unwrap_or_else(|error| panic!("{windres} non disponibile: {error}"));
     assert!(status.success(), "{windres} non riuscito");
-    println!("cargo:rustc-link-arg-bin=fx-kit-launcher={}", object.display());
+    println!(
+        "cargo:rustc-link-arg-bin=fx-kit-launcher={}",
+        object.display()
+    );
 }

@@ -521,6 +521,10 @@ impl Engine {
             );
             let primary = bridges.primary.clone();
             let inputs = bridges.inputs.clone();
+            let notices = std::mem::take(&mut bridges.notices);
+            for notice in notices {
+                self.notify(notice);
+            }
             if let Err(e) = result {
                 self.notify(e.to_string());
             }

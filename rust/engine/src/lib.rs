@@ -3,6 +3,7 @@
 #[cfg(not(any(target_os = "linux", windows)))]
 compile_error!("FX-Kit supports Linux and Windows");
 #[cfg(unix)]
+pub mod bridge_watch;
 pub mod bridges;
 pub mod channels;
 pub mod drums;

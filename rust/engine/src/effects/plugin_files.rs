@@ -44,7 +44,9 @@ pub fn valid_name(name: &str) -> Result<&str> {
         !name.is_empty()
             && name.len() <= 200
             && !name.starts_with('.')
-            && !name.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | ':')),
+            && !name
+                .chars()
+                .any(|c| c.is_control() || matches!(c, '/' | '\\' | ':')),
         "Nome file non valido"
     );
     Ok(name)
@@ -110,7 +112,10 @@ mod tests {
         assert!(accepts(&nam, "Twin.NAM"));
         assert!(!accepts(&nam, "Twin.wav"));
         assert!(accepts(&[], "anything"));
-        assert_eq!(decode("Deluxe%2065%20clean.nam").unwrap(), "Deluxe 65 clean.nam");
+        assert_eq!(
+            decode("Deluxe%2065%20clean.nam").unwrap(),
+            "Deluxe 65 clean.nam"
+        );
         assert!(decode("bad%2").is_err());
     }
 }

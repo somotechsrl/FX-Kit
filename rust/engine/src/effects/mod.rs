@@ -252,7 +252,9 @@ pub fn scoped(
                 .extra
                 .insert("midi_port".into(), json!(scope.midi_port));
             if profile.backend == "guitarix" {
-                profile.extra.insert("rpc_port".into(), json!(scope.rpc_port));
+                profile
+                    .extra
+                    .insert("rpc_port".into(), json!(scope.rpc_port));
                 profile.native_editor["command"] = json!([
                     "guitarix",
                     "-G",
@@ -262,8 +264,7 @@ pub fn scoped(
                     scope.rpc_port.to_string()
                 ]);
             }
-            profile.native_editor["title"] =
-                json!(format!("{} · {}", scope.title, profile.label));
+            profile.native_editor["title"] = json!(format!("{} · {}", scope.title, profile.label));
         }
         profiles.insert(id.clone(), profile);
     }
