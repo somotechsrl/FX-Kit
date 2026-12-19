@@ -45,7 +45,10 @@ riavvio del motore delle 11:13 (su richiesta) si è sovrapposto a un reset
 audio lanciato da un terminale dell’utente (alsa-state, killall pipewire):
 JACK si è chiuso, il vecchio motore è stato terminato con SIGKILL dopo il
 timeout e la 1.0.88 è poi uscita senza JACK; l’utente ha ripristinato JACK e
-FX-Kit (motore attivo dalle 11:14:49, ancora 1.0.88 in memoria). Nessuna release, Cornalba e Windows non aggiornati.
+FX-Kit (motore attivo dalle 11:14:49, ancora 1.0.88 in memoria). Alle 11:24, su richiesta, motore riavviato con la 1.0.89 (PID 929290,
+pedali iscritti al TSMEGA, JACK rimasto attivo); anche questa volta il vecchio
+motore non ha risposto al SIGTERM ed è stato terminato con SIGKILL dopo 45 s:
+problema di arresto riproducibile, da analizzare. Nessuna release, Cornalba e Windows non aggiornati.
 
 ### 2026-12-18 — 1.0.87: manuale inglese, release, Cornalba e Windows, riordino GitHub
 
