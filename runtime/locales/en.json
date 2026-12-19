@@ -468,5 +468,10 @@
   "Volume PRE regolato": "PRE volume adjusted",
   "Volume POST FX regolato": "POST FX volume adjusted",
   "A · Ingresso successivo": "A · Next input",
-  "A lungo · Patch successiva": "A long · Next patch"
+  "A lungo · Patch successiva": "A long · Next patch",
+  "Salva patch": "Save patch",
+  "Salvataggio patch": "Saving patch",
+  "Salvataggio Zoom non confermato": "Zoom save not confirmed",
+  "Patch non letta": "Patch not read yet",
+  "Le patch di fabbrica non si sovrascrivono: scegli una patch user (P01–P50)": "Factory patches cannot be overwritten: choose a user patch (P01–P50)"
 }
