@@ -124,10 +124,6 @@ struct CardStream {
     channels: u32,
     /// Nobody (JACK, another bridge, an application) has the PCM open.
     free: bool,
-    /// Playback clocked by the capture endpoint (ALSA "Implicit Feedback
-    /// Mode"): some such cards, like the Tone Shifter Mega, capture only
-    /// zeros after connection until their playback has run once.
-    implicit_feedback: bool,
 }
 impl CardStream {
     fn device(&self) -> String {
@@ -234,7 +230,6 @@ fn hdmi_streams(card: &str, id: &str, path: &Path) -> Vec<CardStream> {
                 rates: vec![48000, 44100],
                 channels: 2,
                 free,
-                implicit_feedback: false,
             })
         })
         .collect()
@@ -298,9 +293,6 @@ fn card_streams(root: &Path) -> Vec<CardStream> {
             }
             let free = fs::read_to_string(entry.path().join(pcm).join("sub0/status"))
                 .is_ok_and(|status| status.trim() == "closed");
-            let implicit_feedback = section
-                .lines()
-                .any(|l| l.trim() == "Implicit Feedback Mode: Yes");
             found.push(CardStream {
                 id: id.trim().into(),
                 dev: 0,
@@ -309,7 +301,6 @@ fn card_streams(root: &Path) -> Vec<CardStream> {
                 rates,
                 channels,
                 free,
-                implicit_feedback,
             });
         }
     }
@@ -385,6 +376,10 @@ pub struct Bridges {
     suspended: BTreeSet<String>,
     /// Messages for the status bar, taken by the engine.
     pub notices: Vec<String>,
+    /// a2jmidid started by FX-Kit when nobody else runs it: ALSA MIDI
+    /// devices in JACK, and the editors (ToneLib) reaching their pedals.
+    a2j: Option<OwnedProcess>,
+    a2j_retry: Instant,
     /// Since when each free USB stream has been free, by `device:c|p`.
     free_since: BTreeMap<String, Instant>,
     /// USB and HDMI outputs found free (or already ours), opened on demand.
@@ -409,6 +404,8 @@ impl Bridges {
             restarts: BTreeMap::new(),
             suspended: BTreeSet::new(),
             notices: vec![],
+            a2j: None,
+            a2j_retry: Instant::now(),
             detected_outputs: vec![],
             detected_inputs: vec![],
             inputs: vec![],
@@ -448,6 +445,7 @@ impl Bridges {
             return Ok(());
         }
         self.next = Instant::now() + Duration::from_secs(1);
+        self.keep_a2j(paths);
         if self.enabled {
             let runtime = std::env::var_os("XDG_RUNTIME_DIR")
                 .map(PathBuf::from)
@@ -532,8 +530,6 @@ impl Bridges {
             let mut outputs = vec![];
             let mut detected = vec![];
             let mut detected_inputs = vec![];
-            // Free playbacks of implicit-feedback cards, woken after their capture opens.
-            let mut wake = BTreeMap::new();
             if !headless {
                 let now = Instant::now();
                 // A bridge whose sync wavers restarts at once, within its limits.
@@ -627,9 +623,6 @@ impl Bridges {
                     // while an input or a destination uses the card.
                     let client = card.client.as_deref().unwrap_or_default();
                     if !stream.capture {
-                        if stream.implicit_feedback && stream.free {
-                            wake.insert(card.device.clone(), card.rate);
-                        }
                         detected.push(card.clone());
                         if wanted_outputs.contains(client) {
                             outputs.push(card);
@@ -698,9 +691,6 @@ impl Bridges {
                     )
                 };
                 let process = Bridge::spawn("zita-a2j", &card, &client, paths)?;
-                if let Some(rate) = wake.get(&card.device) {
-                    wake_playback(&card.device, *rate);
-                }
                 self.capture
                     .insert(card.device.clone(), (card, client, process));
                 opened_input = true;
@@ -769,6 +759,38 @@ impl Bridges {
         ports
     }
 }
+impl Bridges {
+    /// Starts a2jmidid (`-e -u`, hardware ports exported, no unique ids)
+    /// unless it already runs, ours or anyone else's; retried every 10 s.
+    fn keep_a2j(&mut self, paths: &Paths) {
+        if self.a2j.as_mut().is_some_and(OwnedProcess::alive) || Instant::now() < self.a2j_retry {
+            return;
+        }
+        self.a2j = None;
+        self.a2j_retry = Instant::now() + Duration::from_secs(10);
+        if running("a2jmidid") {
+            return;
+        }
+        match OwnedProcess::spawn(
+            Command::new("a2jmidid").args(["-e", "-u"]),
+            "a2jmidid",
+            &paths.root.join("log/a2jmidid.log"),
+        ) {
+            Ok(process) => self.a2j = Some(process.interrupt_to_stop()),
+            Err(error) => self
+                .notices
+                .push(format!("a2jmidid non avviato: {error:#}")),
+        }
+    }
+}
+/// Whether a process with this command name runs for any user.
+fn running(name: &str) -> bool {
+    fs::read_dir("/proc").is_ok_and(|entries| {
+        entries.flatten().any(|entry| {
+            fs::read_to_string(entry.path().join("comm")).is_ok_and(|comm| comm.trim() == name)
+        })
+    })
+}
 /// A running zita bridge and the verdict of its supervision.
 struct Bridge {
     process: OwnedProcess,
@@ -814,24 +836,6 @@ impl Bridge {
         self.verdict.lock().ok().and_then(|mut v| v.take())
     }
 }
-/// Runs the playback of `device` for a second with silence, in the
-/// background: an implicit-feedback card that captures only zeros after
-/// connection starts sending audio once its playback has run.
-fn wake_playback(device: &str, rate: u32) {
-    let device = device.replacen("hw:", "plughw:", 1);
-    std::thread::spawn(move || {
-        // Let the capture bridge start first.
-        std::thread::sleep(Duration::from_secs(1));
-        let _ = Command::new("aplay")
-            .args([
-                "-q", "-D", &device, "-f", "S16_LE", "-c", "2", "-t", "raw", "-d", "1",
-            ])
-            .args(["-r", &rate.to_string(), "/dev/zero"])
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status();
-    });
-}
 fn found_device(cards: &[Capture], device: &str) -> bool {
     cards.iter().any(|c| c.device == device)
 }
@@ -876,7 +880,5 @@ Playback:\n  Status: Stop\n  Interface 1\n    Altset 1\n    Format: S32_LE\n    
         assert!(!playback.free);
         assert_eq!(playback.rate(48000), 48000);
         assert_eq!(playback.client(), "TSMEGA_out");
-        assert!(playback.implicit_feedback);
-        assert!(!capture.implicit_feedback);
     }
 }

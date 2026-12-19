@@ -985,7 +985,18 @@ impl Engine {
                 .filter(|e| e.role == "input")
                 .collect();
             (
-                channel_inputs(&self.preferences, &ports, &self.config),
+                // An input whose card is gone keeps its settings but stays
+                // out of the panel and the map until the card comes back.
+                channel_inputs(&self.preferences, &ports, &self.config)
+                    .into_iter()
+                    .map(|input| {
+                        if input.iter().any(|name| ports.contains_key(name)) {
+                            input
+                        } else {
+                            vec![]
+                        }
+                    })
+                    .collect(),
                 selected_outputs(&self.preferences, &ports, &self.config),
             )
         };

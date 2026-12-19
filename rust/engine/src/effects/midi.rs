@@ -109,17 +109,25 @@ impl Midi {
                 .any(|s| s.get_sender() == source)
         })
     }
+    /// Listens to `source` and keeps a write connection to it: a kernel MIDI
+    /// port opens its output only while someone is connected for writing, so
+    /// without it direct sends fail with "No such device".
     pub fn subscribe(&mut self, source: Addr) -> Result<()> {
-        if self.subscribed(source) {
-            return Ok(());
+        let own = self.address()?;
+        if !self.subscribed(source) {
+            let subscription = PortSubscribe::empty()?;
+            subscription.set_sender(source);
+            subscription.set_dest(own);
+            self.seq.subscribe_port(&subscription)?;
         }
-        let subscription = PortSubscribe::empty()?;
-        subscription.set_sender(source);
-        subscription.set_dest(Addr {
-            client: self.seq.client_id()?,
-            port: self.port,
-        });
-        self.seq.subscribe_port(&subscription)?;
+        if !PortSubscribeIter::new(&self.seq, own, QuerySubsType::READ)
+            .any(|s| s.get_dest() == source)
+        {
+            let subscription = PortSubscribe::empty()?;
+            subscription.set_sender(own);
+            subscription.set_dest(source);
+            self.seq.subscribe_port(&subscription)?;
+        }
         Ok(())
     }
     pub fn send(&mut self, target: Addr, bytes: &[u8]) -> Result<()> {

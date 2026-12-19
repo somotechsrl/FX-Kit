@@ -89,7 +89,7 @@ size=sum(p.stat().st_size for p in STAGE.rglob('*') if p.is_file())//1024
 depends=', '.join((
     'bash','libc6 (>= 2.39)','systemd','util-linux','procps',
     # Audio: JACK, ALSA bridges, loopers, effects hosts.
-    'jackd2','libjack-jackd2-0','zita-ajbridge','alsa-utils','libasound2t64',
+    'jackd2','libjack-jackd2-0','a2jmidid','zita-ajbridge','alsa-utils','libasound2t64',
     'liblo7','libsigc++-2.0-0v5','libsndfile1','libsamplerate0','librubberband2','libfftw3-double3','libxml2',
     'guitarix','carla (>= 2.5.8~)','carla (<< 2.5.9~)',
     # LV2 metadata for plug-in file parameters (e.g. the NAM model).
