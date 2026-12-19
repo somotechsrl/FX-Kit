@@ -107,6 +107,8 @@ def main():
     for name in ("sooperlooper-sync-bounds.patch", "sooperlooper-resume-fade.patch"):
         shutil.copy2(ROOT / "packaging" / name, stage / "licenses")
     shutil.copy2(ROOT / "packaging/windows/liblo-loopback.patch", stage / "licenses")
+    # Licenza di FX-Kit: GPL-3.0-or-later.
+    shutil.copy2(ROOT / "LICENSE", stage / "licenses/FX-Kit-LICENSE.txt")
     source = ROOT / "apps/tlzoom-kit"
     app = stage / "apps/tlzoom-kit"
     shutil.copytree(source / "data/drums", app / "data/drums")
