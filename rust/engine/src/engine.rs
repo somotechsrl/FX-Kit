@@ -1266,6 +1266,7 @@ impl Engine {
                     bypass: p.backend == "direct",
                     switchable: crate::channels::switchable(p),
                     shared: crate::effects::shared(p),
+                    patch_save: crate::effects::saves_patches(p),
                     empty_text: p
                         .extra
                         .get("empty_text")
@@ -2352,6 +2353,7 @@ fn effect_notice(command: &Value) -> String {
         Some("plugin-editor") => "Apertura GUI del plugin",
         Some("set-file") => "Caricamento file del plugin",
         Some("patch-select") => "Selezione patch",
+        Some("patch-save") => "Salvataggio patch",
         Some("select-effect") => "Selezione effetto",
         Some("toggle") => "Effetto · On/Off",
         Some("patch-next" | "patch-previous" | "effect-next" | "effect-previous") => {

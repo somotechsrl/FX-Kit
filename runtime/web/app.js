@@ -425,6 +425,8 @@ $("patch").onchange = () =>
     command: { op: "patch-select", number: Number($("patch").value) },
   });
 $("native-editor").onclick = () => command({ kind: "native-editor" });
+$("patch-save").onclick = () =>
+  command({ kind: "effect", command: { op: "patch-save" } });
 // One tab for each input switched on in the routings: all of them play, the
 // selected one receives the controls of the Input panel and of the Chocolate.
 const channelName = (channel, index) =>
@@ -1331,6 +1333,8 @@ function update(data) {
   const patchSelector = deviceProfile?.patch_selector !== false;
   $("patch").closest("label").hidden = !patchSelector;
   $("native-editor").disabled = deviceProfile?.native_editor === false;
+  $("patch-save").hidden = !deviceProfile?.patch_save;
+  $("patch-save").disabled = !fx.state.connected || !!fx.pending;
   syncCarlaProjects(fx, fx.state, $("carla-project"), $("carla-save"));
   options(
     $("patch"),

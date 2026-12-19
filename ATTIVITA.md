@@ -6,6 +6,10 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-19 — 3.0.2: pulsante «Salva patch» per Zoom e Pocket Master
+
+Su richiesta dell'utente aggiunto nel pannello Ingresso il pulsante «Salva patch», visibile solo per le pedaliere che sanno memorizzare la patch (profili `zoom-g-series` e `pocket-master`, parametro `patch_save` nel catalogo dispositivi). Comando motore `patch-save` in `effects/hardware.rs`. Zoom G5n: il comando 0x32 provato in precedenza NON salva; il salvataggio funziona scrivendo in memoria con 0x45 (stessa intestazione banco/indice della lettura 0x46) il contenuto dell'edit buffer letto con 0x64 0x13, poi rilettura 0x46 di conferma. Collaudo reversibile sulla patch banco 0 n. 1 «FDR TWNR»: modifica salvata in memoria e poi ripristinata identica byte per byte (copie in `~/.local/share/fx-kit/backups/zoom-store-probe-*`). Durante la prova FX-Kit è stato fermato alcuni minuti e l'effetto della patch è stato acceso/spento: l'utente non era stato avvisato prima, errore mio. Pocket Master: comando 0x4a, consentito solo sulle patch user P01–P50; le patch di fabbrica sono rifiutate con messaggio nella barra di stato. Pacchetto 3.0.2 installato in locale, self-test OK, motore riavviato con a2jmidid attivo. Il pulsante non è ancora stato provato dall'utente sulle pedaliere; manuali PDF da rigenerare alla prossima pubblicazione. Cornalba e Windows non aggiornati.
+
 ### 2026-12-19 — 3.0.1: pedale A del contesto Ingresso invertito
 
 Su richiesta dell'utente nel contesto Ingresso A breve = ingresso successivo e A lungo = patch successiva (prima il contrario), entrambi a rotazione. Aggiornati kit.json, elenco dei tasti ammessi (`patch_next`), README, testo del manuale it/en e traduzioni. Test e clippy puliti; 3.0.1 installata e riavviata, legami verificati nella configurazione in uso. Da provare al pedale.

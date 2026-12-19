@@ -1,4 +1,5 @@
-//! Live Zoom/Pocket edits. No stored preset, firmware or flash writes are exposed.
+//! Live Zoom/Pocket edits and saving the current patch in its memory slot.
+//! No firmware or flash writes are exposed.
 use super::midi::{Addr, Midi};
 use crate::paths::Profile;
 use anyhow::{Context, Result, bail, ensure};
@@ -263,6 +264,66 @@ impl Hardware {
             .map(|n| json!({"number":n+1,"name":self.names.get(&n).cloned().unwrap_or_default()}))
             .collect()
     }
+    /// Stores the patch being edited in its own memory slot and reads it back.
+    /// Zoom: the edit buffer written with 0x45, the format 0x46 reads; Pocket
+    /// Master: command 0x4a, user presets only (P01–P50).
+    fn save_patch(&mut self, number: u32) -> Result<()> {
+        if self.zoom() {
+            let prefix = self.prefix.clone();
+            let edit = self.request(&[0x64, 0x13], |r| {
+                r.starts_with(&[prefix.as_slice(), &[0x64, 0x12, 1]].concat())
+            })?;
+            let (bank, index) = (number / self.bank_size, number % self.bank_size);
+            let header = [
+                0x45,
+                0,
+                0,
+                (bank & 127) as u8,
+                (bank >> 7) as u8,
+                (index & 127) as u8,
+                (index >> 7) as u8,
+            ];
+            let mut body = header.to_vec();
+            body.extend(&edit[7..edit.len() - 1]);
+            self.send(&body)?;
+            let deadline = Instant::now() + Duration::from_secs(3);
+            loop {
+                std::thread::sleep(Duration::from_millis(300));
+                let mut read = [0x46; 7];
+                read[1..].copy_from_slice(&header[1..]);
+                let stored = self.request(&read, |r| {
+                    r.len() > 13
+                        && r[..4] == prefix[..]
+                        && matches!(r[4], 0x45 | 0x47)
+                        && r[5..11] == read[1..]
+                });
+                if stored.as_ref().is_ok_and(|s| s[11..] == edit[7..]) {
+                    break;
+                }
+                ensure!(Instant::now() < deadline, "Salvataggio Zoom non confermato");
+            }
+            let slots = self
+                .profile
+                .extra
+                .get("max_effect_slots")
+                .and_then(Value::as_u64)
+                .unwrap_or(9) as usize;
+            if let Ok(patch) = zoom::decode_patch(&edit, slots) {
+                self.names.insert(number, patch.name);
+            }
+        } else {
+            ensure!(
+                number < 50,
+                "Le patch di fabbrica non si sovrascrivono: scegli una patch user (P01–P50)"
+            );
+            let name = self.names.get(&number).cloned().unwrap_or_default();
+            self.send(&pocket::save_preset(number, &name)?)?;
+            std::thread::sleep(Duration::from_millis(800));
+            let names = self.pocket_request(0x40)?;
+            self.names = pocket::preset_name_records(&names);
+        }
+        Ok(())
+    }
     fn current_zoom(&mut self) -> Result<u32> {
         self.midi.discard()?;
         self.send(&[0x33])?;
@@ -449,6 +510,11 @@ impl Hardware {
             state = self.snapshot()?;
         }
         match op {
+            "patch-save" => {
+                let number = self.number.context("Patch non letta")?;
+                self.save_patch(number)?;
+                return self.snapshot();
+            }
             "patch-next" | "patch-previous" | "patch-select" => {
                 let current = self.number.unwrap() as i64;
                 let target = if op == "patch-select" {
