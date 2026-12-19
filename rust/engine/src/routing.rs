@@ -51,7 +51,6 @@ pub fn sources(ports: &Ports, config: &FullConfig) -> Vec<String> {
                     && ["playback_fl", "playback_fr"].contains(&label.as_str()))
                     || (p.physical
                         || client == "FXKit_PC_in"
-                        || client.starts_with("FXKit_Device_in")
                         || crate::routing_labels::is_detected(client))
                         && !["playback", "monitor", "midi", "common_out"]
                             .iter()

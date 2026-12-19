@@ -675,21 +675,11 @@ impl Bridges {
                 if self.capture.contains_key(&card.device) {
                     continue;
                 }
-                let taken = self
-                    .capture
-                    .values()
-                    .any(|(_, c, _)| c == "FXKit_Device_in");
-                let client = if let Some(client) = &card.client {
-                    client.clone()
-                } else if (!headless && !taken) || self.primary.as_ref() == Some(&card.device) {
-                    "FXKit_Device_in".into()
-                } else {
-                    format!(
-                        "FXKit_Device_in_{}",
-                        card.device
-                            .replace(|c: char| !c.is_ascii_alphanumeric(), "_")
-                    )
-                };
+                // Always the canonical "<card>_in" name, whoever asked for the card.
+                let client = card
+                    .client
+                    .clone()
+                    .unwrap_or_else(|| canonical_client(&card.device, true));
                 let process = Bridge::spawn("zita-a2j", &card, &client, paths)?;
                 self.capture
                     .insert(card.device.clone(), (card, client, process));
@@ -782,6 +772,25 @@ impl Bridges {
                 .push(format!("a2jmidid non avviato: {error:#}")),
         }
     }
+}
+/// The canonical JACK client of an ALSA device: "<card>_in"/"<card>_out",
+/// with "_<dev>" for devices after 0, as `CardStream::client`.
+fn canonical_client(device: &str, capture: bool) -> String {
+    let (card, dev) = device
+        .strip_prefix("hw:CARD=")
+        .or_else(|| device.strip_prefix("hw:"))
+        .map(
+            |rest| match rest.split_once(",DEV=").or_else(|| rest.split_once(',')) {
+                Some((card, dev)) => (card, dev.parse::<u32>().unwrap_or(0)),
+                None => (rest, 0),
+            },
+        )
+        .unwrap_or((device, 0));
+    let mut name = card.replace(|c: char| !c.is_ascii_alphanumeric(), "_");
+    if dev > 0 {
+        name += &format!("_{dev}");
+    }
+    name + if capture { "_in" } else { "_out" }
 }
 /// Whether a process with this command name runs for any user.
 fn running(name: &str) -> bool {

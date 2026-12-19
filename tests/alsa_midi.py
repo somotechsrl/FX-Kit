@@ -6,7 +6,9 @@ No raw-MIDI device is opened, and no global subscriptions are removed.
 import ctypes as C
 import errno
 import re
-from hardware import ASOUND_ROOT
+from pathlib import Path
+import os
+ASOUND_ROOT = Path(os.environ.get('FX_KIT_ASOUND_ROOT', '/proc/asound'))
 
 
 def devices(text=None, names=('TSMEGA', 'SINCO')):
