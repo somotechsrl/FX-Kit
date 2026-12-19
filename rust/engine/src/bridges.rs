@@ -598,26 +598,27 @@ impl Bridges {
                         .free_since
                         .get(&key)
                         .is_some_and(|since| now.duration_since(*since) >= FREE_DELAY);
-                    if !owned && !ready {
-                        continue;
-                    }
+                    // Every card present is listed in Routings in both
+                    // directions, whatever its bridge is doing: the list
+                    // changes only when a card is plugged or unplugged.
                     let card = Capture {
                         device,
                         rate: stream.rate(config.sample_rate),
                         channels: stream.channels,
                         client: Some(stream.client()),
                     };
-                    // Listed in Routings in both directions; a bridge opens only
-                    // while an input or a destination uses the card.
-                    let client = card.client.as_deref().unwrap_or_default();
+                    let client = card.client.clone().unwrap_or_default();
+                    // A bridge opens only while an input or a destination
+                    // uses the card, and once the card is free.
+                    let open = owned || ready;
                     if !stream.capture {
                         detected.push(card.clone());
-                        if wanted_outputs.contains(client) {
+                        if open && wanted_outputs.contains(&client) {
                             outputs.push(card);
                         }
                     } else if !found_device(&candidates, &card.device) {
                         detected_inputs.push(card.clone());
-                        if wanted_inputs.contains(client) {
+                        if open && wanted_inputs.contains(&client) {
                             candidates.push(card);
                         }
                     }
@@ -694,14 +695,13 @@ impl Bridges {
 }
 
 impl Bridges {
-    /// The detected cards not yet open, as ports Routings and the inputs can
-    /// list and select: their bridge opens once chosen.
+    /// Ports of every detected card, open or not, that Routings and the
+    /// inputs can list and select: a bridge opens once its card is chosen,
+    /// and its real JACK ports take the place of these (listed_ports keeps
+    /// those first).
     pub fn placeholders(&self) -> Ports {
         let mut ports = Ports::new();
         for card in &self.detected_inputs {
-            if self.capture.contains_key(&card.device) {
-                continue;
-            }
             let client = card.client.as_deref().unwrap_or_default();
             for n in 1..=card.channels {
                 ports.insert(
@@ -717,9 +717,6 @@ impl Bridges {
             }
         }
         for card in &self.detected_outputs {
-            if self.playback.contains_key(&card.device) {
-                continue;
-            }
             let client = card.client.as_deref().unwrap_or_default();
             for n in 1..=card.channels {
                 ports.insert(
