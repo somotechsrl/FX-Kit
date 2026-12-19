@@ -200,7 +200,7 @@ impl Gfx {
                 let target = if op == "patch-select" {
                     command["number"].as_i64().context("Preset non valido")?
                 } else {
-                    current + if op == "patch-next" { 1 } else { -1 }
+                    super::step_patch(current - 1, 128, op) + 1
                 };
                 ensure!((1..=128).contains(&target), "Preset fuori intervallo");
                 let key = if target > current { 0xff54 } else { 0xff52 };

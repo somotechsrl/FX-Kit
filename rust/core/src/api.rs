@@ -329,10 +329,6 @@ pub enum Command {
     ChannelSelect {
         channel: usize,
     },
-    ChannelMute {
-        channel: usize,
-        muted: bool,
-    },
     /// Volume after the PRE effects of an input, in dB.
     ChannelVolume {
         channel: usize,

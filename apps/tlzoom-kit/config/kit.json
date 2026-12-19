@@ -31,8 +31,8 @@
       "pause": "drums:pause"
     },
     "editor": {
-      "record_play": "editor:channel-next",
-      "channel_mute": "editor:channel-mute",
+      "record_play": "editor:patch-next",
+      "channel_next": "editor:channel-next",
       "overdub": "editor:effect-next",
       "effect_previous": "editor:effect-previous",
       "pause": "editor:toggle"
@@ -43,7 +43,7 @@
       "record_play": "undo"
     },
     "editor": {
-      "record_play": "channel_mute",
+      "record_play": "channel_next",
       "overdub": "effect_previous"
     }
   },

@@ -410,7 +410,6 @@
   "Si rimuove l’ultimo canale": "Only the last channel can be removed",
   "Rimuovere il canale?": "Remove the channel?",
   "Canale": "Channel",
-  "Mute ingresso": "Mute input",
   "Canale attivo": "Active channel",
   "Canale aggiunto": "Channel added",
   "Canale rimosso": "Channel removed",
@@ -421,8 +420,6 @@
   "Nome canale non valido": "Invalid channel name",
   "Canale non disponibile": "Channel unavailable",
   "I due canali dell’ingresso sono usati da canali FX-Kit diversi": "The two input channels are used by different FX-Kit channels",
-  "A · Ingresso successivo": "A · Next input",
-  "A lungo · Mute ingresso": "A long · Mute input",
   "Ingresso ": "Input ",
   "in uso su ": "in use on ",
   "Nessun ingresso acceso: accendilo nei Routings.": "No input on: switch one on in Routings.",
@@ -469,5 +466,6 @@
   "Audio predefinito di Windows cambiato: JACK riavviato": "Windows default audio changed: JACK restarted",
   "Driver audio fermo: JACK riavviato": "Audio driver stopped: JACK restarted",
   "Volume PRE regolato": "PRE volume adjusted",
-  "Volume POST FX regolato": "POST FX volume adjusted"
+  "Volume POST FX regolato": "POST FX volume adjusted",
+  "A lungo · Ingresso successivo": "A long · Next input"
 }

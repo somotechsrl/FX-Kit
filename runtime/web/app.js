@@ -460,11 +460,8 @@ function renderChannels(data) {
       const meter = make("span", undefined, "channel-meter");
       meter.append(make("span", undefined, "channel-meter-fill"));
       pick.append(make("span", undefined, "channel-dot"), make("span", channelName(channel, index), "channel-label"), meter);
-      const mute = button("M", () => command({ kind: "channel-mute", channel: index, muted: !channel.muted }), "channel-mute");
-      mute.setAttribute("aria-label", t("Mute") + " · " + channelName(channel, index));
-      pressed(mute, channel.muted);
       tab.dataset.channel = String(index);
-      tab.append(pick, mute);
+      tab.append(pick);
       return tab;
     }));
   }
@@ -1747,8 +1744,7 @@ function routingNodeControls(node) {
     const pre = routingToggle(on ? "On" : "Off", routingNodeLabel(node) + " · " + t("Effetti PRE On/Off"),
       { kind: "channel-pre", channel: node.channel, enabled: !on }, on);
     pre.disabled = !device?.switchable;
-    controls.push(pre, routingToggle("M", routingNodeLabel(node) + " · " + t("Mute"),
-      { kind: "channel-mute", channel: node.channel, muted: !node.muted }, !!node.muted));
+    controls.push(pre);
   } else if (node.role === "input" || node.role === "output") {
     if (!node.ports?.length) return controls;
     const endpoint = node.role === "output" ? outputEndpoint(node) : null;
