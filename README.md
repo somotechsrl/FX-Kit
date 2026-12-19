@@ -342,3 +342,7 @@ I parametri degli effetti si aprono in un modale con manopole, interruttori e se
 In Routings, **L↔R** calibra separatamente l’ordine dei canali di ciascuna uscita stereo. L’impostazione è conservata per quella destinazione e mantiene invariati i valori Pan dei loop.
 
 I loop sono indicati come Loop 1, Loop 2, Loop 3… in pannelli, Chocolate, routings e avvisi. Quando REC aspetta il punto di Sync, il cerchio del loop lampeggia in rosso e la barra di stato indica «Loop N · attesa Sync». All’avvio effettivo di REC il lampeggio lascia il posto a un arco rosso in rotazione, che termina quando la registrazione si chiude. L’annullamento spegne il lampeggio. I controlli restano fermi. Con animazioni ridotte il rosso resta fisso.
+
+## Licenza
+
+FX-Kit è software libero: puoi ridistribuirlo e modificarlo secondo i termini della **GNU General Public License**, versione 3 o (a tua scelta) qualsiasi versione successiva (`GPL-3.0-or-later`). Il testo completo è nel file [LICENSE](LICENSE) e viene installato con ogni pacchetto (`/usr/share/doc/fx-kit/copyright` su Linux, `licenses\FX-Kit-LICENSE.txt` su Windows). I programmi inclusi o usati da FX-Kit, come Carla, JACK e SooperLooper, mantengono le rispettive licenze.

@@ -70,6 +70,8 @@ folder=STAGE/'usr/share/applications/fx-kit.desktop'
 folder.parent.mkdir(parents=True,exist_ok=True)
 folder.write_text('[Desktop Entry]\nType=Application\nName=FX-Kit\nNoDisplay=true\nExec=/usr/bin/fx-kit folder\nIcon=fx-kit\nTerminal=false\nCategories=AudioVideo;Audio;\nStartupWMClass=fx-kit-gui\n')
 install('README.md','/usr/share/doc/fx-kit/README.md')
+# Licenza di FX-Kit: GPL-3.0-or-later (testo completo in LICENSE).
+install('LICENSE','/usr/share/doc/fx-kit/copyright')
 install('docs/images/fx-kit-gui-demo.png','/usr/share/doc/fx-kit/images/fx-kit-gui-demo.png')
 for manual in ('manuale-fx-kit.pdf','fx-kit-manual-en.pdf'):
     install('docs/'+manual,'/usr/share/doc/fx-kit/'+manual)
