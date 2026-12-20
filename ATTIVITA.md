@@ -6,6 +6,10 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-20 — Cornalba aggiornato alla 3.0.6
+
+Su richiesta esplicita dell'utente («aggiorna Cornalba») installato su `cornalba.yais.vpn` il pacchetto `fx-kit-bundle_3.0.6_amd64.deb` già verificato in `dist/` (SHA256 `bbf74ee3…2e1`), sopra la versione 1.0.87. Pacchetto copiato in `/var/tmp`, checksum confermato sul remoto, `sudo -n dpkg -i` concluso senza errori; `dpkg-query` riporta 3.0.6 e `fx-kit self-test` è riuscito. VPN `openvpn@yais-cornalba.service` attiva con MainPID 3260 e `tun0` 10.200.0.6 invariati prima e dopo. Configurazioni utente in `~/.config/fx-kit` conservate. Il servizio `fx-kit-server` risultava inattivo dopo l'installazione e non è stato avviato; il funzionamento audio reale su Cornalba non è stato verificato. Windows 11 resta alla 3.0.5 (VM spenta).
+
 ### 2026-12-20 — Release v3.0.6 pubblicata su GitHub
 
 Su richiesta dell'utente («aggiorna packages su github», poi «aggiorna tutto») pubblicata la release `v3.0.6` in `somotechsrl/FX-Kit`, contrassegnata come più recente. Allegati: `fx-kit-bundle_3.0.6_amd64.deb`, `fx-kit-bundle_3.0.6_armhf.deb`, `fx-kit-bundle_3.0.6_windows11-x64.msi`, i rispettivi `.sha256`, `manuale-fx-kit-3.0.6.pdf` e `fx-kit-manual-3.0.6-en.pdf`; nessun archivio ZIP aggiunto. Note di rilascio in italiano con le novità dalla 2.0.1. Manuali rigenerati (righe Zoom/Pocket con «Salva patch»; reportlab in un venv temporaneo nello scratchpad, perché non è installato nel sistema) e pacchetti 3.0.6 ricostruiti con i manuali nuovi (stesso numero di versione, codice invariato); deb amd64 reinstallato sul PC, self-test OK. Commit `8eddc99` e tag annotato `v3.0.6` inviati a origin. Verifica: tutti gli allegati riscaricati, SHA256 corretti, manuali identici a `docs/`. Windows 11 NON aggiornato alla 3.0.6: la VM risultava spenta e non è stata accesa (resta alla 3.0.5). Cornalba non aggiornato (serve richiesta esplicita).
