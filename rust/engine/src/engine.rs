@@ -487,6 +487,11 @@ impl Engine {
         for error in errors {
             self.notify(error);
         }
+        if let Some(graph) = &self.graph
+            && let Err(e) = self.matrix.tick(graph)
+        {
+            self.notify(format!("Matrice JACK · {e}"));
+        }
         #[cfg(unix)]
         if let Some(bridges) = &mut self.bridges
             && let Some(graph) = &self.graph
@@ -507,7 +512,12 @@ impl Engine {
             // Input bridges too: only the cards an input slot is set to use.
             // Taken from the settings, not from the ports present: a bridge
             // that is down has no ports, and would never be asked back up.
-            let wanted_inputs = crate::routing::input_clients(&self.preferences);
+            let mut wanted_inputs = crate::routing::input_clients(&self.preferences);
+            // Cards chosen in the Matrice JACK stay open as well.
+            let (matrix_sources, matrix_targets) = self.matrix.clients();
+            wanted_inputs.extend(matrix_sources);
+            let mut wanted = wanted;
+            wanted.extend(matrix_targets);
             let result = bridges.tick(
                 &self.paths,
                 &self.config,
@@ -1665,13 +1675,16 @@ impl Engine {
             Command::JackConnection { pairs, enabled } => {
                 let pairs = self.matrix_pairs(pairs)?;
                 let graph = self.graph.as_ref().unwrap();
-                self.matrix.change(graph, &pairs, Some(enabled), None)?;
+                let listed = self.listed_ports(graph.read());
+                self.matrix
+                    .change(graph, &listed, &pairs, Some(enabled), None)?;
                 routing_message.into()
             }
             Command::MatrixVolume { pairs, db } => {
                 let pairs = self.matrix_pairs(pairs)?;
                 let graph = self.graph.as_ref().unwrap();
-                self.matrix.change(graph, &pairs, None, Some(db))?;
+                let listed = self.listed_ports(graph.read());
+                self.matrix.change(graph, &listed, &pairs, None, Some(db))?;
                 routing_message.into()
             }
             Command::Bypass { client, enabled } => {

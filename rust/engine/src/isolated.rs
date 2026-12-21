@@ -189,11 +189,11 @@ pub fn public(paths: Paths, dir: PathBuf) -> Result<()> {
                     match command {
                         ApiCommand::JackConnection { pairs, enabled } => {
                             let pairs = external_pairs(&pairs, &ports)?;
-                            matrix.change(&graph, &pairs, Some(enabled), None)?;
+                            matrix.change(&graph, &graph.read(), &pairs, Some(enabled), None)?;
                         }
                         ApiCommand::MatrixVolume { pairs, db } => {
                             let pairs = external_pairs(&pairs, &ports)?;
-                            matrix.change(&graph, &pairs, None, Some(db))?;
+                            matrix.change(&graph, &graph.read(), &pairs, None, Some(db))?;
                         }
                         command => {
                             routing::change(&mut prefs, &ports, &config, command)?;
