@@ -1495,6 +1495,17 @@ dialog[open]:has(.routing-matrix) > [data-dialog-part="modal-body"] {
   color: var(--muted);
   font-weight: normal;
 }
+.routing-matrix .matrix-pair-toggle {
+  min-height: 0;
+  height: 22px;
+  margin-top: 0.2rem;
+  padding: 0 0.45rem;
+  font-size: 0.75rem;
+  font-weight: normal;
+}
+.routing-matrix .matrix-pair-toggle[aria-pressed="true"] {
+  background: #165544;
+}
 
 .routing-matrix tbody td {
   background: #152228;

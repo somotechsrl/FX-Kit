@@ -50,10 +50,26 @@ fn disable_x11_frame_sync(surface: &gtk::gdk::Surface) {
         }
     }
 }
-/// Grows the main window once, after the first complete render, so that the
-/// panels fit without scrolling (the input tabs added a row), within the
-/// height of the monitor. The user's later resizing is left alone.
-fn fit_height(win: &gtk::ApplicationWindow, view: &gtk::Widget) {
+/// Main window: grows once, after the first complete render, so that the
+/// panels fit without scrolling (the input tabs added a row).
+const MAIN_FIT: &str = r#"(() => {
+    const area = document.querySelector('.workspace');
+    if (!area || !document.querySelector('#loops .loop') ||
+        !document.querySelector('#chocolate-legend button')) return null;
+    return String(Math.ceil(area.scrollHeight - area.clientHeight));
+})()"#;
+/// Routings window: takes the height of its boxes, growing or shrinking
+/// (fitWindowHeight in app.js computes the difference).
+const ROUTING_FIT: &str = r#"(() => typeof window.fxKitFitDelta === 'number'
+    ? String(window.fxKitFitDelta) : null)()"#;
+/// Resizes a window once, by the height difference the page reports, within
+/// the height of the monitor. The user's later resizing is left alone.
+fn fit_height(
+    win: &gtk::ApplicationWindow,
+    view: &gtk::Widget,
+    script: &'static str,
+    shrink: bool,
+) {
     let window = win.downgrade();
     let source = view.downgrade();
     let tries = Rc::new(Cell::new(0));
@@ -67,38 +83,30 @@ fn fit_height(win: &gtk::ApplicationWindow, view: &gtk::Widget) {
         }
         let done = tries.clone();
         let target = win.downgrade();
-        webkit::evaluate(
-            &view,
-            r#"(() => {
-                const area = document.querySelector('.workspace');
-                if (!area || !document.querySelector('#loops .loop') ||
-                    !document.querySelector('#chocolate-legend button')) return null;
-                return String(Math.ceil(area.scrollHeight - area.clientHeight));
-            })()"#,
-            move |result| {
-                let Some(win) = target.upgrade() else { return };
-                let Ok(extra) = result.and_then(|v| v.parse::<i32>().map_err(|e| e.to_string()))
-                else {
-                    return;
-                };
-                // Stop polling: the page is ready, whether it needs more room or not.
-                done.set(i32::MAX / 2);
-                if extra <= 0 {
-                    return;
-                }
-                let limit = win
-                    .surface()
-                    .and_then(|surface| {
-                        gtk::prelude::WidgetExt::display(&win).monitor_at_surface(&surface)
-                    })
-                    .map(|monitor| monitor.geometry().height() - 80)
-                    .unwrap_or(i32::MAX);
-                let height = (win.height() + extra + 2).min(limit);
-                if height > win.height() {
-                    win.set_default_size(win.width(), height);
-                }
-            },
-        );
+        webkit::evaluate(&view, script, move |result| {
+            let Some(win) = target.upgrade() else { return };
+            let Ok(extra) = result.and_then(|v| v.parse::<i32>().map_err(|e| e.to_string())) else {
+                return;
+            };
+            // Stop polling: the page is ready, whether it needs more room or not.
+            done.set(i32::MAX / 2);
+            if extra == 0 || (extra < 0 && !shrink) {
+                return;
+            }
+            let limit = win
+                .surface()
+                .and_then(|surface| {
+                    gtk::prelude::WidgetExt::display(&win).monitor_at_surface(&surface)
+                })
+                .map(|monitor| monitor.geometry().height() - 80)
+                .unwrap_or(i32::MAX);
+            let height = (win.height() + extra + if extra > 0 { 2 } else { 0 })
+                .min(limit)
+                .max(200);
+            if height != win.height() {
+                win.set_default_size(win.width(), height);
+            }
+        });
         if tries.get() >= i32::MAX / 2 {
             glib::ControlFlow::Break
         } else {
@@ -262,6 +270,9 @@ fn window(
             (1040, 760)
         };
         win.set_default_size(width, height);
+        if panel == Some("routing") {
+            fit_height(&win, &view, ROUTING_FIT, true);
+        }
     }
     view.connect_local("run-file-chooser", false, move |values| {
         choose_files(values[1].get::<glib::Object>().unwrap());
@@ -491,7 +502,7 @@ fn window(
     if parent.is_none() {
         win.present();
         webkit::load(&view, uri);
-        fit_height(&win, &view);
+        fit_height(&win, &view, MAIN_FIT, false);
     } else {
         // A mapped surface lets WebKit deliver the first frame while the popup loads.
         let weak = win.downgrade();
