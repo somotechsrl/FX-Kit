@@ -1922,26 +1922,36 @@ function matrixPortLabel(name, port) {
   return [nameParts.join(" · "), [track, channel].filter(Boolean).join(" · ")];
 }
 
+// Stereo pairs in the JACK matrix start separated, one row/column per
+// channel; Stereo joins a pair and Separa splits it again, as the input pairs
+// of the Routings. The choice is kept by this browser.
+const matrixJoinedKey = "fx-kit-matrix-joined";
+const matrixJoined = new Set((() => {
+  try { return JSON.parse(localStorage.getItem(matrixJoinedKey)) || []; } catch { return []; }
+})());
+function matrixPairKey(entry) {
+  return (entry.port.output ? "out:" : "in:") + JSON.stringify(entry.port.label.stereo[0]);
+}
 function matrixEndpoints(entries) {
   const candidates = new Map();
   for (const entry of entries) {
-    const stereo = entry.port.label?.stereo;
-    if (!stereo) continue;
-    const key = JSON.stringify(stereo[0]);
+    if (!entry.port.label?.stereo) continue;
+    const key = matrixPairKey(entry);
     if (!candidates.has(key)) candidates.set(key, []);
     candidates.get(key).push(entry);
   }
 
   return entries.flatMap(entry => {
     const stereo = entry.port.label?.stereo;
-    const pair = stereo && candidates.get(JSON.stringify(stereo[0]));
-    if (pair?.length === 2 && pair[0].port.label.stereo[1] !== pair[1].port.label.stereo[1]) {
-      if (stereo[1] !== 0) return [];
-      const track = entry.port.label.track;
-      return [{ names: [entry.name, pair.find(member => member !== entry).name],
-        label: [entry.label[0], [track, t("Stereo")].filter(Boolean).join(" · ")] }];
-    }
-    return [{ names: [entry.name], label: entry.label }];
+    const key = stereo && matrixPairKey(entry);
+    const pair = key && candidates.get(key);
+    if (!(pair?.length === 2 && pair[0].port.label.stereo[1] !== pair[1].port.label.stereo[1]))
+      return [{ names: [entry.name], label: entry.label }];
+    if (!matrixJoined.has(key)) return [{ names: [entry.name], label: entry.label, pair: stereo[1] === 0 ? key : null }];
+    if (stereo[1] !== 0) return [];
+    const track = entry.port.label.track;
+    return [{ names: [entry.name, pair.find(member => member !== entry).name], pair: key,
+      label: [entry.label[0], [track, t("Stereo")].filter(Boolean).join(" · ")] }];
   });
 }
 
@@ -1951,6 +1961,18 @@ function matrixPortHeading(endpoint, scope) {
   cell.title = endpoint.names.join("\n");
   cell.append(make("span", endpoint.label[0]));
   if (endpoint.label[1]) cell.append(make("small", endpoint.label[1]));
+  if (endpoint.pair) {
+    const joined = endpoint.names.length === 2;
+    const label = joined ? t("Separa") : "Stereo";
+    const toggle = button(label, () => {
+      if (joined) matrixJoined.delete(endpoint.pair); else matrixJoined.add(endpoint.pair);
+      localStorage.setItem(matrixJoinedKey, JSON.stringify([...matrixJoined]));
+      renderRouting();
+    }, "matrix-pair-toggle");
+    toggle.setAttribute("aria-label", endpoint.label[0] + " · " + label);
+    pressed(toggle, joined);
+    cell.append(toggle);
+  }
   return cell;
 }
 
@@ -2160,6 +2182,18 @@ function fitMatrix(frame) {
   fit();
 }
 
+/* On opening, the Routings window takes the height of all its boxes: the
+   diagram at the window's width, without empty space below it. A browser
+   resizes its popup itself; the FX-Kit desktop window reads the remaining
+   difference (fxKitFitDelta) and resizes natively. */
+function fitWindowHeight(frame, layout) {
+  window.fxKitFitDelta = null;
+  const delta = () => Math.ceil(layout.height * frame.clientWidth / layout.width - frame.clientHeight);
+  const before = window.innerHeight, wanted = delta();
+  if (wanted) try { window.resizeBy(0, wanted); } catch { /* not allowed */ }
+  setTimeout(() => { window.fxKitFitDelta = window.innerHeight !== before ? delta() : wanted; }, 250);
+}
+
 function renderRouting() {
   if (!routes || modalKind !== "routing") return;
   matrixFit?.disconnect();
@@ -2197,6 +2231,7 @@ function renderRouting() {
     body.append(frame);
     fitDiagram(frame, routes.layout);
     updateRoutingMeters(state?.output_levels || routes.levels);
+    if (panelKind === "routing" && window.fxKitFitDelta === undefined) fitWindowHeight(frame, routes.layout);
   }
   if (previousRoute) {
     Array.from(body.querySelectorAll("[data-route]")).find(control => control.dataset.route === previousRoute)
