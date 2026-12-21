@@ -4,7 +4,17 @@
 
 [Scarica FX-Kit](https://github.com/somotechsrl/FX-Kit/releases/latest) · [Manuale (PDF)](docs/manuale-fx-kit.pdf) · [Manual in English (PDF)](docs/fx-kit-manual-en.pdf)
 
-![FX-Kit 1.0.87: batteria, Master, pannello Ingresso con due ingressi, sei Loop e barra Chocolate a gruppi A B C D](docs/guida/immagini/panoramica.jpg)
+### Finestra principale
+
+![FX-Kit 3.0.8, finestra principale: batteria, Master Loop Control, pannello Ingresso con ToneLib GFX, sei Loop e barra della pedaliera a gruppi A B C D](docs/images/main.jpg)
+
+### Routings
+
+![Routings, schema: entrate, effetti PRE, loop e batteria, POST FX e uscite con i loro collegamenti](docs/images/routings.jpg)
+
+### Matrice JACK
+
+![Routings, matrice JACK: ogni canale su una riga o colonna propria, con i pulsanti Stereo per unire le coppie](docs/images/grid.jpg)
 
 **FX-Kit GUI** apre l’interfaccia in una finestra desktop (`fx-kit-gui`).
 **FX-Kit Web** apre il client Web nel browser (`fx-kit-web`).

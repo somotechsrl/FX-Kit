@@ -1971,7 +1971,7 @@ function matrixPortHeading(endpoint, scope) {
     }, "matrix-pair-toggle");
     toggle.setAttribute("aria-label", endpoint.label[0] + " · " + label);
     pressed(toggle, joined);
-    cell.append(toggle);
+    if (scope === "row") cell.prepend(toggle); else cell.append(toggle);
   }
   return cell;
 }

@@ -470,7 +470,16 @@ pub fn layout(
             json!([a, b, true, lane, direct.contains(&(a.clone(), b.clone()))])
         })
         .collect::<Vec<_>>();
-    json!({"width":948,"height":content+101,"nodes":nodes,"edges":lines,"headings":{"0":"ENTRATE","1":"EFFETTI PRE","2":"LOOP / BATTERIA","3":"POST FX","4":"USCITE"},"column_x":{"0":20,"1":216,"2":412,"3":578,"4":774}})
+    // The diagram ends just below its lowest box or bypass lane: no empty
+    // band at the bottom of the Routings window.
+    let bottom = nodes
+        .iter()
+        .map(|n| n["y"].as_u64().unwrap() + n["height"].as_u64().unwrap())
+        .chain(lines.iter().filter_map(|line| line[3].as_u64().map(|lane| lane + 2)))
+        .max()
+        .unwrap_or(content + 29)
+        .max(29 + 144);
+    json!({"width":948,"height":bottom+14,"nodes":nodes,"edges":lines,"headings":{"0":"ENTRATE","1":"EFFETTI PRE","2":"LOOP / BATTERIA","3":"POST FX","4":"USCITE"},"column_x":{"0":20,"1":216,"2":412,"3":578,"4":774}})
 }
 
 /// Inputs stored for each slot, with whether they are on; preferences of
