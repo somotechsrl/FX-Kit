@@ -475,7 +475,11 @@ pub fn layout(
     let bottom = nodes
         .iter()
         .map(|n| n["y"].as_u64().unwrap() + n["height"].as_u64().unwrap())
-        .chain(lines.iter().filter_map(|line| line[3].as_u64().map(|lane| lane + 2)))
+        .chain(
+            lines
+                .iter()
+                .filter_map(|line| line[3].as_u64().map(|lane| lane + 2)),
+        )
         .max()
         .unwrap_or(content + 29)
         .max(29 + 144);

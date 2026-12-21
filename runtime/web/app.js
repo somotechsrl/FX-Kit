@@ -1960,7 +1960,10 @@ function matrixPortHeading(endpoint, scope) {
   cell.scope = scope;
   cell.title = endpoint.names.join("\n");
   cell.append(make("span", endpoint.label[0]));
-  if (endpoint.label[1]) cell.append(make("small", endpoint.label[1]));
+  // Destination headings share one layout: name, channel and pair button
+  // each in a fixed band, empty when missing, so that the columns line up.
+  if (endpoint.label[1] || scope === "col") cell.append(make("small", endpoint.label[1] || "\u00a0"));
+  if (!endpoint.pair && scope === "col") cell.append(make("span", undefined, "matrix-pair-slot"));
   if (endpoint.pair) {
     const joined = endpoint.names.length === 2;
     const label = joined ? t("Separa") : "Stereo";
