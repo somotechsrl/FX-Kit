@@ -203,7 +203,7 @@ impl Selection {
             if action == "master-stop" || data.get("token").is_some_and(json_truthy) {
                 return Ok(self.all(text));
             }
-            if ["loop-volume", "loop-pan", "loop-record-mode"].contains(&action)
+            if ["loop-volume", "loop-pan"].contains(&action)
                 && self.selected.is_loop()
             {
                 return Ok(Self::at(self.selected.clone(), text));
@@ -214,7 +214,6 @@ impl Selection {
                 "record",
                 "record_play",
                 "record_in_place",
-                "loop-record-toggle",
                 "overdub",
                 "undo",
                 "pause",
@@ -356,7 +355,6 @@ pub fn command_label(action: &str) -> &str {
         "stop" => "Stop istantaneo",
         "stop_fade" => "Stop con fade",
         "post-fx-toggle" => "Post FX On/Off",
-        "loop-record-toggle" => "Loop Restart On/Off",
         "undo" => "Undo",
         "clear" => "Clear",
         "save" => "Salva",

@@ -959,9 +959,10 @@ impl Engine {
         }
         let empty = l.state.loop_seconds <= 0. || l.state.state == 0;
         let state = l.state.state;
-        let wait = l.state.wait_loop;
         if self.settings.quantized && action == "record_play" && !matches!(state, 1..=3 | 5) {
-            if empty && (self.player.is_none() || !wait) {
+            // REC never restarts running drums: it waits for the next round of the
+            // playing loops or of the drum phrase. Only stopped drums start here.
+            if empty && self.player.is_none() {
                 self.start_drums()?;
                 self.after_render.push((number, "record".into()));
                 let l = self.looper(number)?;
@@ -1445,10 +1446,6 @@ impl Engine {
                 self.looper(r#loop)?.set_pan(pan)?;
                 format!("Loop {loop} · Pan regolato", loop = r#loop)
             }
-            Command::LoopRecordMode { r#loop, enabled } => {
-                self.looper(r#loop)?.record_mode(enabled)?;
-                loop_record_notice(r#loop, enabled)
-            }
             Command::Master { action } => {
                 self.transport(true, &action)?;
                 action_notice("Master", &format!("master:{action}"))
@@ -1906,13 +1903,7 @@ impl Engine {
         for command in commands {
             match command.target {
                 Context::Number(n) if n > 0 => {
-                    if command.action == "loop-record-toggle" {
-                        let enabled = !self.looper(n)?.state.wait_loop;
-                        self.looper(n)?.record_mode(enabled)?;
-                        self.notify(loop_record_notice(n, enabled));
-                    } else {
-                        self.request_loop_action(n, &command.action)?;
-                    }
+                    self.request_loop_action(n, &command.action)?;
                 }
                 Context::Name(ref name) if name.starts_with("post-fx-") => {
                     let key = name.trim_start_matches("post-fx-");
@@ -2391,14 +2382,6 @@ fn action_notice(context: &str, action: &str) -> String {
         "{context} · {}",
         fx_kit_core::context::command_label(action)
     )
-}
-fn loop_record_notice(number: u16, enabled: bool) -> String {
-    let mode = if enabled {
-        "Attesa prossimo giro attiva"
-    } else {
-        "Attesa prossimo giro disattivata"
-    };
-    format!("Loop {number} · {mode}")
 }
 fn post_fx_notice(enabled: bool) -> &'static str {
     if enabled {

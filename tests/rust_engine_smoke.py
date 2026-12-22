@@ -329,11 +329,6 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
         if carla_editor_test:
             command('context', context=1)
             assert state()['status']=='Contesto Chocolate · Loop 1'
-            wait_loop = state()['loops'][0]['wait_loop']
-            command('chocolate', context=1, letter='A', held=True)
-            expected = 'disattivata' if wait_loop else 'attiva'
-            assert state()['status']==f'Loop 1 · Attesa prossimo giro {expected}'
-            command('loop-record-mode', loop=1, enabled=wait_loop)
             profiles = {device['id']: device for device in request('/api/catalog')['devices']}
             assert not profiles['carla']['patch_selector'] and not profiles['gfx']['patch_selector']
             assert profiles['guitarix']['patch_selector']
@@ -602,8 +597,6 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
         press(80,1.)
         time.sleep(.3)
         assert state()['loops'][2]['state']==0
-        command('loop-record-mode',loop=3,enabled=False)
-        wait(lambda: not state()['loops'][2]['wait_loop'])
         press(80)
         wait(lambda: state()['loops'][2]['state']==2)
         time.sleep(.2)
@@ -807,7 +800,6 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
             wait(lambda: all(l['state']==0 and not l['transport_busy'] for l in state()['loops'][:2]))
             command('drum-settings',settings=dict(quantized=True,intro=intro,bars=1,tempo=240))
             command('bypass',client='TLZoom_Drums',enabled=True)
-            command('loop-record-mode',loop=2,enabled=True)
             for number in (1,2):
                 command('loop',loop=number,action='record_play')
                 if intro and number==1:
