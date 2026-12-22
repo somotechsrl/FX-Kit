@@ -2274,6 +2274,17 @@ impl Engine {
             return Some(index);
         }
         let device = &self.preferences.channels.get(index)?.device;
+        // A processor runs one instance per input: switched off, the input
+        // has no controller and must not borrow another input's instance.
+        if !self
+            .config
+            .effect_control
+            .devices
+            .get(device)
+            .is_some_and(crate::effects::shared)
+        {
+            return None;
+        }
         self.channels.iter().position(|c| {
             c.as_ref()
                 .and_then(|r| r.controller.as_ref())
