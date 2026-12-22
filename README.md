@@ -334,7 +334,7 @@ incisione FX, sfondo trasparente. Il prompt completo è in
 
 La colonna Entrate di Routings si adatta automaticamente al numero di canali e allo spazio verticale disponibile: compatta righe e spazi senza nascondere ingressi, con scorrimento se necessario. La finestra cresce o si riduce quando cambia l’inventario delle porte. Routings mantiene fisse dimensioni, colonne e ordine dei nodi quando cambiano le connessioni: si aggiornano solo connettori e indicatori. Batteria è sotto Effetti nella stessa colonna. Le uscite mostrano il nome JACK, senza elenco dei canali; i dettagli delle porte rimangono consultabili.
 
-Ogni uscita in Routings ha un VU stereo post-volume e un controllo da silenzio a 0 dB. Il livello è memorizzato per la destinazione e viene ripristinato quando la selezioni; resta attiva una sola uscita. Il volume agisce sul mix finale del kit, senza modificare le registrazioni. I controlli sono presenti anche sulle uscite inattive e non spostano i nodi.
+Ogni uscita in Routings ha un VU stereo post-volume e un controllo da silenzio a 0 dB. Il livello è memorizzato per la destinazione e viene ripristinato quando la selezioni; resta attiva una sola uscita. Il volume agisce sul mix finale del kit, senza modificare le registrazioni. I controlli sono presenti anche sulle uscite inattive e non spostano i nodi. Anche Monitor, ogni loop e la Batteria hanno nel proprio box la manopola volume con indicatore di livello; per loop e batteria è la stessa del pannello principale. Il volume del Monitor, da silenzio a +6 dB, regola solo l’ascolto diretto degli ingressi e viene conservato. Tutte le manopole si regolano anche con la rotella del mouse, senza cliccarle; con Maiusc il passo è fine.
 
 ## Registrazione multitraccia sincronizzata
 
