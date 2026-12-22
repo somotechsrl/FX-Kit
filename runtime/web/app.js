@@ -156,8 +156,7 @@ function renderChocolate(context) {
     control.disabled = enginePhase !== "running" || !control.binding.available || commands.some(item => {
       if (typeof item.target === "number" && item.target > 0) {
         const loop = state.loops[item.target - 1];
-        return !loop?.ready || (item.action === "undo" && !loop.can_undo_dub) ||
-          (item.action === "loop-record-toggle" && loop.transport_busy);
+        return !loop?.ready || (item.action === "undo" && !loop.can_undo_dub);
       }
       if (item.action.startsWith("editor:")) {
         const fx = state.effects;
@@ -169,10 +168,9 @@ function renderChocolate(context) {
       }
       return false;
     });
-    const toggle = commands.find(item => ["loop-record-toggle", "post-fx-toggle", "editor:toggle"].includes(item.action));
+    const toggle = commands.find(item => ["post-fx-toggle", "editor:toggle"].includes(item.action));
     if (toggle) {
-      const active = toggle.action === "loop-record-toggle" ? state.loops[toggle.target - 1]?.wait_loop !== false :
-        toggle.action === "post-fx-toggle" ? state.post_fx[toggle.target]?.enabled : state.effects.state.enabled;
+      const active = toggle.action === "post-fx-toggle" ? state.post_fx[toggle.target]?.enabled : state.effects.state.enabled;
       pressed(control, !!active);
     } else control.removeAttribute("aria-pressed");
   }

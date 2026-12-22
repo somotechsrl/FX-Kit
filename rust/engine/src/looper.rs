@@ -10,7 +10,6 @@ use fx_kit_core::{
     config::Instance,
     controls,
     osc::{Argument as A, Message},
-    scenes::atomic_json,
 };
 use std::{
     fs,
@@ -59,7 +58,6 @@ pub struct Looper {
     pub spec: Instance,
     pub state: LoopState,
     session: PathBuf,
-    options: PathBuf,
     last_update: Instant,
     last_ping: Instant,
     startup_deadline: Option<Instant>,
@@ -105,14 +103,6 @@ impl Looper {
             } else {
                 format!("state/looper-{number}.slsess")
             });
-        let options = paths
-            .root
-            .join(format!("state/looper-options-{number}.json"));
-        let wait_loop = fs::read(&options)
-            .ok()
-            .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
-            .and_then(|v| v["wait_loop"].as_bool())
-            .unwrap_or(true);
         let socket = UdpSocket::bind("127.0.0.1:0")?;
         #[cfg(windows)]
         ignore_icmp_unreachable(&socket)?;
@@ -165,11 +155,9 @@ impl Looper {
             spec,
             state: LoopState {
                 state: -1,
-                wait_loop,
                 ..LoopState::default()
             },
             session,
-            options,
             last_update: Instant::now(),
             last_ping: Instant::now() - Duration::from_secs(2),
             startup_deadline: None,
@@ -320,12 +308,6 @@ impl Looper {
         self.set("pan_2", b)?;
         self.state.pan = pan;
         self.schedule_save();
-        Ok(())
-    }
-    pub fn record_mode(&mut self, enabled: bool) -> Result<()> {
-        ensure!(!self.busy(), "Attendi il completamento del trasporto");
-        atomic_json(&self.options, &serde_json::json!({"wait_loop":enabled}))?;
-        self.state.wait_loop = enabled;
         Ok(())
     }
     fn schedule_save(&mut self) {

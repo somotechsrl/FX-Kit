@@ -249,10 +249,6 @@ pub enum Command {
         r#loop: u16,
         pan: f64,
     },
-    LoopRecordMode {
-        r#loop: u16,
-        enabled: bool,
-    },
     Master {
         action: String,
     },
@@ -383,7 +379,6 @@ pub struct LoopState {
     pub output_db: Option<f64>,
     pub output_meter: f64,
     pub record_waiting: bool,
-    pub wait_loop: bool,
     pub transport_busy: bool,
     pub intro_pending: bool,
     pub record_pending: bool,
