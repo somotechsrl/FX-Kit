@@ -338,7 +338,7 @@ Ogni uscita in Routings ha un VU stereo post-volume e un controllo da silenzio a
 
 ## Registrazione multitraccia sincronizzata
 
-L’opzione **Loop Restart** è **On per impostazione predefinita** e viene conservata per ogni traccia; dalla 1.0.76 non ha più un comando Chocolate, perché **A lungo** è Clear. Con Sync attivo e batteria già in riproduzione, premi REC: la registrazione attende il prossimo inizio del giro sincronizzato senza ripetere l’intro né fermare o riavviare le altre tracce. Il riferimento è il loop più lungo in Play (altrimenti la frase della batteria). Una seconda pressione di REC o Stop annulla l’attesa senza interrompere la base. A batteria ferma viene eseguita l’intro normale; con Loop Off ogni nuovo REC Sync ripete l’intro. Con Sync Off il REC rimane libero. La scelta Loop viene conservata separatamente per ogni traccia.
+Con Sync attivo e batteria già in riproduzione, REC su un loop vuoto attende sempre il prossimo inizio del giro sincronizzato, senza ripetere l’intro né fermare o riavviare le altre tracce. Il riferimento è il loop più lungo in Play (altrimenti la frase della batteria). Una seconda pressione di REC o Stop annulla l’attesa senza interrompere la base. Solo a batteria ferma REC avvia la batteria con l’intro normale. Con Sync Off il REC rimane libero. Dalla 4.0.0 non esiste più l’opzione Loop Restart per traccia.
 
 ## Cambio dispositivo durante la riproduzione
 
