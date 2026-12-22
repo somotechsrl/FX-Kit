@@ -78,6 +78,9 @@ pub struct Engine {
     next_route: Instant,
     routing_error: Option<String>,
     notice: Option<(Instant, String)>,
+    /// Shared JACK server being started in the background by the power button.
+    #[cfg(unix)]
+    jack_start: Option<std::thread::JoinHandle<Result<()>>>,
     tuner: Option<Capture>,
     tuner_leases: BTreeMap<String, Instant>,
     tuner_samples: Vec<f64>,
@@ -134,6 +137,8 @@ impl Engine {
             next_route: Instant::now(),
             routing_error: None,
             notice: None,
+            #[cfg(unix)]
+            jack_start: None,
             tuner: None,
             tuner_leases: BTreeMap::new(),
             tuner_samples: vec![],
@@ -146,6 +151,25 @@ impl Engine {
         })
     }
     pub fn start(&mut self) -> Result<()> {
+        // The shared JACK server was stopped (e.g. from QjackCtl while the
+        // engine was off): start it again with the standard settings in the
+        // background, so the interface shows the progress at once; `tick`
+        // starts the engine when JACK answers.
+        #[cfg(unix)]
+        if self.phase == "stopped"
+            && self.jack_start.is_none()
+            && crate::isolated::directory().is_none()
+            && !crate::runtime::jack_probe()
+        {
+            self.phase = "starting".into();
+            self.error = None;
+            self.notice = Some((
+                Instant::now() + Duration::from_secs(30),
+                "JACK è fermo: avvio di JACK in corso…".into(),
+            ));
+            self.jack_start = Some(std::thread::spawn(crate::runtime::start_shared_jack));
+            return Ok(());
+        }
         let result = self.start_once();
         // A JACK server whose driver stopped refuses new clients: restart the
         // server started by FX-Kit once, then retry.
@@ -159,6 +183,25 @@ impl Engine {
             return self.start_once();
         }
         result
+    }
+    /// Completes a power-on that waited for the shared JACK server.
+    #[cfg(unix)]
+    fn finish_jack_start(&mut self) -> Result<()> {
+        let Some(handle) = self.jack_start.take_if(|h| h.is_finished()) else {
+            return Ok(());
+        };
+        let result = handle
+            .join()
+            .unwrap_or_else(|_| Err(anyhow::anyhow!("Avvio di JACK interrotto")));
+        self.phase = "stopped".into();
+        if let Err(e) = result.and_then(|()| {
+            self.notify("JACK avviato: avvio del motore…");
+            self.start_once()
+        }) {
+            self.error = Some(e.to_string());
+            return Err(e);
+        }
+        Ok(())
     }
     fn start_once(&mut self) -> Result<()> {
         if self.phase != "stopped" {
@@ -246,6 +289,10 @@ impl Engine {
         Ok(())
     }
     pub fn stop(&mut self) -> Result<()> {
+        #[cfg(unix)]
+        {
+            self.jack_start = None;
+        }
         self.phase = "stopping".into();
         self.routing_error = None;
         self.racks.clear();
@@ -413,6 +460,10 @@ impl Engine {
             .context("Loop non disponibile")
     }
     pub fn tick(&mut self) -> Result<()> {
+        #[cfg(unix)]
+        if self.jack_start.is_some() {
+            return self.finish_jack_start();
+        }
         if self.phase == "stopped" || self.phase == "error" {
             return Ok(());
         }

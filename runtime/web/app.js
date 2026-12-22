@@ -844,12 +844,12 @@ function renderEngine(phase, error) {
   }
 }
 async function setEnginePower(starting) {
-  $("engine-power").disabled = true;
-  if (await command({ kind: starting ? "engine-start" : "engine-stop" })) {
-    closeDialog();
-    renderEngine(starting ? "starting" : "stopping");
-  } else {
-    $("engine-power").disabled = false;
+  // Immediate feedback: the request may take a moment (JACK, loopers).
+  closeDialog();
+  renderEngine(starting ? "starting" : "stopping");
+  notice(t(starting ? "Avvio del motore…" : "Arresto del motore…"));
+  if (!(await command({ kind: starting ? "engine-start" : "engine-stop" }))) {
+    renderEngine(starting ? "stopped" : "running");
   }
 }
 $("engine-power").onclick = () => {

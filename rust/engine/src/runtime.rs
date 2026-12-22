@@ -29,6 +29,45 @@ pub fn stop_flag() -> Result<Arc<AtomicBool>> {
 pub fn jack_probe() -> bool {
     jack::Client::new("FXKit_Probe", jack::ClientOptions::NO_START_SERVER).is_ok()
 }
+/// Starts the shared desktop JACK server through jackdbus when it is not
+/// running (e.g. after it was stopped while the engine was off), with the
+/// standard settings the JACK tools keep there (QjackCtl in D-Bus mode saves
+/// its preset to jackdbus); an open QjackCtl also runs its post-startup
+/// scripts. Shared by the launcher (`jack-start`) and the engine power button.
+/// Returns once JACK answers.
+#[cfg(unix)]
+pub fn start_shared_jack() -> Result<()> {
+    if jack_probe() {
+        return Ok(());
+    }
+    let output = Command::new("gdbus")
+        .args([
+            "call",
+            "--session",
+            "--dest",
+            "org.jackaudio.service",
+            "--object-path",
+            "/org/jackaudio/Controller",
+            "--method",
+            "org.jackaudio.JackControl.StartServer",
+            "--timeout",
+            "10",
+        ])
+        .output()
+        .context("gdbus non disponibile per avviare JACK")?;
+    ensure!(
+        output.status.success(),
+        "Avvio di JACK tramite jackdbus non riuscito: {}",
+        String::from_utf8_lossy(&output.stderr).trim()
+    );
+    for _ in 0..50 {
+        if jack_probe() {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    anyhow::bail!("JACK avviato tramite jackdbus ma non risponde: controlla QjackCtl")
+}
 /// The Windows default devices JACK opens: the input with its channel count,
 /// the output, and the output's own sample rate (a card such as the Zoom
 /// G Series works only at 44.1 kHz and refuses any other rate).

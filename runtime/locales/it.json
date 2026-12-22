@@ -389,5 +389,10 @@
   "Volume PRE regolato": "Volume PRE regolato",
   "Volume POST FX regolato": "Volume POST FX regolato",
   "A · Ingresso successivo": "A · Ingresso successivo",
-  "A lungo · Patch successiva": "A lungo · Patch successiva"
+  "A lungo · Patch successiva": "A lungo · Patch successiva",
+  "Avvio del motore…": "Avvio del motore…",
+  "Arresto del motore…": "Arresto del motore…",
+  "JACK è fermo: avvio di JACK in corso…": "JACK è fermo: avvio di JACK in corso…",
+  "JACK avviato: avvio del motore…": "JACK avviato: avvio del motore…",
+  "Avvio di JACK interrotto": "Avvio di JACK interrotto"
 }
