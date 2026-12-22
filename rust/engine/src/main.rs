@@ -6,6 +6,7 @@ use std::path::PathBuf;
 enum Action {
     Web,
     JackProbe,
+    JackStart,
     JackServer,
     SelfTest,
 }
@@ -101,6 +102,10 @@ fn main() -> Result<()> {
                 3
             });
         }
+        #[cfg(unix)]
+        Some(Action::JackStart) => return fx_kit_engine::runtime::start_shared_jack(),
+        #[cfg(windows)]
+        Some(Action::JackStart) => anyhow::bail!("jack-start è disponibile solo su Linux"),
         Some(Action::JackServer) => return fx_kit_engine::runtime::jack_server(),
         _ => {}
     }

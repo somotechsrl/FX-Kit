@@ -473,5 +473,10 @@
   "Salvataggio patch": "Saving patch",
   "Salvataggio Zoom non confermato": "Zoom save not confirmed",
   "Patch non letta": "Patch not read yet",
-  "Le patch di fabbrica non si sovrascrivono: scegli una patch user (P01–P50)": "Factory patches cannot be overwritten: choose a user patch (P01–P50)"
+  "Le patch di fabbrica non si sovrascrivono: scegli una patch user (P01–P50)": "Factory patches cannot be overwritten: choose a user patch (P01–P50)",
+  "Avvio del motore…": "Starting the engine…",
+  "Arresto del motore…": "Stopping the engine…",
+  "JACK è fermo: avvio di JACK in corso…": "JACK is stopped: starting JACK…",
+  "JACK avviato: avvio del motore…": "JACK started: starting the engine…",
+  "Avvio di JACK interrotto": "JACK start interrupted"
 }

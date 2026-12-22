@@ -96,13 +96,9 @@ case "$app" in server|web|tlzoom-kit)
     # Prefer the desktop JACK controller: jackdbus starts the user's own
     # configuration and QjackCtl runs its post-startup scripts (drivers,
     # bridges). FX-Kit's dummy server is only the fallback without jackdbus.
-    if ! "$engine" jack-probe && ! active "$jack_unit" &&
-       gdbus call --session --dest org.jackaudio.service --object-path /org/jackaudio/Controller \
-           --method org.jackaudio.JackControl.StartServer >/dev/null 2>&1; then
-        for ((attempt=0;attempt<40;attempt++)); do
-            if "$engine" jack-probe; then break; fi
-            sleep .25
-        done
+    # Same shared function as the engine power button (runtime::start_shared_jack).
+    if ! "$engine" jack-probe && ! active "$jack_unit"; then
+        "$engine" jack-start >/dev/null 2>&1 || true
     fi
     if ! "$engine" jack-probe; then
         if ! active "$jack_unit"; then
