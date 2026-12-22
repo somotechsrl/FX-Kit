@@ -1957,12 +1957,12 @@ function matrixPortLabel(name, port) {
   return [nameParts.join(" · "), [track, channel].filter(Boolean).join(" · ")];
 }
 
-// Stereo pairs in the JACK matrix start separated, one row/column per
-// channel; Stereo joins a pair and Separa splits it again, as the input pairs
-// of the Routings. The choice is kept by this browser.
-const matrixJoinedKey = "fx-kit-matrix-joined";
-const matrixJoined = new Set((() => {
-  try { return JSON.parse(localStorage.getItem(matrixJoinedKey)) || []; } catch { return []; }
+// Stereo pairs in the JACK matrix start joined, one row/column per pair;
+// Separa splits a pair into its channels and Stereo joins it again, as the
+// input pairs of the Routings. The split pairs are kept by this browser.
+const matrixSplitKey = "fx-kit-matrix-split";
+const matrixSplit = new Set((() => {
+  try { return JSON.parse(localStorage.getItem(matrixSplitKey)) || []; } catch { return []; }
 })());
 function matrixPairKey(entry) {
   return (entry.port.output ? "out:" : "in:") + JSON.stringify(entry.port.label.stereo[0]);
@@ -1982,7 +1982,7 @@ function matrixEndpoints(entries) {
     const pair = key && candidates.get(key);
     if (!(pair?.length === 2 && pair[0].port.label.stereo[1] !== pair[1].port.label.stereo[1]))
       return [{ names: [entry.name], label: entry.label }];
-    if (!matrixJoined.has(key)) return [{ names: [entry.name], label: entry.label, pair: stereo[1] === 0 ? key : null }];
+    if (matrixSplit.has(key)) return [{ names: [entry.name], label: entry.label, pair: stereo[1] === 0 ? key : null }];
     if (stereo[1] !== 0) return [];
     const track = entry.port.label.track;
     return [{ names: [entry.name, pair.find(member => member !== entry).name], pair: key,
@@ -2008,8 +2008,8 @@ function matrixPortHeading(endpoint, scope) {
     const joined = endpoint.names.length === 2;
     const label = joined ? t("Separa") : "Stereo";
     const toggle = button(label, () => {
-      if (joined) matrixJoined.delete(endpoint.pair); else matrixJoined.add(endpoint.pair);
-      localStorage.setItem(matrixJoinedKey, JSON.stringify([...matrixJoined]));
+      if (joined) matrixSplit.add(endpoint.pair); else matrixSplit.delete(endpoint.pair);
+      localStorage.setItem(matrixSplitKey, JSON.stringify([...matrixSplit]));
       renderRouting();
     }, "matrix-pair-toggle");
     toggle.setAttribute("aria-label", endpoint.label[0] + " · " + label);

@@ -50,6 +50,70 @@ fn disable_x11_frame_sync(surface: &gtk::gdk::Surface) {
         }
     }
 }
+/// Moves an X11 window so that a size of `width` x `height` stays inside
+/// `area` (its monitor), with a margin of 20 px. GTK 4 cannot place windows;
+/// on X11 (also under XWayland) Xlib can. Elsewhere it does nothing.
+fn keep_on_monitor(win: &gtk::ApplicationWindow, area: &gtk::gdk::Rectangle, width: i32, height: i32) {
+    use std::ffi::{c_int, c_ulong, c_void};
+    let Some(surface) = win.surface() else { return };
+    let Some(x11_surface) = glib::Type::from_name("GdkX11Surface") else {
+        return;
+    };
+    if !surface.type_().is_a(x11_surface) {
+        return;
+    }
+    let display = gtk::prelude::WidgetExt::display(win);
+    let scale = surface.scale_factor().max(1);
+    unsafe {
+        let gtk = libloading::os::unix::Library::this();
+        let (Ok(get_xid), Ok(get_xdisplay)) = (
+            gtk.get::<unsafe extern "C" fn(*mut gtk::gdk::ffi::GdkSurface) -> c_ulong>(
+                b"gdk_x11_surface_get_xid\0",
+            ),
+            gtk.get::<unsafe extern "C" fn(*mut gtk::gdk::ffi::GdkDisplay) -> *mut c_void>(
+                b"gdk_x11_display_get_xdisplay\0",
+            ),
+        ) else {
+            return;
+        };
+        let Ok(xlib) = libloading::os::unix::Library::new("libX11.so.6") else {
+            return;
+        };
+        type Translate = unsafe extern "C" fn(
+            *mut c_void, c_ulong, c_ulong, c_int, c_int, *mut c_int, *mut c_int, *mut c_ulong,
+        ) -> c_int;
+        let (Ok(root_of), Ok(translate), Ok(move_window), Ok(flush)) = (
+            xlib.get::<unsafe extern "C" fn(*mut c_void) -> c_ulong>(b"XDefaultRootWindow\0"),
+            xlib.get::<Translate>(b"XTranslateCoordinates\0"),
+            xlib.get::<unsafe extern "C" fn(*mut c_void, c_ulong, c_int, c_int) -> c_int>(
+                b"XMoveWindow\0",
+            ),
+            xlib.get::<unsafe extern "C" fn(*mut c_void) -> c_int>(b"XFlush\0"),
+        ) else {
+            return;
+        };
+        let xdisplay = get_xdisplay(display.as_ptr() as *mut _);
+        let xid = get_xid(surface.as_ptr());
+        if xdisplay.is_null() || xid == 0 {
+            return;
+        }
+        let (mut x, mut y, mut child) = (0, 0, 0);
+        if translate(xdisplay, xid, root_of(xdisplay), 0, 0, &mut x, &mut y, &mut child) == 0 {
+            return;
+        }
+        let (x, y) = (x / scale, y / scale);
+        let margin = 20;
+        let place = |pos: i32, size: i32, start: i32, span: i32| {
+            pos.min(start + span - size - margin).max(start + margin.min((span - size).max(0) / 2))
+        };
+        let nx = place(x, width, area.x(), area.width());
+        let ny = place(y, height, area.y(), area.height());
+        if (nx, ny) != (x, y) {
+            move_window(xdisplay, xid, nx * scale, ny * scale);
+            flush(xdisplay);
+        }
+    }
+}
 /// Main window: grows once, after the first complete render, so that the
 /// panels fit without scrolling (the input tabs added a row).
 const MAIN_FIT: &str = r#"(() => {
@@ -86,17 +150,22 @@ fn fit_requests(win: &gtk::ApplicationWindow, view: &gtk::Widget, script: &'stat
             if width == 0 && height == 0 || win.is_maximized() {
                 return;
             }
-            let (max_width, max_height) = win
-                .surface()
-                .and_then(|surface| {
-                    gtk::prelude::WidgetExt::display(&win).monitor_at_surface(&surface)
-                })
+            let monitor = win.surface().and_then(|surface| {
+                gtk::prelude::WidgetExt::display(&win).monitor_at_surface(&surface)
+            });
+            let (max_width, max_height) = monitor
+                .as_ref()
                 .map(|monitor| (monitor.geometry().width() - 40, monitor.geometry().height() - 80))
                 .unwrap_or((i32::MAX, i32::MAX));
             let grow = |delta: i64| delta as i32 + if delta > 0 { 2 } else { 0 };
             let new_width = (win.width() + grow(width)).min(max_width).max(320);
             let new_height = (win.height() + grow(height)).min(max_height).max(200);
             if (new_width, new_height) != (win.width(), win.height()) {
+                // First into place, then the new size: the window never
+                // spills onto the next monitor, not even for a frame.
+                if let Some(monitor) = monitor {
+                    keep_on_monitor(&win, &monitor.geometry(), new_width, new_height);
+                }
                 win.set_default_size(new_width, new_height);
             }
         });
