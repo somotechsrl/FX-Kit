@@ -364,12 +364,12 @@ impl Looper {
             .contains(&action),
             "Comando loop non valido"
         );
-        // An instant stop during a fade completes it at once.
-        if action == "stop"
+        // An instant stop or a Clear during a fade completes it at once.
+        if matches!(action, "stop" | "clear")
             && let Some(fade) = &mut self.fade
         {
             fade.1 = 0.;
-            fade.2 = "pause".into();
+            fade.2 = if action == "clear" { "clear" } else { "pause" }.into();
             return Ok(());
         }
         if self.record_arm.is_some() {
@@ -405,7 +405,11 @@ impl Looper {
         if action == "stop" || action == "stop_fade" {
             return self.begin_fade("pause", if action == "stop" { 0. } else { seconds });
         }
-        if action == "clear" || action == "pause" && self.state.state != 14 {
+        // Clear is instant: the loop is silenced and erased at once, never faded.
+        if action == "clear" {
+            return self.begin_fade(action, 0.);
+        }
+        if action == "pause" && self.state.state != 14 {
             return self.begin_fade(action, seconds);
         }
         self.apply(if action == "record_in_place" {
