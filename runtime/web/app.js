@@ -183,8 +183,7 @@ function renderJackTiming(timing) {
   const output = $("jack-timing");
   const frames = timing?.buffer_size ?? timing?.buffer_frames;
   const rate = timing?.sample_rate;
-  output.hidden = !(frames > 0 && rate > 0);
-  output.textContent = output.hidden ? "" :
+  output.textContent = !(frames > 0 && rate > 0) ? "" :
     `JACK · ${frames} frame · ${periodFormat.format(1000 * frames / rate)} ${t("ms/periodo")} · ${periodFormat.format(rate / 1000)} kHz`;
 }
 let token =
@@ -1421,7 +1420,6 @@ function update(data) {
     (clock.beat ?? "—") +
     "/" +
     clock.meter;
-  $("drum-activity").hidden = !drumNotice;
   $("drum-activity").textContent = drumNotice ? t("Batteria · ") + drumNotice : "";
   $("connections").textContent =
     "FX · " +
@@ -2234,16 +2232,38 @@ function fitMatrix(frame) {
   fit();
 }
 
-/* On opening, the Routings window takes the height of all its boxes: the
-   diagram at the window's width, without empty space below it. A browser
-   resizes its popup itself; the FX-Kit desktop window reads the remaining
-   difference (fxKitFitDelta) and resizes natively. */
-function fitWindowHeight(frame, layout) {
-  window.fxKitFitDelta = null;
-  const delta = () => Math.ceil(layout.height * frame.clientWidth / layout.width - frame.clientHeight);
-  const before = window.innerHeight, wanted = delta();
-  if (wanted) try { window.resizeBy(0, wanted); } catch { /* not allowed */ }
-  setTimeout(() => { window.fxKitFitDelta = window.innerHeight !== before ? delta() : wanted; }, 250);
+/* The Routings window takes the size of its content: the diagram at the
+   window's width, without empty space below it, and the JACK matrix with
+   its cells at their standard size, growing or shrinking the window. A
+   browser resizes its popup itself; the FX-Kit desktop window reads the
+   difference (fxKitFitRequest: "id,width,height") and resizes
+   natively, within the monitor. A view is fitted when it is shown and again
+   only when its content changes size (boxes of the diagram, rows and
+   columns of the matrix): the periodic refresh and the user's resizing
+   are left alone. */
+let fitRequestId = 0, fittedKey = "", diagramWidth = null;
+// Published at once, in a single step, so that the window does not flicker
+// through intermediate sizes; the desktop window ignores resizeBy.
+function requestWindowFit(measure) {
+  const [width, height] = measure();
+  window.fxKitFitRequest = `${++fitRequestId},${width},${height}`;
+  if (width || height) try { window.resizeBy(width, height); } catch { /* not allowed */ }
+}
+function fitDiagramWindow(frame, layout, fromMatrix) {
+  requestWindowFit(() => {
+    const width = fromMatrix && diagramWidth ? diagramWidth - window.innerWidth : 0;
+    return [width, Math.ceil(layout.height * (frame.clientWidth + width) / layout.width - frame.clientHeight)];
+  });
+}
+// Standard cells: the table's minimum width, rows of 53 px under the heading.
+function fitMatrixWindow(frame) {
+  requestWindowFit(() => {
+    const table = frame.querySelector("table");
+    if (!table) return [0, 0];
+    const width = parseFloat(getComputedStyle(table).minWidth) || frame.clientWidth;
+    const height = table.tHead.offsetHeight + table.tBodies[0].rows.length * 53;
+    return [Math.ceil(width - frame.clientWidth), Math.ceil(height - frame.clientHeight)];
+  });
 }
 
 function renderRouting() {
@@ -2272,6 +2292,13 @@ function renderRouting() {
     const frame = routingMatrix(routes.matrix, routes.matrix_volumes);
     body.append(frame);
     fitMatrix(frame);
+    const table = frame.querySelector("table");
+    const key = table ? `matrix:${table.tBodies[0].rows.length}x${table.tHead.rows[0].cells.length}` : "matrix";
+    if (panelKind === "routing" && fittedKey !== key) {
+      if (fittedKey.startsWith("diagram")) diagramWidth = window.innerWidth;
+      fittedKey = key;
+      fitMatrixWindow(frame);
+    }
     updateMatrixMeters(state?.matrix_levels);
     if (previousFrame?.classList.contains("routing-matrix")) {
       frame.scrollLeft = previousScroll;
@@ -2283,7 +2310,12 @@ function renderRouting() {
     body.append(frame);
     fitDiagram(frame, routes.layout);
     updateRoutingMeters(state?.output_levels || routes.levels);
-    if (panelKind === "routing" && window.fxKitFitDelta === undefined) fitWindowHeight(frame, routes.layout);
+    const key = `diagram:${routes.layout.width}x${routes.layout.height}`;
+    if (panelKind === "routing" && fittedKey !== key) {
+      const fromMatrix = fittedKey.startsWith("matrix");
+      fittedKey = key;
+      fitDiagramWindow(frame, routes.layout, fromMatrix);
+    }
   }
   if (previousRoute) {
     Array.from(body.querySelectorAll("[data-route]")).find(control => control.dataset.route === previousRoute)

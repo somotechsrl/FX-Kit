@@ -58,10 +58,51 @@ const MAIN_FIT: &str = r#"(() => {
         !document.querySelector('#chocolate-legend button')) return null;
     return String(Math.ceil(area.scrollHeight - area.clientHeight));
 })()"#;
-/// Routings window: takes the height of its boxes, growing or shrinking
-/// (fitWindowHeight in app.js computes the difference).
-const ROUTING_FIT: &str = r#"(() => typeof window.fxKitFitDelta === 'number'
-    ? String(window.fxKitFitDelta) : null)()"#;
+/// Routings window: takes the size of the view it shows, growing or
+/// shrinking; app.js publishes each request as "id,width,height".
+const ROUTING_FIT: &str = r#"(() => typeof window.fxKitFitRequest === 'string'
+    ? window.fxKitFitRequest : null)()"#;
+/// Applies every new size request of the page once, within the monitor,
+/// for as long as the window lives.
+fn fit_requests(win: &gtk::ApplicationWindow, view: &gtk::Widget, script: &'static str) {
+    let window = win.downgrade();
+    let source = view.downgrade();
+    let last = Rc::new(Cell::new(0_i64));
+    glib::timeout_add_local(Duration::from_millis(100), move || {
+        let (Some(win), Some(view)) = (window.upgrade(), source.upgrade()) else {
+            return glib::ControlFlow::Break;
+        };
+        let last = last.clone();
+        let target = win.downgrade();
+        webkit::evaluate(&view, script, move |result| {
+            let Some(win) = target.upgrade() else { return };
+            let Ok(text) = result else { return };
+            let parts: Vec<i64> = text.split(',').filter_map(|p| p.trim().parse().ok()).collect();
+            let [id, width, height] = parts[..] else { return };
+            if id == last.get() {
+                return;
+            }
+            last.set(id);
+            if width == 0 && height == 0 || win.is_maximized() {
+                return;
+            }
+            let (max_width, max_height) = win
+                .surface()
+                .and_then(|surface| {
+                    gtk::prelude::WidgetExt::display(&win).monitor_at_surface(&surface)
+                })
+                .map(|monitor| (monitor.geometry().width() - 40, monitor.geometry().height() - 80))
+                .unwrap_or((i32::MAX, i32::MAX));
+            let grow = |delta: i64| delta as i32 + if delta > 0 { 2 } else { 0 };
+            let new_width = (win.width() + grow(width)).min(max_width).max(320);
+            let new_height = (win.height() + grow(height)).min(max_height).max(200);
+            if (new_width, new_height) != (win.width(), win.height()) {
+                win.set_default_size(new_width, new_height);
+            }
+        });
+        glib::ControlFlow::Continue
+    });
+}
 /// Resizes a window once, by the height difference the page reports, within
 /// the height of the monitor. The user's later resizing is left alone.
 fn fit_height(
@@ -271,7 +312,7 @@ fn window(
         };
         win.set_default_size(width, height);
         if panel == Some("routing") {
-            fit_height(&win, &view, ROUTING_FIT, true);
+            fit_requests(&win, &view, ROUTING_FIT);
         }
     }
     view.connect_local("run-file-chooser", false, move |values| {
