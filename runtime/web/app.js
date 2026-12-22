@@ -881,10 +881,7 @@ function buildLoops() {
     ring.setAttribute("role", "img");
     cycles.push(ring);
     const status = make("span", t("Non pronto"), "loop-state");
-    const volume = volumeKnob({
-      db: 0, label: contextLabel(i), active: false, step: 0.1, max: 0,
-      payload: db => ({ kind: "loop-volume", loop: i, db }),
-    });
+    const volume = loopVolumeKnob(i);
     const pan = panKnob(i);
     const post = button("PFX", () => postDialog(i), "post");
     readings.append(ring, status, post, pan.box, volume.box);
@@ -1389,7 +1386,7 @@ function update(data) {
       fixed(loop.loop_pos) + " / " + fixed(loop.loop_seconds) + " s";
     cycle(view.ring, loop);
     renderLoopState(view, loop, index + 1);
-    view.volume.knob.disabled = !loop.ready || !("wet" in loop);
+    view.volume.knob.disabled = !loop.ready || !Number.isFinite(loop.volume_db);
     view.volume.sync(loop.volume_db ?? 0);
     view.pan.knob.disabled = !loop.ready || !Number.isFinite(loop.pan);
     view.pan.sync(loop.pan ?? 0);
@@ -1671,7 +1668,16 @@ function outputEndpoint(node) {
   return routes.endpoints.find((item) =>
     item.role === "output" && JSON.stringify(item.ports) === JSON.stringify(node.ports));
 }
-// The volume knob of a box: outputs, each input's PRE and each POST FX.
+// The loop volume, shared by the loop panel and its box in the Routings.
+function loopVolumeKnob(number, loop) {
+  const volume = volumeKnob({
+    db: loop?.volume_db ?? 0, label: contextLabel(number), step: 0.1, max: 0,
+    payload: db => ({ kind: "loop-volume", loop: number, db }),
+  });
+  volume.knob.disabled = !loop?.ready || !Number.isFinite(loop?.volume_db);
+  return volume;
+}
+// The volume knob of a box: outputs, each input's PRE, each loop and each POST FX.
 function routingKnob(node) {
   if (node.role === "output") {
     const endpoint = outputEndpoint(node);
@@ -1688,6 +1694,14 @@ function routingKnob(node) {
     const volume = channelVolumeKnob(node.channel, state?.channels?.[node.channel]);
     volume.box.dataset.channelVolume = String(node.channel);
     volume.knob.dataset.route = "pre-volume:" + node.channel;
+    return volume;
+  }
+  const loopNumber = /^source-(\d+)$/.exec(String(node.id))?.[1];
+  if (loopNumber) {
+    const number = Number(loopNumber);
+    const volume = loopVolumeKnob(number, state?.loops?.[number - 1]);
+    volume.box.dataset.loopVolume = loopNumber;
+    volume.knob.dataset.route = "loop-volume:" + loopNumber;
     return volume;
   }
   if (node.post_fx) {
@@ -1714,6 +1728,8 @@ function updateRoutingMeters(levels) {
     const channel = state?.channels?.[Number(box.dataset.channelVolume)];
     meter(box, !channel || channel.muted ? -60 : channel.peak_db);
   }
+  for (const box of document.querySelectorAll(".routing-canvas [data-loop-volume]"))
+    meter(box, state?.loops?.[Number(box.dataset.loopVolume) - 1]?.output_db ?? -60);
   for (const box of document.querySelectorAll(".routing-canvas [data-post-fx]"))
     meter(box, state?.post_fx?.[box.dataset.postFx]?.peak_db ?? -60);
 }
