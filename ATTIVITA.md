@@ -6,6 +6,10 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-22 — Cornalba aggiornato alla 4.1.2
+
+Su richiesta esplicita dell'utente («aggiorna Cornalba») installato su `cornalba.yais.vpn` il pacchetto `fx-kit-bundle_4.1.2_amd64.deb` già pubblicato in v4.1.2 (SHA256 `ce46d004…9d2e`), sopra la versione 3.0.6. Pacchetto copiato in `/var/tmp`, checksum confermato sul remoto, `sudo -n dpkg -i` concluso senza errori; `dpkg-query` riporta 4.1.2 e `fx-kit self-test` è riuscito. VPN `openvpn@yais-cornalba.service` attiva con MainPID 3260 e `tun0` 10.200.0.6 invariati prima e dopo. Configurazioni utente in `~/.config/fx-kit` conservate. `fx-kit-server` era inattivo prima e dopo e non è stato avviato; il funzionamento audio reale su Cornalba non è stato verificato. Le opzioni per loop `looper-options-N.json` eventualmente presenti non sono più lette dalla 4.0.0.
+
 ### 2026-12-22 — Release v4.1.2 pubblicata
 
 Su richiesta dell'utente («aggiorna tutto»), subito dopo il riavvio sulla 4.1.2: testi aggiornati in manuale (`build_manual.py`), traduzione inglese (`manual_en.json`), README e guida HTML (manopole volume di Monitor, loop e Batteria nelle Routings, volume del Monitor, rotella del mouse su tutte le manopole, Clear istantaneo); manuali 4.1.2 rigenerati e controllati con estrazione del testo. Ricostruiti: deb amd64 con i manuali nuovi (reinstallato sul PC, self-test OK; cambiano solo i documenti, motore non riavviato), ARMHF (`build_raspberry_deb.py`) e MSI Windows (payload della 4.0.0 copiato in `release-4.1.2` con motore e launcher Windows ricompilati per `x86_64-pc-windows-gnu`, interfaccia web, traduzioni, VERSION e manuali nuovi; clippy Windows pulito); versioni nei pacchetti e SHA256 verificati. Commit, tag annotato `v4.1.2` e release in somotechsrl/FX-Kit come più recente (note dalla 4.0.0: le 4.0.1–4.1.1 non sono state pubblicate): tre pacchetti, checksum e manuali it/en, nessun ZIP. La correzione del REC/PLAY Sync (4.1.2) non era ancora stata provata dall'utente al momento della pubblicazione. Windows 11 non aggiornato e MSI non copiato sulla Scrivania Windows; Cornalba non aggiornato.
