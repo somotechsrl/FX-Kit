@@ -985,20 +985,23 @@ impl Engine {
                 let frame = if position < p.intro {
                     p.intro
                 } else {
+                    // REC and PLAY both wait for the next round: the longest playing
+                    // loop, or the drum phrase when no loop is playing.
                     let reference = self
                         .loops
                         .iter()
                         .filter(|l| matches!(l.state.state, 4 | 5) && l.state.loop_seconds > 0.)
-                        .map(|l| l.state.loop_seconds)
-                        .fold(0., f64::max);
-                    // REC and PLAY both wait for the next round: the longest playing
-                    // loop, or the drum phrase when no loop is playing.
-                    let cycle = if reference > 0. {
-                        (reference * p.rate as f64).round() as u64
-                    } else {
-                        p.frames
-                    };
-                    p.intro + (position + lead - p.intro).div_ceil(cycle) * cycle
+                        .map(|l| (l.state.loop_seconds, l.state.loop_pos))
+                        .max_by(|a, b| a.0.total_cmp(&b.0));
+                    next_round(
+                        position,
+                        position + lead,
+                        p.intro,
+                        p.frames,
+                        p.frames / u64::from(p.bars.max(1)),
+                        p.rate,
+                        reference,
+                    )
                 };
                 // REC and PLAY restart are sent half a beat ahead: SooperLooper waits for the
                 // Sync pulse instead of triggering at once inside its one-eighth slack window.
@@ -2455,6 +2458,36 @@ fn target_key(target: &Value) -> Result<String> {
     }
 }
 
+/// First drum frame at or after `earliest` where the next round starts, seen
+/// from the drum frame `now`.
+/// With a playing reference loop (length, position in seconds) it is that loop's
+/// own next wrap, which may not line up with the drum start when the loop was
+/// recorded later; the estimate is snapped to the bar grid of the drums.
+fn next_round(
+    now: u64,
+    earliest: u64,
+    intro: u64,
+    phrase: u64,
+    bar: u64,
+    rate: u32,
+    reference: Option<(f64, f64)>,
+) -> u64 {
+    let bar = bar.max(1);
+    let Some((length, position)) = reference else {
+        let phrase = phrase.max(1);
+        return intro + earliest.saturating_sub(intro).div_ceil(phrase) * phrase;
+    };
+    let rate = f64::from(rate);
+    let bars = |frames: f64| (frames / bar as f64).round().max(0.) as u64 * bar;
+    let cycle = bars(length * rate).max(bar);
+    // Frames left before the reference loop wraps, counted from now.
+    let left = (length - position).max(0.) * rate;
+    let mut wrap = intro + bars(now.saturating_sub(intro) as f64 + left);
+    while wrap < earliest {
+        wrap += cycle;
+    }
+    wrap
+}
 /// Linear gain of a volume in dB; -60 dB silences.
 fn level_gain(db: f64) -> f64 {
     if db <= -60. {
@@ -2510,4 +2543,32 @@ fn route_post_fx(
         None => add_pairs(wanted, &rack_out, mix),
     }
     owned_outputs.extend(rack_out);
+}
+#[cfg(test)]
+mod tests {
+    use super::next_round;
+    #[test]
+    fn next_round_follows_the_reference_loop() {
+        // 48 kHz, 1 s bars, 4-bar drum phrase, intro of 2 bars.
+        let (rate, bar, phrase, intro) = (48_000, 48_000, 192_000, 96_000);
+        // 8-bar loop recorded from bar 4: at bar 6 + 0.25 it is 2.25 s in, the
+        // next wrap is at bar 12 (4 + 8), not at bar 8.
+        let now = intro + 6 * bar + bar / 4;
+        assert_eq!(
+            next_round(now, now + 512, intro, phrase, bar, rate, Some((8., 2.25))),
+            intro + 12 * bar
+        );
+        // A stale position just before a wrap that already happened moves on
+        // to the following round.
+        let now = intro + 12 * bar + 100;
+        assert_eq!(
+            next_round(now, now + 512, intro, phrase, bar, rate, Some((8., 7.99))),
+            intro + 20 * bar
+        );
+        // No playing loop: the next drum phrase.
+        assert_eq!(
+            next_round(now, now + 512, intro, phrase, bar, rate, None),
+            intro + 16 * bar
+        );
+    }
 }
