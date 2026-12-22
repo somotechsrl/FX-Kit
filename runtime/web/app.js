@@ -2220,16 +2220,36 @@ function fitMatrix(frame) {
     const columns = table.tHead.rows[0].cells.length - 1;
     const rows = table.tBodies[0].rows.length;
     const width = (Math.max(frame.clientWidth, table.offsetWidth) - corner.offsetWidth) / columns;
-    const height = (Math.max(frame.clientHeight, table.offsetHeight) - table.tHead.offsetHeight) / rows;
+    // From the frame only: a table taller than the frame must not keep its
+    // knobs (and so its rows) large.
     const share = (frame.clientHeight - table.tHead.offsetHeight) / rows;
+    const height = share;
     table.style.setProperty("--matrix-row", Math.max(53, share) + "px");
     const ring = Math.max(40, Math.min(88, (width - 24) * 0.62, (height - 10) * 0.86));
     table.style.setProperty("--audio-ring-size", ring + "px");
     table.style.setProperty("--matrix-check", Math.max(16, Math.min(26, ring * 0.32)) + "px");
+    correctMatrixWindow(frame);
   };
   matrixFit = new ResizeObserver(fit);
   matrixFit.observe(frame);
   fit();
+}
+/* After the window has taken the requested size, whatever still scrolls
+   (fonts, rounding, a scroll bar) is asked once more, a few times at most:
+   only after a real change of the window size, never before it. */
+let matrixCorrections = 0, matrixRequestSize = "";
+function correctMatrixWindow(frame) {
+  const size = window.innerWidth + "x" + window.innerHeight;
+  if (!matrixCorrections || size === matrixRequestSize) return;
+  const width = frame.scrollWidth - frame.clientWidth;
+  const height = frame.scrollHeight - frame.clientHeight;
+  matrixRequestSize = size;
+  if (width <= 1 && height <= 1) {
+    matrixCorrections = 0;
+    return;
+  }
+  matrixCorrections--;
+  requestWindowFit(() => [Math.max(0, width), Math.max(0, height)]);
 }
 
 /* The Routings window takes the size of its content: the diagram at the
@@ -2255,13 +2275,23 @@ function fitDiagramWindow(frame, layout, fromMatrix) {
     return [width, Math.ceil(layout.height * (frame.clientWidth + width) / layout.width - frame.clientHeight)];
   });
 }
-// Standard cells: the table's minimum width, rows of 53 px under the heading.
+// Standard cells: the table's minimum width and its natural height with
+// knobs and check boxes at their standard size, measured before painting.
 function fitMatrixWindow(frame) {
+  matrixCorrections = 3;
+  matrixRequestSize = window.innerWidth + "x" + window.innerHeight;
   requestWindowFit(() => {
     const table = frame.querySelector("table");
     if (!table) return [0, 0];
     const width = parseFloat(getComputedStyle(table).minWidth) || frame.clientWidth;
-    const height = table.tHead.offsetHeight + table.tBodies[0].rows.length * 53;
+    const saved = table.getAttribute("style") || "";
+    table.style.height = "auto";
+    table.style.minHeight = "0";
+    table.style.setProperty("--matrix-row", "0px");
+    table.style.setProperty("--audio-ring-size", "40px");
+    table.style.setProperty("--matrix-check", "16px");
+    const height = table.offsetHeight;
+    table.setAttribute("style", saved);
     return [Math.ceil(width - frame.clientWidth), Math.ceil(height - frame.clientHeight)];
   });
 }

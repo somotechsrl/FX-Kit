@@ -1438,7 +1438,7 @@ dialog[open]:has(.routing-matrix) > [data-dialog-part="modal-body"] {
   min-height: 0;
 }
 .routing-matrix {
-  --matrix-port: clamp(10.5rem, 18vw, 14rem);
+  --matrix-port: 13rem;
   flex: 1 1 auto;
   min-height: 0;
   margin-bottom: 0;
