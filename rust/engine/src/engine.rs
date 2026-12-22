@@ -59,6 +59,8 @@ pub struct Engine {
     loops: Vec<Looper>,
     graph: Option<Graph>,
     output: Option<GainStage>,
+    /// Gain stage of the direct PRE monitor, between the inputs and the mix.
+    monitor: Option<GainStage>,
     output_stages: BTreeMap<Vec<String>, GainStage>,
     matrix: crate::matrix::Matrix,
     player: Option<Player>,
@@ -119,6 +121,7 @@ impl Engine {
             loops: vec![],
             graph: None,
             output: None,
+            monitor: None,
             output_stages: BTreeMap::new(),
             matrix: crate::matrix::Matrix::default(),
             player: None,
@@ -245,6 +248,7 @@ impl Engine {
                 ));
             }
             self.output = Some(GainStage::new("FXKit_Rust_Output")?);
+            self.monitor = Some(GainStage::new("FXKit_Rust_Monitor")?);
             if self.config.loops.looper_post_fx {
                 for n in 1..=self.config.loops.instances {
                     self.racks.insert(
@@ -328,6 +332,7 @@ impl Engine {
         self.matrix = crate::matrix::Matrix::default();
         self.output_stages.clear();
         self.output = None;
+        self.monitor = None;
         self.graph = None;
         self.phase = "stopped".into();
         if !errors.is_empty() {
@@ -1127,10 +1132,18 @@ impl Engine {
             owned_inputs.extend(ins);
             owned_outputs.extend(outs);
         }
-        if self.preferences.monitor_enabled {
+        if self.preferences.monitor_enabled
+            && let Some(monitor) = &self.monitor
+        {
+            monitor.gain(level_gain(self.preferences.monitor_db));
+            let ins = monitor.inputs();
+            let outs = monitor.outputs();
             for channel in &channels {
-                add_pairs(&mut wanted, channel, &mix);
+                add_pairs(&mut wanted, channel, &ins);
             }
+            add_pairs(&mut wanted, &outs, &mix);
+            owned_inputs.extend(ins);
+            owned_outputs.extend(outs);
         }
         if let Some(p) = &self.player {
             let out = client_ports(&ports, &p.name, true);
@@ -1262,7 +1275,7 @@ impl Engine {
                 .collect(),
             tuner: json!({"pitch": self.pitch}),
             matrix_levels: external.as_ref().map(|s|s.matrix_levels.clone()).unwrap_or_else(||self.matrix.levels()),
-            output_levels: external.as_ref().map(|s|s.levels.clone()).unwrap_or_else(||json!({"ready":self.phase=="running","outputs":self.output_stages.iter().map(|(ports,stage)|json!({"ports":ports,"peaks":stage.peaks(),"db":output_db(&self.preferences,ports)})).collect::<Vec<_>>(),"jack":self.graph.as_ref().map(|g|json!({"sample_rate":g.rate(),"buffer_size":g.buffer()}))})),
+            output_levels: external.as_ref().map(|s|s.levels.clone()).unwrap_or_else(||json!({"ready":self.phase=="running","outputs":self.output_stages.iter().map(|(ports,stage)|json!({"ports":ports,"peaks":stage.peaks(),"db":output_db(&self.preferences,ports)})).collect::<Vec<_>>(),"monitor":self.monitor.as_ref().filter(|_|self.preferences.monitor_enabled).map(|m|m.peaks().into_iter().fold(-120f64,f64::max)),"jack":self.graph.as_ref().map(|g|json!({"sample_rate":g.rate(),"buffer_size":g.buffer()}))})),
             connections: json!({"audio_ready":self.phase=="running","pedal":self.pedals.as_ref().map(|p|p.snapshot()),"chocolate_connected":self.pedals.as_ref().is_some_and(|p|p.connected()),"chocolate_programming":self.pedals.as_ref().is_some_and(|p|p.programming()),"pedal_programmable":self.pedals.as_ref().and_then(|p|p.programmable())}),
             ..Snapshot::default()
         })
@@ -1366,6 +1379,7 @@ impl Engine {
                     .collect(),
             );
             routing.monitor = self.preferences.monitor_enabled;
+            routing.monitor_db = self.preferences.monitor_db;
             routing.bypassed = self.preferences.bypassed_sources.clone();
             routing.bypass_sources = vec![json!({"client":"TLZoom_Drums","label":"Batteria"})];
             routing.candidate = self.routing_candidate.clone();
@@ -1400,6 +1414,7 @@ impl Engine {
             matrix_volumes: self.matrix.volumes(),
             endpoints,
             monitor: self.preferences.monitor_enabled,
+            monitor_db: self.preferences.monitor_db,
             bypass_sources: vec![json!({"client":"TLZoom_Drums","label":"Batteria"})],
         })
     }
@@ -1698,6 +1713,12 @@ impl Engine {
                 self.preferences.channels[channel].name = name.into();
                 self.paths.save_preferences(&self.preferences)?;
                 format!("Canale rinominato · {}", self.channel_label(channel))
+            }
+            Command::MonitorVolume { db } => {
+                ensure!(db.is_finite() && (-60. ..=6.).contains(&db), "Volume non valido");
+                self.preferences.monitor_db = db;
+                self.save_routing()?;
+                "Volume monitor regolato".into()
             }
             Command::Monitor { enabled } => {
                 self.preferences.monitor_enabled = enabled;
@@ -2434,6 +2455,14 @@ fn target_key(target: &Value) -> Result<String> {
     }
 }
 
+/// Linear gain of a volume in dB; -60 dB silences.
+fn level_gain(db: f64) -> f64 {
+    if db <= -60. {
+        0.
+    } else {
+        fx_kit_core::audio::db_gain(db)
+    }
+}
 /// Gain of an input after its PRE effects: mute, else its volume (-60 dB silences).
 /// Only the selected input sounds: the others are silent.
 fn channel_gain(channel: &crate::paths::Channel, selected: bool) -> f64 {

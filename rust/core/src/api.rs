@@ -358,6 +358,9 @@ pub enum Command {
     Monitor {
         enabled: bool,
     },
+    MonitorVolume {
+        db: f64,
+    },
     Bypass {
         client: String,
         enabled: bool,
@@ -578,6 +581,8 @@ pub struct Routing {
     pub ports: BTreeMap<String, Value>,
     pub endpoints: Vec<Endpoint>,
     pub monitor: bool,
+    #[serde(default)]
+    pub monitor_db: f64,
     pub candidate: Vec<String>,
     pub layout: Value,
     pub matrix: Value,
