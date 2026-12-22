@@ -140,6 +140,8 @@ pub struct Preferences {
     pub direct_outputs: Vec<Vec<String>>,
     pub input_groups: Vec<Vec<String>>,
     pub monitor_enabled: bool,
+    /// Volume of the direct PRE monitor, in dB (-60 silences).
+    pub monitor_db: f64,
     pub output_selection_set: bool,
     pub input_selection_set: bool,
     pub bypassed_sources: Vec<String>,
@@ -159,6 +161,7 @@ impl Default for Preferences {
             direct_outputs: vec![],
             input_groups: vec![],
             monitor_enabled: true,
+            monitor_db: 0.,
             output_selection_set: false,
             input_selection_set: false,
             bypassed_sources: vec![],

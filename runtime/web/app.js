@@ -405,10 +405,14 @@ $("sync").onclick = () =>
     kind: "drum-settings",
     settings: { quantized: !state?.drums.settings.quantized },
   });
-const drumVolume = volumeKnob({
-  db: -18, label: t("Batteria"), min: -40, mute: false,
-  payload: db => ({ kind: "drum-settings", settings: { db } }),
-});
+// The drum volume, shared by the drum panel and its box in the Routings.
+function drumVolumeKnob(db = -18) {
+  return volumeKnob({
+    db, label: t("Batteria"), min: -40, mute: false,
+    payload: db => ({ kind: "drum-settings", settings: { db } }),
+  });
+}
+const drumVolume = drumVolumeKnob();
 $("drum-volume").append(drumVolume.box);
 $("fade").onchange = () =>
   command({
@@ -1677,7 +1681,7 @@ function loopVolumeKnob(number, loop) {
   volume.knob.disabled = !loop?.ready || !Number.isFinite(loop?.volume_db);
   return volume;
 }
-// The volume knob of a box: outputs, each input's PRE, each loop and each POST FX.
+// The volume knob of a box: outputs, each input's PRE, monitor, each loop, drums and each POST FX.
 function routingKnob(node) {
   if (node.role === "output") {
     const endpoint = outputEndpoint(node);
@@ -1694,6 +1698,21 @@ function routingKnob(node) {
     const volume = channelVolumeKnob(node.channel, state?.channels?.[node.channel]);
     volume.box.dataset.channelVolume = String(node.channel);
     volume.knob.dataset.route = "pre-volume:" + node.channel;
+    return volume;
+  }
+  if (node.id === "source-drums") {
+    const volume = drumVolumeKnob(state?.drums?.settings?.db ?? -18);
+    volume.box.dataset.drumVolume = "";
+    volume.knob.dataset.route = "drum-volume";
+    return volume;
+  }
+  if (node.client === "FXKit_Monitor") {
+    const volume = volumeKnob({
+      db: routes.monitor_db ?? 0, label: t("Monitor"), step: 0.1, active: !!routes.monitor,
+      payload: db => ({ kind: "monitor-volume", db }),
+    });
+    volume.box.dataset.monitorVolume = "";
+    volume.knob.dataset.route = "monitor-volume";
     return volume;
   }
   const loopNumber = /^source-(\d+)$/.exec(String(node.id))?.[1];
@@ -1728,6 +1747,10 @@ function updateRoutingMeters(levels) {
     const channel = state?.channels?.[Number(box.dataset.channelVolume)];
     meter(box, !channel || channel.muted ? -60 : channel.peak_db);
   }
+  for (const box of document.querySelectorAll(".routing-canvas [data-drum-volume]"))
+    meter(box, state?.drums?.output_db ?? -60);
+  for (const box of document.querySelectorAll(".routing-canvas [data-monitor-volume]"))
+    meter(box, levels?.monitor ?? -60);
   for (const box of document.querySelectorAll(".routing-canvas [data-loop-volume]"))
     meter(box, state?.loops?.[Number(box.dataset.loopVolume) - 1]?.output_db ?? -60);
   for (const box of document.querySelectorAll(".routing-canvas [data-post-fx]"))
@@ -1999,7 +2022,7 @@ function rotaryKnob({ value, label, min, max, step = 1, active = true,
   knob.type = "button"; knob.disabled = !active;
   knob.setAttribute("role", "slider"); knob.setAttribute("aria-label", label);
   knob.setAttribute("aria-valuemin", String(min)); knob.setAttribute("aria-valuemax", String(max));
-  let current = value, startY, startValue;
+  let current = value, startY, startValue, wheelCommit;
   function paint(next) {
     current = Math.min(max, Math.max(min, next));
     knob.style.setProperty("--needle", (current - min) / (max - min || 1) * 270 - 135 + "deg");
@@ -2030,9 +2053,16 @@ function rotaryKnob({ value, label, min, max, step = 1, active = true,
     if (!Object.hasOwn(next, event.key)) return;
     event.preventDefault(); change(next[event.key]);
   };
+  // The mouse wheel turns the knob under the pointer; Shift for fine steps.
+  const wheelStep = Math.max(step, Math.round((max - min) / 120 / step) * step);
   knob.addEventListener("wheel", event => {
-    if (document.activeElement !== knob || knob.disabled) return;
-    event.preventDefault(); change(current + (event.deltaY < 0 ? step : -step));
+    // Shift+wheel arrives as a horizontal scroll in WebKit and Chrome.
+    const delta = event.deltaY || event.deltaX;
+    if (knob.disabled || !delta) return;
+    event.preventDefault();
+    const amount = event.shiftKey ? step : wheelStep;
+    change(current + (delta < 0 ? amount : -amount));
+    clearTimeout(wheelCommit); wheelCommit = setTimeout(onCommit, 250);
   }, { passive: false });
   paint(value);
   return { knob, paint };
