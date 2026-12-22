@@ -835,6 +835,15 @@ button[data-pedal][aria-pressed="true"] {
   min-width: 9ch;
   font-variant-numeric: tabular-nums;
 }
+/* Drum notices (Avvio, Errore) keep their place while empty, so that the
+   header never moves or wraps when they come and go. */
+.status-tools #drum-activity {
+  min-width: 9.5rem;
+}
+.status-tools #drum-activity:empty,
+#jack-timing:empty {
+  visibility: hidden;
+}
 .status-tools #connections {
   min-width: 8rem;
   text-align: right;
