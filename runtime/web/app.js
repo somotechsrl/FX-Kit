@@ -1999,7 +1999,12 @@ function matrixPortHeading(endpoint, scope) {
   cell.append(make("span", endpoint.label[0]));
   // Destination headings share one layout: name, channel and pair button
   // each in a fixed band, empty when missing, so that the columns line up.
-  if (endpoint.label[1] || scope === "col") cell.append(make("small", endpoint.label[1] || "\u00a0"));
+  // Source rows: name on the first line, channel and pair button on the
+  // second, in a band of fixed height also when either is missing, so that
+  // the button never narrows the name and every row keeps the same height.
+  const detail = scope === "row" ? make("div", undefined, "matrix-port-detail") : cell;
+  if (scope === "row") cell.append(detail);
+  if (endpoint.label[1] || scope === "col") detail.append(make("small", endpoint.label[1] || "\u00a0"));
   if (!endpoint.pair && scope === "col") cell.append(make("span", undefined, "matrix-pair-slot"));
   if (endpoint.pair) {
     const joined = endpoint.names.length === 2;
@@ -2011,7 +2016,7 @@ function matrixPortHeading(endpoint, scope) {
     }, "matrix-pair-toggle");
     toggle.setAttribute("aria-label", endpoint.label[0] + " · " + label);
     pressed(toggle, joined);
-    if (scope === "row") cell.prepend(toggle); else cell.append(toggle);
+    detail.append(toggle);
   }
   return cell;
 }

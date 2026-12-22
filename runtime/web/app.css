@@ -1429,7 +1429,7 @@ dialog[open]:has(.routing-matrix) > [data-dialog-part="modal-body"] {
   min-height: 0;
 }
 .routing-matrix {
-  --matrix-port: clamp(8.5rem, 16vw, 13rem);
+  --matrix-port: clamp(10.5rem, 18vw, 14rem);
   flex: 1 1 auto;
   min-height: 0;
   margin-bottom: 0;
@@ -1512,11 +1512,22 @@ dialog[open]:has(.routing-matrix) > [data-dialog-part="modal-body"] {
   color: var(--muted);
   font-weight: normal;
 }
-/* In the source rows the toggle sits beside the name, so that every row
-   keeps the same height. */
-.routing-matrix .routing-port > .matrix-pair-toggle {
-  float: right;
-  margin: 0 0 0 0.4rem;
+/* In the source rows the toggle sits beside the channel, on a line of its
+   own below the name: the name keeps the whole width of the column. */
+.routing-matrix .matrix-port-detail {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  min-height: 22px;
+  margin-top: 0.1rem;
+}
+.routing-matrix .matrix-port-detail > small {
+  margin-top: 0;
+}
+.routing-matrix .matrix-port-detail > .matrix-pair-toggle {
+  flex: none;
+  margin-top: 0;
 }
 .routing-matrix .matrix-pair-toggle {
   min-height: 0;
