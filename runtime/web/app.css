@@ -256,7 +256,15 @@ table button.help {
 .master-controls .fade { width:auto; flex-direction:row; align-items:center; gap:0.4rem; white-space:nowrap; }
 .master-controls .fade input,
 .master-controls .fade button { width:4.25rem; }
-.master-options { display:flex; align-items:center; gap:0.8rem; }
+.master-options { display:flex; align-items:center; gap:0.6rem; }
+.master-parts { display:flex; flex-wrap:nowrap; justify-content:center; gap:0.15rem; min-width:0; }
+.master-parts .master-part { flex:0 0 1.75rem; width:1.75rem; min-width:0; padding:0; font-size:0.8rem; }
+/* The parts take a row of their own when the panel is too narrow for one line. */
+.panel.master { container-type: inline-size; }
+@container (max-width: 31rem) {
+  .master-controls { grid-template-columns: var(--audio-ring-size) minmax(0, 1fr); }
+  .master-controls .master-parts { grid-column: 1 / -1; grid-row: 2; justify-content:flex-start; }
+}
 .post {
   font-size: 0.8rem;
   line-height: 1.15;

@@ -71,6 +71,8 @@ pub struct Engine {
     /// Fade of the direct PRE monitor, started by a stop with fade: the
     /// monitor follows the same curve and returns to its volume at the end.
     monitor_fade: Option<(Instant, f64)>,
+    /// Drum frame at which drums enabled again with B become audible (next bar).
+    drums_unmute_at: Option<u64>,
     render_job: Option<RenderJob>,
     after_render: Vec<(u16, String)>,
     realign: BTreeSet<u16>,
@@ -136,6 +138,7 @@ impl Engine {
             pending: vec![],
             fade: None,
             monitor_fade: None,
+            drums_unmute_at: None,
             render_job: None,
             after_render: vec![],
             realign: BTreeSet::new(),
@@ -327,6 +330,7 @@ impl Engine {
         self.pending.clear();
         self.fade = None;
         self.monitor_fade = None;
+        self.drums_unmute_at = None;
         self.tuner = None;
         self.tuner_leases.clear();
         self.tuner_samples.clear();
@@ -350,6 +354,96 @@ impl Engine {
             bail!("{}", errors.join("; "));
         }
         Ok(())
+    }
+    /// Drum volume: silent while B is off in the Master Loop Control, or until
+    /// the bar at which B enabled again brings the drums back.
+    fn drum_gain(&self) -> f64 {
+        if self.settings.master_drums && self.drums_unmute_at.is_none() {
+            fx_kit_core::audio::db_gain(self.settings.db)
+        } else {
+            0.
+        }
+    }
+    /// Next drum bar at least three periods ahead (the intro end while it plays).
+    fn next_bar(&self) -> Result<u64> {
+        let p = self.player.as_ref().context("Batteria non attiva")?;
+        let position = p.position();
+        if position < p.intro {
+            return Ok(p.intro);
+        }
+        let lead = self.graph.as_ref().map_or(0, |g| g.buffer() as u64 * 3);
+        let bar = p.frames / u64::from(p.bars.max(1));
+        Ok(next_round(position, position + lead, p.intro, bar, bar, p.rate, None))
+    }
+    /// A button B, L1…L6 of the Master Loop Control. It chooses the parts the
+    /// Master Play starts and, while the Master plays, starts the part at the
+    /// next bar or stops it at once. The loops never change these buttons.
+    fn master_part(&mut self, part: u16, enabled: bool) -> Result<String> {
+        ensure!(
+            part == 0 || usize::from(part) <= self.loops.len(),
+            "Parte del Master non valida"
+        );
+        if part == 0 {
+            self.settings.master_drums = enabled;
+        } else {
+            self.settings.master_loops_off.retain(|n| *n != part);
+            if !enabled {
+                self.settings.master_loops_off.push(part);
+                self.settings.master_loops_off.sort_unstable();
+            }
+        }
+        atomic_json(&self.paths.drum_file(), &self.settings)?;
+        let label = if part == 0 {
+            "Batteria".to_owned()
+        } else {
+            format!("Loop {part}")
+        };
+        let playing = self.master_active
+            && !self.master_paused
+            && self.fade.is_none()
+            && self.render_job.is_none()
+            && self.player.is_some();
+        if part == 0 {
+            self.drums_unmute_at = if enabled && playing {
+                Some(self.next_bar()?)
+            } else {
+                None
+            };
+            if let Some(p) = &self.player {
+                p.gain(self.drum_gain());
+            }
+        } else if playing {
+            if enabled {
+                let boundary = self.next_bar()?;
+                let p = self.player.as_ref().unwrap();
+                let frame = p.record_arm_frame(boundary).max(p.position());
+                let l = self.looper(part)?;
+                if l.state.loop_seconds > 0.
+                    && !matches!(l.state.state, 4 | 5)
+                    && !l.state.record_waiting
+                {
+                    l.state.record_waiting = true;
+                    self.pending.push(Pending {
+                        number: part,
+                        frame,
+                        boundary,
+                        action: "restart".into(),
+                    });
+                }
+            } else {
+                self.pending.retain(|j| j.number != part);
+                let l = self.looper(part)?;
+                l.state.record_waiting = false;
+                l.state.intro_pending = false;
+                if matches!(l.state.state, 4 | 5 | 10) {
+                    l.action("stop", 0.)?;
+                }
+            }
+        }
+        Ok(format!(
+            "Master · {label} {}",
+            if enabled { "abilitato" } else { "escluso" }
+        ))
     }
     /// Monitor volume, lowered by a running stop fade.
     fn monitor_gain(&self) -> f64 {
@@ -491,7 +585,7 @@ impl Engine {
         atomic_json(&self.paths.drum_file(), &updated)?;
         self.settings = updated;
         if let Some(p) = &self.player {
-            p.gain(fx_kit_core::audio::db_gain(self.settings.db));
+            p.gain(self.drum_gain());
         }
         self.configure_sync()?;
         Ok(())
@@ -763,7 +857,7 @@ impl Engine {
                             .map(|l| l.spec.osc_port)
                             .collect(),
                     )?;
-                    player.gain(fx_kit_core::audio::db_gain(self.settings.db));
+                    player.gain(self.drum_gain());
                     self.player = Some(player);
                     self.route()?;
                     self.configure_sync()?;
@@ -815,6 +909,12 @@ impl Engine {
                 }
             }
             self.pending = remaining;
+            if self.drums_unmute_at.is_some_and(|at| at <= frame) {
+                self.drums_unmute_at = None;
+                if let Some(player) = &self.player {
+                    player.gain(self.drum_gain());
+                }
+            }
         }
         if let Some((at, seconds)) = self.monitor_fade {
             let gain = fade_gain(at, seconds);
@@ -828,10 +928,11 @@ impl Engine {
         if let Some((at, seconds)) = self.fade {
             let gain = fade_gain(at, seconds);
             if let Some(player) = &self.player {
-                player.gain(fx_kit_core::audio::db_gain(self.settings.db) * gain);
+                player.gain(self.drum_gain() * gain);
             }
             if gain == 0. {
                 self.player = None;
+                self.drums_unmute_at = None;
                 self.fade = None;
                 self.configure_sync()?;
             }
@@ -883,7 +984,15 @@ impl Engine {
         let realign = self.master_active || (self.settings.quantized && self.loops.len() > 1);
         if realign {
             for l in &mut self.loops {
-                if l.state.loop_seconds > 0.
+                // The Master Play starts only the loops enabled in its L1…L6
+                // buttons; the excluded ones stop and wait for their button.
+                let excluded = self.master_active
+                    && self.settings.master_loops_off.contains(&l.spec.number);
+                if excluded {
+                    if matches!(l.state.state, 4 | 5 | 10) {
+                        l.action("stop", 0.)?;
+                    }
+                } else if l.state.loop_seconds > 0.
                     && (self.master_active || matches!(l.state.state, 1..=5))
                 {
                     self.realign.insert(l.spec.number);
@@ -892,6 +1001,7 @@ impl Engine {
             }
             self.hold_deadline = Some(Instant::now() + Duration::from_secs(3));
         }
+        self.drums_unmute_at = None;
         self.player = None;
         self.fade = None;
         let rate = self.graph.as_ref().context("JACK non disponibile")?.rate();
@@ -1620,6 +1730,7 @@ impl Engine {
                 self.update_drum_settings(&settings)?;
                 "Impostazioni batteria aggiornate".into()
             }
+            Command::MasterPart { part, enabled } => self.master_part(part, enabled)?,
             Command::Scene {
                 action,
                 name,
@@ -1628,6 +1739,14 @@ impl Engine {
                 "new" => {
                     ensure!(confirmed, "Conferma l’azzeramento dei loop");
                     self.clear_current_loops()?;
+                    if !self.settings.master_drums || !self.settings.master_loops_off.is_empty() {
+                        self.settings.master_drums = true;
+                        self.settings.master_loops_off.clear();
+                        atomic_json(&self.paths.drum_file(), &self.settings)?;
+                        if let Some(p) = &self.player {
+                            p.gain(self.drum_gain());
+                        }
+                    }
                     self.notify("Loop correnti azzerati");
                     return Ok(());
                 }
@@ -2566,7 +2685,6 @@ fn next_round(
     }
     wrap
 }
-/// Linear gain of a volume in dB; -60 dB silences.
 /// Linear fade from full level to silence over `seconds`, as for drums and monitor.
 fn fade_gain(at: Instant, seconds: f64) -> f64 {
     if seconds == 0. {
@@ -2575,6 +2693,7 @@ fn fade_gain(at: Instant, seconds: f64) -> f64 {
         (1. - at.elapsed().as_secs_f64() / seconds).max(0.)
     }
 }
+/// Linear gain of a volume in dB; -60 dB silences.
 fn level_gain(db: f64) -> f64 {
     if db <= -60. {
         0.

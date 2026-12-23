@@ -374,6 +374,7 @@ impl Paths {
             db: -18.,
             kit: "black_pearl".into(),
             pattern: "rock-pocket".into(),
+            ..DrumSettings::default()
         })
     }
     pub fn drum_assets(&self) -> PathBuf {
