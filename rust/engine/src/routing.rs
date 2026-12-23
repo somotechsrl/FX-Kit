@@ -32,7 +32,7 @@ fn pipewire(ports: &Ports, output: bool) -> Option<Vec<String>> {
         .all(|n| {
             ports
                 .get(n)
-                .is_some_and(|p| p.audio && !p.dummy && p.output == output)
+                .is_some_and(|p| p.audio && !p.hidden && p.output == output)
         })
         .then_some(pair)
 }
@@ -44,7 +44,7 @@ pub fn sources(ports: &Ports, config: &FullConfig) -> Vec<String> {
             let label = label.to_lowercase();
             p.audio
                 && p.output
-                && !p.dummy
+                && !p.hidden
                 && !internal(n, config)
                 && !ardour(client)
                 && ((client == "PipeWire"
@@ -99,7 +99,7 @@ pub fn outputs(ports: &Ports, config: &FullConfig) -> Vec<Vec<String>> {
     for (name, p) in ports {
         if !p.audio
             || p.output
-            || p.dummy
+            || p.hidden
             || internal(name, config)
             || pipewire.as_ref().is_some_and(|v| v.contains(name))
         {
@@ -862,6 +862,7 @@ mod tests {
                     physical,
                     connections: vec![],
                     dummy: false,
+                    hidden: false,
                 },
             )
         })
@@ -869,6 +870,37 @@ mod tests {
     }
     fn config() -> FullConfig {
         serde_json::from_str(include_str!("../../../apps/tlzoom-kit/config/kit.json")).unwrap()
+    }
+    #[test]
+    fn hidden_system_ports_are_never_offered() {
+        let mut ports = graph();
+        for (name, output) in [
+            ("system:capture_1", true),
+            ("system:capture_2", true),
+            ("system:playback_1", false),
+            ("system:playback_2", false),
+        ] {
+            ports.insert(
+                name.into(),
+                PortInfo {
+                    audio: true,
+                    output,
+                    physical: true,
+                    connections: vec![],
+                    dummy: false,
+                    hidden: true,
+                },
+            );
+        }
+        let config = config();
+        assert!(sources(&ports, &config).iter().all(|p| !p.starts_with("system:")));
+        assert!(!sources(&ports, &config).is_empty());
+        assert!(
+            outputs(&ports, &config)
+                .iter()
+                .flatten()
+                .all(|p| !p.starts_with("system:"))
+        );
     }
     #[test]
     fn grouping_keeps_user_track_and_software_destinations() {
@@ -912,6 +944,7 @@ mod tests {
                 output: true,
                 physical: false,
                 dummy: false,
+                hidden: false,
                 connections: vec!["USB:playback_1".into()],
             },
         );
@@ -980,6 +1013,7 @@ mod tests {
                     output: true,
                     physical: false,
                     dummy: false,
+                    hidden: false,
                     connections: vec![],
                 },
             );

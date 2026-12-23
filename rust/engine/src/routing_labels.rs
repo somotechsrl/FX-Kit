@@ -194,15 +194,15 @@ pub fn external(name: &str, config: &FullConfig) -> bool {
 }
 pub fn matrix(ports: Ports, config: &FullConfig, prefs: &Preferences) -> Value {
     let mut result = serde_json::Map::new();
-    // Ports of JACK's dummy driver carry no audio: the matrix leaves them out,
-    // as the routing layout already does.
+    // Ports FX-Kit never uses (dummy driver, `system:` of the shared desktop
+    // JACK): the matrix leaves them out, as the routing layout already does.
     let dummy = ports
         .iter()
-        .filter(|(_, p)| p.dummy)
+        .filter(|(_, p)| p.hidden)
         .map(|(n, _)| n.clone())
         .collect::<std::collections::BTreeSet<_>>();
     for (name, mut p) in ports {
-        if !p.audio || p.dummy || !external(&name, config) {
+        if !p.audio || p.hidden || !external(&name, config) {
             continue;
         }
         p.connections
@@ -266,15 +266,16 @@ mod tests {
     use super::*;
     use crate::jack_audio::PortInfo;
     #[test]
-    fn matrix_hides_dummy_driver_ports() {
+    fn matrix_hides_ports_fx_kit_never_uses() {
         let prefs = Preferences::default();
         let config: FullConfig =
             serde_json::from_str(include_str!("../../../apps/tlzoom-kit/config/kit.json")).unwrap();
-        let port = |output, dummy, connections: &[&str]| PortInfo {
+        let port = |output, hidden, connections: &[&str]| PortInfo {
             audio: true,
             output,
             physical: true,
-            dummy,
+            dummy: false,
+            hidden,
             connections: connections.iter().map(|c| c.to_string()).collect(),
         };
         let ports: Ports = [
@@ -315,6 +316,7 @@ mod tests {
                         output: true,
                         physical: true,
                         dummy: false,
+                        hidden: false,
                         connections: vec![],
                     },
                 )
@@ -361,6 +363,7 @@ mod tests {
                         output: false,
                         physical: false,
                         dummy: false,
+                        hidden: false,
                         connections: vec![],
                     },
                 )

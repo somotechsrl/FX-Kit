@@ -712,6 +712,7 @@ impl Bridges {
                         physical: true,
                         connections: vec![],
                         dummy: false,
+                        hidden: false,
                     },
                 );
             }
@@ -727,6 +728,7 @@ impl Bridges {
                         physical: true,
                         connections: vec![],
                         dummy: false,
+                        hidden: false,
                     },
                 );
             }
