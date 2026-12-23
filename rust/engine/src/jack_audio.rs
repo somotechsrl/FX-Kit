@@ -19,11 +19,21 @@ pub struct PortInfo {
     pub connections: Vec<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub dummy: bool,
+    /// Never offered or used by FX-Kit: the dummy driver's ports and, on the
+    /// shared Linux desktop JACK, every `system:` port. Cards are attached by
+    /// name through their bridges (`U192k_in`), whatever card the user made
+    /// JACK's master in QjackCtl; `system:` would silently become another
+    /// card when that choice changes. Windows and the headless boards run
+    /// their own JACK on the chosen card, where `system:` is that card.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
 }
 pub type Ports = BTreeMap<String, PortInfo>;
 pub struct Graph {
     client: Client,
     dummy: bool,
+    /// The shared desktop JACK, whose `system:` ports FX-Kit leaves alone.
+    shared: bool,
 }
 impl Graph {
     pub fn new(name: &str) -> Result<Self> {
@@ -54,6 +64,9 @@ impl Graph {
         Ok(Self {
             client,
             dummy: marker || dbus || crate::isolated::directory().is_some(),
+            shared: cfg!(unix)
+                && std::env::var_os("FX_KIT_HEADLESS").is_none()
+                && crate::isolated::directory().is_none(),
         })
     }
     pub fn rate(&self) -> u32 {
@@ -74,12 +87,15 @@ impl Graph {
             .filter_map(|name| {
                 let p = self.client.port_by_name(&name)?;
                 let flags = p.flags();
+                let system = name.starts_with("system:");
+                let dummy = self.dummy && system;
                 let info = PortInfo {
                     audio: p.port_type().ok().as_deref() == Some("32 bit float mono audio"),
                     output: flags.contains(PortFlags::IS_OUTPUT),
                     physical: flags.contains(PortFlags::IS_PHYSICAL),
                     connections: p.get_connections(),
-                    dummy: self.dummy && name.starts_with("system:"),
+                    dummy,
+                    hidden: dummy || (self.shared && system),
                 };
                 Some((name, info))
             })
