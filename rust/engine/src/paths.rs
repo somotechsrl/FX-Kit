@@ -115,6 +115,14 @@ fn pre_channels() -> usize {
 /// One input with its own PRE processor, like a loop with its POST FX. Every
 /// active input is mixed into loops and monitor; the selected one receives
 /// the controls. An input switched off keeps its settings here.
+/// A connection chosen in the Matrice JACK, with its volume in dB.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MatrixRoute {
+    pub source: String,
+    pub target: String,
+    pub db: f64,
+}
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Channel {
@@ -149,6 +157,8 @@ pub struct Preferences {
     pub output_channel_swaps: Vec<Vec<String>>,
     pub channels: Vec<Channel>,
     pub selected_channel: usize,
+    /// Connections chosen in the Matrice JACK, restored at every start.
+    pub matrix_routes: Vec<MatrixRoute>,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
@@ -169,6 +179,7 @@ impl Default for Preferences {
             output_channel_swaps: vec![],
             channels: vec![],
             selected_channel: 0,
+            matrix_routes: vec![],
             extra: BTreeMap::new(),
         }
     }
