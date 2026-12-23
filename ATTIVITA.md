@@ -6,6 +6,10 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-23 — Cornalba aggiornato alla 4.3.1 e commit inviati su GitHub
+
+Su richiesta dell'utente («aggiorna Cornalba, e aggiorna la repository»): `fx-kit-bundle_4.3.1_amd64.deb` (SHA256 `fc00645b…`, controllato in `dist/` e dopo il trasferimento) copiato in `/var/tmp` su `cornalba.yais.vpn` e installato con `sudo -n dpkg -i` sopra la 4.1.8. Versione installata 4.3.1, `fx-kit self-test` OK. VPN `openvpn@yais-cornalba.service` attiva con MainPID 3260 e `tun0` 10.200.0.6 invariati prima e dopo. FX-Kit su Cornalba non riavviato. Inviati a origin (somotechsrl/FX-Kit, ramo main) i commit dalla 4.2.0 alla 4.3.1 e questa voce. Nessuna release o tag nuovi, nessun pacchetto caricato su GitHub. I PDF dei manuali in `docs/`, modificati e non aggiornati ai testi delle ultime versioni, non sono stati committati.
+
 ### 2026-12-23 — 4.3.1: etichette sopra i campi del Master e «Partono con Play»
 
 Su richiesta dell'utente (screenshot della 4.3.0), nella riga dei controlli del Master Loop Control le etichette Sync e Fade (s) stanno ora sopra i campi, come negli altri campi. I pulsanti B, L1…L6 hanno l'etichetta «Partono con Play» (in inglese «Start with Play»), in un gruppo `master-field` e non in una `label`, così un clic sul testo non attiva il primo pulsante. Riga allineata in basso. Container query invariata: con pannello stretto il gruppo va su una riga propria. Verificato con Chrome headless (proxy in sola lettura, nessun POST) a 1200, 1040 e 390 px. Cambiano solo `index.html`, `app.css` e le traduzioni. `fx-kit-bundle_4.3.1_amd64.deb` (SHA256 `fc00645b…`) installato, self-test OK. Su richiesta dell'utente FX-Kit riavviato tramite lanciatore: FX_KIT_RUNTIME_VERSION=4.3.1, fase `running` senza errori, JACK attivo prima e dopo, UMC agganciata come prima. Scelta B/L1…L6 conservata dopo il riavvio: B e L1 accesi, L2–L6 esclusi. Non pubblicata, Cornalba non aggiornato.
