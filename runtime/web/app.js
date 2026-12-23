@@ -215,7 +215,7 @@ const helpers = {
   ],
   master: [
     "Master Loop Control",
-    t("Play avvia la performance e, anche in pausa, riparte dalla battuta. B commuta Sync On/Off. C breve mette in pausa e riprende dallo stesso punto, all’istante; C lungo ferma con la sfumatura Fade. I salvataggi conservano tracce WAV, batteria e impostazioni degli effetti supportati. Ferma il Master prima di caricare. Nuovo azzera tutti i loop correnti dopo la conferma. I routings correnti restano invariati durante salvataggio e caricamento."),
+    t("Play avvia la performance e, anche in pausa, riparte dalla battuta. B commuta Sync On/Off. C breve mette in pausa e riprende dallo stesso punto, all’istante; C lungo ferma con la sfumatura Fade. I salvataggi conservano tracce WAV, batteria e impostazioni degli effetti supportati. Ferma il Master prima di caricare. Nuovo azzera tutti i loop correnti dopo la conferma. I routings correnti restano invariati durante salvataggio e caricamento. I pulsanti B (batteria) e L1…L6 scelgono le parti che Play avvia; mentre il Master suona, accendere un pulsante avvia la parte alla battuta successiva e spegnerlo la ferma subito. Lo stato dei loop non cambia i pulsanti, che sono salvati con il loop."),
   ],
   effects: [
     t("Ingresso"),
@@ -411,6 +411,22 @@ $("sync").onclick = () =>
     kind: "drum-settings",
     settings: { quantized: !state?.drums.settings.quantized },
   });
+// Buttons B, L1…L6 of the Master Loop Control: the parts the Master Play
+// starts. While the Master plays they start a part at the next bar or stop it.
+function renderMasterParts(settings, loops) {
+  const box = $("master-parts");
+  if (box.childElementCount !== loops.length + 1) {
+    box.replaceChildren(...["B", ...loops.map((_, i) => `L${i + 1}`)].map((label, part) => {
+      const node = button(label, () => command({
+        kind: "master-part", part, enabled: node.getAttribute("aria-pressed") !== "true",
+      }), "master-part");
+      node.setAttribute("aria-label", part ? `${t("Loop")} ${part}` : t("Batteria"));
+      return node;
+    }));
+  }
+  [...box.children].forEach((node, part) => pressed(node,
+    part ? !(settings.master_loops_off || []).includes(part) : settings.master_drums !== false));
+}
 // The drum volume, shared by the drum panel and its box in the Routings.
 function drumVolumeKnob(db = -18) {
   return volumeKnob({
@@ -1320,6 +1336,7 @@ function update(data) {
   syncValue($("fade"), settings.stop_fade_seconds);
   pressed($("sync"), settings.quantized);
   setText($("sync"), settings.quantized ? "On" : "Off");
+  renderMasterParts(settings, data.loops || []);
   renderChannels(data);
   const fx = data.effects;
   const availableDevices = new Set(fx.available_devices || catalog.devices.map(device => device.id));
@@ -1454,9 +1471,23 @@ function update(data) {
   renderChocolate(active);
   updateDialog(data);
 }
+// One short line on what is playing, shown in the status bar whenever no
+// message is pending: information only.
+function activitySummary(data) {
+  if (data.engine?.phase !== "running") return data.engine?.phase === "stopped" ? t("Motore spento") : "";
+  const parts = [];
+  if (data.drums?.activity === "playing") parts.push(`${t("Batteria")} ▶ ${data.drums.settings.tempo} BPM`);
+  else if (data.drums?.activity === "paused") parts.push(`${t("Batteria")} ${t("in pausa")}`);
+  const names = { 2: "REC", 3: "REC", 4: "Play", 5: "Dub" };
+  (data.loops || []).forEach((loop, index) => {
+    const label = !loop.ready ? null : loop.record_waiting ? t("attesa Sync") : names[loop.state];
+    if (label) parts.push(`L${index + 1} ${label}`);
+  });
+  return parts.length ? parts.join(" · ") : t("Fermo");
+}
 function updateDialog(data) {
   if (Date.now() > localNoticeUntil)
-    setText($("status"), translateStatus(data.status));
+    setText($("status"), data.status ? translateStatus(data.status) : activitySummary(data));
   const fx = data.effects;
   const panel = effectTarget === "pre" ? fx : data.post_fx[effectTarget];
   const current = effectTarget === "pre" ? panel.state : panel?.effects;

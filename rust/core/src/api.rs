@@ -281,6 +281,12 @@ pub enum Command {
     DrumSettings {
         settings: Value,
     },
+    /// Enables (`true`) or excludes a part of the Master Play: 0 is the drums,
+    /// 1…6 the loops. While the Master plays it starts at the next bar or stops.
+    MasterPart {
+        part: u16,
+        enabled: bool,
+    },
     Device {
         device: String,
         #[serde(default = "pre_effect_target")]
@@ -462,6 +468,10 @@ pub struct DrumSettings {
     pub db: f64,
     pub kit: String,
     pub pattern: String,
+    /// Parts started by the Master Play: the drums (B) and every loop not listed
+    /// in `master_loops_off` (L1…L6). Saved with each scene; all on by default.
+    pub master_drums: bool,
+    pub master_loops_off: Vec<u16>,
 }
 impl Default for DrumSettings {
     fn default() -> Self {
@@ -475,6 +485,8 @@ impl Default for DrumSettings {
             db: -12.,
             kit: String::new(),
             pattern: String::new(),
+            master_drums: true,
+            master_loops_off: vec![],
         }
     }
 }
@@ -610,6 +622,17 @@ pub struct Endpoint {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn saved_drum_settings_without_master_parts_start_everything() {
+        let old: DrumSettings =
+            serde_json::from_value(serde_json::json!({"tempo":98,"kit":"black_pearl"})).unwrap();
+        assert!(old.master_drums && old.master_loops_off.is_empty());
+        let command: Command = serde_json::from_value(
+            serde_json::json!({"kind":"master-part","part":3,"enabled":false}),
+        )
+        .unwrap();
+        assert!(matches!(command, Command::MasterPart { part: 3, enabled: false }));
+    }
     #[test]
     fn web_scene_fields_are_optional_without_authorizing_deletion() {
         for action in ["new", "save", "load", "delete"] {
