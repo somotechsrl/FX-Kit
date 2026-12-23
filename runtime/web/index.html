@@ -106,7 +106,10 @@
           </div>
           <div class="module-controls master-controls">
             <span class="cycle" id="master-cycle" role="img" aria-label="Ciclo Master"><span class="cycle-icon"></span></span>
-            <div class="master-parts" id="master-parts" role="group" aria-label="Parti avviate dal Master"></div>
+            <div class="master-field" role="group" aria-labelledby="master-parts-label">
+              <span id="master-parts-label">Partono con Play</span>
+              <div class="master-parts" id="master-parts"></div>
+            </div>
             <div class="master-options">
             <label class="fade"
               >Sync<button id="sync" aria-pressed="false">Off</button></label

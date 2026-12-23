@@ -252,18 +252,20 @@ table button.help {
   gap: 0.4rem;
 }
 .module-controls > .post { justify-self: center; }
-.master-controls { --module-end-size: max-content; margin-top: auto; }
-.master-controls .fade { width:auto; flex-direction:row; align-items:center; gap:0.4rem; white-space:nowrap; }
+.master-controls { --module-end-size: max-content; margin-top: auto; align-items: end; }
+.master-controls .fade { width:auto; white-space:nowrap; }
 .master-controls .fade input,
 .master-controls .fade button { width:4.25rem; }
-.master-options { display:flex; align-items:center; gap:0.6rem; }
-.master-parts { display:flex; flex-wrap:nowrap; justify-content:center; gap:0.15rem; min-width:0; }
+.master-options { display:flex; align-items:end; gap:0.6rem; }
+/* Same layout as the other labelled fields; a group, so a click on the text does nothing. */
+.master-field { display:flex; flex-direction:column; gap:0.22rem; font-size:0.875rem; color:var(--muted); min-width:0; white-space:nowrap; }
+.master-parts { display:flex; flex-wrap:nowrap; gap:0.15rem; min-width:0; }
 .master-parts .master-part { flex:0 0 1.75rem; width:1.75rem; min-width:0; padding:0; font-size:0.8rem; }
 /* The parts take a row of their own when the panel is too narrow for one line. */
 .panel.master { container-type: inline-size; }
 @container (max-width: 31rem) {
   .master-controls { grid-template-columns: var(--audio-ring-size) minmax(0, 1fr); }
-  .master-controls .master-parts { grid-column: 1 / -1; grid-row: 2; justify-content:flex-start; }
+  .master-controls .master-field { grid-column: 1 / -1; grid-row: 2; }
 }
 .post {
   font-size: 0.8rem;
