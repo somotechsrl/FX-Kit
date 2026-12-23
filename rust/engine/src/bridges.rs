@@ -794,16 +794,7 @@ impl Bridge {
     /// Starts `program` (zita-a2j or zita-j2a) on `card` with its `-v` trace
     /// read by a detector: the trace stays out of the log.
     fn spawn(program: &str, card: &Capture, client: &str, paths: &Paths) -> Result<Self> {
-        // HDMI/DP outputs (devices after 0) need more room than USB cards.
-        let periods = if card.device.ends_with(",DEV=0") {
-            "2"
-        } else {
-            "4"
-        };
-        let mut command = Command::new(program);
-        command.args(["-v", "-d", &card.device, "-r", &card.rate.to_string()]);
-        command.args(["-p", "256", "-n", periods, "-c", &card.channels.to_string()]);
-        command.args(["-j", client]);
+        let mut command = bridge_command(program, card, client, line_buffer());
         let verdict = std::sync::Arc::new(std::sync::Mutex::new(None));
         let found = verdict.clone();
         let mut detector = crate::bridge_watch::Detector::new(Instant::now());
@@ -830,6 +821,41 @@ impl Bridge {
         self.verdict.lock().ok().and_then(|mut v| v.take())
     }
 }
+/// `stdbuf`, when present: zita prints its trace with stdio, which a pipe
+/// buffers by 4 KiB (about two minutes of lines). The detector would get them
+/// in bursts, all at the same instant, and never see a fault last 10 seconds.
+fn line_buffer() -> Option<PathBuf> {
+    ["/usr/bin/stdbuf", "/bin/stdbuf"]
+        .into_iter()
+        .map(PathBuf::from)
+        .find(|p| p.is_file())
+}
+fn bridge_command(
+    program: &str,
+    card: &Capture,
+    client: &str,
+    stdbuf: Option<PathBuf>,
+) -> Command {
+    // HDMI/DP outputs (devices after 0) need more room than USB cards.
+    let periods = if card.device.ends_with(",DEV=0") {
+        "2"
+    } else {
+        "4"
+    };
+    // stdbuf execs the program: same pid, so SIGINT still reaches zita.
+    let mut command = match stdbuf {
+        Some(stdbuf) => {
+            let mut c = Command::new(stdbuf);
+            c.args(["-oL", program]);
+            c
+        }
+        None => Command::new(program),
+    };
+    command.args(["-v", "-d", &card.device, "-r", &card.rate.to_string()]);
+    command.args(["-p", "256", "-n", periods, "-c", &card.channels.to_string()]);
+    command.args(["-j", client]);
+    command
+}
 fn found_device(cards: &[Capture], device: &str) -> bool {
     cards.iter().any(|c| c.device == device)
 }
@@ -851,6 +877,31 @@ mod tests {
 Playback:\n  Status: Stop\n  Interface 1\n    Altset 1\n    Format: S32_LE\n    Channels: 2\n\
     Rates: 44100, 48000, 88200, 96000\n    Implicit Feedback Mode: Yes\n\nCapture:\n  Status: Stop\n  Interface 2\n\
     Altset 1\n    Format: S32_LE\n    Channels: 4\n    Rates: 44100\n";
+
+    #[test]
+    fn zita_trace_is_line_buffered_so_the_detector_sees_each_second() {
+        let card = super::Capture {
+            device: "hw:CARD=U192k,DEV=0".into(),
+            rate: 48000,
+            channels: 4,
+            client: None,
+        };
+        let command = super::bridge_command(
+            "zita-a2j",
+            &card,
+            "U192k_in",
+            Some("/usr/bin/stdbuf".into()),
+        );
+        assert_eq!(command.get_program(), "/usr/bin/stdbuf");
+        let args = command
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect::<Vec<_>>();
+        assert_eq!(args[..3], ["-oL", "zita-a2j", "-v"]);
+        assert!(args.ends_with(&["-j".to_string(), "U192k_in".to_string()]));
+        let plain = super::bridge_command("zita-j2a", &card, "x", None);
+        assert_eq!(plain.get_program(), "zita-j2a");
+    }
 
     #[test]
     fn usb_cards_are_found_in_both_directions_with_their_state() {
