@@ -68,6 +68,9 @@ pub struct Engine {
     preferences: Preferences,
     pending: Vec<Pending>,
     fade: Option<(Instant, f64)>,
+    /// Fade of the direct PRE monitor, started by a stop with fade: the
+    /// monitor follows the same curve and returns to its volume at the end.
+    monitor_fade: Option<(Instant, f64)>,
     render_job: Option<RenderJob>,
     after_render: Vec<(u16, String)>,
     realign: BTreeSet<u16>,
@@ -132,6 +135,7 @@ impl Engine {
             preferences,
             pending: vec![],
             fade: None,
+            monitor_fade: None,
             render_job: None,
             after_render: vec![],
             realign: BTreeSet::new(),
@@ -322,6 +326,7 @@ impl Engine {
         self.player = None;
         self.pending.clear();
         self.fade = None;
+        self.monitor_fade = None;
         self.tuner = None;
         self.tuner_leases.clear();
         self.tuner_samples.clear();
@@ -345,6 +350,11 @@ impl Engine {
             bail!("{}", errors.join("; "));
         }
         Ok(())
+    }
+    /// Monitor volume, lowered by a running stop fade.
+    fn monitor_gain(&self) -> f64 {
+        level_gain(self.preferences.monitor_db)
+            * self.monitor_fade.map_or(1., |(at, seconds)| fade_gain(at, seconds))
     }
     /// The shared JACK server went away (e.g. stopped from QjackCtl): JACK shut
     /// our clients down. The engine is switched off at once, instead of running
@@ -806,12 +816,17 @@ impl Engine {
             }
             self.pending = remaining;
         }
+        if let Some((at, seconds)) = self.monitor_fade {
+            let gain = fade_gain(at, seconds);
+            if gain == 0. {
+                self.monitor_fade = None;
+            }
+            if let Some(monitor) = &self.monitor {
+                monitor.gain(self.monitor_gain());
+            }
+        }
         if let Some((at, seconds)) = self.fade {
-            let gain = if seconds == 0. {
-                0.
-            } else {
-                (1. - at.elapsed().as_secs_f64() / seconds).max(0.)
-            };
+            let gain = fade_gain(at, seconds);
             if let Some(player) = &self.player {
                 player.gain(fx_kit_core::audio::db_gain(self.settings.db) * gain);
             }
@@ -940,6 +955,7 @@ impl Engine {
                 // Play always restarts from the bar, also while paused: Pause On/Off resumes.
                 self.master_active = master;
                 self.master_paused = false;
+                self.monitor_fade = None;
                 self.start_drums()?;
             }
             "pause" => {
@@ -974,6 +990,10 @@ impl Engine {
                     for l in &mut self.loops {
                         l.begin_fade("pause", fade_seconds)?;
                     }
+                }
+                // The live monitor fades with loops and drums, then comes back.
+                if fade_seconds > 0. && (master || self.player.is_some()) {
+                    self.monitor_fade = Some((Instant::now(), fade_seconds));
                 }
                 if let Some(player) = &self.player {
                     player.pause(false);
@@ -1171,7 +1191,7 @@ impl Engine {
         if self.preferences.monitor_enabled
             && let Some(monitor) = &self.monitor
         {
-            monitor.gain(level_gain(self.preferences.monitor_db));
+            monitor.gain(self.monitor_gain());
             let ins = monitor.inputs();
             let outs = monitor.outputs();
             for channel in &channels {
@@ -2547,6 +2567,14 @@ fn next_round(
     wrap
 }
 /// Linear gain of a volume in dB; -60 dB silences.
+/// Linear fade from full level to silence over `seconds`, as for drums and monitor.
+fn fade_gain(at: Instant, seconds: f64) -> f64 {
+    if seconds == 0. {
+        0.
+    } else {
+        (1. - at.elapsed().as_secs_f64() / seconds).max(0.)
+    }
+}
 fn level_gain(db: f64) -> f64 {
     if db <= -60. {
         0.
@@ -2604,7 +2632,15 @@ fn route_post_fx(
 }
 #[cfg(test)]
 mod tests {
-    use super::next_round;
+    use super::{fade_gain, next_round};
+    #[test]
+    fn fade_gain_falls_linearly_to_silence() {
+        let now = std::time::Instant::now();
+        assert_eq!(fade_gain(now, 0.), 0.);
+        let half = fade_gain(now - std::time::Duration::from_secs(1), 2.);
+        assert!((half - 0.5).abs() < 0.05, "{half}");
+        assert_eq!(fade_gain(now - std::time::Duration::from_secs(3), 2.), 0.);
+    }
     #[test]
     fn next_round_follows_the_reference_loop() {
         // 48 kHz, 1 s bars, 4-bar drum phrase, intro of 2 bars.
