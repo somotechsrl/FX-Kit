@@ -14,12 +14,53 @@ pub struct Matrix {
     /// JACK shows the connection (`None`), for at most PENDING_LIMIT.
     wanted: BTreeMap<Pair, Option<std::time::Instant>>,
     checked: Option<std::time::Instant>,
+    /// The user's choices, kept in the preferences: changed only by the
+    /// matrix itself, never by a card that is missing for a while.
+    saved: BTreeMap<Pair, f64>,
+    /// `saved` changed since the preferences were written.
+    dirty: bool,
 }
 const PENDING_LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
 fn client(port: &str) -> &str {
     port.split_once(':').map_or(port, |(client, _)| client)
 }
 impl Matrix {
+    /// The matrix of the saved routes: each one waits for its ports.
+    pub fn restore(routes: &[crate::paths::MatrixRoute]) -> Self {
+        let mut matrix = Self::default();
+        let now = std::time::Instant::now();
+        for route in routes {
+            if route.source.is_empty() || route.target.is_empty() || !route.db.is_finite() {
+                continue;
+            }
+            let pair = (route.source.clone(), route.target.clone());
+            let db = route.db.clamp(-60., 6.);
+            matrix.saved.insert(pair.clone(), db);
+            matrix.gains.insert(pair.clone(), db);
+            matrix.wanted.insert(pair, Some(now));
+        }
+        matrix
+    }
+    /// The routes to write in the preferences, once after every change.
+    pub fn take_routes(&mut self) -> Option<Vec<crate::paths::MatrixRoute>> {
+        std::mem::take(&mut self.dirty).then(|| {
+            self.saved
+                .iter()
+                .map(|((source, target), db)| crate::paths::MatrixRoute {
+                    source: source.clone(),
+                    target: target.clone(),
+                    db: *db,
+                })
+                .collect()
+        })
+    }
+    fn save(&mut self, pair: &Pair, db: Option<f64>) {
+        let changed = match db {
+            Some(db) => self.saved.insert(pair.clone(), db) != Some(db),
+            None => self.saved.remove(pair).is_some(),
+        };
+        self.dirty |= changed;
+    }
     /// Clients the matrix needs open: (sources, destinations).
     pub fn clients(&self) -> (BTreeSet<String>, BTreeSet<String>) {
         let sources = self
@@ -60,7 +101,7 @@ impl Matrix {
                     self.wanted.insert(pair, None);
                 }
                 // Made, then removed from outside FX-Kit: forgotten.
-                None if present => {}
+                None if present => self.save(&pair, None),
                 // Made, then its bridge went away: wait for it again.
                 None => {
                     self.wanted.insert(pair, Some(now));
@@ -189,6 +230,7 @@ impl Matrix {
                 .into_iter()
                 .partition(|(s, t)| raw.get(s).is_some_and(|_| raw.contains_key(t)));
             for pair in waiting {
+                self.save(&pair, Some(db));
                 self.gains.insert(pair, db);
             }
             if db == 0. {
@@ -197,6 +239,7 @@ impl Matrix {
                 }
                 for pair in active {
                     self.stages.remove(&pair);
+                    self.save(&pair, Some(0.));
                     self.gains.insert(pair, 0.);
                 }
                 return Ok(());
@@ -223,10 +266,13 @@ impl Matrix {
                 } else {
                     fx_kit_core::audio::db_gain(db)
                 });
+                self.save(&pair, Some(db));
                 self.gains.insert(pair, db);
             }
         } else if enabled == Some(true) {
             for pair in pairs {
+                let db = self.gains.get(pair).copied().unwrap_or(0.);
+                self.save(pair, Some(db));
                 if active.contains(pair) {
                     continue;
                 }
@@ -239,6 +285,7 @@ impl Matrix {
         } else {
             for pair in pairs {
                 self.wanted.remove(pair);
+                self.save(pair, None);
             }
             for pair in active {
                 if raw.contains_key(&pair.0) {
@@ -258,5 +305,45 @@ impl Matrix {
     }
     pub fn levels(&self) -> Value {
         json!({"sources":{},"routes":self.stages.iter().map(|(pair,stage)|json!({"pair":[pair.0,pair.1],"peak":stage.peaks()[0]})).collect::<Vec<_>>()})
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Matrix;
+    use crate::paths::MatrixRoute;
+
+    fn route(source: &str, target: &str, db: f64) -> MatrixRoute {
+        MatrixRoute {
+            source: source.into(),
+            target: target.into(),
+            db,
+        }
+    }
+
+    #[test]
+    fn saved_routes_come_back_waiting_with_their_volume() {
+        let mut matrix = Matrix::restore(&[
+            route("system:capture_1", "NVidia_3_out:playback_1", -6.),
+            route("", "x:y", 0.),
+            route("a:b", "c:d", f64::NAN),
+            route("system:capture_2", "NVidia_3_out:playback_2", 12.),
+        ]);
+        let (sources, targets) = matrix.clients();
+        assert_eq!(sources.into_iter().collect::<Vec<_>>(), ["system"]);
+        assert_eq!(targets.into_iter().collect::<Vec<_>>(), ["NVidia_3_out"]);
+        assert!(matrix.wanted.values().all(Option::is_some));
+        // Nothing to write until the user changes something.
+        assert!(matrix.take_routes().is_none());
+        let pair = ("system:capture_2".to_owned(), "NVidia_3_out:playback_2".to_owned());
+        assert_eq!(matrix.gains[&pair], 6.);
+        matrix.save(&pair, None);
+        let routes = matrix.take_routes().unwrap();
+        assert_eq!(routes, [route("system:capture_1", "NVidia_3_out:playback_1", -6.)]);
+        assert!(matrix.take_routes().is_none());
+        // The same volume again is no change.
+        let first = ("system:capture_1".to_owned(), "NVidia_3_out:playback_1".to_owned());
+        matrix.save(&first, Some(-6.));
+        assert!(matrix.take_routes().is_none());
     }
 }

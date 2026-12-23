@@ -2,7 +2,7 @@
 const { language, messages, version } = window.fxKitLocale;
 const versionLabel = document.getElementById("app-version");
 if (version) {
-  versionLabel.textContent = version;
+  setText(versionLabel, version);
   versionLabel.hidden = false;
 }
 const t = (text) => messages[text] ?? text;
@@ -102,7 +102,7 @@ function patchSelectionAvailable(deviceProfile, effects) {
 function renderChocolate(context) {
   const legend = $("chocolate-legend");
   const gestures = catalog?.chocolate?.find(item => item.context === context)?.gestures || [];
-  $("chocolate-context").textContent = contextLabel(context);
+  setText($("chocolate-context"), contextLabel(context));
   const key = JSON.stringify([context, gestures]);
   if (legend.dataset.bindings !== key) {
     legend.setAttribute("aria-label", "Chocolate · " + contextLabel(context));
@@ -144,8 +144,8 @@ function renderChocolate(context) {
         const gesture = `${binding.letter} · ${t(binding.held ? "Lungo" : "Breve")}`;
         const label = t(binding.available ? binding.label : "Non assegnato");
         const [strong, span] = control.children;
-        strong.textContent = t(binding.held ? "Lungo" : "Breve");
-        span.textContent = label;
+        setText(strong, t(binding.held ? "Lungo" : "Breve"));
+        setText(span, label);
         control.title = `${gesture} · ${label}`;
         control.setAttribute("aria-label", control.title);
       });
@@ -183,8 +183,8 @@ function renderJackTiming(timing) {
   const output = $("jack-timing");
   const frames = timing?.buffer_size ?? timing?.buffer_frames;
   const rate = timing?.sample_rate;
-  output.textContent = !(frames > 0 && rate > 0) ? "" :
-    `JACK · ${frames} frame · ${periodFormat.format(1000 * frames / rate)} ${t("ms/periodo")} · ${periodFormat.format(rate / 1000)} kHz`;
+  setText(output, !(frames > 0 && rate > 0) ? "" :
+    `JACK · ${frames} frame · ${periodFormat.format(1000 * frames / rate)} ${t("ms/periodo")} · ${periodFormat.format(rate / 1000)} kHz`);
 }
 let token =
   location.hash.slice(1) || localStorage.getItem("fx-kit-token") ||
@@ -241,7 +241,7 @@ const helpers = {
   ],
 };
 function notice(text) {
-  $("status").textContent = text;
+  setText($("status"), text);
   localNoticeUntil = Date.now() + 5000;
 }
 async function api(path, payload) {
@@ -288,7 +288,7 @@ function showDialog(title, kind, nested = false, ...content) {
     wireDialog(activeDialog);
   }
   modalKind = kind;
-  $("modal-title").textContent = title;
+  setText($("modal-title"), title);
   $("modal-body").replaceChildren(...content);
   if (!activeDialog.open) {
     if (panelKind === kind && popupSizes.has(kind) && !dialogStack.length) activeDialog.show();
@@ -351,6 +351,13 @@ function options(select, items, selected) {
 }
 function syncValue(node, value) {
   if (document.activeElement !== node) node.value = value;
+}
+/** Writes a text only when it changes. Rewriting it replaces the text node,
+ * and WebKit drops a click whose mousedown landed on the replaced node: the
+ * state refresh every 150 ms made buttons need several clicks. */
+function setText(node, value) {
+  const text = String(value ?? "");
+  if (node.textContent !== text) node.textContent = text;
 }
 function pressed(node, value) {
   node.setAttribute("aria-pressed", String(!!value));
@@ -492,7 +499,7 @@ function renderChannels(data) {
   const device = catalog.devices.find((item) => item.id === current.device);
   const preSwitch = $("channel-pre");
   preSwitch.disabled = !device?.switchable || !current.active;
-  preSwitch.textContent = device?.switchable && current.pre_off ? "Off" : "On";
+  setText(preSwitch, device?.switchable && current.pre_off ? "Off" : "On");
   pressed(preSwitch, !!device?.switchable && !current.pre_off);
   preSwitch.title = device?.switchable ? t("Effetti PRE On/Off: spenti, l’ingresso passa diretto")
     : t("Gli effetti di questo dispositivo non si spengono da FX-Kit");
@@ -813,13 +820,13 @@ function renderEngine(phase, error) {
   enginePhase = phase;
   power.dataset.phase = phase;
   power.disabled = phase !== "running" && phase !== "stopped";
-  power.textContent = {
+  setText(power, {
     running: t("Motore · Attivo"),
     stopped: t("Motore · Spento"),
     starting: t("Motore · Avvio…"),
     stopping: t("Motore · Arresto…"),
     disconnected: t("Motore · Connessione…"),
-  }[phase];
+  }[phase]);
   power.title = running ? t("Spegni il motore audio") : t("Avvia il motore audio");
   $("engine-controls").disabled = !running;
   $("routing-open").disabled = !running;
@@ -836,12 +843,12 @@ function renderEngine(phase, error) {
     drumRing.style.setProperty("--progress", "0");
     renderCycleState(drumRing, "", t("Batteria"));
     if (phase === "stopped") {
-      $("drum-activity").textContent = t("Batteria · Ferma");
-      $("beat").textContent = "— / —";
-      $("connections").textContent = "FX · —";
-      $("chocolate-connection").textContent = "Chocolate · —";
+      setText($("drum-activity"), t("Batteria · Ferma"));
+      setText($("beat"), "— / —");
+      setText($("connections"), "FX · —");
+      setText($("chocolate-connection"), "Chocolate · —");
     }
-    $("status").textContent = translateStatus(error);
+    setText($("status"), translateStatus(error));
   }
 }
 async function setEnginePower(starting) {
@@ -1152,7 +1159,7 @@ function parameterDialog(definition, target = effectTarget) {
       } else if (choices.length === 2) {
         input.dataset.value = String(value);
         input.setAttribute("aria-checked", String(value === choices[1].value));
-        readout.textContent = t(choices.find(option => option.value === value)?.label || String(value));
+        setText(readout, t(choices.find(option => option.value === value)?.label || String(value)));
       } else { syncValue(input, value); }
     }
     if (choices?.length === 2) {
@@ -1312,7 +1319,7 @@ function update(data) {
   drumVolume.peak(data.drums.output_db);
   syncValue($("fade"), settings.stop_fade_seconds);
   pressed($("sync"), settings.quantized);
-  $("sync").textContent = settings.quantized ? "On" : "Off";
+  setText($("sync"), settings.quantized ? "On" : "Off");
   renderChannels(data);
   const fx = data.effects;
   const availableDevices = new Set(fx.available_devices || catalog.devices.map(device => device.id));
@@ -1347,10 +1354,10 @@ function update(data) {
   const channel = data.channels?.[data.selected_channel ?? 0];
   // Without an active effect the panel shows the input itself, in bypass.
   const bypassed = channelBypassed(channel);
-  $("patch-name").textContent = !channel?.active ? "—" : bypassed
+  setText($("patch-name"), !channel?.active ? "—" : bypassed
     ? channelName(channel, data.selected_channel ?? 0) + " · Bypass"
     : (patchSelector && (fx.device === "carla" ? t(fx.state.patch_name) : fx.state.patch_name)) ||
-      t(deviceProfile?.label || "—");
+      t(deviceProfile?.label || "—"));
   const key = JSON.stringify([
     bypassed, channel?.active,
     fx.device,
@@ -1420,14 +1427,14 @@ function update(data) {
     (clock.beat ?? "—") +
     "/" +
     clock.meter;
-  $("drum-activity").textContent = drumNotice ? t("Batteria · ") + drumNotice : "";
+  setText($("drum-activity"), drumNotice ? t("Batteria · ") + drumNotice : "");
   $("connections").textContent =
     "FX · " +
     (fx.state.connected ? t("Collegato") : t("In attesa"));
   const pedalState = data.connections.pedal;
   lastPedal = pedalState;
-  $("chocolate-connection").textContent = (pedalState?.device || "Chocolate") + " · " +
-    (data.connections.chocolate_connected ? t("Collegata") : t("Non collegata"));
+  setText($("chocolate-connection"), (pedalState?.device || "Chocolate") + " · " +
+    (data.connections.chocolate_connected ? t("Collegata") : t("Non collegata")));
   const choices = [["", t("Automatica (Chocolate)")],
     ...(pedalState?.devices || []).map(name => [name, name])];
   if (pedalState?.device && !pedalState.devices.includes(pedalState.device))
@@ -1449,7 +1456,7 @@ function update(data) {
 }
 function updateDialog(data) {
   if (Date.now() > localNoticeUntil)
-    $("status").textContent = translateStatus(data.status);
+    setText($("status"), translateStatus(data.status));
   const fx = data.effects;
   const panel = effectTarget === "pre" ? fx : data.post_fx[effectTarget];
   const current = effectTarget === "pre" ? panel.state : panel?.effects;
@@ -1486,7 +1493,7 @@ function updateDialog(data) {
   }
   if (modalKind === "post") {
     const owner = data.post_fx[effectTarget];
-    $("post-power").textContent = owner.enabled ? "PFX On" : "PFX Off";
+    setText($("post-power"), owner.enabled ? "PFX On" : "PFX Off");
     pressed($("post-power"), owner.enabled);
     syncValue($("post-device"), owner.device);
     $("post-device").disabled = !owner.enabled;
@@ -1516,7 +1523,7 @@ function renderCycleState(ring, kind, label, fallback, countdown) {
   const marks = { rec: "REC", "rec-wait": "REC", "play-wait": "WAIT", dub: "DUB" };
   // A scheduled REC or restart shows the beats left instead of REC/WAIT.
   const counting = (kind === "play-wait" || kind === "rec-wait") && Number.isInteger(countdown);
-  icon.textContent = counting ? String(countdown) : marks[kind] || "";
+  setText(icon, counting ? String(countdown) : marks[kind] || "");
   icon.classList.toggle("countdown", counting);
   if (counting) description += " · " + t("battiti mancanti") + ": " + countdown;
   ring.setAttribute("aria-label", label + " · " + description);
@@ -1533,7 +1540,7 @@ function renderLoopState(view, loop, number) {
   view.card.classList.toggle("play-waiting", kind === "play-wait");
   const notice = loop.ready ? t(loop.state === 1 ? "Attesa REC" : "Attesa") : t("Non pronto");
   view.status.hidden = !!kind;
-  view.status.textContent = kind ? "" : notice;
+  setText(view.status, kind ? "" : notice);
   renderCycleState(view.ring, kind, t("Ciclo loop ") + number, notice, loop.wait_beats);
 }
 
@@ -1546,10 +1553,10 @@ function renderTuner(tuner) {
   const direction = cents < -5 ? "low" : cents > 5 ? "high" : "center";
   $("tuner-reading").dataset.pitch = pitch ? direction : "idle";
   $("tuner-reading").classList.toggle("held", Boolean(pitch?.held));
-  $("tuner-note").textContent = pitch?.note ?? "—";
-  $("tuner-octave").textContent = pitch?.octave ?? "";
+  setText($("tuner-note"), pitch?.note ?? "—");
+  setText($("tuner-octave"), pitch?.octave ?? "");
   $("tuner-scale").style.setProperty("--needle", `${50 + Math.max(-50, Math.min(50, cents))}%`);
-  $("tuner-value").textContent = pitch ? `${fixed(pitch.frequency)} Hz · ${centsFormat.format(cents)} cent` : "";
+  setText($("tuner-value"), pitch ? `${fixed(pitch.frequency)} Hz · ${centsFormat.format(cents)} cent` : "");
   const status = pitch
     ? { low: t("Alza l’intonazione"), center: t("Accordata"), high: t("Abbassa l’intonazione") }[direction]
     : tuner?.selected === false ? t("Attiva PLAY su un ingresso") : t("Suona una corda");
@@ -1847,7 +1854,7 @@ function routingDiagram(layout) {
     if (cls) path.classList.add(cls);
     if (title) {
       const tip = document.createElementNS(ns, "title");
-      tip.textContent = title;
+      setText(tip, title);
       path.append(tip);
     }
     svg.append(path);
@@ -1898,7 +1905,7 @@ function routingDiagram(layout) {
     text.setAttribute("x", layout.column_x[column]);
     text.setAttribute("y", 18);
     text.classList.add("heading");
-    text.textContent = t(title);
+    setText(text, t(title));
     svg.append(text);
   }
   for (const node of layout.nodes) {
@@ -1921,10 +1928,10 @@ function routingDiagram(layout) {
     text.setAttribute("y", stacked ? node.y + 17 : node.y + node.height / 2 + 4);
     // The PRE sits beside its input: the box shows only its effects.
     const channel = String(node.id).startsWith("pre-") ? state?.channels?.[node.channel] : null;
-    text.textContent = channel ? channelEffects(channel) : routingNodeLabel(node);
+    setText(text, channel ? channelEffects(channel) : routingNodeLabel(node));
     const title = document.createElementNS(ns, "title");
-    title.textContent = routingNodeLabel(node) + (node.muted ? " · " + t("Muto") : "") +
-      (node.connected ? t(" · collegato") : t(" · scollegato"));
+    setText(title, routingNodeLabel(node) + (node.muted ? " · " + t("Muto") : "") +
+      (node.connected ? t(" · collegato") : t(" · scollegato")));
     rect.append(title);
     svg.append(rect, text);
     if (stacked) {
@@ -2078,9 +2085,9 @@ function panKnob(number) {
   const format = value => direction(value) + (value === 0 ? "" : " " + Math.round(Math.abs(value)));
   const dial = rotaryKnob({ value: 0, label: "Pan L/R · " + contextLabel(number), min: -100, max: 100,
     step: 1, active: false, detent: { value: 0, radius: 5 }, format, valueTooltip: false,
-    onChange: value => { label.textContent = direction(value); live.change(value); },
+    onChange: value => { setText(label, direction(value)); live.change(value); },
     onCommit: () => live.flush() });
-  const paint = value => { dial.paint(value); label.textContent = direction(value); };
+  const paint = value => { dial.paint(value); setText(label, direction(value)); };
   const live = liveValue(dial.knob, 0, pan => ({ kind: "loop-pan", loop: number, pan }), paint);
   dial.knob.ondblclick = () => { paint(0); live.change(0); live.flush(); };
   box.append(dial.knob, label);

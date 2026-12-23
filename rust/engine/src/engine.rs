@@ -238,6 +238,7 @@ impl Engine {
         }
         let result = (|| -> Result<()> {
             self.graph = Some(Graph::new("FXKit_Rust_Graph")?);
+            self.matrix = crate::matrix::Matrix::restore(&self.preferences.matrix_routes);
             self.channels.clear();
             self.sync_channels()?;
             #[cfg(unix)]
@@ -548,6 +549,7 @@ impl Engine {
         {
             self.notify(format!("Matrice JACK · {e}"));
         }
+        self.save_matrix();
         #[cfg(unix)]
         if let Some(bridges) = &mut self.bridges
             && let Some(graph) = &self.graph
@@ -1748,15 +1750,20 @@ impl Engine {
                 let pairs = self.matrix_pairs(pairs)?;
                 let graph = self.graph.as_ref().unwrap();
                 let listed = self.listed_ports(graph.read());
-                self.matrix
-                    .change(graph, &listed, &pairs, Some(enabled), None)?;
+                let changed = self
+                    .matrix
+                    .change(graph, &listed, &pairs, Some(enabled), None);
+                self.save_matrix();
+                changed?;
                 routing_message.into()
             }
             Command::MatrixVolume { pairs, db } => {
                 let pairs = self.matrix_pairs(pairs)?;
                 let graph = self.graph.as_ref().unwrap();
                 let listed = self.listed_ports(graph.read());
-                self.matrix.change(graph, &listed, &pairs, None, Some(db))?;
+                let changed = self.matrix.change(graph, &listed, &pairs, None, Some(db));
+                self.save_matrix();
+                changed?;
                 routing_message.into()
             }
             Command::Bypass { client, enabled } => {
@@ -1836,6 +1843,15 @@ impl Engine {
                 Ok((pair[0].clone(), pair[1].clone()))
             })
             .collect()
+    }
+    /// Writes the Matrice JACK choices when they changed.
+    fn save_matrix(&mut self) {
+        if let Some(routes) = self.matrix.take_routes() {
+            self.preferences.matrix_routes = routes;
+            if let Err(e) = self.paths.save_preferences(&self.preferences) {
+                self.notify(format!("Matrice JACK non salvata · {e}"));
+            }
+        }
     }
     fn save_routing(&mut self) -> Result<()> {
         self.preferences.normalize(self.config.pre_channels);
