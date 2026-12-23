@@ -83,6 +83,9 @@ pub struct Engine {
     /// Shared JACK server being started in the background by the power button.
     #[cfg(unix)]
     jack_start: Option<std::thread::JoinHandle<Result<()>>>,
+    /// Next check of the shared JACK server after one of our clients was shut down.
+    #[cfg(unix)]
+    jack_check: Instant,
     tuner: Option<Capture>,
     tuner_leases: BTreeMap<String, Instant>,
     tuner_samples: Vec<f64>,
@@ -142,6 +145,8 @@ impl Engine {
             notice: None,
             #[cfg(unix)]
             jack_start: None,
+            #[cfg(unix)]
+            jack_check: Instant::now(),
             tuner: None,
             tuner_leases: BTreeMap::new(),
             tuner_samples: vec![],
@@ -341,6 +346,28 @@ impl Engine {
         }
         Ok(())
     }
+    /// The shared JACK server went away (e.g. stopped from QjackCtl): JACK shut
+    /// our clients down. The engine is switched off at once, instead of running
+    /// on with dead clients and retrying bridges and loops at every cycle; the
+    /// power button starts it again. A client kicked out while the server still
+    /// answers is left to the usual checks; the server is probed every 2 s at most.
+    #[cfg(unix)]
+    fn jack_lost(&mut self) -> bool {
+        let shut_down = self.output.as_ref().is_some_and(|o| !o.alive())
+            || self.channels.iter().flatten().any(|c| !c.stage.alive());
+        if !shut_down || Instant::now() < self.jack_check {
+            return false;
+        }
+        self.jack_check = Instant::now() + Duration::from_secs(2);
+        if crate::runtime::jack_probe() {
+            return false;
+        }
+        let _ = self.stop();
+        let message = "JACK fermo: motore spento. Avvia JACK da QjackCtl, poi accendi il motore";
+        self.error = Some(message.into());
+        self.notify(message);
+        true
+    }
     /// Restarts JACK and the engine when the Windows audio driver has stopped
     /// for three seconds (e.g. after the output device was reset).
     #[cfg(windows)]
@@ -471,6 +498,10 @@ impl Engine {
             return self.finish_jack_start();
         }
         if self.phase == "stopped" || self.phase == "error" {
+            return Ok(());
+        }
+        #[cfg(unix)]
+        if self.jack_lost() {
             return Ok(());
         }
         #[cfg(windows)]

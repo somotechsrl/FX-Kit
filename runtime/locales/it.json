@@ -393,5 +393,6 @@
   "Arresto del motore…": "Arresto del motore…",
   "JACK è fermo: avvio di JACK in corso…": "JACK è fermo: avvio di JACK in corso…",
   "JACK avviato: avvio del motore…": "JACK avviato: avvio del motore…",
-  "Avvio di JACK interrotto": "Avvio di JACK interrotto"
+  "Avvio di JACK interrotto": "Avvio di JACK interrotto",
+  "JACK fermo: motore spento. Avvia JACK da QjackCtl, poi accendi il motore": "JACK fermo: motore spento. Avvia JACK da QjackCtl, poi accendi il motore"
 }
