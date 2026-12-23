@@ -476,5 +476,6 @@
   "Arresto del motore…": "Stopping the engine…",
   "JACK è fermo: avvio di JACK in corso…": "JACK is stopped: starting JACK…",
   "JACK avviato: avvio del motore…": "JACK started: starting the engine…",
-  "Avvio di JACK interrotto": "JACK start interrupted"
+  "Avvio di JACK interrotto": "JACK start interrupted",
+  "JACK fermo: motore spento. Avvia JACK da QjackCtl, poi accendi il motore": "JACK stopped: engine switched off. Start JACK from QjackCtl, then switch the engine on"
 }
