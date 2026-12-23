@@ -6,6 +6,10 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-23 — Cornalba aggiornato al deb definitivo della 4.3.1
+
+Su richiesta dell'utente («aggiorna Cornalba»): `fx-kit-bundle_4.3.1_amd64.deb` della release (SHA256 `8830b42c…`, controllato in `dist/` e dopo il trasferimento) copiato in `/var/tmp` su `cornalba.yais.vpn` e reinstallato con `sudo -n dpkg -i` sopra la prima build 4.3.1. Versione 4.3.1, manuale italiano installato identico a quello della release, `fx-kit self-test` OK. VPN `openvpn@yais-cornalba.service` attiva con MainPID 3260 e `tun0` 10.200.0.6 invariati prima e dopo. FX-Kit su Cornalba non riavviato.
+
 ### 2026-12-23 — Release v4.3.1 pubblicata
 
 Su richiesta dell'utente («manda tutto su github con la release»). Manuali 4.3.1 rigenerati (reportlab in venv nello scratchpad) e controllati con estrazione del testo: presenti i testi dalla 4.2.0 alla 4.3.1. Deb amd64 ricostruito con i manuali nuovi (SHA256 `8830b42c…`, diverso dal `fc00645b…` installato prima, cambiano solo i manuali) e reinstallato sul PC, self-test OK; motore non riavviato. ARMHF con `build_raspberry_deb.py`. MSI Windows costruito, come per le release precedenti, dal payload della 4.1.8 copiato in `release-4.3.1`: motore e launcher ricompilati per `x86_64-pc-windows-gnu` con la feature `windows-launcher` (clippy Windows pulito), interfaccia web, traduzioni, VERSION e manuali nuovi. Versioni nei pacchetti (ProductVersion MSI 4.3.1, ARMHF 4.3.1) e SHA256 verificati. PDF committati, tag annotato `v4.3.1` e commit inviati a origin. Release `v4.3.1` in somotechsrl/FX-Kit come più recente (Latest), con note dalla 4.1.8: tre pacchetti, checksum e manuali it/en, nessun ZIP. Cornalba resta con il deb 4.3.1 della prima build (`fc00645b…`, stesso codice ma senza i manuali aggiornati): non reinstallato, perché non richiesto. Windows 11 non aggiornato, MSI non copiato sulla Scrivania.
