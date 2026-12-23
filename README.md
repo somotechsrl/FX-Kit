@@ -13,7 +13,7 @@
   <tr>
     <td width="33%"><a href="docs/images/main.jpg"><img width="100%" src="docs/images/main.jpg" alt="FX-Kit 3.0.9, finestra principale: batteria, Master Loop Control, pannello Ingresso con ToneLib GFX, sei Loop e barra della pedaliera a gruppi A B C D"></a></td>
     <td width="33%"><a href="docs/images/routings.jpg"><img width="100%" src="docs/images/routings.jpg" alt="Routings, schema: entrate, effetti PRE, loop e batteria, POST FX e uscite con i loro collegamenti"></a></td>
-    <td width="33%"><a href="docs/images/grid.jpg"><img width="100%" src="docs/images/grid.jpg" alt="Routings, matrice JACK: ogni canale su una riga o colonna propria, con i pulsanti Stereo per unire le coppie"></a></td>
+    <td width="33%"><a href="docs/images/grid.jpg"><img width="100%" src="docs/images/grid.jpg" alt="Routings, matrice JACK: coppie stereo unite per impostazione predefinita, con i pulsanti Separa per dividerle in canali singoli"></a></td>
   </tr>
 </table>
 
