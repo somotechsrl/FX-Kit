@@ -6,6 +6,10 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-24 — 4.3.2: VLC riconosciuto come coppia stereo
+
+Segnalazione dell'utente: nella Matrice JACK VLC compariva come due canali singoli invece che stereo. Causa: VLC ripete il proprio nome nelle porte (`VLC:VLC_out_1`) e l'espressione comune di `routing_labels.rs` non le riconosceva come canali. Ora `own_port` toglie dal nome della porta quello del suo client (anche se JACK lo ha numerato, «VLC-01») prima del riconoscimento, per Matrice ed etichette e per qualsiasi programma. Nuovo test; test del workspace e `validate_audio_runtime.py --rust-isolated` riusciti. `fx-kit-bundle_4.3.2_amd64.deb` (SHA256 `7506ea40…`) installato sul PC, self-test eseguito; motore non riavviato, quindi la correzione è attiva solo dal prossimo riavvio di FX-Kit. Non ancora vista nell'interfaccia con VLC reale. Decisioni dell'utente: VLC non va aggiunto agli ingressi delle Routings e resta l'attesa di 20 s della Matrice per le porte scomparse. Correzione alla voce su VLC qui sotto: nella Matrice VLC è selezionabile. Non pubblicata, commit non inviati, Cornalba e Windows non aggiornati.
+
 ### 2026-12-24 — VLC impostato per usare solo JACK
 
 Su richiesta dell'utente. Installato `vlc-plugin-jack` 3.0.20-3ubuntu0.1~esm2 (nessun altro pacchetto modificato); in `~/.config/vlc/vlcrc` `aout=jack,none` (nessun ripiego su PipeWire), client JACK «VLC» collegato automaticamente a `system:playback_1/2`, la stessa scheda su cui suona PipeWire. Copia precedente in `~/.config/vlc/vlcrc.bak-20261224`. Verificato con un file silenzioso da riga di comando: porte `VLC:VLC_out_1/2` collegate, nessuno stream in PipeWire, nessun nuovo errore jackdbus, uscita regolare. Non verificati: ascolto reale e uso dall'interfaccia grafica. Limite: FX-Kit propone come ingressi solo porte fisiche, schede rilevate e PipeWire, quindi dal codice VLC non risulta selezionabile nel routing e non entra nel mix (né in OBS) senza un collegamento manuale; FX-Kit non modificato.

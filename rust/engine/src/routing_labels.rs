@@ -31,6 +31,21 @@ fn channel() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(||Regex::new(r"(?i)^(?:common_|audio[ _-])?(?:input|output|capture|playback|in|out|send|receive)(?:_jackaudio(?:sink|src)\d+)?[ _-]?(\d+|FL|FR|L|R|left|right)$").unwrap())
 }
+/// The port name without the client name some programs repeat in front of it
+/// (VLC: "VLC_out_1"), also when JACK numbered a second copy ("VLC-01").
+fn own_port<'a>(client: &str, terminal: &'a str) -> &'a str {
+    let numbered = client
+        .rsplit_once('-')
+        .filter(|(_, n)| n.len() == 2 && n.bytes().all(|b| b.is_ascii_digit()))
+        .map(|(name, _)| name);
+    [Some(client), numbered]
+        .into_iter()
+        .flatten()
+        .filter(|name| !name.is_empty())
+        .find_map(|name| terminal.strip_prefix(name)?.strip_prefix(['_', '-', ' ']))
+        .filter(|port| channel().is_match(port))
+        .unwrap_or(terminal)
+}
 /// Splits a JACK port name into client and port. Client names may contain
 /// ':' (OBS: "OBS Studio: JACK Input Client:in_1"): when only the last split
 /// leaves a channel-shaped port, that split is the right one.
@@ -158,6 +173,7 @@ pub fn endpoint_label(names: &[String], prefs: &Preferences) -> String {
         .map(|name| {
             let (owner, label) = split_port(name);
             let (track, terminal) = label.rsplit_once('/').unwrap_or(("", label));
+            let terminal = own_port(owner, terminal);
             let detail = channel()
                 .captures(terminal)
                 .map(|c| c[1].to_owned())
@@ -209,6 +225,7 @@ pub fn matrix(ports: Ports, config: &FullConfig, prefs: &Preferences) -> Value {
             .retain(|n| external(n, config) && !dummy.contains(n));
         let (client, port) = split_port(&name);
         let (track, terminal) = port.rsplit_once('/').unwrap_or(("", port));
+        let terminal = own_port(client, terminal);
         let (detail, stereo) = if let Some(c) = channel().captures(terminal) {
             let raw = &c[1];
             let value = raw.to_lowercase();
@@ -331,6 +348,40 @@ mod tests {
             .extra
             .insert("audio_device_names".into(), json!({"U192k":"Chitarra USB"}));
         assert_eq!(endpoint_label(&names, &prefs), "Chitarra USB · 1 + 2");
+    }
+    #[test]
+    fn ports_repeating_their_client_name_form_a_stereo_pair() {
+        assert_eq!(own_port("VLC", "VLC_out_1"), "out_1");
+        assert_eq!(own_port("VLC-01", "VLC_out_2"), "out_2");
+        assert_eq!(own_port("VLC", "VLC_1"), "VLC_1");
+        assert_eq!(own_port("Mix", "in 1"), "in 1");
+        let prefs = Preferences::default();
+        let config: FullConfig =
+            serde_json::from_str(include_str!("../../../apps/tlzoom-kit/config/kit.json")).unwrap();
+        let names: Vec<String> = vec!["VLC:VLC_out_1".into(), "VLC:VLC_out_2".into()];
+        let ports = names
+            .iter()
+            .map(|n| {
+                (
+                    n.clone(),
+                    PortInfo {
+                        audio: true,
+                        output: true,
+                        physical: false,
+                        dummy: false,
+                        hidden: false,
+                        connections: vec![],
+                    },
+                )
+            })
+            .collect();
+        let view = matrix(ports, &config, &prefs);
+        let label = |i: usize| &view[&names[i]]["label"];
+        assert_eq!(label(0)["stereo"][0], label(1)["stereo"][0]);
+        assert_eq!(label(0)["stereo"][1], 0);
+        assert_eq!(label(1)["stereo"][1], 1);
+        assert_eq!(label(0)["detail"], json!(["Canale ", "1"]));
+        assert_eq!(endpoint_label(&names, &prefs), "VLC · 1 + 2");
     }
     #[test]
     fn client_names_with_colons_still_form_stereo_pairs() {
