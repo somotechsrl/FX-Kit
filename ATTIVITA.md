@@ -6,9 +6,13 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-24 — Cornalba aggiornato alla 4.3.2
+
+Su richiesta dell'utente («aggiorna Cornalba»): `fx-kit-bundle_4.3.2_amd64.deb` (SHA256 `7506ea40…`, controllato in `dist/` e dopo il trasferimento) copiato in `/var/tmp` su `cornalba.yais.vpn` e installato con `sudo -n dpkg -i` sopra la 4.3.1. Versione installata 4.3.2, `fx-kit self-test` OK, file in `~/.config/fx-kit` invariati. VPN `openvpn@yais-cornalba.service` attiva con MainPID 3260 e `tun0` 10.200.0.6 invariati prima e dopo. FX-Kit non era in esecuzione su Cornalba e non è stato avviato.
+
 ### 2026-12-24 — 4.3.2: VLC riconosciuto come coppia stereo
 
-Segnalazione dell'utente: nella Matrice JACK VLC compariva come due canali singoli invece che stereo. Causa: VLC ripete il proprio nome nelle porte (`VLC:VLC_out_1`) e l'espressione comune di `routing_labels.rs` non le riconosceva come canali. Ora `own_port` toglie dal nome della porta quello del suo client (anche se JACK lo ha numerato, «VLC-01») prima del riconoscimento, per Matrice ed etichette e per qualsiasi programma. Nuovo test; test del workspace e `validate_audio_runtime.py --rust-isolated` riusciti. `fx-kit-bundle_4.3.2_amd64.deb` (SHA256 `7506ea40…`) installato sul PC, self-test eseguito; motore non riavviato, quindi la correzione è attiva solo dal prossimo riavvio di FX-Kit. Non ancora vista nell'interfaccia con VLC reale. Decisioni dell'utente: VLC non va aggiunto agli ingressi delle Routings e resta l'attesa di 20 s della Matrice per le porte scomparse. Correzione alla voce su VLC qui sotto: nella Matrice VLC è selezionabile. Non pubblicata, commit non inviati, Cornalba e Windows non aggiornati.
+Segnalazione dell'utente: nella Matrice JACK VLC compariva come due canali singoli invece che stereo. Causa: VLC ripete il proprio nome nelle porte (`VLC:VLC_out_1`) e l'espressione comune di `routing_labels.rs` non le riconosceva come canali. Ora `own_port` toglie dal nome della porta quello del suo client (anche se JACK lo ha numerato, «VLC-01») prima del riconoscimento, per Matrice ed etichette e per qualsiasi programma. Nuovo test; test del workspace e `validate_audio_runtime.py --rust-isolated` riusciti. `fx-kit-bundle_4.3.2_amd64.deb` (SHA256 `7506ea40…`) installato sul PC, self-test eseguito; FX-Kit riavviato alle 15:42 tramite lanciatore su richiesta dell'utente (FX_KIT_RUNTIME_VERSION=4.3.2, JACK attivo prima e dopo, collegamenti audio invariati; non ricreati i due collegamenti MIDI automatici PipeWire↔SINCO). L'utente ha confermato che VLC ora è stereo. Decisioni dell'utente: VLC non va aggiunto agli ingressi delle Routings e resta l'attesa di 20 s della Matrice per le porte scomparse. Correzione alla voce su VLC qui sotto: nella Matrice VLC è selezionabile. Non pubblicata, commit non inviati, Windows non aggiornato; Cornalba aggiornato in seguito (voce sopra).
 
 ### 2026-12-24 — VLC impostato per usare solo JACK
 
