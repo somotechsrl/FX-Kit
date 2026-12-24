@@ -6,6 +6,10 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-24 — JACK senza modalità sincrona: niente più blocchi di 213 ms
+
+L'utente ha tolto «Sincrono» in QjackCtl e riavviato JACK (`sync=false`, 256×3); FX-Kit 4.3.3 riavviato su sua richiesta, collegamenti presenti. Stessa prova: VLC aperto sei volte tra 19:10:28 e 19:11:01. Un solo inceppamento (19:10:44): JACK indica `PipeWire` ancora in esecuzione a fine ciclo e, in attesa dietro di lui, i due stadi della Matrice e `NVidia_7_out`. Nessuna escursione oltre 64 campioni e nessun riavvio dei ponti (prima circa 10.000 campioni e 53 s di recupero); letture successive entro 7 campioni. Al controllo Brave non aveva flussi attivi: non accertato che suonasse durante la prova. Costo atteso: circa un periodo (5,3 ms) di latenza, non misurato. Resta aperto perché PipeWire ritardi quando un flusso si apre o si chiude.
+
 ### 2026-12-24 — 4.3.3 alla prova: blocchi JACK di 213 ms, modalità sincrona
 
 FX-Kit riavviato alle 19:06 con la 4.3.3 su richiesta dell'utente, collegamenti invariati. Prova dell'utente aprendo e chiudendo VLC con Brave attivo: inceppamenti alle 19:07:22 e 19:07:49, nessun riavvio dei ponti e nessuna rotta persa. Il nuovo registro: `U192k_in` fuori passo di 10118 campioni e `NVidia_7_out` di 10248, rientrati in 53 s (due inceppamenti ravvicinati). 10240 campioni = 213 ms = 40 periodi: l'intero grafo JACK si ferma in attesa di un client in ritardo (errori `ProcessGraphSync`, solo in modalità sincrona; `sync` è attivo in `conf.xml`). Con uno scarto simile zita corregge al limite del 5%: è lo spostamento di tonalità sentito dall'utente, e la 4.3.3, non riavviando più, lo lascia durare più a lungo. Da valutare: disattivare la modalità sincrona da QjackCtl (circa un periodo di latenza in più) e, in FX-Kit, riallineare subito il ponte quando lo scarto è grande. NVidia 3 non è più collegata a PipeWire: rotta persa con il vecchio difetto e non rimessa.
