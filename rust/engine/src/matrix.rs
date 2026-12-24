@@ -13,6 +13,8 @@ pub struct Matrix {
     /// active yet, or they vanished while the bridge restarted. Retried until
     /// JACK shows the connection (`None`), for at most PENDING_LIMIT.
     wanted: BTreeMap<Pair, Option<std::time::Instant>>,
+    /// When a connection lost outside FX-Kit was last made again.
+    remade: BTreeMap<Pair, std::time::Instant>,
     checked: Option<std::time::Instant>,
     /// The user's choices, kept in the preferences: changed only by the
     /// matrix itself, never by a card that is missing for a while.
@@ -21,6 +23,38 @@ pub struct Matrix {
     dirty: bool,
 }
 const PENDING_LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
+/// A connection lost again this soon after it was made again is being removed
+/// on purpose by another program: left alone, but still among the saved ones.
+const INSIST: std::time::Duration = std::time::Duration::from_secs(10);
+/// What to do with a wanted connection at a check.
+#[derive(Debug, PartialEq)]
+enum Step {
+    Made,
+    /// Lost with its ports present: a bridge reopened between two checks.
+    Remake,
+    Leave,
+    Wait(std::time::Instant),
+    Expired,
+}
+/// `card`: a missing port belongs to a card still plugged in, whose bridge
+/// reopens by itself and may need longer than PENDING_LIMIT.
+fn step(
+    since: Option<std::time::Instant>,
+    connected: bool,
+    present: bool,
+    card: bool,
+    remade: Option<std::time::Instant>,
+    now: std::time::Instant,
+) -> Step {
+    match since {
+        _ if connected => Step::Made,
+        None if present && remade.is_some_and(|t| now.duration_since(t) < INSIST) => Step::Leave,
+        None if present => Step::Remake,
+        None => Step::Wait(now),
+        Some(since) if now.duration_since(since) > PENDING_LIMIT && !card => Step::Expired,
+        Some(since) => Step::Wait(since),
+    }
+}
 fn client(port: &str) -> &str {
     port.split_once(':').map_or(port, |(client, _)| client)
 }
@@ -75,9 +109,8 @@ impl Matrix {
             .collect();
         (sources, targets)
     }
-    /// Makes the wanted connections whose ports have appeared. A connection
-    /// made earlier and removed from outside FX-Kit, ports still present, is
-    /// forgotten rather than forced back.
+    /// Makes the wanted connections whose ports have appeared, and makes again
+    /// those lost outside FX-Kit. Only the matrix itself removes a choice.
     pub fn tick(&mut self, graph: &Graph) -> Result<()> {
         let now = std::time::Instant::now();
         if self.wanted.is_empty()
@@ -96,24 +129,30 @@ impl Matrix {
             let connected = ports
                 .get(&pair.0)
                 .is_some_and(|p| p.connections.contains(&pair.1));
-            match since {
-                _ if connected => {
+            let missing_card = [&pair.0, &pair.1].into_iter().any(|port| {
+                !raw.contains_key(port) && crate::routing_labels::is_detected(client(port))
+            });
+            let remade = self.remade.get(&pair).copied();
+            match step(since, connected, present, missing_card, remade, now) {
+                Step::Made => {
                     self.wanted.insert(pair, None);
                 }
-                // Made, then removed from outside FX-Kit: forgotten.
-                None if present => self.save(&pair, None),
-                // Made, then its bridge went away: wait for it again.
-                None => {
+                Step::Leave => {
+                    self.remade.remove(&pair);
+                }
+                Step::Remake => {
+                    self.remade.insert(pair.clone(), now);
+                    let _ = self.connect(graph, &pair);
                     self.wanted.insert(pair, Some(now));
                 }
-                Some(since) if now.duration_since(since) > PENDING_LIMIT => {
+                Step::Expired => {
                     errors.push(anyhow::anyhow!(
                         "{} → {} non collegato: porte non disponibili",
                         pair.0,
                         pair.1
                     ));
                 }
-                Some(since) => {
+                Step::Wait(since) => {
                     // The ports of a bridge just opened may not accept a
                     // connection yet: tried again at the next check.
                     if present {
@@ -310,7 +349,7 @@ impl Matrix {
 
 #[cfg(test)]
 mod tests {
-    use super::Matrix;
+    use super::{Matrix, Step, step};
     use crate::paths::MatrixRoute;
 
     fn route(source: &str, target: &str, db: f64) -> MatrixRoute {
@@ -319,6 +358,23 @@ mod tests {
             target: target.into(),
             db,
         }
+    }
+
+    #[test]
+    fn a_connection_lost_with_its_bridge_is_made_again() {
+        let now = std::time::Instant::now();
+        let ago = |s| now.checked_sub(std::time::Duration::from_secs(s));
+        // The bridge reopened between two checks: ports there, not connected.
+        assert_eq!(step(None, false, true, false, None, now), Step::Remake);
+        assert_eq!(step(None, false, true, false, ago(60), now), Step::Remake);
+        // Removed again at once by another program: no fight.
+        assert_eq!(step(None, false, true, false, ago(2), now), Step::Leave);
+        assert_eq!(step(None, false, false, true, None, now), Step::Wait(now));
+        assert_eq!(step(ago(5), true, true, false, None, now), Step::Made);
+        // Only a card still plugged in is waited for beyond the limit.
+        let since = ago(30).unwrap();
+        assert_eq!(step(Some(since), false, false, true, None, now), Step::Wait(since));
+        assert_eq!(step(Some(since), false, false, false, None, now), Step::Expired);
     }
 
     #[test]

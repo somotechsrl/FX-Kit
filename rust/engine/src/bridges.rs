@@ -546,6 +546,7 @@ impl Bridges {
                         // Reopened as soon as the card is free again.
                         self.free_since.insert(key.clone(), now - FREE_DELAY);
                         self.suspended.remove(&key);
+                        eprintln!("Ponte {client}: {why}, riavviato");
                         self.notices
                             .push(format!("Ponte {client}: {why}, riavviato"));
                     } else if self.suspended.insert(key.clone()) {
@@ -568,6 +569,7 @@ impl Bridges {
                     }
                 }
                 for key in failed {
+                    eprintln!("Ponte {key}: chiuso da solo, nuovo tentativo tra poco");
                     self.free_since.insert(key, now + RETRY_DELAY);
                 }
                 // Forgotten at once, so the retry waits instead of respawning next tick.
@@ -800,15 +802,24 @@ impl Bridge {
         let verdict = std::sync::Arc::new(std::sync::Mutex::new(None));
         let found = verdict.clone();
         let mut detector = crate::bridge_watch::Detector::new(Instant::now());
+        let name = client.to_owned();
         let process = OwnedProcess::spawn_reading(
             &mut command,
             "USB audio",
             &paths.root.join("log/usb-audio-rust.log"),
             move |line| {
-                if let Some(why) = detector.feed(line, Instant::now())
+                let verdict = detector.feed(line, Instant::now());
+                if let Some(report) = detector.take_report() {
+                    eprintln!("Ponte {name}: {report}");
+                }
+                if let Some(why) = verdict
                     && let Ok(mut slot) = found.lock()
+                    && slot.replace(why).is_none()
                 {
-                    *slot = Some(why);
+                    let (error, peak) = detector.error();
+                    eprintln!(
+                        "Ponte {name}: {why}; errore {error:.0} campioni, massimo {peak:.0}"
+                    );
                 }
                 crate::bridge_watch::telemetry(line).is_none()
             },
