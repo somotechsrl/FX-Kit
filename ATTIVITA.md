@@ -6,6 +6,14 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-24 — Scatti audio: guasto JACK, buffer a 3 e 4 core riservati
+
+L'utente ascolta dalla NVidia 7 (HDMI) e sente scatti, non fruscio. Misure: Brave pulito fino all'ingresso di NVidia 7, salvo un blocco perso di 5 ms; xrun segnalati tutto il giorno (4–25 ogni dieci minuti), quasi tutti di JACK, e 36 riaperture del ponte NVidia 7 (in parte per i lavori della giornata). Provato con il consenso dell'utente il profilo energetico `performance` (prima `balanced`): lasciato attivo; confronto non valido per il guasto seguente.
+
+Guasto: verso le 18:39 `jack_sink` è sparito e PipeWire non rispondeva; il watchdog creato oggi lo ha riavviato, ma l'arresto è scaduto dopo 90 s e nel frattempo JACK è entrato in errore (ponte `U192k_in` compreso), con circa 9 xrun al secondo anche dopo. Causa del blocco di PipeWire non nota. Aggiunto `TimeoutStopSec=5` nei drop-in `30-always-restart.conf`. L'utente ha riavviato JACK da QjackCtl con 3 periodi (256×3): 0 xrun e 0 errori in 20 s. Il motore di FX-Kit si era fermato: riavviato con il lanciatore (4.3.2).
+
+Su richiesta dell'utente riservati 4 core all'audio: `~/.local/bin/audio-cpu` con servizio utente `audio-cpu.service` (abilitato) assegna JACK, FX-Kit, ponti e PipeWire ai core 4–7 del processore 0 (CPU 4-7,16,20,22,23) e gli altri programmi dell'utente ai restanti. Non riguarda servizi di sistema, container e VM di altri utenti, che possono ancora usare quei core. Verificate le assegnazioni. Annullare: `systemctl --user disable --now audio-cpu` (ripristina tutte le CPU). Fuori dal repository, FX-Kit non modificato. Aperto: conteggio degli xrun a lungo termine.
+
 ### 2026-12-24 — Canale JACK «Browser» annullato, audio di PipeWire ripristinato
 
 Su richiesta dell'utente («la friggitoria persiste, rimetti tutto come prima»): annullato quanto descritto nella voce qui sotto. Rimossi canale «Browser», servizio, `~/.asoundrc`, `10-solo-video.conf` e lanciatori sostitutivi; ripristinato il lanciatore Grok; `pipewire-pulse` smascherato e abilitato, watchdog riabilitato. Verificato: `jack_sink` predefinito, un solo client PipeWire collegato a `system:playback_1/2`, servizi attivi. Il Brave dell'utente era stato riavviato sul canale JACK e va riavviato di nuovo. Le rotte della Matrice PipeWire→NVidia (−20 e −17 dB) sono salvate ma scadute dopo 20 s: tornano rimettendole a mano o al riavvio di FX-Kit. Restano salvate rotte «Browser» inutilizzate.
