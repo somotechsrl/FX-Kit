@@ -6,6 +6,10 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-24 — VLC riportato su PipeWire
+
+Su richiesta dell'utente, che dopo buffer a 3 e core riservati non sente più disturbi cambiando video: ripristinato `~/.config/vlc/vlcrc` dalla copia `vlcrc.bak-20261224` (`aout=any`, uscita scelta da VLC: PulseAudio/PipeWire). Provato con un file silenzioso. Il pacchetto `vlc-plugin-jack` resta installato e la copia conservata.
+
 ### 2026-12-24 — Scatti audio: guasto JACK, buffer a 3 e 4 core riservati
 
 L'utente ascolta dalla NVidia 7 (HDMI) e sente scatti, non fruscio. Misure: Brave pulito fino all'ingresso di NVidia 7, salvo un blocco perso di 5 ms; xrun segnalati tutto il giorno (4–25 ogni dieci minuti), quasi tutti di JACK, e 36 riaperture del ponte NVidia 7 (in parte per i lavori della giornata). Provato con il consenso dell'utente il profilo energetico `performance` (prima `balanced`): lasciato attivo; confronto non valido per il guasto seguente.
