@@ -6,6 +6,10 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-24 — Release v4.3.3 pubblicata
+
+Su richiesta dell'utente («fai la release 4.3.3 su GitHub»). Manuali it/en rigenerati alla 4.3.3. Pacchetti: amd64 ricostruito con i manuali nuovi (`9ff3d9f0…`, stesso codice del deb installato prima su PC e Cornalba) e reinstallato sul PC senza riavviare il motore, self-test OK; ARMHF (`435b0bed…`) con `build_raspberry_deb.py`; MSI Windows (`1bd28db3…`) dal payload della 4.3.1 copiato in `release-4.3.3`. Un primo MSI conteneva ancora il motore 4.3.1 perché la compilazione era fallita senza `--features windows-launcher`: eliminato prima della pubblicazione e rifatto, motore estratto dall'MSI identico a quello compilato. Versioni e SHA256 verificati nei tre pacchetti, clippy Windows pulito. ARMHF e MSI non provati su dispositivi reali. Tag annotato `v4.3.3`, release Latest con checksum e manuali, nessun ZIP. MSI non copiato su Windows 11; Cornalba conserva la prima build 4.3.3.
+
 ### 2026-12-24 — Cornalba alla 4.3.3 e JACK senza modalità sincrona; commit inviati
 
 Su richiesta dell'utente. Inviati a origin/main 13 commit (fino a `1a87c73`), nessuna release, tag o pacchetto. `fx-kit-bundle_4.3.3_amd64.deb` (SHA256 controllato in `dist/` e dopo il trasferimento) installato su Cornalba sopra la 4.3.2, self-test OK, configurazione di FX-Kit invariata; FX-Kit non era in esecuzione. Configurazione di QjackCtl: applicato soltanto `Sync=false` (QjackCtl chiuso, file modificato, riaperto con `--start`). Non copiati driver `alsa`, `hw:PCH` e 3 periodi di questo PC: Cornalba usa il driver `dummy` (256 frame), che non ha periodi, e la scheda PCH è aperta dal ponte `PCH_out`. PC inattivo da 16 giorni al momento del riavvio di JACK. Ponti riaperti dagli script dell'utente; collegamento manuale PipeWire→A80 perso con il riavvio e rimesso. Copia delle configurazioni in `~/.local/state/jack-sync-20261224` su Cornalba. VPN `openvpn@yais-cornalba.service` invariata (MainPID 3260, 10.200.0.6). Core riservati e profilo prestazioni non applicati a Cornalba. Suono non verificato all'ascolto.
