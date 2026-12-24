@@ -6,6 +6,10 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-24 — VLC impostato per usare solo JACK
+
+Su richiesta dell'utente. Installato `vlc-plugin-jack` 3.0.20-3ubuntu0.1~esm2 (nessun altro pacchetto modificato); in `~/.config/vlc/vlcrc` `aout=jack,none` (nessun ripiego su PipeWire), client JACK «VLC» collegato automaticamente a `system:playback_1/2`, la stessa scheda su cui suona PipeWire. Copia precedente in `~/.config/vlc/vlcrc.bak-20261224`. Verificato con un file silenzioso da riga di comando: porte `VLC:VLC_out_1/2` collegate, nessuno stream in PipeWire, nessun nuovo errore jackdbus, uscita regolare. Non verificati: ascolto reale e uso dall'interfaccia grafica. Limite: FX-Kit propone come ingressi solo porte fisiche, schede rilevate e PipeWire, quindi dal codice VLC non risulta selezionabile nel routing e non entra nel mix (né in OBS) senza un collegamento manuale; FX-Kit non modificato.
+
 ### 2026-12-24 — Audio di OBS spostato da PipeWire a JACK
 
 Dopo il guasto del tunnel (voce seguente) l'utente ha scelto di mettere OBS in JACK e ha sostituito in OBS le due sorgenti PulseAudio con una sola «JACK Input Client», presente nelle scene «Webcam 1», «CAM + WinCap» e «WinCap Only». Verificato in sola lettura alle 15:26: nessun client o stream di OBS in PipeWire; `OBS Studio: JACK Input Client:in_1/2` collegati a una destinazione FX-Kit alimentata da `FXKit_Rust_Output`, ricollegata da sola a ogni riapertura di OBS. Nessun errore jackdbus dopo le 15:24:19. Non verificati: passaggio effettivo del suono e tenuta nel tempo. La sorgente video «Screen Capture (PipeWire)» resta nella scena «CAM + WinCap» e può usare PipeWire per il solo video.
