@@ -6,6 +6,12 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-24 — 4.3.3: ponti lasciati recuperare e collegamenti della Matrice non più persi
+
+Con autorizzazione dell'utente («correggi i due difetti e installa la nuova versione»). Osservato alle 18:57:35 (probabile chiusura di VLC): errori JACK in un ciclo, dopo 10 s riapertura di tutti i ponti zita e, alle 18:57:47, rotte PipeWire→NVidia 3 e 7 cancellate dalle preferenze. (1) `bridge_watch.rs`: dai sorgenti di zita-ajbridge 0.8.4, dopo un inceppamento l'anello a 0,05 Hz rientra da solo in 10–20 s; il rilevatore scattava a 10 s con errore ancora oltre 64 campioni. Ora non riavvia se l'errore è sceso almeno a metà del massimo degli ultimi 10 s; errore fermo, rapporto oscillante, dati non validi e sincronizzazioni ripetute riavviano come prima. Riavvii con motivo ed escursioni rientrate vanno nel journal di `fx-kit-server`. (2) `matrix.rs`: un ponte riaperto tra due controlli (500 ms) appariva come scollegato da un altro programma e la rotta veniva cancellata; ora viene rifatta, e solo la Matrice toglie una scelta. Se un altro programma la stacca di nuovo entro 10 s resta staccata ma salvata. L'attesa di 20 s resta per i programmi (scelta dell'utente), non per le schede ancora presenti, il cui ponte può richiedere 25 s.
+
+Che il riavvio delle 18:57 venisse da questa soglia è dedotto da tempi e sorgenti, non letto da un registro. Resta possibile l'oscillazione di tonalità durante il recupero di zita, segnalata dall'utente. Test del workspace (72) e clippy puliti; il test del recupero fallisce con la vecchia logica. `fx-kit-bundle_4.3.3_amd64.deb` (SHA256 `0f08281d…`): `validate_audio_runtime.py --rust-isolated --packaged` superato, installato sul PC, self-test OK; motore non riavviato, momento lasciato all'utente. Non pubblicata, commit non inviati, Cornalba e Windows non aggiornati.
+
 ### 2026-12-24 — VLC riportato su PipeWire
 
 Su richiesta dell'utente, che dopo buffer a 3 e core riservati non sente più disturbi cambiando video: ripristinato `~/.config/vlc/vlcrc` dalla copia `vlcrc.bak-20261224` (`aout=any`, uscita scelta da VLC: PulseAudio/PipeWire). Provato con un file silenzioso. Il pacchetto `vlc-plugin-jack` resta installato e la copia conservata.

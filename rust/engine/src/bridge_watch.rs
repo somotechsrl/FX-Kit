@@ -12,6 +12,10 @@ const WARMUP: Duration = Duration::from_secs(30);
 const SUSTAIN: Duration = Duration::from_secs(10);
 /// Phase error, in samples, beyond which the bridge is out of sync.
 const ERROR_SAMPLES: f64 = 64.0;
+/// After a JACK hiccup zita recovers by itself: the error shrinks over 10-20
+/// seconds, still beyond ERROR_SAMPLES. While it is at most this fraction of
+/// the largest one within SUSTAIN, a restart would only add a gap.
+const RECOVERING: f64 = 0.5;
 /// Swing of the ratio within SUSTAIN, in ppm: an audible wavering.
 const RATIO_SPAN_PPM: f64 = 1000.0;
 /// Distance of the ratio from 1, in ppm: a clock no card has.
@@ -34,7 +38,11 @@ pub fn telemetry(line: &str) -> Option<(f64, f64)> {
 pub struct Detector {
     started: Instant,
     samples: VecDeque<(Instant, f64)>,
+    errors: VecDeque<(Instant, f64)>,
     bad_since: Option<Instant>,
+    /// The excursion in progress: its start and its largest error.
+    excursion: Option<(Instant, f64)>,
+    report: Option<String>,
     invalid_since: Option<Instant>,
     last_sample: Option<Instant>,
     lost_sync: VecDeque<Instant>,
@@ -46,12 +54,60 @@ impl Detector {
         Self {
             started,
             samples: VecDeque::new(),
+            errors: VecDeque::new(),
             bad_since: None,
+            excursion: None,
+            report: None,
             invalid_since: None,
             last_sample: None,
             lost_sync: VecDeque::new(),
             timing_faults: VecDeque::new(),
         }
+    }
+
+    /// A line for the log once an excursion of the error is over.
+    pub fn take_report(&mut self) -> Option<String> {
+        self.report.take()
+    }
+
+    /// The error now and the largest one of the current excursion.
+    pub fn error(&self) -> (f64, f64) {
+        (
+            self.errors.back().map_or(0., |(_, e)| *e),
+            self.excursion.map_or(0., |(_, peak)| peak),
+        )
+    }
+
+    fn track(&mut self, error: f64, now: Instant) {
+        self.errors.push_back((now, error.abs()));
+        while self
+            .errors
+            .front()
+            .is_some_and(|(t, _)| now.duration_since(*t) > SUSTAIN)
+        {
+            self.errors.pop_front();
+        }
+        if error.abs() > ERROR_SAMPLES {
+            let (_, peak) = self.excursion.get_or_insert((now, 0.));
+            *peak = peak.max(error.abs());
+        } else if self
+            .errors
+            .iter()
+            .rev()
+            .take_while(|(t, _)| now.duration_since(*t) <= Duration::from_secs(2))
+            .all(|(_, e)| *e <= ERROR_SAMPLES)
+            && let Some((since, peak)) = self.excursion.take()
+        {
+            self.report = Some(format!(
+                "fuori passo di {peak:.0} campioni, rientrato da solo in {} s",
+                now.duration_since(since).as_secs()
+            ));
+        }
+    }
+
+    fn recovering(&self, error: f64) -> bool {
+        let peak = self.errors.iter().fold(0f64, |peak, (_, e)| peak.max(*e));
+        error.abs() <= peak * RECOVERING
     }
 
     /// Feeds one output line of zita; returns why the bridge must restart.
@@ -63,6 +119,7 @@ impl Detector {
         if let Some((error, ratio)) = telemetry(line) {
             if gap(self.last_sample) {
                 self.samples.clear();
+                self.errors.clear();
                 self.bad_since = None;
                 if !(error.is_finite() && ratio.is_finite()) {
                     self.invalid_since = None;
@@ -84,6 +141,7 @@ impl Detector {
             if warming {
                 return None;
             }
+            self.track(error, now);
             self.samples.push_back((now, ratio));
             while self
                 .samples
@@ -131,7 +189,9 @@ impl Detector {
                 return None;
             }
             let since = *self.bad_since.get_or_insert(now);
-            return (now.duration_since(since) >= SUSTAIN)
+            let swinging = enough && span > RATIO_SPAN_PPM && crossings >= 3;
+            let lasting = now.duration_since(since) >= SUSTAIN;
+            return (lasting && (swinging || !self.recovering(error)))
                 .then_some("sincronizzazione instabile (suono ondeggiante)");
         }
         if warming {
@@ -217,6 +277,44 @@ mod tests {
         };
         assert_eq!(feed_for(&mut d, start, 0, 30, swing), None, "warm-up");
         assert!(feed_for(&mut d, start, 30, 60, swing).is_some());
+    }
+
+    /// The loop of zita after a hiccup, critically damped at 0.05 Hz.
+    fn recovery(start: f64, seconds: f64) -> f64 {
+        let x = 0.314 * seconds;
+        start * (1. - x) * (-x).exp()
+    }
+
+    #[test]
+    fn a_bridge_recovering_by_itself_is_left_alone() {
+        for size in [256., 1000., 3000., 6000.] {
+            let start = Instant::now();
+            let mut d = Detector::new(start);
+            let mut report = None;
+            for quarter in 0..400u64 {
+                let t = quarter as f64 / 4.;
+                let error = if t < 40. {
+                    0.2
+                } else {
+                    recovery(size, t - 40.)
+                };
+                let line = format!("{error:.3} 1.000010 200");
+                let now = start + Duration::from_millis(quarter * 250);
+                assert_eq!(d.feed(&line, now), None, "{size} samples, {t} s");
+                report = report.or(d.take_report());
+            }
+            assert!(report.is_some_and(|r| r.contains("rientrato da solo")));
+        }
+    }
+
+    #[test]
+    fn a_bridge_stuck_out_of_sync_restarts() {
+        let start = Instant::now();
+        let mut d = Detector::new(start);
+        let stuck = |s: u64| format!("{} 1.000010 200", if s < 40 { 0.2 } else { -900. });
+        assert_eq!(feed_for(&mut d, start, 0, 49, stuck), None);
+        assert!(feed_for(&mut d, start, 49, 55, stuck).is_some());
+        assert_eq!(d.error(), (900., 900.));
     }
 
     #[test]
