@@ -100,17 +100,18 @@ try {
         Start-Sleep -Milliseconds 150
     }
     $session = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
-    $state = Wait-State { param($s) $s.ready -and $s.loops.Count -eq 4 }
-    if ($state.output_levels.jack.sample_rate -ne 48000) { throw 'Frequenza JACK inattesa' }
     $config = Get-Content (Join-Path $Bundle 'apps\tlzoom-kit\config\kit.json') -Raw | ConvertFrom-Json
+    $instances = [int]$config.instances
+    $state = Wait-State { param($s) $s.ready -and $s.loops.Count -eq $instances }
+    if ($state.output_levels.jack.sample_rate -ne 48000) { throw 'Frequenza JACK inattesa' }
     $udp = netstat.exe -an -p UDP
-    foreach ($port in ([int]$config.osc_port)..([int]$config.osc_port + 3)) {
+    foreach ($port in ([int]$config.osc_port)..([int]$config.osc_port + $instances - 1)) {
         $listeners = @($udp | Where-Object { $_ -match "\s\S+:${port}\s" })
         if ($listeners.Count -ne 1 -or $listeners[0] -notmatch "\s127\.0\.0\.1:${port}\s") {
             throw "Listener OSC non locale o assente sulla porta $port"
         }
     }
-    Write-Output 'PASS: motore Rust e quattro SooperLooper su Windows'
+    Write-Output "PASS: motore Rust e $instances SooperLooper su Windows"
 
     Api command @{kind='context';context=1} | Out-Null
     if ((Api state).status -ne "Contesto Chocolate $([char]0xB7) Loop 1") {
