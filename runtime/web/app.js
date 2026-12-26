@@ -2006,7 +2006,7 @@ function routingGraph(layout) {
     "aria-label": t("Grafo JACK") }, "routing-diagram routing-graph");
   const name = node => node.label.split(" · ").map(part => {
     const [, word, id] = /^(Effetto|Volume) (.+)$/.exec(part) || [];
-    return id && part !== "Volume uscita" ? t(word) + " " + id : t(part);
+    return id ? t(word) + " " + id : t(part);
   }).join(" · ");
   const identity = node => node.client + (node.outputs.length ? ":out" : ":in");
   const wires = layout.wires.map(wire => {

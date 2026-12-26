@@ -56,6 +56,32 @@ type Wire<'a> = (&'a str, &'a str, bool);
 fn hidden(client: &str) -> bool {
     client.starts_with("FXKit_Rust_Matrix_")
 }
+/// The ports with the volume of each output drawn as the wire that crosses it.
+/// Without its program or card a volume leads nowhere, and disappears.
+fn without_output_volumes(raw: &Ports) -> Ports {
+    let stage = |name: &str| name.starts_with("FXKit_Rust_Destination_");
+    let mut ports = raw.clone();
+    ports.retain(|name, _| !stage(name));
+    for port in ports.values_mut() {
+        port.connections.retain(|name| !stage(name));
+    }
+    for (input, port) in raw.iter().filter(|(n, p)| stage(n) && !p.output) {
+        let Some(output) = raw.get(&input.replace(":input_", ":output_")) else {
+            continue;
+        };
+        for source in &port.connections {
+            for target in &output.connections {
+                if let Some(p) = ports.get_mut(source) {
+                    p.connections.push(target.clone());
+                }
+                if let Some(p) = ports.get_mut(target) {
+                    p.connections.push(source.clone());
+                }
+            }
+        }
+    }
+    ports
+}
 /// The FX-Kit input a client belongs to, from the number in its name.
 fn channel<'a>(client: &str, prefix: &str, channels: &'a [Channel]) -> Option<&'a Channel> {
     let number = client.strip_prefix(prefix)?.split('_').next()?;
@@ -93,7 +119,6 @@ fn plain_label(client: &str, config: &FullConfig) -> Option<String> {
     }
     Some(match name {
         "Output" => "Mix".into(),
-        n if n.starts_with("Destination_") => "Volume uscita".into(),
         n => n.replace('_', " "),
     })
 }
@@ -214,23 +239,16 @@ pub fn graph(
     config: &FullConfig,
     prefs: &Preferences,
     channels: &[Channel],
-    destinations: &BTreeMap<String, Vec<String>>,
 ) -> Value {
+    let ports = &without_output_volumes(ports);
     let mut nodes: Vec<Node> = vec![];
     let mut index = BTreeMap::new();
     let mut owner = BTreeMap::new();
     let stages = merged_stages(ports, config);
     let effects = stages.values().map(String::as_str).collect::<BTreeSet<_>>();
-    // The volume of an output whose program or card is not there now: it stays
-    // ready in JACK, but leads nowhere.
-    let closed = |client: &str| {
-        let output = destinations.get(client);
-        output.is_some_and(|to| !to.iter().any(|n| ports.contains_key(n)))
-    };
     for (name, port) in ports {
-        let from = split_port(name).0;
         // MIDI ports only when used: the desktop lists dozens of idle ones.
-        if hidden(from) || closed(from) || (!port.audio && port.connections.is_empty()) {
+        if hidden(split_port(name).0) || (!port.audio && port.connections.is_empty()) {
             continue;
         }
         let (mut client, direction, _) = place(name, port.output, port.physical);
@@ -265,18 +283,6 @@ pub fn graph(
                     let label = device.unwrap_or_else(|| client_label(shown, prefs));
                     (label, String::new())
                 });
-            // The volume of an output is named after it.
-            let output = destinations.get(&client);
-            let (label, title) = match output.and_then(|to| to.first()) {
-                Some(to) => {
-                    // "OBS Studio: JACK Input Client": the program is enough,
-                    // the full name stays in the tooltip.
-                    let full = client_label(split_port(to).0, prefs);
-                    let short = full.split(": ").next().unwrap_or(&full);
-                    (format!("Volume · {short}"), full)
-                }
-                None => (label, title),
-            };
             nodes.push(Node {
                 client,
                 label,
@@ -430,6 +436,15 @@ pub fn graph(
         .iter()
         .filter_map(|v| Some((v["pair"].to_string(), v["db"].as_f64()?)))
         .collect::<BTreeMap<_, _>>();
+    // The volume of an output, on the wire that reaches it.
+    let output_db = |target: &str| {
+        let levels = prefs.output_levels.iter();
+        let pairs = levels.filter_map(|l| serde_json::from_value(l["ports"].clone()).ok());
+        pairs
+            .filter(|pair: &Vec<String>| pair.iter().any(|n| n == target))
+            .map(|pair| crate::outputs::db(prefs, &pair))
+            .find(|db| *db != 0.)
+    };
     let mut wires = vec![];
     for (&(a, b), list) in &bundles {
         for (lane, (source, target, audio)) in list.iter().enumerate() {
@@ -459,7 +474,8 @@ pub fn graph(
             wires.push(json!({
                 "from": a, "to": b, "source": source, "target": target, "d": d,
                 "kind": if !audio { "midi" } else if direct { "direct" } else { "audio" },
-                "db": gains.get(&json!([source, target]).to_string()),
+                "db": if nodes[a].client == "FXKit_Rust_Output" { output_db(target) }
+                    else { gains.get(&json!([source, target]).to_string()).copied() },
             }));
         }
     }
@@ -528,17 +544,7 @@ mod tests {
             effect: "GFX".into(),
             title: format!("Card · {id}"),
         });
-        let destinations = [
-            ("FXKit_Rust_Destination_a", "Hdmi_out:playback_1"),
-            (
-                "FXKit_Rust_Destination_b",
-                "OBS Studio: JACK Input Client:in_1",
-            ),
-        ]
-        .map(|(client, port)| (client.to_owned(), vec![port.to_owned()]))
-        .into();
-        let prefs = Preferences::default();
-        graph(ports, volumes, &config, &prefs, &channels, &destinations)
+        graph(ports, volumes, &config, &Preferences::default(), &channels)
     }
     fn node<'a>(view: &'a Value, client: &str) -> &'a Value {
         view["nodes"]
@@ -596,7 +602,7 @@ mod tests {
         assert_eq!(direct["kind"], "direct");
     }
     #[test]
-    fn output_volumes_are_named_after_their_output_and_hidden_without_it() {
+    fn output_volumes_are_the_wire_to_their_output() {
         let links = [
             (
                 "FXKit_Rust_Output:output_1",
@@ -608,22 +614,21 @@ mod tests {
             ),
             ("FXKit_Rust_Destination_a:output_1", "Hdmi_out:playback_1"),
         ];
-        let closed = view(&ports(&links, &[]), &[]);
-        let open = node(&closed, "FXKit_Rust_Destination_a");
-        assert_eq!(open["label"], "Volume · Hdmi");
-        let nodes = closed["nodes"].as_array().unwrap();
-        assert!(
-            !nodes
-                .iter()
-                .any(|n| n["client"] == "FXKit_Rust_Destination_b")
-        );
-        assert_eq!(closed["wires"].as_array().unwrap().len(), 2);
-        // The program is back, even before its connection.
-        let program = [("OBS Studio: JACK Input Client:in_1", false)];
-        let back = view(&ports(&links, &program), &[]);
-        let closed = node(&back, "FXKit_Rust_Destination_b");
-        assert_eq!(closed["label"], "Volume · OBS Studio");
-        assert_eq!(closed["title"], "OBS Studio: JACK Input Client");
+        let config: FullConfig =
+            serde_json::from_str(include_str!("../../../apps/tlzoom-kit/config/kit.json")).unwrap();
+        let prefs = Preferences {
+            output_levels: vec![json!({"ports": ["Hdmi_out:playback_1"], "db": -24.5})],
+            ..Default::default()
+        };
+        // The second output has its program closed: nothing to draw.
+        let view = graph(&ports(&links, &[]), &[], &config, &prefs, &[]);
+        assert_eq!(view["nodes"].as_array().unwrap().len(), 2);
+        let wires = view["wires"].as_array().unwrap();
+        assert_eq!(wires.len(), 1);
+        assert_eq!(wires[0]["source"], "FXKit_Rust_Output:output_1");
+        assert_eq!(wires[0]["target"], "Hdmi_out:playback_1");
+        assert_eq!(wires[0]["kind"], "audio");
+        assert_eq!(wires[0]["db"], -24.5);
     }
     #[test]
     fn an_effect_and_its_own_volume_share_one_box() {
