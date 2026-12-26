@@ -1338,6 +1338,10 @@ dialog[open]:has(.routing-fit) > [data-dialog-part="modal-body"] {
   justify-content: center;
   align-items: flex-start;
 }
+.routing-scroll {
+  overflow: auto;
+  justify-content: safe center;
+}
 .routing-fit > .routing-canvas {
   flex: none;
 }
@@ -1425,6 +1429,55 @@ dialog[open]:has(.routing-fit) > [data-dialog-part="modal-body"] {
   border-color: #bd7179;
 }
 
+/* JACK graph: same strokes for the wires and their legend. */
+.routing-graph path.midi,
+.graph-legend .midi {
+  stroke: #cb6468;
+  border-color: #cb6468;
+}
+.routing-graph .graph-node {
+  cursor: pointer;
+  outline: none;
+}
+.routing-graph .graph-node:is([aria-pressed="true"], :focus-visible) > rect {
+  stroke: #edd56b;
+  stroke-width: 2;
+}
+.routing-graph .graph-name {
+  font-weight: 600;
+}
+.routing-graph .graph-port {
+  font-size: 11px;
+  fill: #9eb8bf;
+}
+.routing-graph .dim {
+  opacity: 0.15;
+}
+.graph-legend {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 0.2rem 1.2rem;
+  padding-top: 0.45rem;
+  font-size: 0.8rem;
+}
+.graph-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  border-color: #38a89c;
+}
+.graph-legend-item > i {
+  width: 1.6rem;
+  border-top: 2px solid;
+  border-color: inherit;
+}
+.graph-legend .direct {
+  border-color: #c79b39;
+}
+.graph-legend .direct > i {
+  border-top-style: dashed;
+}
 .routing-views {
   display: flex;
   gap: 0.5rem;

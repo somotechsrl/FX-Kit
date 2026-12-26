@@ -599,6 +599,8 @@ pub struct Routing {
     pub layout: Value,
     pub matrix: Value,
     pub matrix_volumes: Vec<Value>,
+    /// The whole JACK graph in columns (read-only view).
+    pub graph: Value,
     pub bypass_sources: Vec<Value>,
     pub bypassed: Vec<String>,
 }

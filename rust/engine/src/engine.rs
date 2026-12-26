@@ -1530,8 +1530,18 @@ impl Engine {
     pub fn routing(&mut self) -> Result<Routing> {
         let graph = self.graph.as_ref().context("JACK non disponibile")?;
         let ports = graph.read();
+        let channels = (0..self.preferences.channels.len())
+            .map(|index| self.channel_label(index))
+            .collect::<Vec<_>>();
         if let Some(dir) = crate::isolated::directory() {
             let mut routing = crate::isolated::snapshot(&dir)?.routing;
+            routing.graph = crate::routing_graph::graph(
+                &crate::isolated::project(&ports, &routing),
+                &routing.matrix_volumes,
+                &self.config,
+                &self.preferences,
+                &channels,
+            );
             routing.layout = crate::routing::layout(
                 &crate::isolated::project(&ports, &routing),
                 &routing.endpoints,
@@ -1551,6 +1561,13 @@ impl Engine {
             routing.candidate = self.routing_candidate.clone();
             return Ok(routing);
         }
+        let tidy = crate::routing_graph::graph(
+            &self.matrix.view(&ports),
+            &self.matrix.volumes(),
+            &self.config,
+            &self.preferences,
+            &channels,
+        );
         let ports = self.listed_ports(ports);
         let endpoints = crate::routing::endpoints(&ports, &self.preferences, &self.config);
         Ok(Routing {
@@ -1578,6 +1595,7 @@ impl Engine {
             bypassed: self.preferences.bypassed_sources.clone(),
             candidate: self.routing_candidate.clone(),
             matrix_volumes: self.matrix.volumes(),
+            graph: tidy,
             endpoints,
             monitor: self.preferences.monitor_enabled,
             monitor_db: self.preferences.monitor_db,

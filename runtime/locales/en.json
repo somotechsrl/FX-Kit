@@ -482,5 +482,10 @@
   "Motore spento": "Engine off",
   "in pausa": "paused",
   "Fermo": "Stopped",
-  "Partono con Play": "Start with Play"
+  "Partono con Play": "Start with Play",
+  "Grafo JACK": "JACK graph",
+  "Nessun collegamento JACK disponibile": "No JACK connections available",
+  "Audio FX-Kit": "FX-Kit audio",
+  "Collegamento diretto": "Direct link",
+  "Volume uscita": "Output volume"
 }
