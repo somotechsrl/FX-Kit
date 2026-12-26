@@ -5,10 +5,13 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
+import sys
 import urllib.request
 from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "packaging"))
+from notices import install as install_notices  # noqa: E402
 # Native libsndfile/libsamplerate for the loop audio import/export of the engine: the
 # Cygwin copies used by SooperLooper cannot be loaded by the native engine.
 NATIVE_AUDIO = (
@@ -109,6 +112,7 @@ def main():
     shutil.copy2(ROOT / "packaging/windows/liblo-loopback.patch", stage / "licenses")
     # Licenza di FX-Kit: GPL-3.0-or-later.
     shutil.copy2(ROOT / "LICENSE", stage / "licenses/FX-Kit-LICENSE.txt")
+    install_notices(stage / "licenses", "windows")
     source = ROOT / "apps/tlzoom-kit"
     app = stage / "apps/tlzoom-kit"
     shutil.copytree(source / "data/drums", app / "data/drums")

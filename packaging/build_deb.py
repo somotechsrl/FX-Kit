@@ -9,6 +9,7 @@ else is provided by the Ubuntu packages listed in Depends.
 """
 import hashlib,json,os,shlex,shutil,subprocess,tarfile,tempfile
 from pathlib import Path
+from notices import install as install_notices
 from versioning import package_version,runtime_image
 ROOT=Path(__file__).resolve().parents[1];VERSION=package_version();IMAGE=runtime_image(VERSION)
 DIST=ROOT/'dist';STAGE=ROOT/'.cache-build/deb-root'
@@ -72,6 +73,7 @@ folder.write_text('[Desktop Entry]\nType=Application\nName=FX-Kit\nNoDisplay=tru
 install('README.md','/usr/share/doc/fx-kit/README.md')
 # Licenza di FX-Kit: GPL-3.0-or-later (testo completo in LICENSE).
 install('LICENSE','/usr/share/doc/fx-kit/copyright')
+install_notices(STAGE/'usr/share/doc/fx-kit/licenses','amd64')
 install('docs/images/fx-kit-gui-demo.png','/usr/share/doc/fx-kit/images/fx-kit-gui-demo.png')
 for manual in ('manuale-fx-kit.pdf','fx-kit-manual-en.pdf'):
     install('docs/'+manual,'/usr/share/doc/fx-kit/'+manual)

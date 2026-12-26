@@ -324,7 +324,9 @@ const credits = [
     ["wmctrl", "Tomas Styblo", "GPL-2.0+"],
     ["libxml2", "Daniel Veillard", "MIT"],
     ["libsigc++", "libsigc++", "LGPL-2.1+"],
-    ["Cygwin (Windows)", "Red Hat, Cygwin", "LGPL-3.0+"],
+    ["Cygwin, bash (Windows)", "Red Hat, Cygwin, GNU", "LGPL-3.0+ / GPL-3.0+"],
+    ["QjackCtl (Windows)", "Rui Nuno Capela", "GPL-2.0+"],
+    ["Qt, PyQt5, Python (Windows)", "The Qt Company, Riverbank, PSF", "LGPL-3.0 / GPL-3.0 / PSF"],
   ]],
   ["Librerie Rust", [
     ["anyhow, serde, serde_json, clap, reqwest, rustls, regex, uuid, tempfile, flate2, crc32fast, libc, getrandom, crossbeam", "", "MIT / Apache-2.0"],
@@ -339,7 +341,11 @@ const credits = [
     ["Salamander Drumkit", "Alexander Holm; kinwie, Jesse Chappell", "CC BY-SA 3.0"],
     ["FluidR3", "Frank Wen", "MIT"],
   ]],
-  ["Protocollo del Chocolate", [["mvave-chocolate-sysex", "cbix", ""]]],
+  ["Protocolli delle pedaliere", [
+    ["SonicMaster (Pocket Master)", "Andrii Klaptsov", "MIT"],
+    ["pocket-master-mcp", "", "MIT"],
+    ["mvave-chocolate-sysex", "cbix", ""],
+  ]],
   ["Programmi proprietari facoltativi, non open source", [["ToneLib Zoom, ToneLib GFX", "ToneLib", ""]]],
 ];
 function creditsContent() {
@@ -359,7 +365,8 @@ function creditsContent() {
     logo,
     make("p", `FX-Kit${version ? " " + version : ""} · ${t("Sviluppatore")}: Guido Rizzi, studiorizzi.net`),
     make("p", t("FX-Kit è software open source, con licenza GNU GPL versione 3 o successiva. Codice sorgente:") + " github.com/somotechsrl/FX-Kit"),
-    make("p", t("Usa questi programmi, librerie e suoni, ciascuno con la propria licenza. Grazie ai loro autori.")),
+    make("p", t("Usa questi programmi, librerie e suoni, ciascuno con la propria licenza. Grazie ai loro autori.") + " " +
+      t("I testi delle licenze sono nella cartella «licenses» installata con FX-Kit.")),
     list,
   ];
 }

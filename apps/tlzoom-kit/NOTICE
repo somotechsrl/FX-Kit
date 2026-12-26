@@ -1,9 +1,12 @@
 config/openbox.xml is adapted from Openbox's default rc.xml configuration.
 Openbox copyright and license notices are provided in LICENSES/.
-The private offline bundle includes the unmodified official ToneLib Zoom binary.
-ToneLib Zoom remains proprietary software of Tonelib.net; no rights to its source
-code, trademarks or distribution are granted by this repository. Original vendor
-copyright is retained in the bundle runtime licenses directory.
+ToneLib Zoom and ToneLib GFX are proprietary software of Tonelib.net. FX-Kit does
+not include them and grants no rights to them; users install them separately.
+
+Pocket Master protocol and data (runtime/pocket, rust/core/src/pocket.rs) derive
+from SonicMaster, Copyright (c) 2026 Andrii Klaptsov, and pocket-master-mcp,
+Copyright (c) 2026 pocket-master-mcp contributors, both MIT: see
+SonicMaster-MIT.txt and pocket-master-protocol-MIT.txt.
 
 Standalone drum component reused from SonicMaster-kit for Pocket Master.
 Pattern library exported from IntervalsMaster; sample attribution and licenses

@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import tempfile
 from build_rust import build as build_rust
+from notices import install as install_notices
 from versioning import package_version
 
 
@@ -90,6 +91,7 @@ def stage(package, arch='armhf'):
         shutil.copy2(board['docs'], docs / f'README-{target}.md')
     # Licenza di FX-Kit: GPL-3.0-or-later (testo completo in LICENSE).
     shutil.copy2(ROOT / 'LICENSE', docs / 'copyright')
+    install_notices(docs / 'licenses', arch)
     limits=package/'usr/lib/systemd/system/user@.service.d'
     limits.mkdir(parents=True)
     (limits/'50-fx-kit-audio.conf').write_text('[Service]\nLimitRTPRIO=95\nLimitMEMLOCK=infinity\n')

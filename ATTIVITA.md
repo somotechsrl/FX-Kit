@@ -6,6 +6,14 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-26 — 4.4.8: avvisi delle licenze di terzi in tutti i pacchetti
+
+Dopo la domanda dell'utente («Violo qualche licenza?») e un controllo tecnico, non legale. Nuovo `packaging/notices.py`, usato dai tre pacchetti: testi per i suoni della batteria, SonicMaster e pocket-master-mcp (MIT, da cui derivano i dati del Pocket Master; avvisi persi in passato e recuperati dalla cronologia), elenco e licenze delle librerie Rust generati dai sorgenti bloccati. Per Windows `SOURCES.txt` con versioni e indirizzi dei sorgenti e un'offerta scritta di fornirli per tre anni dalla release, a nome Studio Rizzi: è un impegno dell'utente, da confermare prima di pubblicare. Il preset ToneLib GFX 010 («Santana Style - Drive») conteneva l'audio di una cassa di terzi («Cenzo Celestion V30 Mix») ed è sostituito da un preset vuoto; i profili già copiati nelle installazioni esistenti non cambiano. Crediti completati.
+
+Decisione dell'utente: le vecchie release restano. La copia locale della 1.0.33 contiene i programmi proprietari ToneLib GFX e ToneLib Zoom; per dimensioni e script è probabile lo stesso nelle altre 23 release amd64 dalla 0.1.67 alla 1.0.67. Nessun permesso di ridistribuzione trovato. Il vecchio preset resta nella cronologia Git e nelle release fino alla 4.4.5.
+
+Verifiche: 79 test Rust, 4 test Python, clippy Linux e Windows, test audio privato, GTK da 1500 a 320 px, Chrome; avvisi controllati dentro i tre pacchetti. SHA256: amd64 `f6b71a19…`, ARMHF `66831b1a…`, MSI `ee472269…` (payload della 4.4.5 aggiornato). ARMHF e MSI non provati su dispositivi. Installata sul PC senza riavviare FX-Kit, perché l'utente stava suonando. MSI non copiato sul Desktop di Windows, secondo la preferenza dell'utente. Cornalba e release restano alla 4.4.5; nessun push.
+
 ### 2026-12-26 — 4.4.7: logo Studio Rizzi spostato nei Crediti
 
 Richiesta dell'utente: il logo non sta più sotto la pedaliera ma in testa al popup Crediti, centrato sopra il nome dello sviluppatore. La pedaliera resta subito sotto i pannelli; l'eventuale spazio in più rimane in fondo alla finestra.
