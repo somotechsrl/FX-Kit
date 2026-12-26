@@ -6,6 +6,10 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-26 — 4.4.8 in esecuzione sul PC e installata su Cornalba
+
+Su richiesta dell'utente: FX-Kit riavviato sul PC con la 4.4.8 (loop, configurazione e collegamenti JACK invariati) e 4.4.8 installata su Cornalba (SHA256 verificato, self-test OK, configurazione e VPN invariate, MainPID 3260, 10.200.0.6; FX-Kit non in esecuzione, ponti PC attivi). Pacchetti amd64, ARMHF e MSI già alla 4.4.8 in `dist/` e nella release. Windows 11, Raspberry e NanoPi non aggiornati.
+
 ### 2026-12-26 — Release v4.4.8
 
 Su richiesta dell'utente, che ha confermato l'offerta scritta dei sorgenti in `packaging/windows/SOURCES.txt` (tre anni da ogni release, a nome Studio Rizzi): push di `main` e release `v4.4.8`, la più recente, con pacchetti amd64, ARMHF e MSI, checksum e manuali. Allegati riscaricati e verificati. Le versioni 4.4.6 e 4.4.7 non hanno una release. Vecchie release non toccate, per decisione dell'utente. Cornalba resta alla 4.4.5. Sul PC la 4.4.8 è installata, FX-Kit da riavviare quando l'utente non suona.
