@@ -39,6 +39,17 @@ function Api([string]$Name, $Data = $null) {
     Invoke-RestMethod @args
 }
 
+# Where the engine and JACK are standing when a step fails.
+function Show-Stacks {
+    $gdb = Get-Command gdb -ErrorAction SilentlyContinue
+    if (-not $gdb -or -not $engine -or $engine.HasExited) { return }
+    $ids = @($engine.Id) + @(Get-Process jackd -ErrorAction SilentlyContinue | ForEach-Object Id)
+    foreach ($id in $ids) {
+        Write-Output "== Stack $id"
+        & $gdb.Source -p $id -batch -ex 'info sharedlibrary' -ex 'thread apply all bt 24' 2>$null
+    }
+}
+
 function Wait-State([scriptblock]$Condition) {
     $end = (Get-Date).AddSeconds(55)
     do {
@@ -128,6 +139,8 @@ try {
     Api command @{kind='monitor';enabled=$false} | Out-Null
     $signal.StandardInput.WriteLine('.25')
     $signal.StandardInput.Flush()
+    # Connections follow the command: record only once the signal arrives.
+    Wait-State {param($s) @($s.channels | Where-Object { $_.peak_db -gt -20 }).Count -gt 0} | Out-Null
     Api command @{kind='loop';loop=1;action='record_play'} | Out-Null
     Wait-State {param($s) $s.loops[0].state -eq 2} | Out-Null
     Start-Sleep -Milliseconds 450
@@ -234,6 +247,15 @@ public static class FxKitPluginWindow {
         }
         Write-Output 'PASS: due aperture e chiusure della finestra VST3 ToneLib GFX con rack attivo'
     }
+} catch {
+    $ErrorActionPreference = 'Continue'
+    Write-Output "Errore: $_ $($_.InvocationInfo.PositionMessage) $($_.ScriptStackTrace)"
+    Show-Stacks
+    foreach ($wait in 1..3) {
+        try { Write-Output "Motore dopo l'errore: $((Api state).status)"; break }
+        catch { Write-Output "Motore ancora fermo: $_" }
+    }
+    throw
 } finally {
     if ($session -and $engine -and -not $engine.HasExited) {
         try { Api command @{kind='shutdown'} | Out-Null } catch {}
