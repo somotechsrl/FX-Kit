@@ -1,11 +1,14 @@
-# Manual check of a published Windows package on clean GitHub machines.
+# Checks a published Windows package on clean GitHub machines: by hand, or when
+# the test itself changes (then the release named in VERSION).
 name: Test Windows
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: Release to test, e.g. 4.4.8
-        required: true
+        description: Release to test; empty uses VERSION
+  push:
+    branches: [main]
+    paths: [.github/workflows/windows-test.yml, tests/windows_audio_smoke.ps1, tests/jack_signal_probe.c]
 permissions:
   contents: read
 jobs:
@@ -27,6 +30,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Download and verify the MSI
         run: |
+          if (-not $env:VERSION) { $env:VERSION = (Get-Content VERSION -Raw).Trim() }
+          "VERSION=$env:VERSION" >> $env:GITHUB_ENV
           gh release download "v$env:VERSION" -p '*windows11-x64.msi*' -D msi
           if ($LASTEXITCODE) { exit 1 }
           $msi = Get-Item msi\*.msi
