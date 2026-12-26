@@ -6,6 +6,10 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-26 — Prova dell'MSI 4.4.9 pubblicato: JACK a volte non parte (aperto)
+
+Run 51992249419 con l'MSI della release: 7 esecuzioni superate su 8, nessun blocco nei cambi d'ingresso (1.400); 1 cambio con Carla da 5,4 s e 3 poco sopra il secondo. L'ottava è fallita all'avvio di JACK, prima del motore: «Cannot connect to named pipe after wait … err = 121», «Failed to open server». Spiegazione dal sorgente di JACK, non ancora provata: il server apre una sola pipe e vi si collega da sé; se un controllo esterno (`jack-probe`) arriva prima, il server attende 2 s e rinuncia. FX-Kit su Windows fa lo stesso controllo ogni 100 ms (`start_windows_jack` in `runtime.rs`), quindi può capitare anche nell'uso reale: il tentativo con l'ingresso fallisce e JACK riparte con la sola uscita. Il codice coinvolto non è cambiato nella 4.4.9. NON CORRETTO, segnalato all'utente.
+
 ### 2026-12-26 — Release v4.4.9, PC e Cornalba aggiornati
 
 Su richiesta dell'utente («pubblica la 4.4.9 su GitHub e aggiorna Cornalba»). Release `v4.4.9` con amd64, ARMHF, MSI, checksum e manuali; allegati riscaricati e verificati. SHA256: amd64 `b2a197a7…`, ARMHF `6221741c…`, MSI `af68d5c3…`. Cornalba: SHA256 verificato, 4.4.9 installata, self-test OK, configurazione invariata, VPN invariata (MainPID 3260, 10.200.0.6), ponti PC attivi, FX-Kit non in esecuzione. Sul PC la 4.4.9 è installata ma FX-Kit non è stato riavviato (era in uso, con loop in pausa e OBS aperto): resta in esecuzione la versione precedente. Windows 11, Raspberry e NanoPi non aggiornati.
