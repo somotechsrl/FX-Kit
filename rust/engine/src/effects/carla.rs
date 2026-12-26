@@ -1009,6 +1009,10 @@ pub fn serve(
                             ensure!(stream.read(&mut byte)? == 1, "Richiesta Carla incompleta");
                             if byte[0] == b'\n' {
                                 let value: Option<Value> = serde_json::from_slice(&bytes)?;
+                                if value.as_ref().is_some_and(|v| v["op"] == "quit") {
+                                    stop.store(true, Ordering::Release);
+                                    return Ok(Value::Null);
+                                }
                                 return host.execute(value);
                             }
                             bytes.push(byte[0]);
@@ -1096,7 +1100,13 @@ impl Carla {
         #[cfg(unix)]
         paths.bind_locally(&mut command)?;
         let log = root.join("engine.log");
-        let process = OwnedProcess::spawn(&mut command, "Carla", &log)?;
+        let control = socket.clone();
+        let process = OwnedProcess::spawn(&mut command, "Carla", &log)?.asked_to_stop(move || {
+            let mut socket = UnixStream::connect(&control)?;
+            socket.set_write_timeout(Some(Duration::from_secs(2)))?;
+            socket.write_all(b"{\"op\":\"quit\"}\n")?;
+            Ok(())
+        });
         let mut this = Self {
             process,
             socket,

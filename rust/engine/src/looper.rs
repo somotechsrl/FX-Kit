@@ -146,10 +146,16 @@ impl Looper {
             &spec.client,
             &paths.root.join("log/looper-rust.log"),
         )?;
+        let address = SocketAddr::from(([127, 0, 0, 1], spec.osc_port));
+        let quit = socket.try_clone()?;
+        let process = process.asked_to_stop(move || {
+            quit.send_to(&Message::new("/quit", vec![]).encode()?, address)?;
+            Ok(())
+        });
         Ok(Self {
             process,
             socket,
-            address: SocketAddr::from(([127, 0, 0, 1], spec.osc_port)),
+            address,
             url,
             callback: format!("/update/{}", Uuid::new_v4().simple()),
             spec,
