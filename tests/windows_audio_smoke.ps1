@@ -65,6 +65,50 @@ function Show-Graph([string]$Title) {
     }
 }
 
+# What a loop really holds: peak of eight equal slices of its exported audio.
+function Get-LoopAudio([int]$Loop) {
+    $wav = Join-Path $base "loop-$Loop.wav"
+    Invoke-WebRequest "$($session.origin)/api/loop/audio/$Loop`?format=wav" -UseBasicParsing -TimeoutSec 20 `
+        -Headers @{ Authorization = "Bearer $($session.token)" } -OutFile $wav
+    $bytes = [IO.File]::ReadAllBytes($wav)
+    $at = 12
+    while ([Text.Encoding]::ASCII.GetString($bytes, $at, 4) -ne 'data') { $at += 8 + [BitConverter]::ToInt32($bytes, $at + 4) }
+    $start = $at + 8
+    $frames = [Math]::Floor(($bytes.Length - $start) / 6)   # stereo, 24 bit
+    $slices = foreach ($slice in 0..7) {
+        $peak = 0
+        for ($i = [Math]::Floor($slice * $frames / 8); $i -lt [Math]::Floor(($slice + 1) * $frames / 8); $i += 16) {
+            $k = $start + 6 * $i
+            $peak = [Math]::Max($peak, [Math]::Abs([BitConverter]::ToInt32([byte[]](0, $bytes[$k], $bytes[$k + 1], $bytes[$k + 2]), 0) / 2147483648))
+        }
+        $peak.ToString('0.000', [Globalization.CultureInfo]::InvariantCulture)
+    }
+    "ESITO loop $Loop, $frames campioni, picchi: $($slices -join ' ')"
+}
+
+# Short and long recordings, measured with the input silent.
+function Show-Recordings {
+    try { Get-LoopAudio 1 } catch { "ESITO loop 1 non esportato: $_" }
+    foreach ($case in @(@(2, 450), @(3, 1500), @(1, 450))) {
+        $loop, $ms = $case
+        try {
+            if ($loop -eq 1) { Api command @{kind='loop';loop=1;action='clear'} | Out-Null; Start-Sleep 1 }
+            $signal.StandardInput.WriteLine('.25'); $signal.StandardInput.Flush()
+            Start-Sleep -Milliseconds 300
+            Api command @{kind='loop';loop=$loop;action='record_play'} | Out-Null
+            Start-Sleep -Milliseconds $ms
+            Api command @{kind='loop';loop=$loop;action='record_play'} | Out-Null
+            Start-Sleep -Milliseconds 400
+            $live = (Api state).loops[$loop - 1]
+            $signal.StandardInput.WriteLine('0'); $signal.StandardInput.Flush()
+            Start-Sleep -Milliseconds 2500
+            $quiet = (Api state).loops[$loop - 1]
+            "ESITO loop $loop ($ms ms): stato $($quiet.state), ingresso acceso $($live.output_db) dB, spento $($quiet.output_db) dB"
+            Get-LoopAudio $loop
+        } catch { "ESITO loop $loop non riuscito: $_" }
+    }
+}
+
 function Wait-State([scriptblock]$Condition) {
     $end = (Get-Date).AddSeconds(55)
     do {
@@ -268,17 +312,7 @@ public static class FxKitPluginWindow {
     Write-Output "Errore: $_ $($_.InvocationInfo.PositionMessage) $($_.ScriptStackTrace)"
     Show-Graph "dopo l'errore"
     Show-Stacks
-    try {
-        # Tells a passing condition from a lasting one.
-        $signal.StandardInput.WriteLine('.25'); $signal.StandardInput.Flush()
-        Api command @{kind='loop';loop=2;action='record_play'} | Out-Null
-        Start-Sleep -Milliseconds 1500
-        Api command @{kind='loop';loop=2;action='record_play'} | Out-Null
-        Start-Sleep -Milliseconds 1500
-        $s = Api state
-        Write-Output "Seconda registrazione, loop 2: $(ConvertTo-Json $s.loops[1] -Compress)"
-        Write-Output "Ingressi: $(ConvertTo-Json $s.channels -Compress -Depth 4)"
-    } catch { Write-Output "Seconda registrazione non riuscita: $_" }
+    Show-Recordings
     foreach ($wait in 1..3) {
         try { Write-Output "Motore dopo l'errore: $((Api state).status)"; break }
         catch { Write-Output "Motore ancora fermo: $_" }
