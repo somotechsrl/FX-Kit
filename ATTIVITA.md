@@ -6,6 +6,12 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-26 — 4.4.2: nel Grafo JACK solo i volumi delle uscite presenti
+
+L'utente trovava fuorvianti i volumi delle uscite scelte ma chiuse (Jamulus, OBS, Ardour). Ora il Grafo JACK non li disegna finché nessuna porta della destinazione esiste; scelta, livello e stadio JACK restano, e il blocco ricompare alla riapertura. Tolto il «(chiuso)» introdotto nella 4.4.1; manuale it/en aggiornato. Verificato che le uscite non sono fisse nel programma ma nel `device.json` di ciascun PC.
+
+Verifiche: 76 test Rust, clippy Linux, test audio privato superato. Pacchetto amd64 SHA256 `d2d17d5f…` installato sul PC con riavvio di FX-Kit: configurazione e collegamenti invariati (nuovi solo gli identificativi interni). Con OBS aperto il suo volume compare collegato; Jamulus e Ardour, chiusi, non compaiono. Il riavvio è avvenuto con OBS aperto: l'eventuale registrazione in corso ha un'interruzione di alcuni secondi. Cornalba resta alla 4.4.1. Clippy Windows non rieseguito. Nessun push o release.
+
 ### 2026-12-26 — 4.4.1: ponti PC sorvegliati, volumi con il nome dell'uscita, risoluzione dei problemi nel manuale
 
 Richieste dell'utente dopo il guasto del ponte `pc-bridge-out` (voce sotto). Nuovo comando `fx-kit-engine bridge-watch -- zita-a2j -v …`: applica a un ponte avviato da systemd lo stesso rilevatore dei ponti di FX-Kit (`bridge_watch.rs`, lettura della traccia ora in comune) ed esce quando il ponte va riavviato; lo riavvia systemd. Non interviene nei primi 30 s e aspetta circa 10 s di difetto. Diversamente dai ponti di FX-Kit, qui non c'è il limite di 3 riavvii in 10 minuti: con un guasto continuo ne farebbe uno ogni 45 s circa. Attivato su `pc-bridge-out` e `pc-bridge-in` di PC e Cornalba (file in `~/.config/systemd/user`, fuori dal repository), che ora dipendono dal pacchetto FX-Kit installato.
