@@ -6,6 +6,12 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-26 — 4.4.3: volumi d'uscita come fili nel Grafo JACK
+
+Osservazione dell'utente: un blocco apposta per il volume di ogni uscita non serve. Il Grafo JACK lo disegna ora come il filo dal Mix alla destinazione, con i dB al passaggio, come già per i volumi della Matrice; sostituisce i nomi e il filtro di 4.4.1 e 4.4.2 (codice relativo tolto). Lo stadio JACK, le scelte e i livelli non cambiano. Manuale it/en aggiornato.
+
+Verifiche: 76 test Rust, clippy Linux, test audio privato superato, immagine con il grafo reale (19 blocchi, 60 fili). Pacchetto amd64 SHA256 `5664ce92…` installato sul PC con riavvio di FX-Kit: 76 collegamenti e configurazione invariati; OBS era aperto ma senza registrazione né diretta. Cornalba resta alla 4.4.1. Clippy Windows non rieseguito. Nessun push o release.
+
 ### 2026-12-26 — 4.4.2: nel Grafo JACK solo i volumi delle uscite presenti
 
 L'utente trovava fuorvianti i volumi delle uscite scelte ma chiuse (Jamulus, OBS, Ardour). Ora il Grafo JACK non li disegna finché nessuna porta della destinazione esiste; scelta, livello e stadio JACK restano, e il blocco ricompare alla riapertura. Tolto il «(chiuso)» introdotto nella 4.4.1; manuale it/en aggiornato. Verificato che le uscite non sono fisse nel programma ma nel `device.json` di ciascun PC.
