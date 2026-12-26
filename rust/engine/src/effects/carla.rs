@@ -130,6 +130,19 @@ fn text(pointer: *const c_char) -> String {
             .into_owned()
     }
 }
+/// A project without its JACK connections. Carla stores those of the whole
+/// desktop and makes them again on loading, so a connection removed meanwhile
+/// would return: FX-Kit and the user decide the connections, not a session.
+fn without_connections(mut project: Vec<u8>) -> Vec<u8> {
+    let last = |text: &[u8], tag: &[u8]| text.windows(tag.len()).rposition(|w| w == tag);
+    let close = b"</ExternalPatchbay>";
+    if let Some(end) = last(&project, close)
+        && let Some(start) = last(&project[..end], b"<ExternalPatchbay>")
+    {
+        project.drain(start..end + close.len());
+    }
+    project
+}
 fn cpath(path: &Path) -> Result<CString> {
     #[cfg(unix)]
     {
@@ -572,13 +585,19 @@ impl Host {
             file.as_ptr()
         );
         ensure!(ok, "{}", self.last_error()?);
+        let project = without_connections(fs::read(staged.path())?);
+        fs::write(staged.path(), project)?;
         staged.persist(path)?;
         atomic_json(&path.with_extension("wet-mix.json"), &self.wet)?;
         Ok(())
     }
     fn load(&mut self, path: &Path) -> Result<()> {
         let wet_path = path.with_extension("wet-mix.json");
-        let path = cpath(path)?;
+        let staged = tempfile::Builder::new()
+            .suffix(".carxp")
+            .tempfile_in(path.parent().context("Percorso progetto non valido")?)?;
+        fs::write(staged.path(), without_connections(fs::read(path)?))?;
+        let path = cpath(staged.path())?;
         ensure!(
             api!(
                 self,
@@ -1232,6 +1251,17 @@ mod socket_tests {
     use super::control_socket_name;
     use std::path::Path;
 
+    #[test]
+    fn projects_lose_their_jack_connections_only() {
+        let kept = "<CARLA-PROJECT>\n <Plugin>state</Plugin>\n\n ";
+        let links = "<ExternalPatchbay>\n  <Connection>\n   <Source>PC:capture_1</Source>\n   \
+            <Target>system:playback_1</Target>\n  </Connection>\n </ExternalPatchbay>";
+        let end = "\n</CARLA-PROJECT>\n";
+        let clean = format!("{kept}{end}").into_bytes();
+        let project = format!("{kept}{links}{end}").into_bytes();
+        assert_eq!(super::without_connections(project), clean);
+        assert_eq!(super::without_connections(clean.clone()), clean);
+    }
     #[test]
     fn scoped_hosts_get_short_distinct_sockets() {
         let deep = Path::new(
