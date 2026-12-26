@@ -3,6 +3,7 @@ param(
     [Parameter(Mandatory=$true)][string]$Probe,
     [string]$AudioRoot = $Bundle,
     [switch]$ReuseJack,
+    [int]$InputSwitches = 0,
     [switch]$CheckEditor,
     [switch]$CheckPluginEditor
 )
@@ -245,6 +246,22 @@ try {
     $reply = Invoke-RestMethod $projectUrl @upload
     if (-not $reply.ok) { throw 'Ripristino del progetto Carla non riuscito' }
     Write-Output 'PASS: rack PRE Carla e salvataggio/ricaricamento del progetto'
+
+    if ($InputSwitches) {
+        # Every switch closes and opens JACK clients while the audio runs.
+        $slowest = 0
+        foreach ($n in 1..$InputSwitches) {
+            foreach ($on in $false, $true) {
+                $clock = [Diagnostics.Stopwatch]::StartNew()
+                try {
+                    Api command @{kind='routing';role='input';ports=@('Audio_Test:capture_1','Audio_Test:capture_2');enabled=$on} | Out-Null
+                    Api state | Out-Null
+                } catch { throw "Cambio ingresso $n (acceso: $on): $_" }
+                $slowest = [Math]::Max($slowest, $clock.ElapsedMilliseconds)
+            }
+        }
+        Write-Output "PASS: $InputSwitches spegnimenti e accensioni dell'ingresso, il piu lento $slowest ms"
+    }
 
     if ($CheckEditor) {
         $editorPath = Join-Path $Bundle 'carla\control\Carla-Control.exe'
