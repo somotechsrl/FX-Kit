@@ -36,8 +36,6 @@ struct Node {
     label: String,
     title: String,
     own: bool,
-    /// The volume of an output whose program or card is not there now.
-    closed: bool,
     inputs: Vec<String>,
     outputs: Vec<String>,
 }
@@ -223,9 +221,16 @@ pub fn graph(
     let mut owner = BTreeMap::new();
     let stages = merged_stages(ports, config);
     let effects = stages.values().map(String::as_str).collect::<BTreeSet<_>>();
+    // The volume of an output whose program or card is not there now: it stays
+    // ready in JACK, but leads nowhere.
+    let closed = |client: &str| {
+        let output = destinations.get(client);
+        output.is_some_and(|to| !to.iter().any(|n| ports.contains_key(n)))
+    };
     for (name, port) in ports {
+        let from = split_port(name).0;
         // MIDI ports only when used: the desktop lists dozens of idle ones.
-        if hidden(split_port(name).0) || (!port.audio && port.connections.is_empty()) {
+        if hidden(from) || closed(from) || (!port.audio && port.connections.is_empty()) {
             continue;
         }
         let (mut client, direction, _) = place(name, port.output, port.physical);
@@ -260,7 +265,7 @@ pub fn graph(
                     let label = device.unwrap_or_else(|| client_label(shown, prefs));
                     (label, String::new())
                 });
-            // The volume of an output is named after it, connected or not.
+            // The volume of an output is named after it.
             let output = destinations.get(&client);
             let (label, title) = match output.and_then(|to| to.first()) {
                 Some(to) => {
@@ -273,7 +278,6 @@ pub fn graph(
                 None => (label, title),
             };
             nodes.push(Node {
-                closed: output.is_some_and(|to| !to.iter().any(|n| ports.contains_key(n))),
                 client,
                 label,
                 title,
@@ -476,7 +480,7 @@ pub fn graph(
                     .collect::<Vec<_>>()
             };
             json!({
-                "id": i, "client": node.client, "label": node.label, "title": node.title, "own": node.own, "closed": node.closed,
+                "id": i, "client": node.client, "label": node.label, "title": node.title, "own": node.own,
                 "x": x(column[i]), "y": center[&Item::Node(i)] - node.height() / 2.,
                 "width": WIDTH, "height": node.height(), "head": HEAD, "row": ROW,
                 "inputs": rows(&node.inputs, false), "outputs": rows(&node.outputs, true),
@@ -592,7 +596,7 @@ mod tests {
         assert_eq!(direct["kind"], "direct");
     }
     #[test]
-    fn output_volumes_are_named_after_their_output() {
+    fn output_volumes_are_named_after_their_output_and_hidden_without_it() {
         let links = [
             (
                 "FXKit_Rust_Output:output_1",
@@ -604,14 +608,22 @@ mod tests {
             ),
             ("FXKit_Rust_Destination_a:output_1", "Hdmi_out:playback_1"),
         ];
-        let view = view(&ports(&links, &[]), &[]);
-        let open = node(&view, "FXKit_Rust_Destination_a");
+        let closed = view(&ports(&links, &[]), &[]);
+        let open = node(&closed, "FXKit_Rust_Destination_a");
         assert_eq!(open["label"], "Volume · Hdmi");
-        assert_eq!(open["closed"], false);
-        let closed = node(&view, "FXKit_Rust_Destination_b");
+        let nodes = closed["nodes"].as_array().unwrap();
+        assert!(
+            !nodes
+                .iter()
+                .any(|n| n["client"] == "FXKit_Rust_Destination_b")
+        );
+        assert_eq!(closed["wires"].as_array().unwrap().len(), 2);
+        // The program is back, even before its connection.
+        let program = [("OBS Studio: JACK Input Client:in_1", false)];
+        let back = view(&ports(&links, &program), &[]);
+        let closed = node(&back, "FXKit_Rust_Destination_b");
         assert_eq!(closed["label"], "Volume · OBS Studio");
         assert_eq!(closed["title"], "OBS Studio: JACK Input Client");
-        assert_eq!(closed["closed"], true);
     }
     #[test]
     fn an_effect_and_its_own_volume_share_one_box() {
