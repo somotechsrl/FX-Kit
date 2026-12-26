@@ -3,6 +3,7 @@
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 static jack_port_t *ports[2];
 static _Atomic float level=.25f;
@@ -29,8 +30,10 @@ int main(void) {
     if(jack_activate(client))return 4;
     char line[64];
     while(fgets(line,sizeof(line),stdin)) {
-        if(line[0]=='q')break;
-        atomic_store(&level,strtof(line,NULL));
+        /* Windows PowerShell may start its first line with a UTF-8 BOM. */
+        const char *text=strncmp(line,"\xEF\xBB\xBF",3)?line:line+3;
+        if(text[0]=='q')break;
+        atomic_store(&level,strtof(text,NULL));
     }
     jack_client_close(client);
     return 0;

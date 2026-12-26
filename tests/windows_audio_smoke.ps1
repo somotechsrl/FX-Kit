@@ -76,7 +76,7 @@ function Get-LoopAudio([int]$Loop) {
     $start = $at + 8
     $frames = [Math]::Floor(($bytes.Length - $start) / 6)   # stereo, 24 bit
     $slices = foreach ($slice in 0..7) {
-        $peak = 0
+        $peak = 0.0
         for ($i = [Math]::Floor($slice * $frames / 8); $i -lt [Math]::Floor(($slice + 1) * $frames / 8); $i += 16) {
             $k = $start + 6 * $i
             $peak = [Math]::Max($peak, [Math]::Abs([BitConverter]::ToInt32([byte[]](0, $bytes[$k], $bytes[$k + 1], $bytes[$k + 2]), 0) / 2147483648))
