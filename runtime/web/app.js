@@ -2007,7 +2007,7 @@ function routingGraph(layout) {
   const name = node => node.label.split(" · ").map(part => {
     const [, word, id] = /^(Effetto|Volume) (.+)$/.exec(part) || [];
     return id && part !== "Volume uscita" ? t(word) + " " + id : t(part);
-  }).join(" · ");
+  }).join(" · ") + (node.closed ? " (" + t("chiuso") + ")" : "");
   const identity = node => node.client + (node.outputs.length ? ":out" : ":in");
   const wires = layout.wires.map(wire => {
     const path = add(svg, "path", { d: wire.d }, wire.kind);

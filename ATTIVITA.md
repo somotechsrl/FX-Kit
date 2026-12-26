@@ -6,6 +6,14 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-26 — 4.4.1: ponti PC sorvegliati, volumi con il nome dell'uscita, risoluzione dei problemi nel manuale
+
+Richieste dell'utente dopo il guasto del ponte `pc-bridge-out` (voce sotto). Nuovo comando `fx-kit-engine bridge-watch -- zita-a2j -v …`: applica a un ponte avviato da systemd lo stesso rilevatore dei ponti di FX-Kit (`bridge_watch.rs`, lettura della traccia ora in comune) ed esce quando il ponte va riavviato; lo riavvia systemd. Non interviene nei primi 30 s e aspetta circa 10 s di difetto. Diversamente dai ponti di FX-Kit, qui non c'è il limite di 3 riavvii in 10 minuti: con un guasto continuo ne farebbe uno ogni 45 s circa. Attivato su `pc-bridge-out` e `pc-bridge-in` di PC e Cornalba (file in `~/.config/systemd/user`, fuori dal repository), che ora dipendono dal pacchetto FX-Kit installato.
+
+Nel Grafo JACK i volumi d'uscita si chiamano «Volume · destinazione», con «(chiuso)» se la destinazione manca; blocchi larghi 204 invece di 188. Manuale it/en: capitolo finale «Risoluzione dei problemi» con tabella dei sintomi e guida completa alla scheda virtuale per PipeWire.
+
+Verifiche: 76 test Rust, clippy Linux e Windows, test audio privato superato, immagini con il grafo reale. Riavvio automatico provato con systemd e un finto ponte che imita il guasto: riconosciuto e riavviato. Il guasto vero non è stato riprodotto: la traccia di zita durante un episodio reale non è mai stata osservata. Un riavvio di FX-Kit con 6 cicli JACK persi non ha disturbato il ponte, quindi quella non sembra la causa, tuttora ignota. Dopo l'attivazione, 8 s di VLC con ritardo costante attraverso il ponte. Pacchetto amd64 SHA256 `7139e7d2…` installato su PC (70 collegamenti identici) e Cornalba (configurazione e VPN invariate, MainPID 3260, 10.200.0.6). Nessun ARMHF, MSI, push o release. La procedura del manuale riporta i file in uso, ma non è stata rifatta da zero su un PC pulito.
+
 ### 2026-12-26 — 4.4.0: vista «Grafo JACK» in Routings, installata su PC e Cornalba
 
 Richiesta dell'utente: un terzo pulsante in Routings che mostri in modo ordinato il grafo di QjackCtl. Nuovo modulo `rust/engine/src/routing_graph.rs` (campo `graph` di `/api/routing`): tutti i collegamenti JACK, anche interni a FX-Kit, `system:` e MIDI collegati, in colonne dagli ingressi alle uscite, fili attorno ai blocchi, stadi di volume della Matrice mostrati come un solo filo. Vista in sola lettura con percorso evidenziato al passaggio, clic o Invio; su schermi stretti scala minima 0,65 con scorrimento. Le porte `system:` vi compaiono soltanto, restano escluse da Matrice e scelte. Corretto un difetto latente in `routing_labels.rs`: l'espressione che legge la scheda di JACK da `conf.xml` andava in panico (finora mai raggiunta perché `system:` era nascosto).
