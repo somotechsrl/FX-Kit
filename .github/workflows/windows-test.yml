@@ -1,6 +1,6 @@
 # Checks a published Windows package on clean GitHub machines: by hand, or when
 # the test itself changes. After a push the package is the release named in
-# VERSION with the engine built from the pushed sources.
+# VERSION with the engine and the JACK client library built from the pushed sources.
 name: Test Windows
 on:
   workflow_dispatch:
@@ -9,7 +9,7 @@ on:
         description: Release to test; empty uses VERSION
   push:
     branches: [main]
-    paths: [rust/engine/**, .github/workflows/windows-test.yml, tests/windows_audio_smoke.ps1, tests/jack_signal_probe.c]
+    paths: [rust/engine/**, .github/workflows/windows-test.yml, tests/windows_audio_smoke.ps1, tests/jack_signal_probe.c, packaging/windows/*jack-client*]
 permissions:
   contents: read
 jobs:
@@ -24,10 +24,13 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -qy gcc-mingw-w64-x86-64
           rustup target add x86_64-pc-windows-gnu
           cargo build --locked --release --target x86_64-pc-windows-gnu -p fx-kit-engine --features windows-launcher
+          packaging/windows/build-jack-client.sh jack-client
+          mkdir engine
+          cp target/x86_64-pc-windows-gnu/release/fx-kit-engine.exe jack-client/libjack64.dll engine/
       - uses: actions/upload-artifact@v4
         with:
           name: engine
-          path: target/x86_64-pc-windows-gnu/release/fx-kit-engine.exe
+          path: engine
   package:
     name: MSI on ${{ matrix.os }} (${{ matrix.attempt }})
     needs: engine
@@ -36,7 +39,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-2022, windows-2025]
-        attempt: [1, 2]
+        attempt: [1, 2, 3, 4]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
@@ -73,7 +76,9 @@ jobs:
           path: engine
       - name: Install the engine
         if: github.event_name == 'push'
-        run: Copy-Item engine\fx-kit-engine.exe "$env:APP\bin\fx-kit-engine.exe" -Force
+        run: |
+          Copy-Item engine\* "$env:APP\bin" -Force
+          Copy-Item engine\libjack64.dll "$env:APP\jack\libjack64.dll" -Force
       - name: Build the signal probe
         run: |
           git clone -q --depth 1 -b v1.9.22 https://github.com/jackaudio/jack2.git $env:RUNNER_TEMP\jack2
