@@ -6,6 +6,10 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-26 — Release v4.4.9, PC e Cornalba aggiornati
+
+Su richiesta dell'utente («pubblica la 4.4.9 su GitHub e aggiorna Cornalba»). Release `v4.4.9` con amd64, ARMHF, MSI, checksum e manuali; allegati riscaricati e verificati. SHA256: amd64 `b2a197a7…`, ARMHF `6221741c…`, MSI `af68d5c3…`. Cornalba: SHA256 verificato, 4.4.9 installata, self-test OK, configurazione invariata, VPN invariata (MainPID 3260, 10.200.0.6), ponti PC attivi, FX-Kit non in esecuzione. Sul PC la 4.4.9 è installata ma FX-Kit non è stato riavviato (era in uso, con loop in pausa e OBS aperto): resta in esecuzione la versione precedente. Windows 11, Raspberry e NanoPi non aggiornati.
+
 ### 2026-12-26 — 4.4.9: corretto il blocco di JACK su Windows allo spegnimento dell'ingresso
 
 Su richiesta dell'utente («correggi il blocco e ripeti la prova su GitHub», «se la prova passa, prepara la 4.4.9»). Il difetto della voce «Prova del pacchetto Windows 4.4.8» aveva più cause, trovate una alla volta con le pile e il sorgente di JACK 1.9.22:

@@ -66,7 +66,7 @@ jobs:
           if ($p.ExitCode) { Get-Content install.log -Tail 40; throw "msiexec $($p.ExitCode)" }
           $app = "$env:ProgramFiles\FX-Kit"
           if ((Get-Content "$app\VERSION" -Raw).Trim() -ne $env:VERSION) { throw 'Wrong version' }
-          foreach ($f in 'SOURCES.txt','Rust-crates.txt','NOTICE.txt') { Get-Item "$app\licenses\$f" | Out-Null }
+          foreach ($f in 'SOURCES.txt','Rust-crates.txt','NOTICE.txt','jack-client-close.patch','jack2-1.9.22.tar.gz','TRE-LICENSE.txt') { Get-Item "$app\licenses\$f" | Out-Null }
           "APP=$app" >> $env:GITHUB_ENV
       - name: Engine from the sources
         if: github.event_name == 'push'
