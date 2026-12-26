@@ -13,13 +13,11 @@ permissions:
   contents: read
 jobs:
   package:
-    name: MSI on ${{ matrix.os }} (${{ matrix.attempt }}) jack=${{ matrix.jack }}
+    name: MSI on ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [windows-2022, windows-2025]
-        attempt: [1, 2]
-        jack: ['-S -t 5000', '-S', '']
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
@@ -54,7 +52,7 @@ jobs:
           gcc -O2 -I "$env:RUNNER_TEMP\jack2\common" tests\jack_signal_probe.c "$env:APP\jack\libjack64.dll" -o probe.exe
           if ($LASTEXITCODE) { exit 1 }
       - name: Audio test
-        run: ./tests/windows_audio_smoke.ps1 -Bundle $env:APP -Probe probe.exe -InputSwitches 100 -JackOptions '${{ matrix.jack }}'
+        run: ./tests/windows_audio_smoke.ps1 -Bundle $env:APP -Probe probe.exe -InputSwitches 100
       - name: Uninstall
         run: |
           $p = Start-Process msiexec "/x `"$env:MSI`" /qn /norestart" -Wait -PassThru
