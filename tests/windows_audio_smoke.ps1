@@ -4,6 +4,8 @@ param(
     [string]$AudioRoot = $Bundle,
     [switch]$ReuseJack,
     [int]$InputSwitches = 0,
+    # The options FX-Kit starts JACK with on Windows.
+    [string]$JackOptions = '-S',
     [switch]$CheckEditor,
     [switch]$CheckPluginEditor
 )
@@ -131,7 +133,7 @@ try {
 
     $jackArgs = @{
         FilePath = (Join-Path $AudioRoot 'bin\bash.exe')
-        ArgumentList = "--noprofile --norc ./jack-start.sh -r -S -t 5000 -n $env:JACK_DEFAULT_SERVER -d dummy -r 48000 -p 1024 -w 21333"
+        ArgumentList = "--noprofile --norc ./jack-start.sh -r $JackOptions -n $env:JACK_DEFAULT_SERVER -d dummy -r 48000 -p 1024 -w 21333"
         WorkingDirectory = (Join-Path $AudioRoot 'jack')
         RedirectStandardOutput = (Join-Path $base 'jack.log')
         RedirectStandardError = (Join-Path $base 'jack-error.log')
@@ -250,6 +252,7 @@ try {
     if ($InputSwitches) {
         # Every switch closes and opens JACK clients while the audio runs.
         $slowest = 0
+        $slow = 0
         foreach ($n in 1..$InputSwitches) {
             foreach ($on in $false, $true) {
                 $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -258,9 +261,10 @@ try {
                     Api state | Out-Null
                 } catch { throw "Cambio ingresso $n (acceso: $on): $_" }
                 $slowest = [Math]::Max($slowest, $clock.ElapsedMilliseconds)
+                if ($clock.ElapsedMilliseconds -gt 1000) { $slow++ }
             }
         }
-        Write-Output "PASS: $InputSwitches spegnimenti e accensioni dell'ingresso, il piu lento $slowest ms"
+        Write-Output "PASS: $InputSwitches spegnimenti e accensioni dell'ingresso, il piu lento $slowest ms, oltre un secondo: $slow"
     }
 
     if ($CheckEditor) {
