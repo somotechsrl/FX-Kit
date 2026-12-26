@@ -92,7 +92,7 @@ def main():
                  'jack/jackd.exe','jack/jack-start.sh','jack/libjack64.dll','jack/jack/jack_portaudio.dll',
                  'jack/qjackctl/qjackctl.exe','runtime/web/index.html','runtime/locales/it.json',
                  'apps/tlzoom-kit/data/drums/manifest.json','licenses/sooperlooper-source.tar.gz',
-                 'licenses/liblo.tar.gz'):
+                 'licenses/liblo.tar.gz','licenses/SOURCES.txt','licenses/Rust-crates.txt'):
         if not (payload/name).is_file():raise SystemExit('Payload incompleto: '+name)
     work=ROOT/'.cache-build/windows-rust/msi';work.mkdir(parents=True,exist_ok=True)
     dist=ROOT/'dist';dist.mkdir(exist_ok=True)
