@@ -6,6 +6,16 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-26 — Prova del pacchetto Windows 4.4.8 su GitHub Actions: blocco allo spegnimento dell'ingresso
+
+Su richiesta dell'utente («Puoi testare la versione mac e windows su github?»). La versione Mac non esiste (tolta, vedi `AGENTS.md`). Nuovo workflow `.github/workflows/windows-test.yml` su Windows Server 2022 e 2025: scarica l'MSI dalla release, controlla SHA256, installa, prova l'audio con JACK `dummy`, disinstalla; più i test Rust nativi. Parte a mano o quando cambia un file della prova (il token locale non può avviarlo).
+
+Superati (run 51981917772, 8 prove su 8): installazione, avvisi di licenza, motore con 6 loop, registrazione, riproduzione, pausa, scena, batteria, rack PRE Carla con progetto, disinstallazione; test Rust superati. Prima di arrivarci sono stati corretti due errori del test, non di FX-Kit: percorso temporaneo oltre il limite dei socket di Carla e BOM di PowerShell che azzerava il segnale di prova (loop registrati muti).
+
+DIFETTO REALE, NON CORRETTO: su Windows lo spegnimento di un ingresso può bloccare JACK e fermare il motore. Con le opzioni usate da FX-Kit (`-S`, timeout predefinito) succede al primo spegnimento, 4 prove su 4 («Il motore audio non è attivo»), con Carla attivo sull'ingresso; con `-S -t 5000` 12 su 12; senza `-S` il blocco arriva tra il 4° e il 33° cambio e il motore non è tornato a rispondere durante la prova (run 51984030364 e 51984425785). Le pile mostrano il motore fermo in `jack_deactivate` da `GainStage::drop` (`jack_audio.rs`), il server in `ClientDeactivate` e il driver in attesa della fine del ciclo. Perché il ciclo non finisca non è accertato. Prima di questa prova mirata, 4 esecuzioni su 28 si erano bloccate poco dopo l'avvio; causa probabilmente uguale, non dimostrata.
+
+Limiti: driver `dummy` senza tempo reale (`-r`) su macchine virtuali, nessuna scheda audio vera, nessun Windows 11 reale. Il workflow resta con 100 cambi d'ingresso e quindi fallisce finché il difetto non è corretto. MSI pubblicato e codice del motore non modificati.
+
 ### 2026-12-26 — 4.4.8 in esecuzione sul PC e installata su Cornalba
 
 Su richiesta dell'utente: FX-Kit riavviato sul PC con la 4.4.8 (loop, configurazione e collegamenti JACK invariati) e 4.4.8 installata su Cornalba (SHA256 verificato, self-test OK, configurazione e VPN invariate, MainPID 3260, 10.200.0.6; FX-Kit non in esecuzione, ponti PC attivi). Pacchetti amd64, ARMHF e MSI già alla 4.4.8 in `dist/` e nella release. Windows 11, Raspberry e NanoPi non aggiornati.
