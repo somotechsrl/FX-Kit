@@ -8,7 +8,7 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ### 2026-12-26 — Video demo nel README
 
-Su richiesta dell'utente, una registrazione OBS di FX-Kit 4.4.8 (2:59) è in `docs/demo/fx-kit-demo.mp4`: 9,6 MB, 1920×1080, 30 fps, audio AAC 128 kbps, riquadro della webcam ristretto. Anteprima `docs/images/demo.jpg` e sezione «Demo» nel README; il clic scarica il video, perché GitHub non lo riproduce nella pagina. Decodifica verificata senza errori, audio non ascoltato. Il video è nei sorgenti e non nelle release. Con l'autorizzazione dell'utente i quattro commit della demo sono stati riuniti in uno solo, con push forzato su `main`; release, tag e altri rami invariati. Copia in `~/OBS-Studio/fx-kit-demo-leggera.mp4`.
+Su richiesta dell'utente, una registrazione OBS di FX-Kit 4.4.8 (2:59) è in `docs/demo/fx-kit-demo.mp4`: 9,6 MB, 1920×1080, 30 fps, audio AAC 128 kbps, riquadro della webcam ristretto. Nella sezione «Demo» del README il lettore usa lo stesso file, caricato dall'utente come allegato GitHub (SHA256 identico), con accanto il link per scaricarlo; `docs/images/demo.jpg` non è più usata. Decodifica verificata senza errori, audio non ascoltato. Il video è nei sorgenti e non nelle release. Con l'autorizzazione dell'utente i quattro commit della demo sono stati riuniti in uno solo, con push forzato su `main`; release, tag e altri rami invariati. Copia in `~/OBS-Studio/fx-kit-demo-leggera.mp4`.
 
 ### 2026-12-26 — Prova dell'MSI 4.4.9 pubblicato: JACK a volte non parte (aperto)
 
