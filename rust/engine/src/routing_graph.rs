@@ -9,7 +9,7 @@ use crate::{
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
-const WIDTH: f64 = 172.;
+const WIDTH: f64 = 188.;
 const HEAD: f64 = 24.;
 const ROW: f64 = 17.;
 const GAP_X: f64 = 72.;
@@ -18,9 +18,23 @@ const MARGIN: f64 = 14.;
 /// Distance between the wires of one bundle.
 const LANE: f64 = 7.;
 
+/// An input of FX-Kit: its short name (the user's, else the number on the
+/// card), its effect and the full name.
+#[derive(Clone, Default)]
+pub struct Channel {
+    pub id: String,
+    pub effect: String,
+    pub title: String,
+}
+impl Channel {
+    fn effect_label(&self) -> String {
+        format!("Effetto {} · {}", self.id, self.effect)
+    }
+}
 struct Node {
     client: String,
     label: String,
+    title: String,
     own: bool,
     inputs: Vec<String>,
     outputs: Vec<String>,
@@ -42,16 +56,22 @@ type Wire<'a> = (&'a str, &'a str, bool);
 fn hidden(client: &str) -> bool {
     client.starts_with("FXKit_Rust_Matrix_")
 }
-fn own_label(client: &str, config: &FullConfig, channels: &[String]) -> Option<String> {
-    let channel = |rest: &str| {
-        let number = rest.split('_').next()?.parse::<usize>().ok()?;
-        Some(
-            channels
-                .get(number.checked_sub(1)?)
-                .cloned()
-                .unwrap_or_else(|| number.to_string()),
-        )
-    };
+/// The FX-Kit input a client belongs to, from the number in its name.
+fn channel<'a>(client: &str, prefix: &str, channels: &'a [Channel]) -> Option<&'a Channel> {
+    let number = client.strip_prefix(prefix)?.split('_').next()?;
+    channels.get(number.parse::<usize>().ok()?.checked_sub(1)?)
+}
+/// Label and full name of the clients FX-Kit opens itself.
+fn own_label(client: &str, config: &FullConfig, channels: &[Channel]) -> Option<(String, String)> {
+    if let Some(c) = channel(client, "FXKit_Rust_Channel_", channels) {
+        return Some((format!("Volume {}", c.id), c.title.clone()));
+    }
+    if let Some(c) = channel(client, "FXKit_Rust_Pre_", channels) {
+        return Some((c.effect_label(), c.title.clone()));
+    }
+    Some((plain_label(client, config)?, String::new()))
+}
+fn plain_label(client: &str, config: &FullConfig) -> Option<String> {
     if client == "TLZoom_Drums" {
         return Some("Batteria".into());
     }
@@ -61,18 +81,13 @@ fn own_label(client: &str, config: &FullConfig, channels: &[String]) -> Option<S
         return Some(format!("Loop {n}"));
     }
     let name = client.strip_prefix("FXKit_Rust_")?;
-    if let Some(rest) = name.strip_prefix("Channel_") {
-        return Some(format!("Ingresso · {}", channel(rest)?));
-    }
-    if let Some(rest) = name.strip_prefix("Pre_") {
-        return Some(format!("PRE · {}", channel(rest)?));
-    }
     for prefix in ["Rack_", "PostFx_"] {
         if let Some(rest) = name.strip_prefix(prefix) {
             let source = rest.split('_').next().unwrap_or(rest);
+            let volume = if prefix == "PostFx_" { "Volume " } else { "" };
             return Some(match source {
-                "drums" => "Post FX · Batteria".into(),
-                source => format!("Post FX · Loop {source}"),
+                "drums" => format!("{volume}Post FX · Batteria"),
+                source => format!("{volume}Post FX · Loop {source}"),
             });
         }
     }
@@ -99,6 +114,40 @@ fn place(name: &str, output: bool, physical: bool) -> (String, u8, String) {
         if outwards { direction } else { 0 },
         port.to_owned(),
     )
+}
+/// The volume stages drawn inside the box of their effect, by client: only
+/// where the two are wired to each other alone, on every channel. Any other
+/// wiring keeps the two boxes, so that the graph shows it.
+fn merged_stages(ports: &Ports, config: &FullConfig) -> BTreeMap<String, String> {
+    let mut inputs: BTreeMap<&str, Vec<&Vec<String>>> = BTreeMap::new();
+    let mut outputs: BTreeMap<&str, Vec<&Vec<String>>> = BTreeMap::new();
+    for (name, port) in ports.iter().filter(|(_, p)| p.audio) {
+        let side = if port.output {
+            &mut outputs
+        } else {
+            &mut inputs
+        };
+        side.entry(split_port(name).0)
+            .or_default()
+            .push(&port.connections);
+    }
+    let only = |side: &[&Vec<String>], client: &str| {
+        side.iter()
+            .all(|to| !to.is_empty() && to.iter().all(|n| split_port(n).0 == client))
+    };
+    let stages = inputs.iter().filter(|(client, _)| {
+        client.starts_with("FXKit_Rust_Channel_") || client.starts_with("FXKit_Rust_PostFx_")
+    });
+    stages
+        .filter_map(|(stage, from)| {
+            let source = from.first()?.first()?;
+            let effect = split_port(source).0;
+            let alone = routing::internal(source, config)
+                && only(from, effect)
+                && only(outputs.get(effect)?, stage);
+            alone.then(|| (stage.to_string(), effect.to_owned()))
+        })
+        .collect()
 }
 /// Centres as near as possible to the wanted ones, in order, without
 /// overlaps: boxes that would touch move together, the others stay put.
@@ -164,28 +213,54 @@ pub fn graph(
     volumes: &[Value],
     config: &FullConfig,
     prefs: &Preferences,
-    channels: &[String],
+    channels: &[Channel],
 ) -> Value {
     let mut nodes: Vec<Node> = vec![];
     let mut index = BTreeMap::new();
     let mut owner = BTreeMap::new();
+    let stages = merged_stages(ports, config);
+    let effects = stages.values().map(String::as_str).collect::<BTreeSet<_>>();
     for (name, port) in ports {
         // MIDI ports only when used: the desktop lists dozens of idle ones.
         if hidden(split_port(name).0) || (!port.audio && port.connections.is_empty()) {
             continue;
         }
-        let (client, direction, _) = place(name, port.output, port.physical);
+        let (mut client, direction, _) = place(name, port.output, port.physical);
+        // One box: the inputs of the effect and the outputs of its volume.
+        if let Some(effect) = stages.get(&client) {
+            if !port.output {
+                continue;
+            }
+            client = effect.clone();
+        } else if port.output && port.audio && effects.contains(client.as_str()) {
+            continue;
+        }
         let node = *index.entry((client.clone(), direction)).or_insert_with(|| {
-            let own = routing::internal(name, config);
-            let label = own_label(&client, config, channels)
+            let own = routing::internal(name, config) || effects.contains(client.as_str());
+            let (label, title) = own_label(&client, config, channels)
                 .filter(|_| own)
-                .or_else(|| client.strip_prefix("a2j:").map(str::to_owned))
+                .or_else(|| {
+                    // The first input's effect keeps its program's name: the
+                    // volume it feeds tells the input.
+                    let c = ports
+                        .iter()
+                        .filter(|(n, p)| own && p.output && split_port(n).0 == client)
+                        .flat_map(|(_, p)| &p.connections)
+                        .find_map(|to| {
+                            channel(split_port(to).0, "FXKit_Rust_Channel_", channels)
+                        })?;
+                    Some((c.effect_label(), c.title.clone()))
+                })
                 .unwrap_or_else(|| {
-                    client_label(client.strip_prefix("FXKit_").unwrap_or(&client), prefs)
+                    let device = client.strip_prefix("a2j:").map(str::to_owned);
+                    let shown = client.strip_prefix("FXKit_").unwrap_or(&client);
+                    let label = device.unwrap_or_else(|| client_label(shown, prefs));
+                    (label, String::new())
                 });
             nodes.push(Node {
                 client,
                 label,
+                title,
                 own,
                 inputs: vec![],
                 outputs: vec![],
@@ -385,7 +460,7 @@ pub fn graph(
                     .collect::<Vec<_>>()
             };
             json!({
-                "id": i, "client": node.client, "label": node.label, "own": node.own,
+                "id": i, "client": node.client, "label": node.label, "title": node.title, "own": node.own,
                 "x": x(column[i]), "y": center[&Item::Node(i)] - node.height() / 2.,
                 "width": WIDTH, "height": node.height(), "head": HEAD, "row": ROW,
                 "inputs": rows(&node.inputs, false), "outputs": rows(&node.outputs, true),
@@ -428,7 +503,11 @@ mod tests {
     fn view(ports: &Ports, volumes: &[Value]) -> Value {
         let config: FullConfig =
             serde_json::from_str(include_str!("../../../apps/tlzoom-kit/config/kit.json")).unwrap();
-        let channels = ["Chitarra".to_owned()];
+        let channels = ["2", "3"].map(|id| Channel {
+            id: id.into(),
+            effect: "GFX".into(),
+            title: format!("Card · {id}"),
+        });
         graph(ports, volumes, &config, &Preferences::default(), &channels)
     }
     fn node<'a>(view: &'a Value, client: &str) -> &'a Value {
@@ -473,12 +552,8 @@ mod tests {
             }
         }
         assert_eq!(
-            node(&view, "FXKit_Rust_Channel_1")["label"],
-            "Ingresso · Chitarra"
-        );
-        assert_eq!(
             node(&view, "FXKit_Rust_Pre_1_gfx")["label"],
-            "PRE · Chitarra"
+            "Effetto 2 · GFX"
         );
         assert_eq!(node(&view, "TLZoom_Looper")["label"], "Loop 1");
         // The card JACK runs on: its inputs and outputs are two boxes.
@@ -489,6 +564,57 @@ mod tests {
         let wires = view["wires"].as_array().unwrap();
         let direct = wires.iter().find(|w| w["db"] == -15.0).unwrap();
         assert_eq!(direct["kind"], "direct");
+    }
+    #[test]
+    fn an_effect_and_its_own_volume_share_one_box() {
+        let mut links = vec![
+            ("FXKit_Carla_GFX:audio-out1", "FXKit_Rust_Channel_1:input_1"),
+            ("FXKit_Rust_Channel_1:output_1", "TLZoom_Looper:common_in_1"),
+            (
+                "FXKit_Rust_Pre_2_gfx:audio-out1",
+                "FXKit_Rust_Channel_2:input_1",
+            ),
+            ("FXKit_Rust_Channel_2:output_1", "TLZoom_Looper:common_in_1"),
+            (
+                "TLZoom_Looper:common_out_1",
+                "FXKit_Rust_Rack_1_gfx:audio-in1",
+            ),
+            (
+                "FXKit_Rust_Rack_1_gfx:audio-out1",
+                "FXKit_Rust_PostFx_1:input_1",
+            ),
+            ("FXKit_Rust_PostFx_1:output_1", "FXKit_Rust_Output:input_1"),
+        ];
+        let shown = |view: &Value, client: &str| {
+            let nodes = view["nodes"].as_array().unwrap();
+            nodes.iter().any(|n| n["client"] == client)
+        };
+        let joined = view(&ports(&links, &[]), &[]);
+        assert_eq!(node(&joined, "FXKit_Carla_GFX")["label"], "Effetto 2 · GFX");
+        assert_eq!(node(&joined, "FXKit_Carla_GFX")["title"], "Card · 2");
+        assert_eq!(
+            node(&joined, "FXKit_Rust_Pre_2_gfx")["label"],
+            "Effetto 3 · GFX"
+        );
+        let rack = node(&joined, "FXKit_Rust_Rack_1_gfx");
+        assert_eq!(rack["label"], "Post FX · Loop 1");
+        assert_eq!(rack["outputs"][0]["name"], "FXKit_Rust_PostFx_1:output_1");
+        for stage in ["FXKit_Rust_Channel_1", "FXKit_Rust_PostFx_1"] {
+            assert!(!shown(&joined, stage));
+        }
+        assert_eq!(joined["wires"].as_array().unwrap().len(), 4);
+        // The effect also goes elsewhere: both boxes, with their own names.
+        links.push(("FXKit_Rust_Rack_1_gfx:audio-out1", "Other:in_1"));
+        let split = view(
+            &ports(&links, &[("FXKit_Rust_Channel_2:input_2", false)]),
+            &[],
+        );
+        assert_eq!(
+            node(&split, "FXKit_Rust_PostFx_1")["label"],
+            "Volume Post FX · Loop 1"
+        );
+        assert_eq!(node(&split, "FXKit_Rust_Channel_2")["label"], "Volume 3");
+        assert!(!shown(&split, "FXKit_Rust_Channel_1"));
     }
     #[test]
     fn matrix_stages_are_hidden_and_cycles_still_laid_out() {

@@ -2004,7 +2004,10 @@ function routingGraph(layout) {
   const canvas = make("div", undefined, "routing-canvas");
   const svg = add(canvas, "svg", { viewBox: `0 0 ${layout.width} ${layout.height}`, role: "group",
     "aria-label": t("Grafo JACK") }, "routing-diagram routing-graph");
-  const name = node => node.label.split(" · ").map(t).join(" · ");
+  const name = node => node.label.split(" · ").map(part => {
+    const [, word, id] = /^(Effetto|Volume) (.+)$/.exec(part) || [];
+    return id && part !== "Volume uscita" ? t(word) + " " + id : t(part);
+  }).join(" · ");
   const identity = node => node.client + (node.outputs.length ? ":out" : ":in");
   const wires = layout.wires.map(wire => {
     const path = add(svg, "path", { d: wire.d }, wire.kind);
@@ -2018,7 +2021,7 @@ function routingGraph(layout) {
       tabindex: "0", role: "button", "aria-pressed": "false",
       "aria-label": name(node) + ": " + linked.map(wire => wire.source + " → " + wire.target).join(", ") }, "graph-node");
     box.dataset.route = "graph:" + identity(node);
-    setText(add(box, "title", {}), name(node) + "\n" + node.client);
+    setText(add(box, "title", {}), [name(node), node.title, node.client].filter(Boolean).join("\n"));
     add(box, "rect", { x: 1, y: 1, width: node.width - 2, height: node.height - 2, rx: 8 },
       linked.length ? "connected" : "idle");
     setText(add(box, "text", { x: 9, y: 17 }, "graph-name"), name(node));
