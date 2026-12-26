@@ -50,6 +50,16 @@ def native_audio(stage):
         encoding="utf-8")
 
 
+def jack_client(stage, build):
+    """Installs the JACK client library of build-jack-client.sh, its sources and licence."""
+    for folder in ("bin", "jack"):
+        shutil.copy2(build / "libjack64.dll", stage / folder)
+    for name in ("jack2-1.9.22.tar.gz", "tre-0.8.0.tar.gz", "TRE-LICENSE.txt"):
+        shutil.copy2(build / name, stage / "licenses")
+    for name in ("jack-client-close.patch", "build-jack-client.sh"):
+        shutil.copy2(ROOT / "packaging/windows" / name, stage / "licenses")
+
+
 def fix_carla_control(library):
     patched = library.with_name("library.patched.zip")
     with ZipFile(library) as original, ZipFile(patched, "w", ZIP_DEFLATED) as output:
@@ -69,6 +79,8 @@ def main():
     parser.add_argument("--launcher", type=Path, required=True)
     parser.add_argument("--carla", type=Path, required=True,
                         help="Carla folder alongside Carla-Control in the official Windows x64 archive")
+    parser.add_argument("--jack-client", type=Path, required=True,
+                        help="Output folder of build-jack-client.sh")
     parser.add_argument("--destination", type=Path, required=True)
     args = parser.parse_args()
     stage = args.destination
@@ -81,6 +93,7 @@ def main():
         shutil.copytree(args.audio / folder, stage / folder)
     shutil.copy2(args.engine, stage / "bin/fx-kit-engine.exe")
     native_audio(stage)
+    jack_client(stage, args.jack_client)
     shutil.copy2(args.launcher, stage / "fx-kit-launcher.exe")
     carla = stage / "carla"
     carla.mkdir()

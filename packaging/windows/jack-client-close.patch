@@ -12,3 +12,28 @@ index 64c5610..8623278 100644
  }
  
  bool JackWinNamedPipeClientChannel::Init()
+diff --git a/common/JackClient.cpp b/common/JackClient.cpp
+index 74a9dca..2204c7d 100644
+--- a/common/JackClient.cpp
++++ b/common/JackClient.cpp
+@@ -493,6 +493,20 @@ int JackClient::Deactivate()
+ 
+     // RT thread is stopped only when needed...
+     if (IsRealTime()) {
++#ifdef WIN32
++        // The Windows server answers without waiting: its event stays set from
++        // earlier cycles. Killing the thread while the client is still in the
++        // graph stalls every other client, so see new cycles start first.
++        volatile jack_time_t* cycle = &GetEngineControl()->fCurCycleTime;
++        jack_time_t last = *cycle;
++        for (int seen = 0, ms = 0; seen < 3 && ms < 500; ms++) {
++            JackSleep(1000);
++            if (*cycle != last) {
++                last = *cycle;
++                seen++;
++            }
++        }
++#endif
+         fThread.Kill();
+     }
+     return result;
