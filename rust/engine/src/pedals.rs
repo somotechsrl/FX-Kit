@@ -108,7 +108,7 @@ impl Pedals {
                                 now,
                                 &holds,
                             ),
-                            Switch::Long(cc) => self.gestures.long(cc, &holds),
+                            Switch::Long(cc) => self.gestures.long(cc, now, &holds),
                         };
                         actions.extend(action);
                     }
@@ -195,6 +195,14 @@ impl Pedals {
             "default_map": self.map.default,
             "learning": self.learning.map(|(i, _)| KEYS[i]),
         })
+    }
+    /// The gestures being pressed on the device, for the interface to highlight.
+    pub fn pressed(&self) -> Value {
+        self.gestures
+            .lit(self.epoch.elapsed().as_secs_f64())
+            .into_iter()
+            .map(|(letter, held)| json!({"letter": letter, "held": held}))
+            .collect()
     }
     pub fn connected(&self) -> bool {
         !self.sources.is_empty()

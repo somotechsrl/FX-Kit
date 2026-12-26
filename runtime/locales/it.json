@@ -399,5 +399,15 @@
   "Motore spento": "Motore spento",
   "in pausa": "in pausa",
   "Fermo": "Fermo",
-  "Partono con Play": "Partono con Play"
+  "Partono con Play": "Partono con Play",
+  "Crediti": "Crediti",
+  "Sviluppatore": "Sviluppatore",
+  "Audio e MIDI": "Audio e MIDI",
+  "Interfaccia e sistema": "Interfaccia e sistema",
+  "Librerie Rust": "Librerie Rust",
+  "Suoni e ritmi della batteria": "Suoni e ritmi della batteria",
+  "Protocollo del Chocolate": "Protocollo del Chocolate",
+  "Programmi proprietari facoltativi, non open source": "Programmi proprietari facoltativi, non open source",
+  "FX-Kit è software open source, con licenza GNU GPL versione 3 o successiva. Codice sorgente:": "FX-Kit è software open source, con licenza GNU GPL versione 3 o successiva. Codice sorgente:",
+  "Usa questi programmi, librerie e suoni, ciascuno con la propria licenza. Grazie ai loro autori.": "Usa questi programmi, librerie e suoni, ciascuno con la propria licenza. Grazie ai loro autori."
 }

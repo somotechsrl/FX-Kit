@@ -589,7 +589,9 @@ impl HttpServer {
                     "/api/catalog" => return Ok(Some(serde_json::to_value(engine.catalog()?)?)),
                     "/api/routing" => return Ok(Some(serde_json::to_value(engine.routing()?)?)),
                     "/locale.js" => return Ok(None),
-                    "/" | "/app.js" | "/app.css" | "/icon.png" => return Ok(None),
+                    "/" | "/app.js" | "/app.css" | "/icon.png" | "/studiorizzi-logo.png" => {
+                        return Ok(None);
+                    }
                     _ => bail!("Risorsa non disponibile"),
                 }
             }
@@ -604,6 +606,7 @@ impl HttpServer {
                     "/app.js" => ("web/app.js", "text/javascript; charset=utf-8"),
                     "/app.css" => ("web/app.css", "text/css; charset=utf-8"),
                     "/icon.png" => ("fx-kit.png", "image/png"),
+                    "/studiorizzi-logo.png" => ("web/studiorizzi-logo.png", "image/png"),
                     _ => ("", "text/javascript; charset=utf-8"),
                 };
                 let data = if path == "/locale.js" {

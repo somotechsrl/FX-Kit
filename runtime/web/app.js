@@ -238,8 +238,11 @@ function renderChocolate(context) {
       });
     }
   }
+  const lit = state.connections.pedal_pressed || [];
   for (const control of legend.querySelectorAll("button")) {
     const commands = control.binding.commands;
+    control.classList.toggle("pedal-pressed", lit.some(item =>
+      item.letter === control.binding.letter && item.held === control.binding.held));
     control.disabled = enginePhase !== "running" || !control.binding.available || commands.some(item => {
       if (typeof item.target === "number" && item.target > 0) {
         const loop = state.loops[item.target - 1];
@@ -295,7 +298,70 @@ const tunerClient = Array.from(crypto.getRandomValues(new Uint8Array(16)),
   byte => byte.toString(16).padStart(2, "0")).join("");
 const loopViews = [],
   cycles = [];
+// Name, authors and licence of everything FX-Kit is built on, by group.
+const credits = [
+  ["Audio e MIDI", [
+    ["JACK2", "Stéphane Letz, Paul Davis, Grame", "GPL-2.0+ / LGPL-2.1+"],
+    ["SooperLooper", "Jesse Chappell; sooperlooper-mods: abarker", "GPL-2.0+"],
+    ["Carla", "Filipe Coelho (falkTX)", "GPL-2.0+"],
+    ["Guitarix", "Hermann Meyer, Andreas Degert", "GPL-2.0+"],
+    ["zita-ajbridge", "Fons Adriaensen", "GPL-3.0+"],
+    ["a2jmidid", "Nedko Arnaudov, Dmitry Baikov", "GPL-2.0"],
+    ["ALSA", "ALSA Project", "LGPL-2.1+ / GPL-2.0+"],
+    ["GStreamer, FFmpeg", "GStreamer, FFmpeg", "LGPL-2.1+"],
+    ["liblo", "Steve Harris, Stephen Sinclair", "LGPL-2.1+"],
+    ["libsndfile", "Erik de Castro Lopo", "LGPL-2.1+"],
+    ["libsamplerate", "Erik de Castro Lopo", "BSD-2-Clause"],
+    ["Rubber Band", "Chris Cannam, Particular Programs", "GPL-2.0+"],
+    ["FFTW", "Matteo Frigo, Steven G. Johnson", "GPL-2.0+"],
+  ]],
+  ["Interfaccia e sistema", [
+    ["Rust", "The Rust Project", "MIT / Apache-2.0"],
+    ["GTK", "GNOME", "LGPL-2.1+"],
+    ["WebKitGTK", "WebKit, Igalia, Apple", "LGPL-2.1+ / BSD"],
+    ["Xephyr, Xvfb", "X.Org", "MIT"],
+    ["Openbox", "Dana Jansens, Mikael Magnusson", "GPL-2.0+"],
+    ["wmctrl", "Tomas Styblo", "GPL-2.0+"],
+    ["libxml2", "Daniel Veillard", "MIT"],
+    ["libsigc++", "libsigc++", "LGPL-2.1+"],
+    ["Cygwin (Windows)", "Red Hat, Cygwin", "LGPL-3.0+"],
+  ]],
+  ["Librerie Rust", [
+    ["anyhow, serde, serde_json, clap, reqwest, rustls, regex, uuid, tempfile, flate2, crc32fast, libc, getrandom, crossbeam", "", "MIT / Apache-2.0"],
+    ["rustfft, rtrb, tiny_http, alsa, signal-hook, x11rb, ctrlc, oxttl, oxrdf", "", "MIT / Apache-2.0"],
+    ["jack, gtk4-rs, quick-xml, zip", "", "MIT"],
+    ["symphonia", "", "MPL-2.0"],
+    ["libloading", "", "ISC"],
+  ]],
+  ["Suoni e ritmi della batteria", [
+    ["IntervalsMaster", "", "GPL-3.0"],
+    ["AVL Drumkits", "Glen MacArthur", "CC BY-SA 3.0"],
+    ["Salamander Drumkit", "Alexander Holm; kinwie, Jesse Chappell", "CC BY-SA 3.0"],
+    ["FluidR3", "Frank Wen", "MIT"],
+  ]],
+  ["Protocollo del Chocolate", [["mvave-chocolate-sysex", "cbix", ""]]],
+  ["Programmi proprietari facoltativi, non open source", [["ToneLib Zoom, ToneLib GFX", "ToneLib", ""]]],
+];
+function creditsContent() {
+  const list = make("div", undefined, "credits");
+  for (const [title, items] of credits) {
+    const rows = make("ul");
+    for (const [name, authors, licence] of items) {
+      const row = make("li");
+      row.append(make("strong", name), make("span", authors), make("small", licence));
+      rows.append(row);
+    }
+    list.append(make("h3", t(title)), rows);
+  }
+  return [
+    make("p", `FX-Kit${version ? " " + version : ""} · ${t("Sviluppatore")}: Guido Rizzi, studiorizzi.net`),
+    make("p", t("FX-Kit è software open source, con licenza GNU GPL versione 3 o successiva. Codice sorgente:") + " github.com/somotechsrl/FX-Kit"),
+    make("p", t("Usa questi programmi, librerie e suoni, ciascuno con la propria licenza. Grazie ai loro autori.")),
+    list,
+  ];
+}
 const helpers = {
+  credits: [t("Crediti"), creditsContent],
   drums: [
     t("Batteria"),
     t("Il suono è generato dal motore locale. Sync, nel Master Loop Control, usa il clock audio per allineare batteria e loop. Kit, genere e groove cambiano la selezione; il nuovo groove si avvia con Start. Chocolate: A Start, B Sync On/Off, B lungo Fill alla battuta successiva, C Pause On/Off, C lungo Stop con fade. Il volume agisce anche durante la riproduzione."),
@@ -408,7 +474,7 @@ function info(key) {
   if (openPanel("help", { help: key })) return;
   const [title, text] = helpers[key];
   showDialog(title, "help");
-  $("modal-body").append(make("p", text));
+  $("modal-body").append(...(typeof text === "function" ? text() : [make("p", text)]));
 }
 document
   .querySelectorAll("[data-context]")
@@ -936,7 +1002,10 @@ function renderEngine(phase, error) {
   $("tuner-open").disabled = !running;
   if (!running) renderJackTiming();
   if (!running && changed) {
-    for (const control of $("chocolate-legend").querySelectorAll("button")) control.disabled = true;
+    for (const control of $("chocolate-legend").querySelectorAll("button")) {
+      control.disabled = true;
+      control.classList.remove("pedal-pressed");
+    }
     if (modalKind && !panelKind) closeDialog();
     if (panelKind) $("modal-body").inert = true;
     const masterRing = $("master-cycle");

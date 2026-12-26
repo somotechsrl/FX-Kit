@@ -6,6 +6,14 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-26 — 4.4.6: tasti premuti illuminati, Crediti, logo Studio Rizzi sotto la pedaliera
+
+Richieste dell'utente. (1) Il riquadro A–D si illumina quando si preme il tasto sulla pedaliera: prima Breve, poi Lungo quando scatta la pressione lunga (0,8 s), fino al rilascio. Lo decide il riconoscitore condiviso (`PedalGestures::lit` in `context.rs`), quindi vale per ogni pedaliera, anche con Learn; `/api/state` lo riporta in `connections.pedal_pressed`. Minimo 0,3 s, perché l'interfaccia legge lo stato ogni 150 ms circa; massimo 5 s per i tasti che non segnalano il rilascio. (2) Pulsante «Crediti» nella riga dell'intestazione, dopo la lingua: sviluppatore Guido Rizzi (studiorizzi.net), FX-Kit open source GPL-3.0+, software, librerie e suoni usati con autori e licenze; ToneLib indicato a parte come proprietario. (3) Tolta la riga sopra la pedaliera; logo Studio Rizzi (copia di `StudioRizzi/site/assets/studiorizzi-logo.png`) centrato sotto. La pedaliera segue i pannelli e lo spazio in più va attorno al logo. Corretto il difetto a 390 px segnalato nella 4.4.5 (selettore schiacciato e «i» fuori dal pannello): sotto i 600 px sparisce il titolo «Pedaliera», sotto i 480 px il nome del contesto.
+
+Verifiche: 79 test Rust, clippy Linux, test audio privato con pressione breve e lunga via MIDI, controllo GTK da 1500 a 320 px, prova in Chrome a 1234, 1000, 768 e 390 px (dimensioni dei pulsanti invariate da accesi). Non provato con il Chocolate fisico. Pacchetto amd64 SHA256 `b472b98f…` installato sul PC con riavvio di FX-Kit: loop e configurazione invariati, collegamenti JACK uguali salvo quelli della batteria, che era in pausa e dopo il riavvio è ferma. Manuali it/en aggiornati. Clippy Windows, ARMHF e MSI non eseguiti; Cornalba e release restano alla 4.4.5; nessun push.
+
+Errore dell'agente: `build_deb.py --help` ignora l'opzione e ha rigenerato il pacchetto 4.4.5 in `dist/`; ripristinato quello della release (`5fc543bc…`, verificato).
+
 ### 2026-12-26 — 4.4.5 su Cornalba e release v4.4.5
 
 Su richiesta dell'utente: 4.4.5 installata su Cornalba (configurazione e VPN invariate, MainPID 3260, 10.200.0.6; self-test OK, FX-Kit non in esecuzione, ponti PC attivi), push e release `v4.4.5` con pacchetti amd64, ARMHF e MSI, checksum e manuali. SHA256: amd64 `5fc543bc…`, ARMHF `49cd2cbd…`, MSI `29c55e4e…`. Interfaccia e manuali verificati dentro i pacchetti, clippy Windows superato; ARMHF e MSI non provati su dispositivi. MSI non copiato sul Desktop di Windows, secondo la preferenza dell'utente.

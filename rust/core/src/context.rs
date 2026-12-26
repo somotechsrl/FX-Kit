@@ -277,9 +277,22 @@ struct Press {
     action: Option<String>,
     fired: bool,
 }
+/// Shortest time a switch stays lit, so that a quick tap is never missed by an
+/// interface that polls the state.
+const LIT_MINIMUM: f64 = 0.3;
+/// A switch that never reports its release does not stay lit longer than this.
+const LIT_MAXIMUM: f64 = 5.0;
+/// The gesture an interface highlights while its switch is held down.
+#[derive(Debug, Clone, Copy)]
+struct Lit {
+    held: bool,
+    since: f64,
+    until: f64,
+}
 #[derive(Debug, Default)]
 pub struct PedalGestures {
     pressed: BTreeMap<u8, Press>,
+    lit: BTreeMap<u8, Lit>,
     pub last_cc: Option<u8>,
 }
 impl PedalGestures {
@@ -290,10 +303,47 @@ impl PedalGestures {
         let cc = raw[1];
         self.last_cc = Some(cc);
         let action = Self::long_action(cc, holds);
-        if ![81, 82].contains(&cc) && action.is_none() && !self.pressed.contains_key(&cc) {
-            return (raw[2] > 0).then(|| ACTIONS[(cc - 80) as usize].into());
+        let down = raw[2] > 0;
+        if down && !self.pressed.contains_key(&cc) {
+            self.light(cc, false, now, LIT_MAXIMUM);
         }
-        if raw[2] > 0 {
+        let result = self.edge(cc, down, now, action);
+        if !down && let Some(lit) = self.lit.get_mut(&cc) {
+            // Released past the threshold before a poll: the gesture was long.
+            if !lit.held
+                && result
+                    .as_deref()
+                    .is_some_and(|a| a != ACTIONS[(cc - 80) as usize])
+            {
+                (lit.held, lit.since) = (true, now);
+            }
+            lit.until = now.max(lit.since + LIT_MINIMUM);
+        }
+        result
+    }
+    fn light(&mut self, cc: u8, held: bool, now: f64, seconds: f64) {
+        self.lit.insert(
+            cc,
+            Lit {
+                held,
+                since: now,
+                until: now + seconds,
+            },
+        );
+    }
+    /// The switches to highlight now: letter and whether the gesture is long.
+    pub fn lit(&self, now: f64) -> Vec<(&'static str, bool)> {
+        self.lit
+            .iter()
+            .filter(|(_, lit)| now < lit.until)
+            .map(|(cc, lit)| (crate::pedal_map::LETTERS[(cc - 80) as usize], lit.held))
+            .collect()
+    }
+    fn edge(&mut self, cc: u8, down: bool, now: f64, action: Option<String>) -> Option<String> {
+        if ![81, 82].contains(&cc) && action.is_none() && !self.pressed.contains_key(&cc) {
+            return down.then(|| ACTIONS[(cc - 80) as usize].into());
+        }
+        if down {
             self.pressed.entry(cc).or_insert(Press {
                 at: now,
                 action,
@@ -320,25 +370,29 @@ impl PedalGestures {
         }
     }
     /// The long gesture from a dedicated switch, without timing the press.
-    pub fn long(&mut self, cc: u8, holds: &BTreeMap<u8, String>) -> Option<String> {
+    pub fn long(&mut self, cc: u8, now: f64, holds: &BTreeMap<u8, String>) -> Option<String> {
         if !(80..=83).contains(&cc) {
             return None;
         }
         self.last_cc = Some(cc);
+        self.light(cc, true, now, LIT_MINIMUM);
         Self::long_action(cc, holds)
     }
     pub fn poll(&mut self, now: f64) -> Option<String> {
         for (cc, press) in &mut self.pressed {
             if !press.fired && press.action.is_some() && now - press.at >= 0.8 {
                 press.fired = true;
-                self.last_cc = Some(*cc);
-                return press.action.clone();
+                let (cc, action) = (*cc, press.action.clone());
+                self.last_cc = Some(cc);
+                self.light(cc, true, now, LIT_MAXIMUM);
+                return action;
             }
         }
         None
     }
     pub fn reset(&mut self) {
         self.pressed.clear();
+        self.lit.clear();
         self.last_cc = None;
     }
 }
@@ -442,5 +496,37 @@ fn json_truthy(value: &serde_json::Value) -> bool {
         serde_json::Value::String(s) => !s.is_empty(),
         serde_json::Value::Array(a) => !a.is_empty(),
         serde_json::Value::Object(o) => !o.is_empty(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn pressed_switches_stay_lit_until_released() {
+        let mut gestures = PedalGestures::default();
+        let holds = BTreeMap::from([(81, "undo".to_owned())]);
+        // A quick tap stays visible for the minimum time.
+        gestures.feed(&[0xb0, 80, 127], 0.0, &holds);
+        gestures.feed(&[0xb0, 80, 0], 0.05, &holds);
+        assert_eq!(gestures.lit(0.2), vec![("A", false)]);
+        assert!(gestures.lit(0.31).is_empty());
+        // Holding turns the short gesture into the long one until the release.
+        gestures.feed(&[0xb0, 81, 127], 1.0, &holds);
+        assert_eq!(gestures.lit(1.7), vec![("B", false)]);
+        assert_eq!(gestures.poll(1.8).as_deref(), Some("undo"));
+        assert_eq!(gestures.lit(2.5), vec![("B", true)]);
+        assert_eq!(gestures.feed(&[0xb0, 81, 0], 2.6, &holds), None);
+        assert!(gestures.lit(2.61).is_empty());
+        // Without a long gesture the short one stays lit; it never sticks.
+        gestures.feed(&[0xb0, 82, 127], 3.0, &holds);
+        assert_eq!(gestures.poll(4.5), None);
+        assert_eq!(gestures.lit(4.5), vec![("C", false)]);
+        assert!(gestures.lit(8.1).is_empty());
+        // Dedicated long switch, and a reset.
+        gestures.long(83, 9.0, &holds);
+        assert_eq!(gestures.lit(9.1), vec![("D", true)]);
+        gestures.reset();
+        assert!(gestures.lit(9.1).is_empty());
     }
 }
