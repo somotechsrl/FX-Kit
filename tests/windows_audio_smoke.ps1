@@ -44,9 +44,24 @@ function Show-Stacks {
     $gdb = Get-Command gdb -ErrorAction SilentlyContinue
     if (-not $gdb -or -not $engine -or $engine.HasExited) { return }
     $ids = @($engine.Id) + @(Get-Process jackd -ErrorAction SilentlyContinue | ForEach-Object Id)
+    # A command file: gdb may be a wrapper that splits quoted arguments.
+    $script = Join-Path $base 'stacks.gdb'
+    Set-Content -Encoding Ascii $script "set pagination off`ninfo sharedlibrary`nthread apply all bt 24"
     foreach ($id in $ids) {
-        Write-Output "== Stack $id"
-        & $gdb.Source -p $id -batch -ex 'info sharedlibrary' -ex 'thread apply all bt 24' 2>$null
+        Write-Output "== Stack $id ($($gdb.Source))"
+        & $gdb.Source -p $id -batch -x $script 2>$null
+    }
+}
+
+# JACK connections as the server sees them; a stuck server must not stop the test.
+function Show-Graph([string]$Title) {
+    $out = Join-Path $base 'lsp.log'
+    $lsp = Start-Process (Join-Path $AudioRoot 'jack\tools\jack_lsp.exe') '-c' -NoNewWindow -PassThru -RedirectStandardOutput $out -RedirectStandardError "$out.err"
+    if (-not $lsp.WaitForExit(8000)) { $lsp.Kill(); "== Grafo $Title`: jack_lsp non risponde"; return }
+    "== Grafo $Title"
+    $port = ''
+    foreach ($line in Get-Content $out) {
+        if ($line -match '^\s+(\S.*)') { "GRAFO $port -> $($Matches[1])" } else { $port = $line }
     }
 }
 
@@ -141,6 +156,7 @@ try {
     $signal.StandardInput.Flush()
     # Connections follow the command: record only once the signal arrives.
     Wait-State {param($s) @($s.channels | Where-Object { $_.peak_db -gt -20 }).Count -gt 0} | Out-Null
+    Show-Graph 'prima della registrazione'
     Api command @{kind='loop';loop=1;action='record_play'} | Out-Null
     Wait-State {param($s) $s.loops[0].state -eq 2} | Out-Null
     Start-Sleep -Milliseconds 450
@@ -250,7 +266,19 @@ public static class FxKitPluginWindow {
 } catch {
     $ErrorActionPreference = 'Continue'
     Write-Output "Errore: $_ $($_.InvocationInfo.PositionMessage) $($_.ScriptStackTrace)"
+    Show-Graph "dopo l'errore"
     Show-Stacks
+    try {
+        # Tells a passing condition from a lasting one.
+        $signal.StandardInput.WriteLine('.25'); $signal.StandardInput.Flush()
+        Api command @{kind='loop';loop=2;action='record_play'} | Out-Null
+        Start-Sleep -Milliseconds 1500
+        Api command @{kind='loop';loop=2;action='record_play'} | Out-Null
+        Start-Sleep -Milliseconds 1500
+        $s = Api state
+        Write-Output "Seconda registrazione, loop 2: $(ConvertTo-Json $s.loops[1] -Compress)"
+        Write-Output "Ingressi: $(ConvertTo-Json $s.channels -Compress -Depth 4)"
+    } catch { Write-Output "Seconda registrazione non riuscita: $_" }
     foreach ($wait in 1..3) {
         try { Write-Output "Motore dopo l'errore: $((Api state).status)"; break }
         catch { Write-Output "Motore ancora fermo: $_" }
