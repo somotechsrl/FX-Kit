@@ -19,8 +19,7 @@
   --dock-heading: 1.5rem;
   --chocolate-height: calc(var(--gesture-grid-height) + var(--dock-heading) + 0.9rem + var(--status-height) + 2px);
   /* Context, gestures and two status lines reserve stable space. */
-  --logo-height: 2.4rem;
-  --footer-height: calc(var(--chocolate-height) + var(--logo-height) + 1rem);
+  --footer-height: calc(var(--chocolate-height) + 0.85rem);
   font:
     16px/1.4 system-ui,
     sans-serif;
@@ -153,7 +152,7 @@ output {
 }
 
 /* As tall as its panels, scrolling when the window is shorter: the pedal bar
-   follows them, and the spare height goes around the logo. */
+   follows them directly, and any spare height stays below it. */
 .workspace {
   flex: 0 1 auto;
   min-height: 0;
@@ -856,21 +855,22 @@ button[data-pedal][aria-pressed="true"] {
   max-width: 1540px;
   width: 100%;
   margin: 0 auto;
-  flex: 1 0 auto;
+  flex: 0 0 auto;
   min-height: var(--footer-height);
   padding: 0.55rem 0.65rem 0.3rem;
   display: grid;
-  grid-template-rows: var(--chocolate-height) minmax(var(--logo-height), 1fr);
+  grid-template-rows: var(--chocolate-height);
   /* Loop audio transfers sit beside Chocolate, apart from the pedal gestures. */
   grid-template-columns: minmax(0, 1fr) 13.5rem;
   gap: 0.15rem 0.4rem;
   z-index: 5;
 }
 .brand-logo {
-  grid-column: 1 / -1;
-  place-self: center;
-  width: auto;
-  height: var(--logo-height);
+  display: block;
+  width: 13rem;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto 0.75rem;
 }
 .loop-audio.panel {
   padding: 0.3rem 0.5rem;
@@ -1337,8 +1337,7 @@ dialog::backdrop {
 .tool-window > main,
 .tool-window .status-tools,
 .tool-window .chocolate-bar,
-.tool-window .loop-audio,
-.tool-window .brand-logo { display: none; }
+.tool-window .loop-audio { display: none; }
 .tool-window > .status-bar {
   position: fixed;
   bottom: 0;
@@ -1794,11 +1793,11 @@ dialog[open]:has(.routing-matrix) > [data-dialog-part="modal-body"] {
 @media (max-width: 720px) {
   :root {
     --loop-audio-height: 5.3rem;
-    --footer-height: calc(var(--chocolate-height) + var(--loop-audio-height) + var(--logo-height) + 1.7rem);
+    --footer-height: calc(var(--chocolate-height) + var(--loop-audio-height) + 1.25rem);
   }
   .status-bar {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: var(--chocolate-height) var(--loop-audio-height) minmax(var(--logo-height), 1fr);
+    grid-template-rows: var(--chocolate-height) var(--loop-audio-height);
     gap: 0.4rem;
   }
   .loop-audio.panel {

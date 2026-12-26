@@ -353,7 +353,10 @@ function creditsContent() {
     }
     list.append(make("h3", t(title)), rows);
   }
+  const logo = make("img", undefined, "brand-logo");
+  Object.assign(logo, { src: "/studiorizzi-logo.png", width: 420, height: 104, alt: "Studio Rizzi" });
   return [
+    logo,
     make("p", `FX-Kit${version ? " " + version : ""} · ${t("Sviluppatore")}: Guido Rizzi, studiorizzi.net`),
     make("p", t("FX-Kit è software open source, con licenza GNU GPL versione 3 o successiva. Codice sorgente:") + " github.com/somotechsrl/FX-Kit"),
     make("p", t("Usa questi programmi, librerie e suoni, ciascuno con la propria licenza. Grazie ai loro autori.")),
