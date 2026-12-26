@@ -13,11 +13,12 @@ permissions:
   contents: read
 jobs:
   package:
-    name: MSI on ${{ matrix.os }}
+    name: MSI on ${{ matrix.os }} (${{ matrix.attempt }})
     strategy:
       fail-fast: false
       matrix:
         os: [windows-2022, windows-2025]
+        attempt: [1, 2, 3]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
