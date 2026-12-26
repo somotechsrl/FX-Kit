@@ -1530,9 +1530,7 @@ impl Engine {
     pub fn routing(&mut self) -> Result<Routing> {
         let graph = self.graph.as_ref().context("JACK non disponibile")?;
         let ports = graph.read();
-        let channels = (0..self.preferences.channels.len())
-            .map(|index| self.channel_label(index))
-            .collect::<Vec<_>>();
+        let channels = self.graph_channels();
         if let Some(dir) = crate::isolated::directory() {
             let mut routing = crate::isolated::snapshot(&dir)?.routing;
             routing.graph = crate::routing_graph::graph(
@@ -2509,6 +2507,37 @@ impl Engine {
             .get(index)
             .map(|c| crate::channels::label(c, index, self.input_label(&c.input)))
             .unwrap_or_default()
+    }
+    /// The inputs as the JACK graph names them: the user's name, else the
+    /// number on the card, else the full name when two cards share a number.
+    fn graph_channels(&self) -> Vec<crate::routing_graph::Channel> {
+        let numbers = self
+            .preferences
+            .channels
+            .iter()
+            .map(|c| {
+                let ports = c.input.iter().filter_map(|p| p.rsplit_once('_'));
+                let number = ports.map(|(_, n)| n).collect::<Vec<_>>().join("+");
+                (c.active, number)
+            })
+            .collect::<Vec<_>>();
+        let channels = self.preferences.channels.iter().enumerate();
+        channels
+            .map(|(index, c)| {
+                let number = &numbers[index].1;
+                let same = numbers.iter().filter(|(on, n)| *on && n == number);
+                let title = self.channel_label(index);
+                let unique = !number.is_empty() && same.count() <= 1;
+                let id = if c.name.trim().is_empty() && unique {
+                    number.clone()
+                } else {
+                    title.clone()
+                };
+                let device = self.config.effect_control.devices.get(&c.device);
+                let effect = device.map(|p| p.label.clone()).unwrap_or_default();
+                crate::routing_graph::Channel { id, effect, title }
+            })
+            .collect()
     }
     fn input_label(&self, ports: &[String]) -> Option<&str> {
         self.input_choices
