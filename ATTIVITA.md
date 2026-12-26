@@ -6,6 +6,10 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-26 — 4.4.3 su Cornalba e release v4.4.3
+
+Su richiesta dell'utente: 4.4.3 installata su Cornalba (configurazione e VPN invariate, MainPID 3260, 10.200.0.6; FX-Kit non in esecuzione, ponti PC attivi), push e release `v4.4.3` con pacchetti amd64, ARMHF e MSI, checksum e manuali. SHA256: amd64 `5664ce92…`, ARMHF `a317c2cb…`, MSI `8208cf0d…`. Clippy Windows superato; ARMHF e MSI non provati su dispositivi. Le versioni 4.4.1 e 4.4.2 non hanno una release. MSI non copiato sul Desktop di Windows, secondo la preferenza dell'utente.
+
 ### 2026-12-26 — 4.4.3: volumi d'uscita come fili nel Grafo JACK
 
 Osservazione dell'utente: un blocco apposta per il volume di ogni uscita non serve. Il Grafo JACK lo disegna ora come il filo dal Mix alla destinazione, con i dB al passaggio, come già per i volumi della Matrice; sostituisce i nomi e il filtro di 4.4.1 e 4.4.2 (codice relativo tolto). Lo stadio JACK, le scelte e i livelli non cambiano. Manuale it/en aggiornato.
