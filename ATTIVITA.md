@@ -6,6 +6,10 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-26 — 4.4.5 su Cornalba e release v4.4.5
+
+Su richiesta dell'utente: 4.4.5 installata su Cornalba (configurazione e VPN invariate, MainPID 3260, 10.200.0.6; self-test OK, FX-Kit non in esecuzione, ponti PC attivi), push e release `v4.4.5` con pacchetti amd64, ARMHF e MSI, checksum e manuali. SHA256: amd64 `5fc543bc…`, ARMHF `49cd2cbd…`, MSI `29c55e4e…`. Interfaccia e manuali verificati dentro i pacchetti, clippy Windows superato; ARMHF e MSI non provati su dispositivi. MSI non copiato sul Desktop di Windows, secondo la preferenza dell'utente.
+
 ### 2026-12-26 — 4.4.5: icone delle funzioni nella legenda della pedaliera
 
 Richiesta dell'utente: icone accanto alle descrizioni, che restano invariate. Ogni riquadro A–D mostra ora l'icona dell'azione realmente associata (play, REC/PLAY, metronomo per Sync, pausa, stop con sfumatura, sovraincisione, cestino, bacchette per Fill…); D mostra la sezione di destinazione, con il numero per i loop. Disegni SVG in `app.js` con un solo costruttore condiviso (`lineIcon`), usato anche dall'icona dei parametri. Fra 601 e 1100 px l'icona è piccola accanto a «Breve/Lungo», per lasciare al testo tutta la larghezza. Manuale it/en aggiornato.
