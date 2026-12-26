@@ -1531,6 +1531,14 @@ impl Engine {
         let graph = self.graph.as_ref().context("JACK non disponibile")?;
         let ports = graph.read();
         let channels = self.graph_channels();
+        let destinations = self
+            .output_stages
+            .iter()
+            .filter_map(|(pair, stage)| {
+                let client = stage.inputs().first()?.split(':').next()?.to_owned();
+                Some((client, pair.clone()))
+            })
+            .collect();
         if let Some(dir) = crate::isolated::directory() {
             let mut routing = crate::isolated::snapshot(&dir)?.routing;
             routing.graph = crate::routing_graph::graph(
@@ -1539,6 +1547,7 @@ impl Engine {
                 &self.config,
                 &self.preferences,
                 &channels,
+                &destinations,
             );
             routing.layout = crate::routing::layout(
                 &crate::isolated::project(&ports, &routing),
@@ -1565,6 +1574,7 @@ impl Engine {
             &self.config,
             &self.preferences,
             &channels,
+            &destinations,
         );
         let ports = self.listed_ports(ports);
         let endpoints = crate::routing::endpoints(&ports, &self.preferences, &self.config);

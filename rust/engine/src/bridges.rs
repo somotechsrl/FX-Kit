@@ -801,25 +801,16 @@ impl Bridge {
         let mut command = bridge_command(program, card, client, line_buffer());
         let verdict = std::sync::Arc::new(std::sync::Mutex::new(None));
         let found = verdict.clone();
-        let mut detector = crate::bridge_watch::Detector::new(Instant::now());
-        let name = client.to_owned();
+        let mut faults = fault_reader(client.to_owned());
         let process = OwnedProcess::spawn_reading(
             &mut command,
             "USB audio",
             &paths.root.join("log/usb-audio-rust.log"),
             move |line| {
-                let verdict = detector.feed(line, Instant::now());
-                if let Some(report) = detector.take_report() {
-                    eprintln!("Ponte {name}: {report}");
-                }
-                if let Some(why) = verdict
+                if let Some(why) = faults(line)
                     && let Ok(mut slot) = found.lock()
-                    && slot.replace(why).is_none()
                 {
-                    let (error, peak) = detector.error();
-                    eprintln!(
-                        "Ponte {name}: {why}; errore {error:.0} campioni, massimo {peak:.0}"
-                    );
+                    slot.replace(why);
                 }
                 crate::bridge_watch::telemetry(line).is_none()
             },
@@ -834,6 +825,59 @@ impl Bridge {
         self.verdict.lock().ok().and_then(|mut v| v.take())
     }
 }
+/// Feeds the trace of a bridge to its detector, reporting in the log; returns
+/// why the bridge must restart.
+fn fault_reader(name: String) -> impl FnMut(&str) -> Option<&'static str> + Send {
+    let mut detector = crate::bridge_watch::Detector::new(Instant::now());
+    let mut reported = false;
+    move |line| {
+        let verdict = detector.feed(line, Instant::now());
+        if let Some(report) = detector.take_report() {
+            eprintln!("Ponte {name}: {report}");
+        }
+        if let Some(why) = verdict
+            && !std::mem::replace(&mut reported, true)
+        {
+            let (error, peak) = detector.error();
+            eprintln!("Ponte {name}: {why}; errore {error:.0} campioni, massimo {peak:.0}");
+        }
+        verdict
+    }
+}
+/// Runs a bridge started by someone else (a systemd service), given as
+/// `zita-a2j -v ...`, with the supervision of FX-Kit's own bridges. Ends with
+/// an error when the bridge ends or must restart: the service starts it again.
+pub fn watch(command: &[String]) -> Result<()> {
+    let (program, options) = command.split_first().context("Comando del ponte mancante")?;
+    ensure!(
+        options.iter().any(|o| o == "-v"),
+        "Il ponte va avviato con -v: senza la traccia non si vedono i difetti"
+    );
+    let name = options
+        .iter()
+        .position(|o| o == "-j")
+        .and_then(|i| options.get(i + 1))
+        .unwrap_or(program);
+    let mut child = traced(program, line_buffer())
+        .args(options)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .with_context(|| format!("Ponte {name} non avviato"))?;
+    let mut faults = fault_reader(name.clone());
+    let trace = child.stdout.take().context("Traccia del ponte mancante")?;
+    let lines = std::io::BufRead::lines(std::io::BufReader::new(trace));
+    for line in lines.map_while(Result::ok) {
+        if let Some(why) = faults(&line) {
+            // The service manager also closes the bridge, with its signal.
+            anyhow::bail!("Ponte {name}: {why}, da riavviare");
+        }
+        if crate::bridge_watch::telemetry(&line).is_none() && !line.trim().is_empty() {
+            println!("{line}");
+        }
+    }
+    anyhow::bail!("Ponte {name} chiuso: {}", child.wait()?)
+}
 /// `stdbuf`, when present: zita prints its trace with stdio, which a pipe
 /// buffers by 4 KiB (about two minutes of lines). The detector would get them
 /// in bursts, all at the same instant, and never see a fault last 10 seconds.
@@ -842,6 +886,18 @@ fn line_buffer() -> Option<PathBuf> {
         .into_iter()
         .map(PathBuf::from)
         .find(|p| p.is_file())
+}
+/// `program` with its output line by line.
+fn traced(program: &str, stdbuf: Option<PathBuf>) -> Command {
+    // stdbuf execs the program: same pid, so SIGINT still reaches zita.
+    match stdbuf {
+        Some(stdbuf) => {
+            let mut c = Command::new(stdbuf);
+            c.args(["-oL", program]);
+            c
+        }
+        None => Command::new(program),
+    }
 }
 fn bridge_command(
     program: &str,
@@ -855,15 +911,7 @@ fn bridge_command(
     } else {
         "4"
     };
-    // stdbuf execs the program: same pid, so SIGINT still reaches zita.
-    let mut command = match stdbuf {
-        Some(stdbuf) => {
-            let mut c = Command::new(stdbuf);
-            c.args(["-oL", program]);
-            c
-        }
-        None => Command::new(program),
-    };
+    let mut command = traced(program, stdbuf);
     command.args(["-v", "-d", &card.device, "-r", &card.rate.to_string()]);
     command.args(["-p", "256", "-n", periods, "-c", &card.channels.to_string()]);
     command.args(["-j", client]);

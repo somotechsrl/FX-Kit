@@ -36,7 +36,7 @@ styles={
  'body':ParagraphStyle('Body',fontName='Body',fontSize=9.3,leading=14,textColor=INK,spaceAfter=7),
  'small':ParagraphStyle('Small',fontName='Body',fontSize=8,leading=11,textColor=GRAY,spaceAfter=5),
  'title':ParagraphStyle('Title',fontName='BodyBold',fontSize=24,leading=29,textColor=NAVY,spaceAfter=12),
- 'sub':ParagraphStyle('Sub',fontName='BodyBold',fontSize=12,leading=17,textColor=TEAL,spaceBefore=9,spaceAfter=7),
+ 'sub':ParagraphStyle('Sub',fontName='BodyBold',fontSize=12,leading=17,textColor=TEAL,spaceBefore=9,spaceAfter=7,keepWithNext=1),
  'eyebrow':ParagraphStyle('Eyebrow',fontName='BodyBold',fontSize=8,leading=12,textColor=TEAL,spaceAfter=6),
  'code':ParagraphStyle('Code',fontName='Mono',fontSize=8,leading=12,textColor=NAVY,backColor=PALE,borderPadding=7,spaceBefore=5,spaceAfter=12),
  'white':ParagraphStyle('White',fontName='BodyBold',fontSize=15,leading=20,textColor=colors.white),
@@ -46,7 +46,11 @@ def p(text,style='body'):return Paragraph(text,styles[style])
 def t(text,style='body'):return p(T(text),style)
 def body(text):story.append(t(text))
 def sub(text):story.append(t(text,'sub'))
-def code(text):story.append(p(escape(text),'code'))
+def code(text):
+    # Several lines keep their breaks and indentation.
+    if '\n' in text:text=escape(text).replace(' ','\u00a0').replace('\n','<br/>')
+    else:text=escape(text)
+    story.append(p(text,'code'))
 def section(number,title,lead):
     story.extend([PageBreak(),p(T('GUIDA OPERATIVA')+f' / {number:02d}','eyebrow'),t(title,'title'),t(lead)])
 def box(title,text,color=TEAL):
@@ -132,6 +136,7 @@ def content():
     body('Routings mostra nodi selezionabili anche per porte non collegate; gli ingressi si accendono in modo indipendente, l’uscita è una sola. La scelta resta conservata e non viene sostituita se una sorgente si scollega. Anche l’USB di Pocket Master richiede una selezione esplicita; senza ingresso selezionato il kit non riceve audio. La destinazione scelta resta conservata; se scompare, il kit attende il suo ritorno. Prima di una scelta esplicita viene mantenuta la destinazione precedente su Ardour o sul PC. JACK resta il motore interno: si riusa il server attivo, oppure si avvia quello interno con un ponte verso PipeWire (anche attraverso il servizio Pulse compatibile) o ALSA. Ardour non viene avviato automaticamente.')
     body('Ogni uscita di Routings dispone di VU stereo dopo il volume e di un livello indipendente, memorizzato per quella destinazione. Il minimo silenzia il mix finale del kit e 0 dB mantiene il livello originale. Il volume non cambia i WAV registrati. La selezione resta esclusiva e i nodi non si spostano al cambio di collegamento. Tutti i cerchi di esecuzione sono uguali, in basso a sinistra nei rispettivi pannelli. Anche Monitor, ogni loop e la Batteria hanno nel proprio box la manopola volume con indicatore di livello; per loop e batteria è la stessa del pannello principale. Il volume del Monitor, da silenzio a +6 dB, regola solo l’ascolto diretto degli ingressi e viene conservato.')
     body('La finestra Routings prende da sola le dimensioni della vista: nello Schema l’altezza delle box, nella Matrice JACK la misura delle celle standard, entro lo schermo; si riadatta solo quando il contenuto cambia. Nella Matrice JACK le coppie stereo sono unite in una sola riga o colonna: Separa divide una coppia nei suoi canali e Stereo la unisce di nuovo. La scelta resta memorizzata nella finestra. Si possono collegare anche le schede non ancora aperte: FX-Kit apre il loro ponte e completa il collegamento appena le porte sono pronte, di solito in un paio di secondi, e lo tiene aperto finché il collegamento resta. I collegamenti della matrice e i loro volumi restano salvati e tornano a ogni avvio del motore; se una scheda manca, il collegamento aspetta che torni. Il terzo pulsante, Grafo JACK, mostra tutti i collegamenti di JACK, anche interni a FX-Kit e tra altri programmi, ordinati in colonne dagli ingressi a sinistra alle uscite a destra: è in sola lettura. Passando il mouse su un blocco se ne evidenzia il percorso; un clic o Invio lo tiene evidenziato.')
+    body('Nel Grafo JACK il volume di ogni uscita porta il nome della sua destinazione, per esempio «Volume · LG FULL HD 2». Se il programma o la scheda di quell’uscita al momento manca, accanto al nome compare «(chiuso)»: il volume resta salvato e si ricollega quando la destinazione torna.')
     sub('Schede audio e parametri JACK')
     body('FX-Kit rileva da solo le schede audio USB e le uscite HDMI con un monitor collegato, anche quando vengono collegate durante la sessione, e apre i relativi ponti JACK (zita-a2j e zita-j2a): gli ingressi sono sempre disponibili, le uscite si aprono quando le scegli in Routings. In Routings ogni scheda compare con il suo nome fisico breve. Non servono script o driver personalizzati.')
     body('I parametri del server JACK, cioè frequenza di campionamento, dimensione del buffer (frame per periodo) e driver, non si impostano in FX-Kit: vanno configurati con gli strumenti di JACK, ad esempio QjackCtl, e restano salvati nella configurazione di JACK. FX-Kit li legge e li mostra nell’intestazione; i ponti seguono la frequenza di JACK e ricampionano le schede che non la supportano. Su Windows FX-Kit avvia JACK in duplex sui dispositivi audio predefiniti di Windows e lo riavvia quando cambiano. Se una scheda appena collegata non è ancora pronta, JACK parte con la sola uscita e FX-Kit ritenta il duplex fino a tre volte. Il JACK per Windows apre una sola scheda di ingresso e una di uscita alla volta. Sul JACK condiviso di Linux FX-Kit non usa le porte system della scheda su cui gira JACK: aggancia ogni scheda per nome con il suo ponte, così i collegamenti non cambiano se in QjackCtl si sceglie un’altra scheda. Per usare una scheda in FX-Kit, scegliere in QjackCtl un’altra scheda per JACK.')
@@ -152,6 +157,36 @@ def content():
     code('~/.config/fx-kit/device.json')
     code('fx-kit self-test')
     body('Il test verifica librerie, sorgenti, banchi batteria e dipendenze senza aprire l’hardware. Per i problemi USB controlla lo stato FX nell’header e lo stato Chocolate nella barra inferiore e collega una sola unità del dispositivo selezionato.')
+    section(3,'Risoluzione dei problemi','Quando l’audio crepita, scatta o manca, parti dal sintomo. Vale per Linux.')
+    table(['Sintomo', 'Causa probabile', 'Rimedio'],[['Tutto crepita, chitarra compresa, soprattutto con il browser aperto', 'PipeWire è collegato a JACK e arriva in ritardo', 'Separalo con la scheda virtuale descritta qui sotto'], ['Crepita solo l’audio del PC, la chitarra è pulita', 'Il ponte della scheda virtuale ha perso il passo', 'Riavvia pc-bridge-out; con bridge-watch succede da solo'], ['L’audio del PC non si sente, ma il ponte è attivo', 'PC non è collegato a un’uscita, oppure il formato in PipeWire non è S32P', 'Collega PC nella Matrice JACK; controlla il file di PipeWire'], ['Scatti, o tonalità che si sposta, quando si aprono altri programmi', 'JACK in modalità sincrona o con troppo poco margine', 'In QjackCtl disattiva «Sincrono» e, con una scheda ALSA, prova 3 periodi'], ['Nel Grafo JACK un volume è «(chiuso)»', 'Il programma o la scheda di quell’uscita non c’è', 'Non è un guasto: apri il programma o ricollega la scheda']],[58*mm,58*mm,58*mm])
+    sub('Audio del PC in JACK con una scheda virtuale')
+    body('Porta in JACK browser, VLC e gli altri programmi del PC senza che un ritardo di PipeWire disturbi la chitarra. È una configurazione facoltativa del sistema, non di FX-Kit, provata su Ubuntu 24.04 con PipeWire 1.0.')
+    sub('Il problema')
+    body('Di solito PipeWire entra in JACK come un programma qualunque. JACK però aspetta tutti i programmi collegati a ogni ciclo, cioè ogni pochi millisecondi: se PipeWire arriva in ritardo, per esempio con molte schede del browser aperte, il ciclo è perso per tutti. Si sente un crepitio su ogni suono, chitarra compresa, anche quando dal PC non esce nulla.')
+    sub('La soluzione')
+    body('PipeWire suona su una scheda audio virtuale e un ponte zita la porta in JACK. JACK non aspetta più PipeWire: un suo ritardo resta nell’audio del PC e la chitarra rimane pulita. L’audio del PC arriva con qualche decina di millisecondi in più, senza importanza per l’ascolto; gli strumenti non passano di qui.')
+    code('browser, VLC → PipeWire → snd-aloop (PC) → zita-a2j → JACK (PC:capture_1/2)\nJACK (PC_rec:playback_1/2) → zita-j2a → snd-aloop (PC) → PipeWire → browser')
+    sub('1. La scheda virtuale')
+    body('Crea questi tre file come amministratore. Il formato fisso nel terzo è necessario: senza, il primo programma che apre la scheda può imporne uno che l’altro non accetta.')
+    code('/etc/modules-load.d/pc-audio.conf\n\nsnd-aloop')
+    code('/etc/modprobe.d/pc-audio.conf\n\noptions snd-aloop index=20 id=PC pcm_substreams=1')
+    code('/etc/alsa/conf.d/90-pc-audio.conf\n\npcm.pc_apps { type hw card PC device 0 format S32_LE channels 2 rate 48000 }\npcm.pc_jack { type hw card PC device 1 format S32_LE channels 2 rate 48000 }')
+    body('Usa la stessa frequenza di JACK in tutti i file: qui 48000.')
+    sub('2. PipeWire')
+    body('Questo file va nella cartella dell’utente. La prima riga impedisce a PipeWire di entrare in JACK da solo. Il formato S32P è voluto: con S32 il ponte risulta attivo ma resta muto.')
+    code('~/.config/pipewire/pipewire.conf.d/40-pc-loopback.conf\n\ncontext.properties = { module.jackdbus-detect = false }\ncontext.objects = [\n  { factory = adapter\n    args = {\n      factory.name = api.alsa.pcm.sink\n      node.name = pc_audio\n      node.description = "PC audio (JACK)"\n      media.class = Audio/Sink\n      api.alsa.path = "pc_apps"\n      api.alsa.period-size = 512\n      api.alsa.headroom = 2048\n      audio.format = S32P\n      audio.rate = 48000\n      audio.channels = 2\n      audio.position = [ FL FR ]\n      priority.driver = 2000\n      priority.session = 2000\n      session.suspend-timeout-seconds = 0\n    } }\n  { factory = adapter\n    args = {\n      factory.name = api.alsa.pcm.source\n      node.name = pc_audio_rec\n      node.description = "JACK input"\n      media.class = Audio/Source\n      api.alsa.path = "pc_apps"\n      api.alsa.period-size = 512\n      api.alsa.headroom = 2048\n      audio.format = S32P\n      audio.rate = 48000\n      audio.channels = 2\n      audio.position = [ FL FR ]\n      priority.driver = 1900\n      priority.session = 2000\n      session.suspend-timeout-seconds = 0\n    } }\n]')
+    sub('3. I ponti verso JACK')
+    body('Il primo servizio porta l’audio del PC in JACK. Il secondo fa il percorso inverso e serve solo se un programma del PC deve registrare da JACK.')
+    code('~/.config/systemd/user/pc-bridge-out.service\n\n[Unit]\nDescription=PC audio to JACK\nStartLimitIntervalSec=0\n\n[Service]\nEnvironment=JACK_NO_START_SERVER=1\nExecStart=/opt/fx-kit/bin/fx-kit-engine bridge-watch -- \\\n  /usr/bin/zita-a2j -v -d pc_jack -r 48000 -p 256 -n 4 -c 2 -j PC\nRestart=always\nRestartSec=3\nKillSignal=SIGINT\nTimeoutStopSec=5\nLimitRTPRIO=95\nLimitMEMLOCK=infinity\n\n[Install]\nWantedBy=default.target')
+    body('Per il percorso inverso copia il file in <b>pc-bridge-in.service</b> e sostituisci <b>zita-a2j</b> con <b>zita-j2a</b> e <b>-j PC</b> con <b>-j PC_rec</b>. Poi attiva tutto:')
+    code('sudo modprobe snd-aloop\nsystemctl --user daemon-reload\nsystemctl --user restart pipewire wireplumber pipewire-pulse\nsystemctl --user enable --now pc-bridge-out pc-bridge-in')
+    body('In Routings, nella Matrice JACK, collega <b>PC</b> alle uscite da cui vuoi ascoltare: FX-Kit ricorda collegamento e volume. Verso la scheda usata direttamente da JACK (porte <b>system</b>), che la Matrice non elenca, collega <b>PC</b> da QjackCtl.')
+    sub('Se l’audio del PC gracchia e la chitarra no')
+    body('La scheda virtuale e quella vera hanno orologi diversi e il ponte corregge di continuo la differenza. A volte perde il passo: il suono del PC ondeggia e scatta finché il ponte non riparte, anche se il servizio risulta attivo. <b>bridge-watch</b>, disponibile dalla versione 4.4.1, applica la stessa sorveglianza dei ponti aperti da FX-Kit: quando il difetto dura circa 10 secondi chiude il ponte e systemd lo riavvia. Nei primi 30 secondi dall’avvio non interviene. Per controllare o riavviare a mano:')
+    code('journalctl --user -u pc-bridge-out\nsystemctl --user restart pc-bridge-out')
+    sub('Tornare indietro')
+    body('Disattiva i due servizi, elimina i quattro file di configurazione e riavvia il computer.')
+    code('systemctl --user disable --now pc-bridge-out pc-bridge-in')
 
 for LANG,OUT in OUTPUTS.items():
     story=[];content()

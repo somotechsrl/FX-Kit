@@ -8,6 +8,9 @@ enum Action {
     JackProbe,
     JackStart,
     JackServer,
+    /// Supervises an external zita bridge: `bridge-watch -- zita-a2j -v ...`.
+    #[cfg(unix)]
+    BridgeWatch,
     SelfTest,
 }
 #[derive(Parser)]
@@ -15,6 +18,8 @@ enum Action {
 struct Args {
     #[arg(value_enum)]
     action: Option<Action>,
+    #[arg(last = true, hide = true)]
+    command: Vec<String>,
     #[arg(long)]
     headless: bool,
     #[arg(long, hide = true)]
@@ -107,6 +112,8 @@ fn main() -> Result<()> {
         #[cfg(windows)]
         Some(Action::JackStart) => anyhow::bail!("jack-start è disponibile solo su Linux"),
         Some(Action::JackServer) => return fx_kit_engine::runtime::jack_server(),
+        #[cfg(unix)]
+        Some(Action::BridgeWatch) => return fx_kit_engine::bridges::watch(&args.command),
         _ => {}
     }
     if args.carla_host {

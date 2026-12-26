@@ -9,7 +9,7 @@ use crate::{
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
-const WIDTH: f64 = 188.;
+const WIDTH: f64 = 204.;
 const HEAD: f64 = 24.;
 const ROW: f64 = 17.;
 const GAP_X: f64 = 72.;
@@ -36,6 +36,8 @@ struct Node {
     label: String,
     title: String,
     own: bool,
+    /// The volume of an output whose program or card is not there now.
+    closed: bool,
     inputs: Vec<String>,
     outputs: Vec<String>,
 }
@@ -214,6 +216,7 @@ pub fn graph(
     config: &FullConfig,
     prefs: &Preferences,
     channels: &[Channel],
+    destinations: &BTreeMap<String, Vec<String>>,
 ) -> Value {
     let mut nodes: Vec<Node> = vec![];
     let mut index = BTreeMap::new();
@@ -257,7 +260,20 @@ pub fn graph(
                     let label = device.unwrap_or_else(|| client_label(shown, prefs));
                     (label, String::new())
                 });
+            // The volume of an output is named after it, connected or not.
+            let output = destinations.get(&client);
+            let (label, title) = match output.and_then(|to| to.first()) {
+                Some(to) => {
+                    // "OBS Studio: JACK Input Client": the program is enough,
+                    // the full name stays in the tooltip.
+                    let full = client_label(split_port(to).0, prefs);
+                    let short = full.split(": ").next().unwrap_or(&full);
+                    (format!("Volume · {short}"), full)
+                }
+                None => (label, title),
+            };
             nodes.push(Node {
+                closed: output.is_some_and(|to| !to.iter().any(|n| ports.contains_key(n))),
                 client,
                 label,
                 title,
@@ -460,7 +476,7 @@ pub fn graph(
                     .collect::<Vec<_>>()
             };
             json!({
-                "id": i, "client": node.client, "label": node.label, "title": node.title, "own": node.own,
+                "id": i, "client": node.client, "label": node.label, "title": node.title, "own": node.own, "closed": node.closed,
                 "x": x(column[i]), "y": center[&Item::Node(i)] - node.height() / 2.,
                 "width": WIDTH, "height": node.height(), "head": HEAD, "row": ROW,
                 "inputs": rows(&node.inputs, false), "outputs": rows(&node.outputs, true),
@@ -508,7 +524,17 @@ mod tests {
             effect: "GFX".into(),
             title: format!("Card · {id}"),
         });
-        graph(ports, volumes, &config, &Preferences::default(), &channels)
+        let destinations = [
+            ("FXKit_Rust_Destination_a", "Hdmi_out:playback_1"),
+            (
+                "FXKit_Rust_Destination_b",
+                "OBS Studio: JACK Input Client:in_1",
+            ),
+        ]
+        .map(|(client, port)| (client.to_owned(), vec![port.to_owned()]))
+        .into();
+        let prefs = Preferences::default();
+        graph(ports, volumes, &config, &prefs, &channels, &destinations)
     }
     fn node<'a>(view: &'a Value, client: &str) -> &'a Value {
         view["nodes"]
@@ -564,6 +590,28 @@ mod tests {
         let wires = view["wires"].as_array().unwrap();
         let direct = wires.iter().find(|w| w["db"] == -15.0).unwrap();
         assert_eq!(direct["kind"], "direct");
+    }
+    #[test]
+    fn output_volumes_are_named_after_their_output() {
+        let links = [
+            (
+                "FXKit_Rust_Output:output_1",
+                "FXKit_Rust_Destination_a:input_1",
+            ),
+            (
+                "FXKit_Rust_Output:output_1",
+                "FXKit_Rust_Destination_b:input_1",
+            ),
+            ("FXKit_Rust_Destination_a:output_1", "Hdmi_out:playback_1"),
+        ];
+        let view = view(&ports(&links, &[]), &[]);
+        let open = node(&view, "FXKit_Rust_Destination_a");
+        assert_eq!(open["label"], "Volume · Hdmi");
+        assert_eq!(open["closed"], false);
+        let closed = node(&view, "FXKit_Rust_Destination_b");
+        assert_eq!(closed["label"], "Volume · OBS Studio");
+        assert_eq!(closed["title"], "OBS Studio: JACK Input Client");
+        assert_eq!(closed["closed"], true);
     }
     #[test]
     fn an_effect_and_its_own_volume_share_one_box() {
