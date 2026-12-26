@@ -6,6 +6,10 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-26 — Video demo nel README
+
+Su richiesta dell'utente, una registrazione OBS di FX-Kit 4.4.8 (2:59) è in `docs/demo/fx-kit-demo.mp4`: 9,6 MB, 1920×1080, 30 fps, audio AAC 128 kbps, riquadro della webcam ristretto. Anteprima `docs/images/demo.jpg` e sezione «Demo» nel README; il clic scarica il video, perché GitHub non lo riproduce nella pagina. Decodifica verificata senza errori, audio non ascoltato. Il video è nei sorgenti e non nelle release. Con l'autorizzazione dell'utente i quattro commit della demo sono stati riuniti in uno solo, con push forzato su `main`; release, tag e altri rami invariati. Copia in `~/OBS-Studio/fx-kit-demo-leggera.mp4`.
+
 ### 2026-12-26 — Prova dell'MSI 4.4.9 pubblicato: JACK a volte non parte (aperto)
 
 Run 51992249419 con l'MSI della release: 7 esecuzioni superate su 8, nessun blocco nei cambi d'ingresso (1.400); 1 cambio con Carla da 5,4 s e 3 poco sopra il secondo. L'ottava è fallita all'avvio di JACK, prima del motore: «Cannot connect to named pipe after wait … err = 121», «Failed to open server». Spiegazione dal sorgente di JACK, non ancora provata: il server apre una sola pipe e vi si collega da sé; se un controllo esterno (`jack-probe`) arriva prima, il server attende 2 s e rinuncia. FX-Kit su Windows fa lo stesso controllo ogni 100 ms (`start_windows_jack` in `runtime.rs`), quindi può capitare anche nell'uso reale: il tentativo con l'ingresso fallisce e JACK riparte con la sola uscita. Il codice coinvolto non è cambiato nella 4.4.9. NON CORRETTO, segnalato all'utente.
