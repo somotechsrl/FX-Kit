@@ -1,17 +1,3 @@
-diff --git a/windows/JackWinNamedPipeClientChannel.cpp b/windows/JackWinNamedPipeClientChannel.cpp
-index 64c5610..8623278 100644
---- a/windows/JackWinNamedPipeClientChannel.cpp
-+++ b/windows/JackWinNamedPipeClientChannel.cpp
-@@ -112,6 +112,9 @@ void JackWinNamedPipeClientChannel::Stop()
- {
-     jack_log("JackWinNamedPipeClientChannel::Stop");
-     fThread.Kill();  // Unsafe on WIN32... TODO : solve WIN32 thread Kill issue
-+    // The server may be waiting for this thread's reply to a notification while
-+    // it holds the lock that every request needs: a closed pipe ends that wait.
-+    fNotificationListenPipe.Close();
- }
- 
- bool JackWinNamedPipeClientChannel::Init()
 diff --git a/common/JackClient.cpp b/common/JackClient.cpp
 index 74a9dca..2204c7d 100644
 --- a/common/JackClient.cpp
@@ -37,3 +23,75 @@ index 74a9dca..2204c7d 100644
          fThread.Kill();
      }
      return result;
+diff --git a/windows/JackWinNamedPipeClientChannel.cpp b/windows/JackWinNamedPipeClientChannel.cpp
+index 64c5610..73ec6e5 100644
+--- a/windows/JackWinNamedPipeClientChannel.cpp
++++ b/windows/JackWinNamedPipeClientChannel.cpp
+@@ -28,7 +28,7 @@ namespace Jack
+ {
+ 
+ JackWinNamedPipeClientChannel::JackWinNamedPipeClientChannel()
+-    :JackGenericClientChannel(),fThread(this)
++    :JackGenericClientChannel(),fThread(this),fStopping(false)
+ {
+      fRequest = new JackWinNamedPipeClient();
+ }
+@@ -111,7 +111,20 @@ int JackWinNamedPipeClientChannel::Start()
+ void JackWinNamedPipeClientChannel::Stop()
+ {
+     jack_log("JackWinNamedPipeClientChannel::Stop");
+-    fThread.Kill();  // Unsafe on WIN32... TODO : solve WIN32 thread Kill issue
++    // Let the thread finish what it is doing: killed inside a callback of the
++    // client, it would keep the locks it holds and the client could not close.
++    HANDLE thread = fThread.GetThreadID();
++    fStopping = true;
++    for (int i = 0; thread && i < 100; i++) {
++        CancelSynchronousIo(thread);
++        if (WaitForSingleObject(thread, 10) == WAIT_OBJECT_0) {
++            break;
++        }
++    }
++    fThread.Kill();
++    // The server may be waiting for this thread's reply to a notification while
++    // it holds the lock that every request needs: a closed pipe ends that wait.
++    fNotificationListenPipe.Close();
+ }
+ 
+ bool JackWinNamedPipeClientChannel::Init()
+@@ -136,7 +149,14 @@ bool JackWinNamedPipeClientChannel::Execute()
+     JackClientNotification event;
+     JackResult res;
+ 
++    if (fStopping) {
++        return false;
++    }
++
+     if (event.Read(&fNotificationListenPipe) < 0) {
++        if (fStopping) {
++            return false;
++        }
+         jack_error("JackWinNamedPipeClientChannel read fail");
+         goto error;
+     }
+@@ -145,6 +165,9 @@ bool JackWinNamedPipeClientChannel::Execute()
+ 
+     if (event.fSync) {
+         if (res.Write(&fNotificationListenPipe) < 0) {
++            if (fStopping) {
++                return false;
++            }
+             jack_error("JackWinNamedPipeClientChannel write fail");
+             goto error;
+         }
+diff --git a/windows/JackWinNamedPipeClientChannel.h b/windows/JackWinNamedPipeClientChannel.h
+index 298cb5c..f03f1fe 100644
+--- a/windows/JackWinNamedPipeClientChannel.h
++++ b/windows/JackWinNamedPipeClientChannel.h
+@@ -43,6 +43,7 @@ class JackWinNamedPipeClientChannel : public JackGenericClientChannel, public Ja
+         JackWinNamedPipeServer fNotificationListenPipe;	// Pipe listener for server notification
+         JackThread fThread;                             // Thread to execute the event loop
+         JackClient* fClient;
++        volatile bool fStopping;                        // The client itself is closing
+ 
+     public:
+ 
