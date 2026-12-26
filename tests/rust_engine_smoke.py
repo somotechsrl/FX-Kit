@@ -611,7 +611,14 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
         wait(lambda: state()['selected']==4,seconds=2)
         assert time.monotonic()-started<2
         slow.close()
-        press(83,1.)
+        # The interface highlights the switch while it is down, short then long.
+        lit=lambda: state()['connections']['pedal_pressed']
+        wait(lambda: not lit())
+        pedal.send_control(target,83,127,subscribe=False)
+        wait(lambda: lit()==[{'letter':'D','held':False}],seconds=.7)
+        wait(lambda: lit()==[{'letter':'D','held':True}],seconds=2)
+        pedal.send_control(target,83,0,subscribe=False)
+        wait(lambda: not lit(),seconds=2)
         wait(lambda: state()['selected']==3)
         command('loop', loop=1, action='record_play')
         wait(lambda: state()['loops'][0]['state'] == 2)

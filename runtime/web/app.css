@@ -19,7 +19,8 @@
   --dock-heading: 1.5rem;
   --chocolate-height: calc(var(--gesture-grid-height) + var(--dock-heading) + 0.9rem + var(--status-height) + 2px);
   /* Context, gestures and two status lines reserve stable space. */
-  --footer-height: calc(var(--chocolate-height) + 0.85rem + 1px);
+  --logo-height: 2.4rem;
+  --footer-height: calc(var(--chocolate-height) + var(--logo-height) + 1rem);
   font:
     16px/1.4 system-ui,
     sans-serif;
@@ -33,8 +34,8 @@ html {
 }
 body {
   height: 100dvh;
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
   margin: 0;
   color: var(--text);
@@ -151,7 +152,10 @@ output {
   font-variant-numeric: tabular-nums;
 }
 
+/* As tall as its panels, scrolling when the window is shorter: the pedal bar
+   follows them, and the spare height goes around the logo. */
 .workspace {
+  flex: 0 1 auto;
   min-height: 0;
   overflow: auto;
   overscroll-behavior-y: contain;
@@ -672,6 +676,28 @@ button[data-pedal][aria-pressed="true"] {
   padding: 0 0.4rem;
   font-size: 0.78rem;
 }
+.credits h3 {
+  margin: 0.9rem 0 0.25rem;
+  font-size: 0.9rem;
+}
+.credits ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.credits li {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 5fr) minmax(0, 3fr);
+  gap: 0 0.8rem;
+  padding: 0.2rem 0;
+  border-top: 1px solid var(--line);
+  font-size: 0.82rem;
+}
+.credits span,
+.credits small { color: var(--muted); }
+@media (max-width: 600px) {
+  .credits li { grid-template-columns: minmax(0, 1fr); }
+}
 .pedal-map {
   border-collapse: collapse;
   width: 100%;
@@ -805,6 +831,13 @@ button[data-pedal][aria-pressed="true"] {
   font-size: 0.75rem;
   line-height: 1rem;
 }
+/* Switch held down on the pedalboard: colours only, the size never changes. */
+#chocolate-legend button.pedal-pressed {
+  background: var(--pedal-color);
+  border-color: #fff;
+  color: #111b20;
+  opacity: 1;
+}
 #chocolate-legend button span {
   overflow: auto;
   white-space: nowrap;
@@ -823,19 +856,21 @@ button[data-pedal][aria-pressed="true"] {
   max-width: 1540px;
   width: 100%;
   margin: 0 auto;
-  height: var(--footer-height);
+  flex: 1 0 auto;
   min-height: var(--footer-height);
   padding: 0.55rem 0.65rem 0.3rem;
-  background: #111b20;
-  border: 0;
-  border-top: 1px solid #527078;
-  box-shadow: 0 -5px 12px #0006;
   display: grid;
-  grid-template-rows: var(--chocolate-height);
+  grid-template-rows: var(--chocolate-height) minmax(var(--logo-height), 1fr);
   /* Loop audio transfers sit beside Chocolate, apart from the pedal gestures. */
   grid-template-columns: minmax(0, 1fr) 13.5rem;
   gap: 0.15rem 0.4rem;
   z-index: 5;
+}
+.brand-logo {
+  grid-column: 1 / -1;
+  place-self: center;
+  width: auto;
+  height: var(--logo-height);
 }
 .loop-audio.panel {
   padding: 0.3rem 0.5rem;
@@ -1302,12 +1337,15 @@ dialog::backdrop {
 .tool-window > main,
 .tool-window .status-tools,
 .tool-window .chocolate-bar,
-.tool-window .loop-audio { display: none; }
+.tool-window .loop-audio,
+.tool-window .brand-logo { display: none; }
 .tool-window > .status-bar {
   position: fixed;
   bottom: 0;
+  height: var(--footer-height);
   max-width: none;
   display: block;
+  background: #111b20;
   padding: 0.3rem 0.6rem;
 }
 .tool-window #status {
@@ -1756,11 +1794,11 @@ dialog[open]:has(.routing-matrix) > [data-dialog-part="modal-body"] {
 @media (max-width: 720px) {
   :root {
     --loop-audio-height: 5.3rem;
-    --footer-height: calc(var(--chocolate-height) + var(--loop-audio-height) + 1.25rem + 1px);
+    --footer-height: calc(var(--chocolate-height) + var(--loop-audio-height) + var(--logo-height) + 1.7rem);
   }
   .status-bar {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: var(--chocolate-height) var(--loop-audio-height);
+    grid-template-rows: var(--chocolate-height) var(--loop-audio-height) minmax(var(--logo-height), 1fr);
     gap: 0.4rem;
   }
   .loop-audio.panel {
@@ -1781,6 +1819,16 @@ dialog[open]:has(.routing-matrix) > [data-dialog-part="modal-body"] {
     --gesture-grid-height: calc(2 * var(--pedal-group-height) + 0.35rem);
   }
   #chocolate-legend { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* One row for device, Programma, Ripristina, Learn and help: the device
+     selector already names the bar. */
+  .chocolate-bar .chocolate-heading { gap: 0.4rem; }
+  .chocolate-bar .chocolate-heading h2 { display: none; }
+  .chocolate-setup button:not(.help) { padding-inline: 0.4rem; }
+  #pedal-device { min-width: 4.8rem; }
+}
+/* No room for the section name: its panel is already highlighted. */
+@media (max-width: 480px) {
+  #chocolate-context { display: none; }
 }
 
 .loop .module-controls {

@@ -120,7 +120,7 @@ solo da qui.
 ## Chocolate
 
 D breve seleziona la funzione successiva, D lungo la precedente; i due pulsanti mostrano il nome della destinazione. Il titolo di ciascun pannello seleziona lo stesso contesto.
-Tutti i comandi Chocolate sono concentrati nella barra inferiore, con pulsanti distinti per pressione breve e lunga. La barra mostra il contesto selezionato e resta visibile anche durante lo scorrimento.
+Tutti i comandi Chocolate sono concentrati nella barra inferiore, con pulsanti distinti per pressione breve e lunga. La barra mostra il contesto selezionato e resta visibile anche durante lo scorrimento. Il tasto premuto sulla pedaliera illumina il riquadro corrispondente: prima Breve, poi Lungo quando scatta la pressione lunga.
 Il pannello attivo ha la cornice verde acqua e uno sfondo leggermente tinto dello stesso colore.
 
 | Contesto | A | B | C |
@@ -358,4 +358,4 @@ I loop sono indicati come Loop 1, Loop 2, Loop 3… in pannelli, Chocolate, rout
 
 ## Licenza
 
-FX-Kit è software libero: puoi ridistribuirlo e modificarlo secondo i termini della **GNU General Public License**, versione 3 o (a tua scelta) qualsiasi versione successiva (`GPL-3.0-or-later`). Il testo completo è nel file [LICENSE](LICENSE) e viene installato con ogni pacchetto (`/usr/share/doc/fx-kit/copyright` su Linux, `licenses\FX-Kit-LICENSE.txt` su Windows). I programmi inclusi o usati da FX-Kit, come Carla, JACK e SooperLooper, mantengono le rispettive licenze.
+Il pulsante **Crediti** nell’intestazione mostra lo sviluppatore (Guido Rizzi, studiorizzi.net), la licenza e i software usati. FX-Kit è software libero: puoi ridistribuirlo e modificarlo secondo i termini della **GNU General Public License**, versione 3 o (a tua scelta) qualsiasi versione successiva (`GPL-3.0-or-later`). Il testo completo è nel file [LICENSE](LICENSE) e viene installato con ogni pacchetto (`/usr/share/doc/fx-kit/copyright` su Linux, `licenses\FX-Kit-LICENSE.txt` su Windows). I programmi inclusi o usati da FX-Kit, come Carla, JACK e SooperLooper, mantengono le rispettive licenze.

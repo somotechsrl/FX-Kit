@@ -486,5 +486,15 @@
   "Grafo JACK": "JACK graph",
   "Nessun collegamento JACK disponibile": "No JACK connections available",
   "Audio FX-Kit": "FX-Kit audio",
-  "Collegamento diretto": "Direct link"
+  "Collegamento diretto": "Direct link",
+  "Crediti": "Credits",
+  "Sviluppatore": "Developer",
+  "Audio e MIDI": "Audio and MIDI",
+  "Interfaccia e sistema": "Interface and system",
+  "Librerie Rust": "Rust libraries",
+  "Suoni e ritmi della batteria": "Drum sounds and grooves",
+  "Protocollo del Chocolate": "Chocolate protocol",
+  "Programmi proprietari facoltativi, non open source": "Optional proprietary programs, not open source",
+  "FX-Kit è software open source, con licenza GNU GPL versione 3 o successiva. Codice sorgente:": "FX-Kit is open source software, licensed under the GNU GPL version 3 or later. Source code:",
+  "Usa questi programmi, librerie e suoni, ciascuno con la propria licenza. Grazie ai loro autori.": "It uses these programs, libraries and sounds, each under its own licence. Thanks to their authors."
 }
