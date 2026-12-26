@@ -1,0 +1,14 @@
+diff --git a/windows/JackWinNamedPipeClientChannel.cpp b/windows/JackWinNamedPipeClientChannel.cpp
+index 64c5610..8623278 100644
+--- a/windows/JackWinNamedPipeClientChannel.cpp
++++ b/windows/JackWinNamedPipeClientChannel.cpp
+@@ -112,6 +112,9 @@ void JackWinNamedPipeClientChannel::Stop()
+ {
+     jack_log("JackWinNamedPipeClientChannel::Stop");
+     fThread.Kill();  // Unsafe on WIN32... TODO : solve WIN32 thread Kill issue
++    // The server may be waiting for this thread's reply to a notification while
++    // it holds the lock that every request needs: a closed pipe ends that wait.
++    fNotificationListenPipe.Close();
+ }
+ 
+ bool JackWinNamedPipeClientChannel::Init()
