@@ -6,6 +6,20 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-26 — 4.4.9: corretto il blocco di JACK su Windows allo spegnimento dell'ingresso
+
+Su richiesta dell'utente («correggi il blocco e ripeti la prova su GitHub», «se la prova passa, prepara la 4.4.9»). Il difetto della voce «Prova del pacchetto Windows 4.4.8» aveva più cause, trovate una alla volta con le pile e il sorgente di JACK 1.9.22:
+
+- Carla e SooperLooper venivano uccisi ancora iscritti a JACK: ora il motore chiede prima la chiusura (`processes.rs`, `asked_to_stop`).
+- Libreria client di JACK per Windows, tre difetti: lasciava aperta la pipe delle notifiche mentre il server ne attendeva la risposta con il lucchetto preso; fermava il thread audio quando il client era ancora nel grafo, perché l'attesa del server su Windows non attende mai (evento sempre segnalato), con uno stallo di 5 s; uccideva il thread delle notifiche a metà lavoro e così, è la spiegazione più probabile, Carla non riusciva a chiudersi.
+- Il motore contava come silenzio del looper anche il tempo in cui era occupato a chiudere Carla. Il limite di 6 s dato a Carla nella prima correzione superava i 5 s del controllo sul looper: errore mio.
+
+`libjack64.dll` è ora compilata da `packaging/windows/build-jack-client.sh` con `jack-client-close.patch`; server, driver e strumenti JACK restano quelli ufficiali. La libreria è senza Berkeley DB, quindi senza metadati JACK (per esempio i nomi alternativi mostrati da QjackCtl). Patch, sorgenti di JACK e TRE e licenze sono nel pacchetto; `SOURCES.txt` aggiornato. Le correzioni non sono state proposte al progetto JACK.
+
+Esiti su GitHub Actions, 8 esecuzioni per volta con 200 cambi d'ingresso ciascuna: run 51988558189 5 fallite, 51989400538 4 fallite, 51990443113 e 51991121227 tutte superate (3.200 cambi senza blocchi). Resta un limite: 3 cambi con Carla sono durati circa 5 s, allo spegnimento per i due con dettaglio, per la chiusura lenta di Carla; nei log della seconda serie nessuna interruzione segnalata da JACK. Driver `dummy`, senza tempo reale, macchine virtuali: nessuna scheda audio vera e nessun Windows 11 reale.
+
+Verifiche locali: 79 test Rust, 4 test Python, clippy Linux e Windows, test audio privato, GTK e Chrome. Pacchetti amd64, ARMHF e MSI costruiti (payload della 4.4.8 aggiornato), manuali rigenerati. MSI non copiato sul Desktop di Windows e ARMHF non provato su dispositivi.
+
 ### 2026-12-26 — Prova del pacchetto Windows 4.4.8 su GitHub Actions: blocco allo spegnimento dell'ingresso
 
 Su richiesta dell'utente («Puoi testare la versione mac e windows su github?»). La versione Mac non esiste (tolta, vedi `AGENTS.md`). Nuovo workflow `.github/workflows/windows-test.yml` su Windows Server 2022 e 2025: scarica l'MSI dalla release, controlla SHA256, installa, prova l'audio con JACK `dummy`, disinstalla; più i test Rust nativi. Parte a mano o quando cambia un file della prova (il token locale non può avviarlo).
