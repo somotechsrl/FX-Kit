@@ -59,6 +59,7 @@ pub struct Looper {
     pub state: LoopState,
     session: PathBuf,
     last_update: Instant,
+    last_tick: Instant,
     last_ping: Instant,
     startup_deadline: Option<Instant>,
     save_at: Option<Instant>,
@@ -165,6 +166,7 @@ impl Looper {
             },
             session,
             last_update: Instant::now(),
+            last_tick: Instant::now(),
             last_ping: Instant::now() - Duration::from_secs(2),
             startup_deadline: None,
             save_at: None,
@@ -513,6 +515,12 @@ impl Looper {
     }
     pub fn tick(&mut self) -> Result<()> {
         self.process.check()?;
+        // While the engine was busy elsewhere, e.g. closing Carla, nobody was
+        // asking: that time is not silence of the looper.
+        if self.last_tick.elapsed() >= Duration::from_secs(1) {
+            self.last_update = Instant::now();
+        }
+        self.last_tick = Instant::now();
         if !self.state.ready {
             self.startup_deadline.get_or_insert_with(|| {
                 Instant::now() + Duration::from_secs(if cfg!(windows) { 40 } else { 20 })
