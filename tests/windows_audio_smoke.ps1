@@ -125,7 +125,10 @@ function Switch-Input([string]$Title) {
                 if (-not $state.ready) { throw "motore non pronto: $($state.engine.error)" }
             } catch { throw "Cambio ingresso $n $Title (acceso: $on): $_" }
             $slowest = [Math]::Max($slowest, $clock.ElapsedMilliseconds)
-            if ($clock.ElapsedMilliseconds -gt 1000) { $slow++ }
+            if ($clock.ElapsedMilliseconds -gt 1000) {
+                $slow++
+                Write-Output "LENTO: cambio $n $Title (acceso: $on) $($clock.ElapsedMilliseconds) ms; JACK: $((Get-Content (Join-Path $base 'jack-error.log') -Tail 3) -join ' | ')"
+            }
         }
     }
     Write-Output "PASS: $InputSwitches spegnimenti e accensioni dell'ingresso $Title, il piu lento $slowest ms, oltre un secondo: $slow"

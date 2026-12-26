@@ -92,7 +92,7 @@ jobs:
           if ($p.ExitCode) { throw "msiexec $($p.ExitCode)" }
           if (Test-Path "$env:APP\bin\fx-kit-engine.exe") { throw 'Files left behind' }
       - name: Logs
-        if: failure()
+        if: ${{ !cancelled() }}
         run: |
           Get-ChildItem $env:TEMP\fx-kit-qa-* -Recurse -Filter *.log | ForEach-Object { "== $($_.FullName)"; Get-Content $_.FullName -Tail 60 }
   rust:
