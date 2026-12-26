@@ -6,6 +6,18 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-26 — PipeWire fuori da JACK: scheda virtuale e ponte zita, su PC e Cornalba
+
+Richiesta dell'utente dopo un episodio di «friggitoria» (che ha poi riferito alla chitarra; causa di quel suono non accertata). Rilevati ritardi di `PipeWire` che facevano perdere cicli a tutto il grafo JACK (695 in 15 s con 12 flussi «Google Chrome», probabilmente dei test headless di IntervalsMaster di un'altra sessione). Scartati dall'utente lo spegnimento completo di PipeWire (Firefox e Discord muti) e, su mia indicazione, `alsa_in`/`alsa_out`.
+
+Nuovo percorso: programmi → PipeWire → `snd-aloop` (scheda `PC`, indice 20) → `zita-a2j` → client JACK `PC` (`capture_1/2`); in senso inverso `PC_rec` (`playback_1/2`). Fuori dal repository, FX-Kit non modificato. File: `/etc/modules-load.d/pc-audio.conf`, `/etc/modprobe.d/pc-audio.conf`, `/etc/alsa/conf.d/90-pc-audio.conf`, `~/.config/pipewire/pipewire.conf.d/40-pc-loopback.conf`, servizi utente `pc-bridge-out` e `pc-bridge-in` (abilitati), `~/.local/bin/pc-audio-collega`. Rilevamento automatico di JACK in PipeWire spento; `pipewire-jack-watchdog` disabilitato sul PC. Annullare: `~/.local/bin/pc-audio-ripristina`.
+
+Due errori miei corretti durante il lavoro, con l'audio del PC assente per alcuni minuti: senza formato fisso il ponte apriva la scheda a 32 canali float e PipeWire non partiva (ora 2 canali S32 48 kHz imposti in ALSA); con campioni alternati da PipeWire e separati da zita il kernel fermava il ponte, che restava attivo ma muto (ora `S32P` in PipeWire). Buffer: periodo 512, headroom 2048; con il primo valore c'era un buco di 9 ms.
+
+Verifiche sul PC con tono a −80 dB registrato in JACK: ripresa dopo pausa, riavvio e uccisione di PipeWire, avvio prima dei ponti, riavvio dei ponti, tutti corretti; 34 s con 8 flussi, nessun buco e nessun ciclo perso (carico 2–5, inferiore a quello del guasto). Cornalba: stessi file, tunnel proprio rinominato `60-jack-bridge.conf.disabled`, `PC` collegato anche ad `A80_out`; stesse prove essenziali e 20 s con 8 flussi senza buchi né xrun; VPN `openvpn@yais-cornalba.service` invariata (MainPID 3260, 10.200.0.6).
+
+Aperto: sul PC l'utente deve collegare nella Matrice `PC` a NVidia 3 (era 0 dB) e NVidia 7 (era −15 dB); restano salvate le vecchie rotte PipeWire. FX-Kit cerca ancora il client `PipeWire` per proporre la coppia predefinita. Non provati: riavvio dei computer, riavvio di JACK, contenuto del segnale in ingresso (`PC_rec`), ascolto reale.
+
 ### 2026-12-24 — Release v4.3.3 pubblicata
 
 Su richiesta dell'utente («fai la release 4.3.3 su GitHub»). Manuali it/en rigenerati alla 4.3.3. Pacchetti: amd64 ricostruito con i manuali nuovi (`9ff3d9f0…`, stesso codice del deb installato prima su PC e Cornalba) e reinstallato sul PC senza riavviare il motore, self-test OK; ARMHF (`435b0bed…`) con `build_raspberry_deb.py`; MSI Windows (`1bd28db3…`) dal payload della 4.3.1 copiato in `release-4.3.3`. Un primo MSI conteneva ancora il motore 4.3.1 perché la compilazione era fallita senza `--features windows-launcher`: eliminato prima della pubblicazione e rifatto, motore estratto dall'MSI identico a quello compilato. Versioni e SHA256 verificati nei tre pacchetti, clippy Windows pulito. ARMHF e MSI non provati su dispositivi reali. Tag annotato `v4.3.3`, release Latest con checksum e manuali, nessun ZIP. MSI non copiato su Windows 11; Cornalba conserva la prima build 4.3.3.
