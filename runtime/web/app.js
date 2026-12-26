@@ -92,6 +92,91 @@ const button = (text, fn, cls) => {
   node.addEventListener("click", fn);
   return node;
 };
+// Every line icon: stroked outline, optional solid shapes and a short text.
+function lineIcon(cls, { line = "", solid = "", text = "" }, size = 24) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.classList.add("line-icon", cls);
+  svg.setAttribute("viewBox", `0 0 ${size} ${size}`);
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  for (const [d, kind] of [[line, "line"], [solid, "solid"]]) {
+    if (!d) continue;
+    const path = document.createElementNS(svg.namespaceURI, "path");
+    path.setAttribute("d", d);
+    path.setAttribute("class", kind);
+    svg.append(path);
+  }
+  if (text) {
+    const label = document.createElementNS(svg.namespaceURI, "text");
+    label.setAttribute("x", size / 2);
+    label.setAttribute("y", size / 2);
+    label.textContent = text;
+    svg.append(label);
+  }
+  return svg;
+}
+const functionIcons = {
+  play: { solid: "M7 4v16l13-8z" },
+  pause: { solid: "M6 4h4v16H6zM14 4h4v16h-4z" },
+  "play-pause": { solid: "M3 5v14l10-7zM15 5h2.5v14H15zM19.5 5H22v14h-2.5z" },
+  stop: { solid: "M6 6h12v12H6z" },
+  // Falling levels that end on the stop square.
+  "stop-fade": { line: "M3 4v16M7.5 8v12M12 12v8", solid: "M15.5 14H22v6h-6.5z" },
+  record: { line: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18", solid: "M12 7.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9" },
+  "record-play": { solid: "M6 7.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9M13 5v14l9-7z" },
+  // A second layer recorded over the first one.
+  overdub: { line: "M3 9.5L12 5l9 4.5l-9 4.5zM3 14.5l9 4.5l3.5-1.75M20 14.5v6M17 17.5h6" },
+  undo: { line: "M8 4L3.5 8.5L8 13M4 8.5h10a5.5 5.5 0 0 1 0 11H9" },
+  clear: { line: "M4 6.5h16M9 6.5V3.5h6v3M6 6.5l1 14h10l1-14M10 10.5v6M14 10.5v6" },
+  save: { line: "M4 4h12l4 4v12H4zM8 4v5h7V4M8 20v-6h8v6" },
+  // Metronome.
+  sync: { line: "M9 3h6l4 18H5zM6.2 16h11.6M12 16l7.5-10" },
+  restart: { line: "M5 12a7.5 7.5 0 1 0 2.5-5.6M4 3.5v5h5" },
+  // Crossed sticks and the hit.
+  fill: { line: "M4 21L16 9M20 21L8 9M12 2v3M5.5 4l1.8 2.2M18.5 4l-1.8 2.2" },
+  drums: { line: "M3 10a9 3.5 0 1 0 18 0a9 3.5 0 1 0-18 0M3 10v7c0 2 4 3.5 9 3.5s9-1.5 9-3.5v-7M7.5 13v6.8M16.5 13v6.8M13 9.5L21 2.5" },
+  // Jack plug.
+  input: { line: "M2 12h4M6 8h7v8H6zM13 10h5v4h-5M18 10.7l4 1.3l-4 1.3" },
+  // Faders.
+  master: { line: "M5 3v7M5 15v6M12 3v2M12 10v11M19 3v10M19 18v3M2.5 12.5h5M9.5 7.5h5M16.5 15.5h5" },
+  loop: { line: "M17 2l3.5 3.5L17 9M3.5 11V9A3.5 3.5 0 0 1 7 5.5h13M7 22l-3.5-3.5L7 15M20.5 13v2a3.5 3.5 0 0 1-3.5 3.5H4" },
+  routing: { line: "M7 6h3c4 0 3 12 7 12M7 6h10M4.5 3.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M19.5 3.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M19.5 15.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5" },
+  effects: { line: "M10 3l2 6l6 2l-6 2l-2 6l-2-6l-6-2l6-2zM19 15v6M16 18h6" },
+  power: { line: "M12 3v9M7 6.5a8 8 0 1 0 10 0" },
+  next: { line: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M10 8l4 4l-4 4" },
+  previous: { line: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M14 8l-4 4l4 4" },
+  other: { line: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18", solid: "M12 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4" },
+  none: { line: "M7 12h10" },
+};
+// Icon of each pedal command, by the engine's action names.
+const actionIcons = {
+  record: "record", record_in_place: "record", record_play: "record-play", restart: "restart",
+  overdub: "overdub", undo: "undo", clear: "clear", save: "save",
+  pause: "play-pause", pause_toggle: "pause", stop: "stop", stop_fade: "stop-fade",
+  "post-fx-toggle": "effects",
+  "master:start": "play", "master:pause": "pause", "master:stop": "stop-fade",
+  "master:stop-now": "stop", "master:sync-toggle": "sync", "master:toggle": "play-pause",
+  "drums:start": "play", "drums:pause": "pause", "drums:stop": "stop-fade",
+  "drums:fill": "fill", "drums:sync-toggle": "sync", "drums:toggle": "play-pause",
+  "routing:input-next": "next", "routing:input-previous": "previous", "routing:input-toggle": "play-pause",
+  "editor:patch-next": "next", "editor:patch-previous": "previous",
+  "editor:effect-next": "next", "editor:effect-previous": "previous",
+  "editor:channel-next": "next", "editor:toggle": "power",
+};
+const contextIcons = { 0: "master", drums: "drums", editor: "input", routing: "routing" };
+function gestureIcon(binding) {
+  let name = "none", text = "";
+  if (binding.available && ["next", "previous"].includes(binding.action)) {
+    // D shows the section it opens; a loop carries its number.
+    const target = catalog.contexts.find(item => item.label === binding.label)?.id;
+    const loop = typeof target === "number" && target > 0;
+    name = loop ? "loop" : contextIcons[target] || "other";
+    if (loop) text = String(target);
+  } else if (binding.available) name = actionIcons[binding.commands[0]?.action] || "other";
+  const icon = lineIcon("gesture-icon", { ...functionIcons[name], text });
+  icon.dataset.icon = name;
+  return icon;
+}
 function contextLabel(context) {
   return t(catalog.contexts.find(item => item.id === context)?.label || "Loop");
 }
@@ -134,7 +219,7 @@ function renderChocolate(context) {
               confirmDialog(t("Cancellare il loop ") + control.context + "?", t("La registrazione corrente verrà cancellata."), execute);
             else execute();
           });
-          control.append(make("strong"), make("span"));
+          control.append(gestureIcon(binding), make("strong"), make("span"));
           group.append(control);
         }
         control.binding = binding;
@@ -143,7 +228,9 @@ function renderChocolate(context) {
         control.dataset.available = String(binding.available);
         const gesture = `${binding.letter} · ${t(binding.held ? "Lungo" : "Breve")}`;
         const label = t(binding.available ? binding.label : "Non assegnato");
-        const [strong, span] = control.children;
+        const [icon, strong, span] = control.children;
+        const drawn = gestureIcon(binding);
+        if (!icon.isEqualNode(drawn)) icon.replaceWith(drawn);
         setText(strong, t(binding.held ? "Lungo" : "Breve"));
         setText(span, label);
         control.title = `${gesture} · ${label}`;
@@ -1193,14 +1280,8 @@ function parameterDialog(definition, target = effectTarget) {
       input.disabled = !!parameter.readonly;
       input.onchange = () => changed(parameter, Number(input.value));
       readout.append(input);
-      const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      icon.classList.add("parameter-choice-icon");
-      icon.setAttribute("viewBox", "0 0 32 32");
-      icon.setAttribute("aria-hidden", "true");
-      icon.setAttribute("focusable", "false");
-      const lines = document.createElementNS(icon.namespaceURI, "path");
-      lines.setAttribute("d", "M7 6v20M16 6v20M25 6v20M4 12h6M13 21h6M22 10h6");
-      icon.append(lines);
+      const icon = lineIcon("parameter-choice-icon",
+        { line: "M7 6v20M16 6v20M25 6v20M4 12h6M13 21h6M22 10h6" }, 32);
       field.append(name, icon, readout);
     } else {
       input = make("input", undefined, "parameter-value");

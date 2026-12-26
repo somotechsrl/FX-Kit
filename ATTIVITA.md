@@ -6,6 +6,14 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-26 — 4.4.5: icone delle funzioni nella legenda della pedaliera
+
+Richiesta dell'utente: icone accanto alle descrizioni, che restano invariate. Ogni riquadro A–D mostra ora l'icona dell'azione realmente associata (play, REC/PLAY, metronomo per Sync, pausa, stop con sfumatura, sovraincisione, cestino, bacchette per Fill…); D mostra la sezione di destinazione, con il numero per i loop. Disegni SVG in `app.js` con un solo costruttore condiviso (`lineIcon`), usato anche dall'icona dei parametri. Fra 601 e 1100 px l'icona è piccola accanto a «Breve/Lungo», per lasciare al testo tutta la larghezza. Manuale it/en aggiornato.
+
+Verifiche: 78 test Rust, clippy Linux, test audio privato, controllo desktop GTK a 390 e 320 px; schermate Chrome a 1234, 1000, 768 e 390 px con altezze dei pulsanti invariate. Pacchetto amd64 SHA256 `5fc543bc…` installato sul PC con riavvio di FX-Kit: loop, configurazione e collegamenti JACK invariati (nuovi solo gli identificativi interni). Clippy Windows, ARMHF e MSI non eseguiti. Cornalba e release restano alla 4.4.4; nessun push.
+
+Difetti visti e non toccati: a 768 px alcune descrizioni lunghe (per esempio «Ingresso successivo») scorrono nel riquadro; a 390 px, con Programma e Ripristina visibili, il selettore della pedaliera si schiaccia e la «i» esce dal pannello.
+
 ### 2026-12-26 — 4.4.4 su Cornalba e release v4.4.4
 
 Su richiesta dell'utente: 4.4.4 installata su Cornalba (configurazione e VPN invariate, MainPID 3260, 10.200.0.6; FX-Kit non in esecuzione; collegamenti alla scheda interna lasciati), push e release `v4.4.4` con pacchetti amd64, ARMHF e MSI, checksum e manuali. SHA256: amd64 `ce879d7c…`, ARMHF `9ce9a416…`, MSI `acfb540a…`. Clippy Windows superato; ARMHF e MSI non provati su dispositivi. MSI non copiato sul Desktop di Windows, secondo la preferenza dell'utente.
