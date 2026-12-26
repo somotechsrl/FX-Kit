@@ -246,9 +246,20 @@ pub fn graph(
     let mut owner = BTreeMap::new();
     let stages = merged_stages(ports, config);
     let effects = stages.values().map(String::as_str).collect::<BTreeSet<_>>();
+    // The ports the matrix leaves out (the card JACK runs on): their box
+    // appears only with a wire, so that no connection goes unseen.
+    let wired = ports
+        .iter()
+        .filter(|(_, p)| p.hidden && !p.connections.is_empty())
+        .map(|(name, p)| (split_port(name).0, p.output))
+        .collect::<BTreeSet<_>>();
     for (name, port) in ports {
+        let client = split_port(name).0;
         // MIDI ports only when used: the desktop lists dozens of idle ones.
-        if hidden(split_port(name).0) || (!port.audio && port.connections.is_empty()) {
+        if hidden(client)
+            || (port.hidden && !wired.contains(&(client, port.output)))
+            || (!port.audio && port.connections.is_empty())
+        {
             continue;
         }
         let (mut client, direction, _) = place(name, port.output, port.physical);
@@ -600,6 +611,24 @@ mod tests {
         let wires = view["wires"].as_array().unwrap();
         let direct = wires.iter().find(|w| w["db"] == -15.0).unwrap();
         assert_eq!(direct["kind"], "direct");
+    }
+    #[test]
+    fn the_card_of_jack_appears_only_with_a_wire() {
+        let idle = [
+            ("system:capture_1", true),
+            ("system:playback_1", false),
+            ("system:playback_2", false),
+        ];
+        let boxes = |links: &[(&str, &str)]| {
+            let view = view(&ports(links, &idle), &[]);
+            let nodes = view["nodes"].as_array().unwrap().clone();
+            let card = nodes.into_iter().filter(|n| n["client"] == "system");
+            card.collect::<Vec<_>>()
+        };
+        assert!(boxes(&[("PC:capture_1", "Hdmi_out:playback_1")]).is_empty());
+        let used = boxes(&[("PC:capture_1", "system:playback_1")]);
+        assert_eq!(used.len(), 1);
+        assert_eq!(used[0]["inputs"].as_array().unwrap().len(), 2);
     }
     #[test]
     fn output_volumes_are_the_wire_to_their_output() {

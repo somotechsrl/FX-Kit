@@ -6,6 +6,14 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-26 — 4.4.4: le sessioni Carla non rifanno più i collegamenti JACK; scheda di JACK nascosta se scollegata
+
+L'utente non usa cuffie, casse o microfono della scheda interna (HDA Intel PCH, `system:`) e la trovava incoerente con la Matrice, che non la elenca. Sul PC tolti PC → system e system → PC_rec, con `ExecStartPost` commentato in `pc-bridge-{in,out}.service`; su Cornalba restano. Nel Grafo JACK la scheda di JACK compare solo se ha un collegamento. Senza quel collegamento la sorgente «Ingresso da JACK» del PC è muta finché non si collega qualcosa a `PC_rec`.
+
+Difetto trovato durante il lavoro: i collegamenti tornavano al riavvio perché Carla salva nella sessione (`ExternalPatchbay`) quelli di tutto il desktop e li rifà al caricamento. Poteva far tornare qualunque collegamento tolto da QjackCtl. Ora FX-Kit li toglie sia al salvataggio sia al caricamento (`without_connections` in `carla.rs`), quindi anche dalle sessioni esistenti e dai progetti importati; i file vecchi si ripuliscono al primo salvataggio.
+
+Verifiche: 78 test Rust, clippy Linux, test audio privato superato. Pacchetto amd64 SHA256 `ce879d7c…` installato sul PC: dopo il riavvio mancano solo i quattro collegamenti tolti, gli altri 72 identici, stesso numero di plug-in in ogni sessione, configurazione invariata. Manuale it/en aggiornato. Clippy Windows non rieseguito. Cornalba e release restano alla 4.4.3; nessun push.
+
 ### 2026-12-26 — 4.4.3 su Cornalba e release v4.4.3
 
 Su richiesta dell'utente: 4.4.3 installata su Cornalba (configurazione e VPN invariate, MainPID 3260, 10.200.0.6; FX-Kit non in esecuzione, ponti PC attivi), push e release `v4.4.3` con pacchetti amd64, ARMHF e MSI, checksum e manuali. SHA256: amd64 `5664ce92…`, ARMHF `a317c2cb…`, MSI `8208cf0d…`. Clippy Windows superato; ARMHF e MSI non provati su dispositivi. Le versioni 4.4.1 e 4.4.2 non hanno una release. MSI non copiato sul Desktop di Windows, secondo la preferenza dell'utente.
