@@ -6,6 +6,12 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-26 — 4.4.4 su Cornalba e release v4.4.4
+
+Su richiesta dell'utente: 4.4.4 installata su Cornalba (configurazione e VPN invariate, MainPID 3260, 10.200.0.6; FX-Kit non in esecuzione; collegamenti alla scheda interna lasciati), push e release `v4.4.4` con pacchetti amd64, ARMHF e MSI, checksum e manuali. SHA256: amd64 `ce879d7c…`, ARMHF `9ce9a416…`, MSI `acfb540a…`. Clippy Windows superato; ARMHF e MSI non provati su dispositivi. MSI non copiato sul Desktop di Windows, secondo la preferenza dell'utente.
+
+Primi dati della sorveglianza sul PC: `Ponte PC` fuori passo di 633 campioni alle 12:48:26 e di 632 alle 12:59:06, rientrato da solo in 13 s entrambe le volte; nessun riavvio automatico. Causa da cercare.
+
 ### 2026-12-26 — 4.4.4: le sessioni Carla non rifanno più i collegamenti JACK; scheda di JACK nascosta se scollegata
 
 L'utente non usa cuffie, casse o microfono della scheda interna (HDA Intel PCH, `system:`) e la trovava incoerente con la Matrice, che non la elenca. Sul PC tolti PC → system e system → PC_rec, con `ExecStartPost` commentato in `pc-bridge-{in,out}.service`; su Cornalba restano. Nel Grafo JACK la scheda di JACK compare solo se ha un collegamento. Senza quel collegamento la sorgente «Ingresso da JACK» del PC è muta finché non si collega qualcosa a `PC_rec`.
