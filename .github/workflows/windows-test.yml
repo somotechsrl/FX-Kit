@@ -1,0 +1,66 @@
+# Manual check of a published Windows package on clean GitHub machines.
+name: Test Windows
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release to test, e.g. 4.4.8
+        required: true
+permissions:
+  contents: read
+jobs:
+  package:
+    name: MSI on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ inputs.version }}
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and verify the MSI
+        run: |
+          gh release download "v$env:VERSION" -p '*windows11-x64.msi*' -D msi
+          if ($LASTEXITCODE) { exit 1 }
+          $msi = Get-Item msi\*.msi
+          $expected = (Get-Content "$msi.sha256").Split(' ')[0]
+          if ((Get-FileHash $msi).Hash -ine $expected) { throw 'SHA256 mismatch' }
+          "MSI=$msi" >> $env:GITHUB_ENV
+      - name: Install
+        run: |
+          $p = Start-Process msiexec "/i `"$env:MSI`" /qn /norestart /l*v install.log" -Wait -PassThru
+          if ($p.ExitCode) { Get-Content install.log -Tail 40; throw "msiexec $($p.ExitCode)" }
+          $app = "$env:ProgramFiles\FX-Kit"
+          if ((Get-Content "$app\VERSION" -Raw).Trim() -ne $env:VERSION) { throw 'Wrong version' }
+          foreach ($f in 'SOURCES.txt','Rust-crates.txt','NOTICE.txt') { Get-Item "$app\licenses\$f" | Out-Null }
+          "APP=$app" >> $env:GITHUB_ENV
+      - name: Build the signal probe
+        run: |
+          git clone -q --depth 1 -b v1.9.22 https://github.com/jackaudio/jack2.git $env:RUNNER_TEMP\jack2
+          gcc -O2 -I "$env:RUNNER_TEMP\jack2\common" tests\jack_signal_probe.c "$env:APP\jack\libjack64.dll" -o probe.exe
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Audio test
+        run: ./tests/windows_audio_smoke.ps1 -Bundle $env:APP -Probe probe.exe
+      - name: Uninstall
+        run: |
+          $p = Start-Process msiexec "/x `"$env:MSI`" /qn /norestart" -Wait -PassThru
+          if ($p.ExitCode) { throw "msiexec $($p.ExitCode)" }
+          if (Test-Path "$env:APP\bin\fx-kit-engine.exe") { throw 'Files left behind' }
+      - name: Logs
+        if: failure()
+        run: |
+          Get-ChildItem $env:TEMP\fx-kit-qa-* -Recurse -Filter *.log | ForEach-Object { "== $($_.FullName)"; Get-Content $_.FullName -Tail 60 }
+  rust:
+    name: Rust tests
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --locked -p fx-kit-core -p fx-kit-engine
