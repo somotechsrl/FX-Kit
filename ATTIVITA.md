@@ -6,6 +6,10 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-26 — Release v4.4.8
+
+Su richiesta dell'utente, che ha confermato l'offerta scritta dei sorgenti in `packaging/windows/SOURCES.txt` (tre anni da ogni release, a nome Studio Rizzi): push di `main` e release `v4.4.8`, la più recente, con pacchetti amd64, ARMHF e MSI, checksum e manuali. Allegati riscaricati e verificati. Le versioni 4.4.6 e 4.4.7 non hanno una release. Vecchie release non toccate, per decisione dell'utente. Cornalba resta alla 4.4.5. Sul PC la 4.4.8 è installata, FX-Kit da riavviare quando l'utente non suona.
+
 ### 2026-12-26 — 4.4.8: avvisi delle licenze di terzi in tutti i pacchetti
 
 Dopo la domanda dell'utente («Violo qualche licenza?») e un controllo tecnico, non legale. Nuovo `packaging/notices.py`, usato dai tre pacchetti: testi per i suoni della batteria, SonicMaster e pocket-master-mcp (MIT, da cui derivano i dati del Pocket Master; avvisi persi in passato e recuperati dalla cronologia), elenco e licenze delle librerie Rust generati dai sorgenti bloccati. Per Windows `SOURCES.txt` con versioni e indirizzi dei sorgenti e un'offerta scritta di fornirli per tre anni dalla release, a nome Studio Rizzi: è un impegno dell'utente, da confermare prima di pubblicare. Il preset ToneLib GFX 010 («Santana Style - Drive») conteneva l'audio di una cassa di terzi («Cenzo Celestion V30 Mix») ed è sostituito da un preset vuoto; i profili già copiati nelle installazioni esistenti non cambiano. Crediti completati.
