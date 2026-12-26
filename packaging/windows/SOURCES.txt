@@ -6,9 +6,15 @@ Each release has the tag v<version>, with the build scripts in packaging/windows
 
 In this folder: SooperLooper, liblo and Rubber Band sources, with the FX-Kit patches.
 
+JACK2 1.9.22 (GPL-2.0+ / LGPL-2.1+): the client library libjack64.dll is modified
+by FX-Kit on 2026-12-26 (jack-client-close.patch: a closing client no longer
+stalls the server) and built by build-jack-client.sh without Berkeley DB, so
+without JACK metadata. It includes TRE 0.8.0 (BSD-2-Clause, TRE-LICENSE.txt).
+Sources, patch and build script are in this folder.
+
 Unmodified binaries from their projects, with the matching source:
 
-  JACK2 1.9.22 (GPL-2.0+ / LGPL-2.1+)
+  JACK2 1.9.22 server, drivers and tools (GPL-2.0+ / LGPL-2.1+)
     https://github.com/jackaudio/jack2/tree/v1.9.22
   QjackCtl 0.9.9 (GPL-2.0+)
     https://download.sourceforge.net/qjackctl/qjackctl-0.9.9.tar.gz

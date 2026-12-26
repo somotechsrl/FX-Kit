@@ -45,9 +45,11 @@ avvialo prima di FX-Kit.
    e applica le patch condivise del looper.
 3. Raccogliere le DLL di SooperLooper e il runtime JACK con
    `collect-audio.ps1`. Indicare in `JackClientDll` la libreria JACK x64
-   completa per la distribuzione portabile.
+   ufficiale. Poi, sul PC di packaging, compilare quella corretta con
+   `packaging/windows/build-jack-client.sh <jack-client>`: lo staging la
+   sostituisce. Un client che si chiude non blocca più il server.
 4. Sul PC di packaging, usare
-   `python3 packaging/windows/stage.py --audio <audio> --engine <exe> --launcher <launcher-exe> --carla <Carla> --destination <payload>`
+   `python3 packaging/windows/stage.py --audio <audio> --engine <exe> --launcher <launcher-exe> --carla <Carla> --jack-client <jack-client> --destination <payload>`
    e poi `python3 packaging/windows/build_msi.py --payload <payload>`.
    Indicare la cartella `Carla` dell’archivio ufficiale Windows x64, estratta
    insieme a `Carla-Control` e `README.txt`. Il secondo
@@ -63,5 +65,6 @@ riservate a SooperLooper.
 
 Le sorgenti GPL del looper e le librerie ricompilate sono raccolte sotto
 `licenses` nel payload. I pacchetti Cygwin presenti e le relative licenze
-sono indicati in `licenses/cygwin`. JACK2 è disponibile presso il
-[progetto JACK](https://github.com/jackaudio/jack2).
+sono indicati in `licenses/cygwin`. JACK2 ufficiale è disponibile
+presso il [progetto JACK](https://github.com/jackaudio/jack2); sorgenti e patch
+della libreria client sono in `licenses`.
