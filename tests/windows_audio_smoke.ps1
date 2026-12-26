@@ -14,7 +14,8 @@ if (-not $ReuseJack) {
     $env:JACK_DEFAULT_SERVER = "fxkit_test_$([guid]::NewGuid().ToString('N').Substring(0,8))"
 }
 $env:PATH = "$AudioRoot\jack;$AudioRoot\jack\tools;$AudioRoot\bin;$env:PATH"
-$base = Join-Path ([IO.Path]::GetTempPath()) "fx-kit-qa-$([guid]::NewGuid().ToString('N'))"
+$base = Join-Path ([IO.Path]::GetTempPath()) "fx-kit-qa-$([guid]::NewGuid().ToString('N').Substring(0,8))"
+# Short: the Carla socket path inside it must stay below 108 characters.
 New-Item -ItemType Directory -Force $base | Out-Null
 $env:XDG_CONFIG_HOME = Join-Path $base 'config'
 $env:FX_KIT_DEVICE_SETTINGS = Join-Path $env:XDG_CONFIG_HOME 'fx-kit\device.json'
@@ -46,7 +47,10 @@ function Wait-State([scriptblock]$Condition) {
         if (& $Condition $value) { return $value }
         Start-Sleep -Milliseconds 100
     } while ((Get-Date) -lt $end)
-    throw "Timeout: $($value.status) ($($value.engine.phase))"
+    Write-Output "Loop 1: $(ConvertTo-Json $value.loops[0] -Compress)" | Out-Host
+    Write-Output "Drums: $(ConvertTo-Json $value.drums -Compress -Depth 4)" | Out-Host
+    Write-Output "Effects: $($value.effects.device) $($value.effects.error)" | Out-Host
+    throw "Timeout: $($value.status) ($($value.engine.phase)), attesa: $Condition"
 }
 
 try {
