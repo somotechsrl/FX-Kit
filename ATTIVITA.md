@@ -10,7 +10,7 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 Richiesta dell'utente: il logo non sta più sotto la pedaliera ma in testa al popup Crediti, centrato sopra il nome dello sviluppatore. La pedaliera resta subito sotto i pannelli; l'eventuale spazio in più rimane in fondo alla finestra.
 
-Verifiche: 79 test Rust, clippy Linux, test audio privato, controllo GTK da 1500 a 320 px, prova in Chrome da 1234 a 390 px. Pacchetto amd64 SHA256 `cf7a77a0…` installato sul PC, FX-Kit non riavviato perché l'utente stava suonando: il motore in esecuzione resta quello della 4.4.6 fino al prossimo avvio. Manuali rigenerati. Clippy Windows, ARMHF e MSI non eseguiti; Cornalba e release restano alla 4.4.5; nessun push.
+Verifiche: 79 test Rust, clippy Linux, test audio privato, controllo GTK da 1500 a 320 px, prova in Chrome da 1234 a 390 px. Pacchetto amd64 SHA256 `cf7a77a0…` installato sul PC, FX-Kit riavviato più tardi, su richiesta dell'utente, dopo lo Stop del Master (loop e batteria erano ancora in riproduzione): loop, configurazione e collegamenti JACK invariati. Manuali rigenerati. Clippy Windows, ARMHF e MSI non eseguiti; Cornalba e release restano alla 4.4.5; nessun push.
 
 ### 2026-12-26 — 4.4.6: tasti premuti illuminati, Crediti, logo Studio Rizzi sotto la pedaliera
 
