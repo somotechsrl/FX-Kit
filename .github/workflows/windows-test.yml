@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-2022, windows-2025]
-        attempt: [1, 2]
+        attempt: [1, 2, 3, 4]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
