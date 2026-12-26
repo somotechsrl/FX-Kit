@@ -6,6 +6,12 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-26 — 4.4.7: logo Studio Rizzi spostato nei Crediti
+
+Richiesta dell'utente: il logo non sta più sotto la pedaliera ma in testa al popup Crediti, centrato sopra il nome dello sviluppatore. La pedaliera resta subito sotto i pannelli; l'eventuale spazio in più rimane in fondo alla finestra.
+
+Verifiche: 79 test Rust, clippy Linux, test audio privato, controllo GTK da 1500 a 320 px, prova in Chrome da 1234 a 390 px. Pacchetto amd64 SHA256 `cf7a77a0…` installato sul PC, FX-Kit non riavviato perché l'utente stava suonando: il motore in esecuzione resta quello della 4.4.6 fino al prossimo avvio. Manuali rigenerati. Clippy Windows, ARMHF e MSI non eseguiti; Cornalba e release restano alla 4.4.5; nessun push.
+
 ### 2026-12-26 — 4.4.6: tasti premuti illuminati, Crediti, logo Studio Rizzi sotto la pedaliera
 
 Richieste dell'utente. (1) Il riquadro A–D si illumina quando si preme il tasto sulla pedaliera: prima Breve, poi Lungo quando scatta la pressione lunga (0,8 s), fino al rilascio. Lo decide il riconoscitore condiviso (`PedalGestures::lit` in `context.rs`), quindi vale per ogni pedaliera, anche con Learn; `/api/state` lo riporta in `connections.pedal_pressed`. Minimo 0,3 s, perché l'interfaccia legge lo stato ogni 150 ms circa; massimo 5 s per i tasti che non segnalano il rilascio. (2) Pulsante «Crediti» nella riga dell'intestazione, dopo la lingua: sviluppatore Guido Rizzi (studiorizzi.net), FX-Kit open source GPL-3.0+, software, librerie e suoni usati con autori e licenze; ToneLib indicato a parte come proprietario. (3) Tolta la riga sopra la pedaliera; logo Studio Rizzi (copia di `StudioRizzi/site/assets/studiorizzi-logo.png`) centrato sotto. La pedaliera segue i pannelli e lo spazio in più va attorno al logo. Corretto il difetto a 390 px segnalato nella 4.4.5 (selettore schiacciato e «i» fuori dal pannello): sotto i 600 px sparisce il titolo «Pedaliera», sotto i 480 px il nome del contesto.
