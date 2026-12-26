@@ -133,7 +133,7 @@ fn jack_card() -> Option<String> {
                 .ok()?;
         let option = |section: &str, key: &str| {
             Regex::new(&format!(
-                r#"(?s){section}.*?<option name="{key}">([^<]*)</option>"#
+                r#"(?s)(?:{section}).*?<option name="{key}">([^<]*)</option>"#
             ))
             .ok()?
             .captures(&conf)

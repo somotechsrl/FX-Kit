@@ -6,6 +6,14 @@ per progetto». Voci più recenti in alto, in forma estesa; nessun segreto.
 
 ## Voci
 
+### 2026-12-26 — 4.4.0: vista «Grafo JACK» in Routings, installata su PC e Cornalba
+
+Richiesta dell'utente: un terzo pulsante in Routings che mostri in modo ordinato il grafo di QjackCtl. Nuovo modulo `rust/engine/src/routing_graph.rs` (campo `graph` di `/api/routing`): tutti i collegamenti JACK, anche interni a FX-Kit, `system:` e MIDI collegati, in colonne dagli ingressi alle uscite, fili attorno ai blocchi, stadi di volume della Matrice mostrati come un solo filo. Vista in sola lettura con percorso evidenziato al passaggio, clic o Invio; su schermi stretti scala minima 0,65 con scorrimento. Le porte `system:` vi compaiono soltanto, restano escluse da Matrice e scelte. Corretto un difetto latente in `routing_labels.rs`: l'espressione che legge la scheda di JACK da `conf.xml` andava in panico (finora mai raggiunta perché `system:` era nascosto).
+
+Verifiche: 74 test Rust, clippy, `validate_audio_runtime.py --rust-engine --packaged` superati; immagini in Chrome con il grafo reale (24 blocchi, 72 fili) a 1700 e 520 px. Vista non controllata nella finestra WebKit. Pacchetto amd64 SHA256 `cf7422c1…`, installato sul PC con riavvio di FX-Kit (collegamenti identici a prima, finestra vecchia chiusa) e su Cornalba (configurazione e VPN invariate, MainPID 3260; FX-Kit non era in esecuzione). Testo del manuale aggiornato in italiano e inglese, ma i PDF non sono stati rigenerati perché manca `reportlab`: il pacchetto contiene quelli della 4.3.3. Nessun ARMHF, MSI, release o push.
+
+Cicli JACK persi ancora presenti ma rari dopo l'uscita di PipeWire dal grafo: alle 11:39:46 era in ritardo `FXKit_Carla_GFX` (effetto della chitarra) durante le compilazioni. Da seguire.
+
 ### 2026-12-26 — PipeWire fuori da JACK: scheda virtuale e ponte zita, su PC e Cornalba
 
 Richiesta dell'utente dopo un episodio di «friggitoria» (che ha poi riferito alla chitarra; causa di quel suono non accertata). Rilevati ritardi di `PipeWire` che facevano perdere cicli a tutto il grafo JACK (695 in 15 s con 12 flussi «Google Chrome», probabilmente dei test headless di IntervalsMaster di un'altra sessione). Scartati dall'utente lo spegnimento completo di PipeWire (Firefox e Discord muti) e, su mia indicazione, `alsa_in`/`alsa_out`.

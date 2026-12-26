@@ -1641,7 +1641,7 @@ async function refreshRouting(force = false) {
     if (modalKind !== "routing") return;
     routes = data;
     const key = JSON.stringify([data.layout, data.endpoints, data.monitor, data.bypass_sources, data.bypassed,
-      routingView === "matrix" ? [data.matrix, data.matrix_volumes] : null]);
+      routingView === "matrix" ? [data.matrix, data.matrix_volumes] : routingView === "graph" ? data.graph : null]);
     const body = $("modal-body");
     const adjusting = body.querySelector("[data-adjusting], .dial-knob[aria-busy=true]");
     if (!adjusting && (force || (!body.querySelector(".routing-views") || routingRenderKey !== key) &&
@@ -1988,6 +1988,97 @@ function routingDiagram(layout) {
   }
   return canvas;
 }
+// The whole JACK graph, read-only: the engine lays it out in columns. A box
+// under the pointer, or chosen with a click or Enter, lights up its path.
+let graphPinned = null;
+const graphKinds = [["audio", "Audio FX-Kit"], ["direct", "Collegamento diretto"], ["midi", "MIDI"]];
+function routingGraph(layout) {
+  const ns = "http://www.w3.org/2000/svg";
+  const add = (parent, tag, attributes, cls) => {
+    const item = document.createElementNS(ns, tag);
+    for (const [key, value] of Object.entries(attributes)) item.setAttribute(key, value);
+    if (cls) item.setAttribute("class", cls);
+    parent.append(item);
+    return item;
+  };
+  const canvas = make("div", undefined, "routing-canvas");
+  const svg = add(canvas, "svg", { viewBox: `0 0 ${layout.width} ${layout.height}`, role: "group",
+    "aria-label": t("Grafo JACK") }, "routing-diagram routing-graph");
+  const name = node => node.label.split(" · ").map(t).join(" · ");
+  const identity = node => node.client + (node.outputs.length ? ":out" : ":in");
+  const wires = layout.wires.map(wire => {
+    const path = add(svg, "path", { d: wire.d }, wire.kind);
+    setText(add(path, "title", {}), wire.source + " → " + wire.target +
+      (Number.isFinite(wire.db) ? " · " + Number(wire.db.toFixed(1)) + " dB" : ""));
+    return { ...wire, path };
+  });
+  const boxes = layout.nodes.map(node => {
+    const linked = wires.filter(wire => wire.from === node.id || wire.to === node.id);
+    const box = add(svg, "svg", { x: node.x, y: node.y, width: node.width, height: node.height,
+      tabindex: "0", role: "button", "aria-pressed": "false",
+      "aria-label": name(node) + ": " + linked.map(wire => wire.source + " → " + wire.target).join(", ") }, "graph-node");
+    box.dataset.route = "graph:" + identity(node);
+    setText(add(box, "title", {}), name(node) + "\n" + node.client);
+    add(box, "rect", { x: 1, y: 1, width: node.width - 2, height: node.height - 2, rx: 8 },
+      linked.length ? "connected" : "idle");
+    setText(add(box, "text", { x: 9, y: 17 }, "graph-name"), name(node));
+    for (const [ports, x, anchor] of [[node.inputs, 9, "start"], [node.outputs, node.width - 9, "end"]])
+      ports.forEach((port, row) => setText(add(box, "text", { x, y: node.head + node.row * (row + .5) + 4,
+        "text-anchor": anchor }, "graph-port"), port.label));
+    return { node, box };
+  });
+  // Everything that reaches the box and everything it reaches.
+  function focus(id) {
+    const reached = new Set();
+    const follow = (start, here, there) => {
+      const seen = new Set([start]);
+      const queue = [start];
+      while (queue.length) {
+        const current = queue.pop();
+        for (const wire of wires) if (wire[here] === current) {
+          reached.add(wire);
+          if (!seen.has(wire[there])) { seen.add(wire[there]); queue.push(wire[there]); }
+        }
+      }
+      return seen;
+    };
+    const lit = id == null ? null : new Set([...follow(id, "from", "to"), ...follow(id, "to", "from")]);
+    for (const wire of wires) wire.path.classList.toggle("dim", !!lit && !reached.has(wire));
+    for (const { node, box } of boxes) {
+      box.classList.toggle("dim", !!lit && !lit.has(node.id));
+      box.setAttribute("aria-pressed", String(identity(node) === graphPinned));
+    }
+  }
+  const pinned = () => boxes.find(({ node }) => identity(node) === graphPinned)?.node.id;
+  for (const { node, box } of boxes) {
+    const toggle = event => {
+      event.stopPropagation();
+      graphPinned = graphPinned === identity(node) ? null : identity(node);
+      focus(pinned());
+    };
+    box.addEventListener("click", toggle);
+    box.addEventListener("keydown", event => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      toggle(event);
+    });
+    box.addEventListener("pointerenter", event => { if (event.pointerType === "mouse") focus(node.id); });
+    box.addEventListener("pointerleave", () => focus(pinned()));
+  }
+  svg.addEventListener("click", () => { graphPinned = null; focus(null); });
+  focus(pinned());
+  return canvas;
+}
+function routingGraphLegend(layout) {
+  const legend = make("div", undefined, "graph-legend");
+  for (const [kind, label] of graphKinds) {
+    if (!layout.wires.some(wire => wire.kind === kind)) continue;
+    const item = make("span", undefined, "graph-legend-item " + kind);
+    item.append(make("i"), make("span", t(label)));
+    legend.append(item);
+  }
+  return legend;
+}
 function matrixPortLabel(name, port) {
   const { client, track, detail } = port.label || {};
   const nameParts = (client || name).split(" · ").map(t);
@@ -2236,13 +2327,14 @@ function routingMatrix(ports, volumes = []) {
    share is computed from the frame, not from the cells, so growing controls
    cannot feed back into the measure. */
 let matrixFit = null;
-// The whole diagram, knobs included, scales to the window: no scrolling.
-function fitDiagram(frame, layout) {
+// The whole diagram, knobs included, scales to the window: no scrolling,
+// unless a view asks for a smallest readable scale.
+function fitDiagram(frame, layout, smallest = 0) {
   const canvas = frame.querySelector(".routing-canvas");
   canvas.style.width = layout.width + "px";
   canvas.style.height = layout.height + "px";
   const fit = () => {
-    const scale = Math.min(frame.clientWidth / layout.width, frame.clientHeight / layout.height);
+    const scale = Math.max(smallest, Math.min(frame.clientWidth / layout.width, frame.clientHeight / layout.height));
     if (scale > 0) canvas.style.zoom = String(scale);
   };
   matrixFit = new ResizeObserver(fit);
@@ -2307,9 +2399,9 @@ function requestWindowFit(measure) {
   window.fxKitFitRequest = `${++fitRequestId},${width},${height}`;
   if (width || height) try { window.resizeBy(width, height); } catch { /* not allowed */ }
 }
-function fitDiagramWindow(frame, layout, fromMatrix) {
+function fitDiagramWindow(frame, layout, fromOtherView) {
   requestWindowFit(() => {
-    const width = fromMatrix && diagramWidth ? diagramWidth - window.innerWidth : 0;
+    const width = fromOtherView && diagramWidth ? diagramWidth - window.innerWidth : 0;
     return [width, Math.ceil(layout.height * (frame.clientWidth + width) / layout.width - frame.clientHeight)];
   });
 }
@@ -2344,7 +2436,7 @@ function renderRouting() {
   const previousRoute = document.activeElement?.dataset.route;
   body.replaceChildren();
   const views = make("div", undefined, "routing-views");
-  for (const [view, label] of [["diagram", t("Schema")], ["matrix", t("Matrice JACK")]]) {
+  for (const [view, label] of [["diagram", t("Schema")], ["matrix", t("Matrice JACK")], ["graph", t("Grafo JACK")]]) {
     const tab = button(label, () => {
       if (routingView === view) return;
       routingView = view;
@@ -2372,6 +2464,28 @@ function renderRouting() {
       frame.scrollLeft = previousScroll;
       frame.scrollTop = previousTop;
     }
+  } else if (routingView === "graph") {
+    const layout = routes.graph;
+    const frame = make("div", undefined, "routing-frame routing-fit routing-scroll");
+    if (!layout?.nodes?.length) {
+      frame.append(make("p", t("Nessun collegamento JACK disponibile")));
+      body.append(frame);
+    } else {
+      frame.append(routingGraph(layout));
+      body.append(frame, routingGraphLegend(layout));
+      fitDiagram(frame, layout, 0.65);
+      if (previousFrame?.classList.contains("routing-scroll")) {
+        frame.scrollLeft = previousScroll;
+        frame.scrollTop = previousTop;
+      }
+      const key = `graph:${layout.width}x${layout.height}`;
+      if (panelKind === "routing" && fittedKey !== key) {
+        if (fittedKey.startsWith("diagram")) diagramWidth = window.innerWidth;
+        fittedKey = key;
+        // Natural size, within the monitor: beyond it the graph scales.
+        requestWindowFit(() => [Math.ceil(layout.width - frame.clientWidth), Math.ceil(layout.height - frame.clientHeight)]);
+      }
+    }
   } else if (routes.layout) {
     const frame = make("div", undefined, "routing-frame routing-fit");
     frame.append(routingDiagram(routes.layout));
@@ -2380,9 +2494,9 @@ function renderRouting() {
     updateRoutingMeters(state?.output_levels || routes.levels);
     const key = `diagram:${routes.layout.width}x${routes.layout.height}`;
     if (panelKind === "routing" && fittedKey !== key) {
-      const fromMatrix = fittedKey.startsWith("matrix");
+      const fromOtherView = !!fittedKey && !fittedKey.startsWith("diagram");
       fittedKey = key;
-      fitDiagramWindow(frame, routes.layout, fromMatrix);
+      fitDiagramWindow(frame, routes.layout, fromOtherView);
     }
   }
   if (previousRoute) {
