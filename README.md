@@ -58,7 +58,8 @@ sudo apt install ./fx-kit-bundle_1.0.84_amd64.deb
 ```
 
 Per Raspberry Pi 3 Model B+ con Raspberry Pi OS a 32 bit, consulta la
-[guida al pacchetto ARMHF](packaging/raspberry/README.md).
+[guida al pacchetto ARMHF](packaging/raspberry/README.md). Per usarlo senza
+installare nulla c'è una scheda SD già pronta, da scrivere e accendere.
 
 Per NanoPi NEO H3 con 512 MB e Debian 13 a 32 bit, consulta la
 [guida al bundle ARMHF](packaging/nanopi/README.md): è lo stesso pacchetto del Raspberry.

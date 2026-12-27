@@ -1,0 +1,42 @@
+#!/usr/bin/python3
+"""Chooses the cards at every start: the USB interface; without one, HDMI with
+a monitor connected, otherwise the headphone output. raspberry.env wins."""
+import os
+from pathlib import Path
+import re
+import subprocess
+
+usb, other = [], {}
+for card in sorted(Path('/proc/asound').glob('card[0-9]*')):
+    name = (card / 'id').read_text().strip()
+    out = sorted(card.glob('pcm*p'))
+    record = sorted(card.glob('pcm*c'))
+    if (card / 'usbid').exists():
+        usb.append((card, name, out, record))
+    elif out:
+        other[name] = out
+
+
+def device(name, streams):
+    return f'hw:CARD={name},DEV={re.search(r"[0-9]+", streams[0].name)[0]}'
+
+
+lines = ['FX_KIT_PI_OUTPUT_KIND=all']
+playing = next((c for c in usb if c[2]), None)
+recording = next((c for c in usb if c[3]), None)
+if playing:
+    lines.append('FX_KIT_PI_OUTPUT=' + device(playing[1], playing[2]))
+    # Many interfaces start at a low level and the system does not keep it.
+    subprocess.run(['amixer', '-q', '-c', playing[1], 'sset', 'PCM', '100%', 'unmute'], stderr=subprocess.DEVNULL)
+elif other:
+    monitor = any(p.read_text().strip() == 'connected' for p in Path('/sys/class/drm').glob('card*-HDMI*/status'))
+    order = sorted(other, key=lambda n: (('hdmi' in n.lower()) != monitor, n))
+    lines.append('FX_KIT_PI_OUTPUT=' + device(order[0], other[order[0]]))
+if recording:
+    lines.append('FX_KIT_PI_INPUT=' + device(recording[1], recording[3]))
+    text = (recording[0] / 'stream0').read_text() if (recording[0] / 'stream0').exists() else ''
+    channels = re.search(r'Capture:.*?Channels: (\d+)', text, re.S)
+    lines.append(f'FX_KIT_PI_INPUT_CHANNELS={channels[1] if channels else 2}')
+lines.append('FX_KIT_WEB_HOST=0.0.0.0')
+target = Path(os.environ['XDG_RUNTIME_DIR']) / 'fx-kit-cards.env'
+target.write_text('\n'.join(lines) + '\n')

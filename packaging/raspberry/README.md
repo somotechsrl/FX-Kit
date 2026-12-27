@@ -32,7 +32,35 @@ da ALSA. Nel routing puoi selezionare un ingresso fra quelli disponibili;
 collegare una seconda scheda non cambia quella già scelta. Senza ingressi
 USB restano utilizzabili interfaccia Web e riproduzione dei loop salvati.
 
-## Installazione
+## Scheda SD pronta: nessuna installazione, nessun monitor
+
+La release 5.0.3 contiene `fx-kit-5.0.3-raspberry-pi3-armhf.img.xz`: sistema,
+FX-Kit e plug-in LV2 già installati. Serve una scheda SD da almeno 8 GB, che
+viene cancellata per intero.
+
+1. Scrivi il file, senza estrarlo, con Raspberry Pi Imager (**Usa
+   personalizzato**, senza applicare personalizzazioni) o balenaEtcher.
+2. Togli e reinserisci la scheda nel computer. Nel disco `bootfs` apri
+   `fx-kit.txt` e **cambia `wifi_password`**: quella presente, `chitarra2026`,
+   è pubblica e chi la conosce può comandare batteria e loop.
+3. Metti la scheda nel Raspberry, collega la scheda audio USB e accendi. Al
+   primo avvio crea i propri codici, usa tutta la SD, passa in sola lettura e
+   si riavvia da solo: attendi qualche minuto senza togliere la corrente.
+4. Collega telefono o tablet alla rete `FX-Kit`: si apre la vista da palco.
+
+Per configurare da un computer serve l'indirizzo completo di accesso Web: spegni,
+rimetti la scheda nel computer e apri `FX-Kit-accesso.txt` nel disco `bootfs`.
+Contiene password e indirizzi, sia dal Wi-Fi sia dal cavo Ethernet; copialo e
+poi toglilo dalla scheda.
+
+L'uscita audio è la prima disponibile fra scheda USB, monitor HDMI e presa
+cuffie. L'utente è `fxkit`, senza password; SSH resta spento, a meno di mettere
+una chiave pubblica in `ssh_key` di `fx-kit.txt` prima del primo avvio.
+
+L'immagine si ricostruisce con `packaging/raspberry/image/build.sh`, partendo
+da Raspberry Pi OS Lite a 32 bit e dal pacchetto ARMHF.
+
+## Installazione su un sistema esistente
 
 Verifica che `dpkg --print-architecture` restituisca `armhf` e che
 `/etc/os-release` indichi `VERSION_CODENAME=trixie`.

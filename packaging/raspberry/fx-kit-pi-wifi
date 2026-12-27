@@ -88,10 +88,12 @@ RestartSec=3
 WantedBy=multi-user.target
 ''')
     run('systemctl', 'daemon-reload')
+    # Before the network: if that is slow and comes up later by itself, the
+    # stage view opens all the same.
+    run('systemctl', 'enable', UNIT.name, stderr=subprocess.DEVNULL)
     run('nmcli', 'radio', 'wifi', 'on')
     run('nmcli', 'con', 'down', NAME, check=False, stderr=subprocess.DEVNULL)
     run('nmcli', 'con', 'up', NAME)
-    run('systemctl', 'enable', '--now', UNIT.name, stderr=subprocess.DEVNULL)
     run('systemctl', 'restart', UNIT.name)
     print('Rete Wi-Fi FX-Kit accesa')
 

@@ -7,7 +7,7 @@
 set -euo pipefail
 image=$(realpath "$1") system=$2 total=$3 hook=${4:-}
 here=$(cd "$(dirname "$0")" && pwd)
-user=localuser
+user=${FX_KIT_USER:-localuser}
 [ -n "${FX_KIT_IN_NS:-}" ] || exec env FX_KIT_IN_NS=1 unshare -m --propagation private "$0" "$@"
 root=$(mktemp -d); loop=
 cleanup() {
@@ -76,7 +76,8 @@ chroot "$root" apt-get install -y -qq --no-install-recommends overlayroot networ
 sed -i 's/^overlayroot_cfgdisk=.*/overlayroot_cfgdisk="disabled"/' "$root/etc/overlayroot.conf" 2>/dev/null || true
 [ -z "$hook" ] || "$hook" "$root"
 chroot "$root" update-initramfs -u -k all
-sed -i -E 's/ *overlayroot=[^ ]*//g; s/$/ overlayroot=tmpfs:recurse=0/' "$root/boot/firmware/cmdline.txt"
+# FX_KIT_WRITABLE: the first start still has to write, then protects itself.
+[ -n "${FX_KIT_WRITABLE:-}" ] || sed -i -E 's/ *overlayroot=[^ ]*//g; s/$/ overlayroot=tmpfs:recurse=0/' "$root/boot/firmware/cmdline.txt"
 chroot "$root" apt-get clean
 rm -f "$root/usr/sbin/policy-rc.d" "$root$interpreter" "$root/etc/resolv.conf"
 mv "$root/etc/resolv.conf.saved" "$root/etc/resolv.conf" 2>/dev/null || true

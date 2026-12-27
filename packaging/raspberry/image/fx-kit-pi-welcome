@@ -1,0 +1,12 @@
+#!/bin/sh
+# Shows on the monitor how to reach the board: Wi-Fi password and Web address.
+token=/home/fxkit/.config/fx-kit/web-token
+for _ in $(seq 60); do [ -s "$token" ] && break; sleep 2; done
+mkdir -p /run/issue.d
+{
+    printf '\n  FX-Kit\n\n'
+    [ -s /etc/fx-kit-wifi ] && printf '  Wi-Fi  FX-Kit   password  %s\n' "$(cat /etc/fx-kit-wifi)"
+    printf '  Web    http://\\4{eth0}:17890/#%s\n\n' "$(cat "$token")"
+} > /run/issue.d/fx-kit.issue
+chmod 644 /run/issue.d/fx-kit.issue
+agetty --reload

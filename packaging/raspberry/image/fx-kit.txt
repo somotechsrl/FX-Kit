@@ -1,0 +1,18 @@
+# FX-Kit: impostazioni lette al PRIMO avvio. Si possono cambiare dal PC, con un
+# editor di testo, prima di inserire la scheda nel Raspberry.
+# Settings read at the FIRST start; edit them on a computer beforehand.
+
+# Password della rete Wi-Fi «FX-Kit», da 8 a 63 caratteri. Quella qui sotto è
+# pubblica, uguale per tutti: cambiala, perché chi la conosce può comandare
+# batteria e loop. Vuota: ne viene creata una a caso.
+# Password of the "FX-Kit" Wi-Fi network, 8 to 63 characters. The one below is
+# public, the same for everybody: change it, since whoever knows it can control
+# drums and loops. Empty: a random one is made.
+wifi_password=chitarra2026
+
+# Paese in cui si usa il Wi-Fi / Country where the Wi-Fi is used
+wifi_country=IT
+
+# Chiave pubblica SSH per la manutenzione (utente fxkit). Vuota: SSH resta spento.
+# SSH public key for maintenance (user fxkit). Empty: SSH stays off.
+ssh_key=
