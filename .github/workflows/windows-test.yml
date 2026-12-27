@@ -7,6 +7,9 @@ on:
     inputs:
       version:
         description: Release to test; empty uses VERSION
+  # The package itself, as soon as its release exists.
+  release:
+    types: [published]
   push:
     branches: [main]
     paths: [rust/engine/**, .github/workflows/windows-test.yml, tests/windows_audio_smoke.ps1, tests/jack_signal_probe.c, packaging/windows/*jack-client*]
