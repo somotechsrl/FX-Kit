@@ -20,6 +20,17 @@ pub struct Midi {
     frames: BTreeMap<Addr, MidiFrames>,
 }
 
+/// WinMM names a device after its MIDI interface, which can be generic: the
+/// Chocolate is "USB-Midi". Its USB identity gives the name ALSA shows.
+const USB_NAMES: [(&str, &str); 1] = [("vid_4353&pid_4b4d", "SINCO")];
+fn device_name(name: String, id: &str) -> String {
+    let id = id.to_ascii_lowercase();
+    USB_NAMES
+        .iter()
+        .find(|(usb, _)| id.contains(usb))
+        .map_or(name, |(_, known)| (*known).into())
+}
+
 impl Midi {
     pub fn new(name: &str) -> Result<Self> {
         MidiInput::new(name)?;
@@ -52,14 +63,19 @@ impl Midi {
             .iter()
             .enumerate()
             .filter_map(|(index, port)| {
-                let name = input.port_name(port).ok()?;
-                if !names.iter().any(|label| name.eq_ignore_ascii_case(label)) {
+                let raw = input.port_name(port).ok()?;
+                let name = device_name(raw.clone(), &port.id());
+                // The WinMM name is still accepted for choices saved with it.
+                if !names.iter().any(|label| {
+                    name.eq_ignore_ascii_case(label) || raw.eq_ignore_ascii_case(label)
+                }) {
                     return None;
                 }
                 let output = output.as_ref().and_then(|midi| {
                     outputs.iter().position(|port| {
-                        midi.port_name(port)
-                            .is_ok_and(|candidate| name.eq_ignore_ascii_case(&candidate))
+                        midi.port_name(port).is_ok_and(|candidate| {
+                            name.eq_ignore_ascii_case(&device_name(candidate, &port.id()))
+                        })
                     })
                 });
                 Some(Addr {
@@ -78,7 +94,7 @@ impl Midi {
         let mut names: Vec<String> = input
             .ports()
             .iter()
-            .filter_map(|port| input.port_name(port).ok())
+            .filter_map(|port| Some(device_name(input.port_name(port).ok()?, &port.id())))
             .collect();
         names.sort();
         names.dedup();
@@ -171,5 +187,20 @@ impl Midi {
             }
         }
         Ok(events)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn the_chocolate_is_named_by_its_usb_identity() {
+        let name = |name: &str, id: &str| device_name(name.into(), id);
+        let chocolate = r"\\?\usb#vid_4353&pid_4b4d&mi_01#6&24accde&1&0001#{guid}\global";
+        assert_eq!(name("USB-Midi", chocolate), "SINCO");
+        assert_eq!(name("2- USB-Midi", &chocolate.to_uppercase()), "SINCO");
+        let zoom = r"\\?\usb#vid_1686&pid_02df&mi_02#7&28535419&0&0002#{guid}\global";
+        assert_eq!(name("ZOOM G Series", zoom), "ZOOM G Series");
+        assert_eq!(name("USB-Midi", zoom), "USB-Midi");
     }
 }
