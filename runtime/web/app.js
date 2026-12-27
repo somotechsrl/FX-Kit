@@ -1,5 +1,5 @@
 "use strict";
-const { language, messages, version } = window.fxKitLocale;
+const { language, messages, version, stage } = window.fxKitLocale;
 const versionLabel = document.getElementById("app-version");
 if (version) {
   setText(versionLabel, version);
@@ -59,6 +59,11 @@ document.body.classList.toggle("tool-window", !!panelKind);
 // window's status bar.
 document.body.classList.toggle("without-status", panelKind === "routing");
 if (panelKind) document.querySelector(".status-bar").append($("status"));
+// Stage view for a phone or tablet: the same panels as large tiles above the
+// pedal, without settings. The engine imposes it on the phone's address.
+const stageView = !panelKind && (!!stage || panelOptions.get("view") === "stage");
+document.body.classList.toggle("stage-view", stageView);
+if (stageView) setText(document.querySelector('.context-title[data-context="0"]'), "Master");
 let panelInitialized = false;
 const panelWindows = new Map();
 const popupSizes = new Map([["routing", [1040, 760]], ["tuner", [480, 340]]]);
@@ -992,7 +997,7 @@ function renderEngine(phase, error) {
   const changed = enginePhase !== phase;
   enginePhase = phase;
   power.dataset.phase = phase;
-  power.disabled = phase !== "running" && phase !== "stopped";
+  power.disabled = phase !== "stopped" && (stageView || phase !== "running");
   setText(power, {
     running: t("Motore · Attivo"),
     stopped: t("Motore · Spento"),
@@ -1738,6 +1743,46 @@ $("cards-open").onclick = () => {
   showDialog(t("Schede audio"), "cards", false, fields,
     make("p", t("Le due schede devono avere la stessa frequenza. Applica riavvia l’audio: ferma prima le registrazioni. Se una scheda scelta viene scollegata si usa quella predefinita di Windows finché non torna.")),
     actions);
+};
+// A phone or tablet as remote control: access from the network is off until asked.
+function phoneContent(access) {
+  const nodes = [make("p", t("Inquadra il codice con la fotocamera del telefono o del tablet, collegato alla stessa rete: si apre la vista da palco con batteria, loop e pedaliera."))];
+  const box = make("div", undefined, "phone-code");
+  if (access.qr) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    const path = document.createElementNS(svg.namespaceURI, "path");
+    // Four light modules around the code, as readers require.
+    svg.setAttribute("viewBox", `-4 -4 ${access.qr.size + 8} ${access.qr.size + 8}`);
+    svg.setAttribute("shape-rendering", "crispEdges");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", t("Codice QR per il telefono"));
+    path.setAttribute("d", access.qr.path);
+    svg.append(path);
+    box.append(svg);
+  } else box.append(make("span", t(access.enabled ? "Nessuna rete collegata" : "Accesso dal telefono spento")));
+  const address = make("p", access.origin || "—", "phone-address");
+  const actions = make("div", undefined, "actions");
+  actions.append(button(t(access.enabled ? "Spegni l’accesso" : "Accendi l’accesso"), async () => {
+    for (const control of actions.children) control.disabled = true;
+    try {
+      const next = await api(access.enabled ? "stage/off" : "stage/on", {});
+      if (modalKind === "phone") $("modal-body").replaceChildren(...phoneContent(next));
+    } catch (error) {
+      notice(error.message);
+      for (const control of actions.children) control.disabled = false;
+    }
+  }));
+  nodes.push(box, address,
+    make("p", t("Chi inquadra il codice può suonare con la pedaliera, ma non vede file, collegamenti e impostazioni. Usalo su una rete fidata: il collegamento non è cifrato. Spegnendo l’accesso il codice scade.")),
+    actions);
+  return nodes;
+}
+$("phone-open").onclick = async () => {
+  try {
+    showDialog(t("Telefono"), "phone", false, ...phoneContent(await api("stage")));
+  } catch (error) {
+    notice(error.message);
+  }
 };
 let routes,
   routeLast = 0,

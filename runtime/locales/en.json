@@ -500,5 +500,15 @@
   "JACK non è gestito da FX-Kit": "JACK is not managed by FX-Kit",
   "Le due schede devono avere la stessa frequenza. Applica riavvia l’audio: ferma prima le registrazioni. Se una scheda scelta viene scollegata si usa quella predefinita di Windows finché non torna.": "Both cards must use the same sample rate. Apply restarts the audio: stop any recording first. If a chosen card is unplugged, the Windows default is used until it comes back.",
   "Le due schede hanno frequenze diverse": "The two cards have different sample rates",
-  "scegline altre o uniforma la frequenza nelle impostazioni audio di Windows": "choose others or set the same rate in the Windows sound settings"
+  "scegline altre o uniforma la frequenza nelle impostazioni audio di Windows": "choose others or set the same rate in the Windows sound settings",
+  "Telefono": "Phone",
+  "Inquadra il codice con la fotocamera del telefono o del tablet, collegato alla stessa rete: si apre la vista da palco con batteria, loop e pedaliera.": "Point the camera of a phone or tablet on the same network at the code: it opens the stage view with drums, loops and pedal.",
+  "Codice QR per il telefono": "QR code for the phone",
+  "Nessuna rete collegata": "No network connected",
+  "Accesso dal telefono spento": "Phone access is off",
+  "Spegni l’accesso": "Turn access off",
+  "Accendi l’accesso": "Turn access on",
+  "Chi inquadra il codice può suonare con la pedaliera, ma non vede file, collegamenti e impostazioni. Usalo su una rete fidata: il collegamento non è cifrato. Spegnendo l’accesso il codice scade.": "Whoever scans the code can play with the pedal, but cannot reach files, routings or settings. Use it on a trusted network: the connection is not encrypted. Turning access off expires the code.",
+  "Comando non consentito dal palco": "Command not allowed from the stage",
+  "Accesso non consentito": "Access not allowed"
 }

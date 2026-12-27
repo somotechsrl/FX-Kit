@@ -1,9 +1,14 @@
 //! Authenticated HTTP entry point. All transports execute the same engine commands.
-use crate::{effects::CarlaProject, engine::Engine};
+use crate::{
+    effects::CarlaProject,
+    engine::Engine,
+    stage::{self, Access, Stage},
+};
 use anyhow::{Context, Result, bail, ensure};
 use fx_kit_core::scenes::atomic_json;
 use serde_json::{Value, json};
 use std::{
+    cell::RefCell,
     fs,
     io::{Read, Write},
     path::PathBuf,
@@ -44,6 +49,8 @@ enum CommandBody {
 }
 pub struct HttpServer {
     server: Server,
+    /// The phone's listener, open only while the user keeps it on.
+    stage: RefCell<Stage>,
     token: String,
     authority: String,
     public_authority: String,
@@ -52,7 +59,7 @@ pub struct HttpServer {
     transfer_busy: Arc<AtomicBool>,
     notices: crossbeam_channel::Receiver<String>,
     notify: crossbeam_channel::Sender<String>,
-    command_uploads: crossbeam_channel::Sender<Request>,
+    command_uploads: crossbeam_channel::Sender<(Request, Access)>,
     commands: crossbeam_channel::Receiver<(Request, Result<CommandBody, String>)>,
     imports: (
         crossbeam_channel::Sender<LoopImport>,
@@ -267,34 +274,12 @@ impl HttpServer {
             authority.clone()
         };
         let token_file = engine.paths.config_home.join("fx-kit/web-token");
-        let token = if host == "0.0.0.0" && token_file.exists() {
-            fs::read_to_string(&token_file)?.trim().to_owned()
+        let token = if host == "0.0.0.0" {
+            stage::stored_token(&token_file)?
         } else {
-            let mut bytes = [0u8; 32];
-            getrandom::fill(&mut bytes).context("Generazione token Web non riuscita")?;
-            let token = bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
-            if host == "0.0.0.0" {
-                fs::create_dir_all(token_file.parent().unwrap())?;
-                let mut options = fs::OpenOptions::new();
-                options.create_new(true).write(true);
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::OpenOptionsExt;
-                    options.mode(0o600);
-                }
-                let mut f = options.open(&token_file)?;
-                writeln!(f, "{token}")?;
-                f.sync_all()?;
-            }
-            token
+            stage::new_token()?
         };
-        ensure!(
-            (43..=64).contains(&token.len())
-                && token
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'),
-            "Token Web non valido"
-        );
+        ensure!(stage::valid_token(&token), "Token Web non valido");
         atomic_json(
             &manifest,
             &json!({"origin":format!("http://{authority}"),"public_origin":format!("http://{public_authority}"),"token":token,"pid":std::process::id(),"runtime":"rust"}),
@@ -305,7 +290,7 @@ impl HttpServer {
             fs::set_permissions(&manifest, fs::Permissions::from_mode(0o600))?;
         }
         let (notify, notices) = crossbeam_channel::unbounded();
-        let (command_uploads, uploads) = crossbeam_channel::bounded::<Request>(16);
+        let (command_uploads, uploads) = crossbeam_channel::bounded::<(Request, Access)>(16);
         let (parsed, commands) = crossbeam_channel::bounded(16);
         let audio_folder = engine.paths.root.join("state/loop-audio");
         // Leftovers of an interrupted transfer are scratch files only.
@@ -315,9 +300,15 @@ impl HttpServer {
         std::thread::Builder::new()
             .name("FX-Kit HTTP bodies".into())
             .spawn(move || {
-                while let Ok(mut request) = uploads.recv() {
-                    let value =
-                        command_body(&mut request, &audio_folder, &kit).map_err(|e| e.to_string());
+                while let Ok((mut request, access)) = uploads.recv() {
+                    let value = command_body(&mut request, &audio_folder, &kit)
+                        .and_then(|body| {
+                            if let CommandBody::Json(command) = &body {
+                                ensure!(access.allows(command), "Comando non consentito dal palco");
+                            }
+                            Ok(body)
+                        })
+                        .map_err(|e| e.to_string());
                     if parsed.send((request, value)).is_err() {
                         break;
                     }
@@ -331,6 +322,7 @@ impl HttpServer {
             notices,
             notify,
             server,
+            stage: RefCell::new(Stage::new(&engine.paths.config_home)),
             token,
             authority,
             public_authority,
@@ -338,17 +330,23 @@ impl HttpServer {
             _lock: lock,
         })
     }
-    fn permitted(&self, r: &Request, auth: bool) -> bool {
+    fn permitted(&self, r: &Request, auth: bool, access: Access) -> bool {
         let Some(host) = header(r, "Host") else {
             return false;
         };
+        let stage = self.stage.borrow();
         let local = r.remote_addr().is_some_and(|a| a.ip().is_loopback());
-        let host_allowed = host == self.authority
-            || host == self.public_authority
-            || (!local
-                && host
-                    .parse::<std::net::SocketAddr>()
-                    .is_ok_and(|a| a.port() == self.server.server_addr().to_ip().unwrap().port()));
+        let host_allowed = match access {
+            Access::Stage => stage.host_allowed(host),
+            Access::Full => {
+                host == self.authority
+                    || host == self.public_authority
+                    || (!local
+                        && host.parse::<std::net::SocketAddr>().is_ok_and(|a| {
+                            a.port() == self.server.server_addr().to_ip().unwrap().port()
+                        }))
+            }
+        };
         if !host_allowed {
             return false;
         }
@@ -357,10 +355,17 @@ impl HttpServer {
         {
             return false;
         }
+        let token = match access {
+            Access::Full => self.token.as_str(),
+            Access::Stage => match stage.token() {
+                Some(token) => token,
+                None => return false,
+            },
+        };
         !auth
             || equal_secret(
                 header(r, "Authorization").unwrap_or("").as_bytes(),
-                format!("Bearer {}", self.token).as_bytes(),
+                format!("Bearer {token}").as_bytes(),
             )
     }
     /// Starts a loop audio transfer; the request is answered by its worker or the import step.
@@ -523,15 +528,22 @@ impl HttpServer {
                 engine.notify(e.to_string());
             }
             if let Some(request) = self.server.recv_timeout(Duration::from_millis(5))? {
-                self.handle(request, engine);
+                self.handle(request, engine, Access::Full);
+            }
+            for _ in 0..4 {
+                let request = self.stage.borrow().receive();
+                let Some(request) = request else { break };
+                self.handle(request, engine, Access::Stage);
             }
         }
         engine.stop()
     }
-    fn handle(&self, request: Request, engine: &mut Engine) {
+    fn handle(&self, request: Request, engine: &mut Engine, access: Access) {
         let path = request.url().split('?').next().unwrap_or("").to_owned();
         let method = request.method().as_str().to_owned();
-        if !self.permitted(&request, path.starts_with("/api/")) {
+        if !access.serves(&method, &path)
+            || !self.permitted(&request, path.starts_with("/api/"), access)
+        {
             json_reply(request, 403, json!({"error":"Accesso non consentito"}));
             return;
         }
@@ -540,9 +552,9 @@ impl HttpServer {
                 && (path == CARLA_PROJECT_ROUTE || path.starts_with(LOOP_AUDIO_ROUTE)))
             || (method == "POST" && path.starts_with(PLUGIN_FILE_ROUTE))
         {
-            if let Err(error) = self.command_uploads.try_send(request) {
+            if let Err(error) = self.command_uploads.try_send((request, access)) {
                 json_reply(
-                    error.into_inner(),
+                    error.into_inner().0,
                     409,
                     json!({"error":"Motore occupato: attendi"}),
                 );
@@ -579,6 +591,7 @@ impl HttpServer {
                     "/api/state" => return Ok(Some(serde_json::to_value(engine.snapshot()?)?)),
                     "/api/catalog" => return Ok(Some(serde_json::to_value(engine.catalog()?)?)),
                     "/api/routing" => return Ok(Some(serde_json::to_value(engine.routing()?)?)),
+                    "/api/stage" => return Ok(Some(self.stage.borrow().describe()?)),
                     "/locale.js" => return Ok(None),
                     "/" | "/app.js" | "/app.css" | "/icon.png" | "/studiorizzi-logo.png" => {
                         return Ok(None);
@@ -587,6 +600,15 @@ impl HttpServer {
                 }
             }
             ensure!(method == "POST", "Metodo non consentito");
+            if let Some(on) = match path.as_str() {
+                "/api/stage/on" => Some(true),
+                "/api/stage/off" => Some(false),
+                _ => None,
+            } {
+                let mut stage = self.stage.borrow_mut();
+                stage.enable(on)?;
+                return Ok(Some(stage.describe()?));
+            }
             bail!("Comando non disponibile")
         })();
         match result {
@@ -621,7 +643,7 @@ impl HttpServer {
                     messages.map(|messages| {
                         format!(
                             "window.fxKitLocale = {};",
-                            json!({"language":lang,"messages":messages,"version":version.as_deref().map(str::trim)})
+                            json!({"language":lang,"messages":messages,"version":version.as_deref().map(str::trim),"stage":access == Access::Stage})
                         )
                         .into_bytes()
                     })

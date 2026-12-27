@@ -33,6 +33,7 @@ libloading = "0.8"
 regex = "1"
 quick-xml = "0.38"
 getrandom = "0.4"
+qrcodegen = "1.8"
 oxttl = "0.2.6"
 oxrdf = "0.3"
 

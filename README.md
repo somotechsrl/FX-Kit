@@ -159,6 +159,10 @@ Ogni ingresso acceso nei Routings ha i propri effetti PRE. Il pannello **Ingress
 - Le scene salvano dispositivo, impostazioni e progetto Carla di ogni ingresso; il primo resta nel formato precedente.
 - Ogni ingresso ha un **volume dopo gli effetti PRE**, con indicatore di livello, nel pannello Ingresso e nel suo blocco in Routings.
 
+## Telefono o tablet come telecomando
+
+**Telefono**, nell’intestazione, accende l’accesso dalla rete locale e mostra un codice QR: inquadrandolo si apre nel browser la vista da palco, con batteria, Master, ingresso, loop e i pulsanti A–D della pedaliera. L’accesso è spento finché non lo accendi; usa una porta separata (17891, o un’altra se occupata) e un codice proprio, che scade quando lo spegni. Dal telefono si suona e si avvia il motore, ma non si raggiungono file, Routings e impostazioni. Il collegamento non è cifrato: usalo su una rete fidata.
+
 ## Schede audio e parametri JACK
 
 FX-Kit rileva da solo le schede audio USB e le uscite HDMI con un monitor collegato, anche se vengono collegate durante la sessione, e apre i relativi ponti JACK (`zita-a2j`/`zita-j2a`, dipendenza del pacchetto). Gli ingressi sono sempre disponibili; un’uscita si apre quando la scegli in Routings, per non esaurire la banda del bus USB condiviso. In Routings ogni scheda compare con il suo nome fisico breve (per esempio «TSMEGA», «UMC404HD 192k»). Non servono script o driver personalizzati.

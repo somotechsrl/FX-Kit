@@ -175,6 +175,7 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
         (resources/'apps.json').symlink_to('/work/apps.json')
         (resources/'runtime').mkdir()
         (resources/'runtime/web').symlink_to('/work/runtime/web')
+        (resources/'runtime/locales').symlink_to('/work/runtime/locales')
         (resources/'native/gfx-profile').mkdir(parents=True)
         (resources/'native/gfx-profile/Gadwin').symlink_to('/work/apps/tonelib-kit/config/Gadwin')
         subprocess.run(['cc','-shared','-fPIC','/work/runtime/jack_client_name.c','-ldl','-o',str(resources/'runtime/jack-client-name.so')],check=True)
@@ -276,7 +277,12 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
                         status=current.get('status'))
 
         def command(kind, **kwargs):
-            assert request('/api/command', dict(kind=kind, **kwargs))['ok']
+            try:
+                assert request('/api/command', dict(kind=kind, **kwargs))['ok']
+            except urllib.error.HTTPError as error:
+                # The reason of a refusal, readable again by the caller.
+                print('REFUSED', kind, error.code, error.read().decode(errors='replace'), flush=True)
+                raise
 
         def check_new_master():
             command('drum-settings', settings=dict(quantized=False, stop_fade_seconds=0))
@@ -536,6 +542,38 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
         wait(lambda: not state()['effects']['busy'] and not state()['effects']['state']['effects'][0]['enabled'])
         command('effect',command={'op':'toggle','slot':0,'patch':1})
         wait(lambda: not state()['effects']['busy'] and state()['effects']['state']['effects'][0]['enabled'])
+        # Phone access: closed until asked, its own token, stage commands only.
+        assert request('/api/stage') == {'enabled': False}
+        assert request('/api/stage/on', {})['enabled']
+        stage_token = (root/'config/fx-kit/stage-token').read_text().strip()
+        def stage(path, payload=None, token=stage_token, host='127.0.0.1:17891'):
+            headers = {'Authorization': 'Bearer '+token, 'Content-Type': 'application/json', 'Host': host}
+            data = None if payload is None else json.dumps(payload).encode()
+            try:
+                with urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:17891'+path, data, headers), timeout=10) as reply:
+                    return reply.status
+            except urllib.error.HTTPError as error:
+                return error.code
+        assert stage_token != session['token']
+        served = {path: stage(path) for path in ('/', '/app.js', '/locale.js', '/api/state', '/api/catalog')}
+        assert set(served.values()) == {200}, served
+        assert stage('/api/state', token=session['token']) == 403
+        assert stage('/api/state', host='example.com:17891') == 403
+        assert [stage(path) for path in ('/api/routing', '/api/stage', '/api/loop/audio/1')] == [403]*3
+        assert stage('/api/stage/off', {}) == 403
+        assert stage('/api/command', {'kind': 'context', 'context': 2}) == 200
+        assert state()['selected'] == 2
+        assert stage('/api/command', {'kind': 'context', 'context': 1}) == 200
+        assert stage('/api/command', {'kind': 'shutdown'}) >= 400
+        assert stage('/api/command', {'kind': 'engine-stop'}) >= 400
+        assert state()['engine']['phase'] == 'running'
+        assert request('/api/stage/off', {}) == {'enabled': False}
+        try:
+            stage('/api/state')
+            raise AssertionError('Phone access still open')
+        except urllib.error.URLError:
+            pass
+        print('PHONE_ACCESS_OK', flush=True)
         try:
             request('/api/state', auth=False)
         except urllib.error.HTTPError as error:

@@ -1858,3 +1858,116 @@ dialog[open]:has(.routing-matrix) > [data-dialog-part="modal-body"] {
   color: var(--text);
   pointer-events: none;
 }
+
+/* Phone access: the code keeps its place while off, so the dialog never moves. */
+.phone-code {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: min(17rem, 100%);
+  aspect-ratio: 1;
+  margin: 0 auto 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  color: var(--muted);
+  text-align: center;
+}
+.phone-code svg { width: 100%; height: 100%; background: #fff; }
+.phone-address { text-align: center; font-variant-numeric: tabular-nums; }
+
+/* Stage view: every panel becomes one large tile, the pedal takes the rest. */
+.stage-view {
+  --audio-ring-size: 2.6rem;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.stage-view .workspace { flex: 0 0 auto; overflow: visible; scrollbar-gutter: auto; }
+.stage-view .app-header.panel {
+  width: calc(100% - 0.8rem);
+  margin: 0.4rem auto;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+}
+.stage-view :is(h1, #jack-timing, #routing-open, #tuner-open, #cards-open, #phone-open, #credits-open,
+  #connections, #drum-activity, .help, .drum-fields, #drum-volume, .scene-library, .master-field,
+  .master-options, .channel-tabs, .effect-chain, .effect-footer, .loop-audio, .loop .time,
+  .loop .pan-dial, .loop .volume-dial, .chocolate-setup, #pedal-device, .chocolate-heading h2) { display: none; }
+.stage-view .status-tools { flex-wrap: nowrap; justify-content: flex-end; gap: 0.4rem; }
+.stage-view .status-tools #engine-power { flex: 0 1 auto; min-width: 0; margin-right: auto; overflow: hidden; }
+/* The phone can only start the engine: nothing to press while it runs. */
+.stage-view .status-tools #engine-power[data-phase="running"] { visibility: hidden; }
+.stage-view main { padding: 0 0.4rem; max-width: none; }
+.stage-view fieldset { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.35rem; }
+.stage-view :is(.performance, .loops) { display: contents; }
+.stage-view main .panel {
+  position: relative;
+  margin: 0;
+  padding: 0.3rem 0.45rem;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 3.6rem;
+}
+.stage-view main .panel-heading { flex: 1 1 0; min-width: 0; min-height: 0; flex-wrap: wrap; gap: 0; }
+.stage-view main .module-controls { display: block; margin: 0; flex: 0 0 auto; }
+.stage-view main .context-title { height: auto; min-height: 0; white-space: normal; line-height: 1.2; }
+/* The whole tile answers the touch. */
+.stage-view main .context-title::after { content: ""; position: absolute; inset: 0; z-index: 1; border-radius: inherit; }
+.stage-view .panel-heading #patch-name {
+  flex: 1 0 100%;
+  max-width: 100%;
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+.stage-view .status-bar {
+  flex: 1 1 0;
+  min-height: 0;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  padding: 0.4rem;
+  scrollbar-gutter: auto;
+}
+.stage-view #chocolate-legend { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.stage-view .chocolate-pedal { grid-template-rows: 1.2rem repeat(2, minmax(0, 1fr)); }
+.stage-view #chocolate-legend button {
+  height: 100%;
+  min-height: 0;
+  grid-template: 2.2rem 1.1rem minmax(0, auto) / minmax(0, 1fr);
+  justify-items: center;
+  align-content: center;
+  text-align: center;
+  padding: 0.2rem;
+}
+.stage-view #chocolate-legend button strong { grid-area: 2 / 1; font-weight: 400; }
+.stage-view #chocolate-legend button span { grid-area: 3 / 1; max-width: 100%; overflow: visible; overflow-wrap: anywhere; white-space: normal; font-size: 0.8rem; line-height: 1.1; font-weight: 650; }
+.stage-view .gesture-icon { grid-area: 1 / 1; width: 2rem; height: 2rem; }
+.stage-view dialog { width: min(26rem, calc(100% - 1rem)); }
+/* Phones: smaller rings leave the names whole, and short screens stay whole. */
+@media (max-width: 699px), (max-height: 620px) {
+  .stage-view { --audio-ring-size: 1.9rem; }
+  .stage-view main .panel { padding: 0.25rem 0.35rem; min-height: 3rem; }
+  .stage-view main .context-title { font-size: 0.8rem; }
+  .stage-view #chocolate-legend button { padding: 0.1rem; }
+}
+@media (max-height: 620px) {
+  .stage-view #chocolate-legend button { grid-template-rows: 1.5rem 0.9rem minmax(0, auto); gap: 0; }
+  .stage-view .gesture-icon { width: 1.4rem; height: 1.4rem; }
+  .stage-view #chocolate-legend button span { font-size: 0.72rem; }
+}
+@media (max-width: 359px) {
+  .stage-view #chocolate-legend button span { font-size: 0.64rem; }
+}
+.stage-view #chocolate-context { display: block; }
+/* Held sideways: tiles beside the pedal. */
+@media (orientation: landscape) and (max-height: 620px) {
+  .stage-view { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 2fr) minmax(0, 3fr); }
+  .stage-view .workspace { overflow: auto; }
+}
+@media (min-width: 700px) and (min-height: 621px) {
+  .stage-view { --audio-ring-size: 3.4rem; }
+  .stage-view main .panel { min-height: 5.5rem; padding: 0.5rem 0.8rem; }
+  .stage-view main .context-title { font-size: 1.2rem; }
+  .stage-view #chocolate-legend button span { font-size: 1.1rem; }
+}
