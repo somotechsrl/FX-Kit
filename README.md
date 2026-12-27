@@ -21,11 +21,11 @@ Clic su un'immagine per vederla a grandezza piena.
 
 ## Demo
 
-https://github.com/user-attachments/assets/209ddd1e-0d2b-4bc3-be22-e524fe281d26
+[![Demo di FX-Kit: chitarra dal vivo con batteria e loop](docs/images/demo.jpg)](https://github.com/somotechsrl/FX-Kit/raw/main/docs/demo/fx-kit-demo.mp4)
 
 Chitarra dal vivo con batteria Funk a 98 BPM e quattro loop sincronizzati
-(FX-Kit 4.4.8, 3 minuti, con audio). [Scarica il video](https://github.com/somotechsrl/FX-Kit/raw/main/docs/demo/fx-kit-demo.mp4)
-(MP4, 9,6 MB).
+(FX-Kit 4.4.10, 4 minuti e mezzo, con audio). [Scarica il video](https://github.com/somotechsrl/FX-Kit/raw/main/docs/demo/fx-kit-demo.mp4)
+(MP4, 9,7 MB).
 
 **FX-Kit GUI** apre l’interfaccia in una finestra desktop (`fx-kit-gui`).
 **FX-Kit Web** apre il client Web nel browser (`fx-kit-web`).
