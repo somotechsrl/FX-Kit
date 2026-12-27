@@ -11,7 +11,6 @@ pub mod midi;
 pub mod midi;
 pub mod native;
 pub mod plugin_files;
-pub mod rack;
 #[cfg(unix)]
 mod x11;
 
@@ -201,7 +200,7 @@ impl Backend {
         }
     }
 }
-/// One more instance of the processors, for a POST rack or a PRE channel.
+/// One more instance of the processors, for a PRE channel.
 pub struct Scope {
     /// JACK client prefix; the device id is appended.
     pub client: String,
@@ -230,7 +229,7 @@ pub fn saves_patches(profile: &Profile) -> bool {
 pub fn shared(profile: &Profile) -> bool {
     profile.external_device && profile.backend != "direct" && !multi_instance(profile)
 }
-/// Shared by POST racks and PRE channels: each processor that can run more
+/// Each processor that can run more
 /// than once gets its own JACK client, MIDI and RPC ports and state folder;
 /// bypass and hardware devices are returned unchanged.
 pub fn scoped(

@@ -142,7 +142,6 @@ def main():
     }
     profiles["default_device"] = "direct"
     config["desktop_editors"] = True
-    config["looper_post_fx"] = False
     (app / "config").mkdir()
     (app / "config/kit.json").write_text(json.dumps(config, indent=2) + "\n")
     print(stage)

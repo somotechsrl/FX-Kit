@@ -180,7 +180,6 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
         subprocess.run(['cc','-shared','-fPIC','/work/runtime/jack_client_name.c','-ldl','-o',str(resources/'runtime/jack-client-name.so')],check=True)
         config=json.loads(Path('/work/apps/tlzoom-kit/config/kit.json').read_text())
         config['effect_control']['default_device']='carla'
-        config['looper_post_fx']=True
         config['desktop_audio']=False
         config['usb_audio']=False
         config['pedal_input']=True
@@ -203,9 +202,6 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
         project=root/'kit/state/native-rust/carla/session.carxp'
         project.parent.mkdir(parents=True)
         assert seed.save_project(str(project))
-        rack_project=root/'kit/state/post-fx/1/state/native-rust/carla/session.carxp'
-        rack_project.parent.mkdir(parents=True)
-        shutil.copyfile(project,rack_project)
         original_project = project.read_bytes()
         if carla_editor_test:
             assert seed.add_plugin(BINARY_NATIVE, PLUGIN_LV2, None, 'FX-Kit Test Tuner',
@@ -336,7 +332,7 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
             profiles = {device['id']: device for device in request('/api/catalog')['devices']}
             assert not profiles['carla']['patch_selector'] and not profiles['gfx']['patch_selector']
             assert profiles['guitarix']['patch_selector']
-            command('effect', target='pre', command={'op':'patch-select','number':1})
+            command('effect',  command={'op':'patch-select','number':1})
             wait(lambda: state()['effects']['error']=='Selezione patch non disponibile')
             command('context', context='editor')
             revision = state()['effects']['revision']
@@ -358,19 +354,19 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
                 wait(lambda: not executable.exists() or not executable.read_bytes())
             print('PASS: Carla registered the editor and sent the rack on three consecutive openings', flush=True)
 
-            def upload(project_bytes, target='pre'):
+            def upload(project_bytes):
                 headers = {'Authorization': 'Bearer '+session['token'],
                            'Content-Type': 'application/octet-stream'}
-                req = urllib.request.Request(session['origin']+'/api/carla/project/'+target,
+                req = urllib.request.Request(session['origin']+'/api/carla/project/pre',
                                              project_bytes, headers)
                 with urllib.request.urlopen(req,timeout=40) as response:
                     return json.load(response)
-            def export(target='pre', authorized=True):
+            def export(authorized=True):
                 headers = {'Authorization': 'Bearer '+session['token']} if authorized else {}
-                req = urllib.request.Request(session['origin']+'/api/carla/project/'+target, headers=headers)
+                req = urllib.request.Request(session['origin']+'/api/carla/project/pre', headers=headers)
                 with urllib.request.urlopen(req,timeout=40) as response:
                     assert response.headers['Content-Type']=='application/octet-stream'
-                    assert response.headers['Content-Disposition']==f'attachment; filename="carla-{target}.carxp"'
+                    assert response.headers['Content-Disposition']=='attachment; filename="carla-pre.carxp"'
                     assert response.headers['Cache-Control']=='no-store'
                     return response.read()
             try:
@@ -394,70 +390,59 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
                 wait(lambda: not state()['effects']['busy'])
                 assert state()['effects']['state']['effects'][0]['name']=='Imported Gain'
                 assert b'Imported Gain' in project.read_bytes()
-            command('post-fx',target=1,enabled=True)
-            wait(lambda: (state()['post_fx']['1']['effects'] or {}).get('connected'))
-            assert upload(original_project.replace(b'Test Gain',b'Post Gain'),target='1')['ok']
-            wait(lambda: b'Post Gain' in rack_project.read_bytes())
-            assert b'Imported Gain' in project.read_bytes()
             pre_export = export()
-            post_export = export('1')
-            assert b'Imported Gain' in pre_export and b'Post Gain' in post_export
-            assert b'<DryWet>0.37' in pre_export and b'<DryWet>0.37' in post_export
+            assert b'Imported Gain' in pre_export and b'<DryWet>0.37' in pre_export
             wait(lambda: not state()['effects']['busy'])
             assert upload(pre_export)['ok']
             wait(lambda: state()['effects']['state']['effects'][0]['name']=='Imported Gain')
-            print('PASS: authenticated PRE and POST Carla project downloads, with PRE round trip', flush=True)
+            print('PASS: authenticated Carla project download, with round trip', flush=True)
 
             def windows():
                 lines = subprocess.check_output(['wmctrl','-lp'], env=env, text=True).splitlines()
                 return {line.split()[0]: line for line in lines}
 
-            for target in ('pre', 1):
-                assert upload(ui_project.read_bytes(), str(target))['ok']
-                def owner():
-                    snapshot = state()
-                    return snapshot['effects'] if target == 'pre' else snapshot['post_fx'][str(target)]
-                section = 'state' if target == 'pre' else 'effects'
-                rack = wait(lambda: not (value:=owner())['busy'] and len(value[section]['effects']) == 2 and value)
-                simple, custom = rack[section]['effects']
-                assert not simple['has_native_ui'] and custom['has_native_ui']
-                args = dict(device='carla', patch=1, slot=custom['slot'], effect_id=custom['id'])
-                command('effect', target=target, command=dict(args, op='parameters'))
-                wait(lambda: (editor:=owner()[section].get('parameter_editor')) and editor['has_native_ui'])
-                before = windows()
-                command('effect', target=target, command=dict(args, op='plugin-editor', effect_id='stale id'))
-                wait(lambda: owner()['error']=='Plugin cambiato')
-                assert windows().keys() == before.keys()
-                command('effect', target=target, command=dict(args, op='plugin-editor'))
-                opened = wait(lambda: next(iter(windows().keys() - before.keys()), None))
-                assert 'Tuner' in windows()[opened], windows()[opened]
-                subprocess.run(['wmctrl','-ic',opened], env=env, check=True)
-                wait(lambda: opened not in windows())
-            print('PASS: native LV2 GUI opens for the requested PRE and POST plugins; stale plugin ID rejected', flush=True)
+            assert upload(ui_project.read_bytes())['ok']
+            owner = lambda: state()['effects']
+            rack = wait(lambda: not (value:=owner())['busy'] and len(value['state']['effects']) == 2 and value)
+            simple, custom = rack['state']['effects']
+            assert not simple['has_native_ui'] and custom['has_native_ui']
+            args = dict(device='carla', patch=1, slot=custom['slot'], effect_id=custom['id'])
+            command('effect', command=dict(args, op='parameters'))
+            wait(lambda: (editor:=owner()['state'].get('parameter_editor')) and editor['has_native_ui'])
+            before = windows()
+            command('effect', command=dict(args, op='plugin-editor', effect_id='stale id'))
+            wait(lambda: owner()['error']=='Plugin cambiato')
+            assert windows().keys() == before.keys()
+            command('effect', command=dict(args, op='plugin-editor'))
+            opened = wait(lambda: next(iter(windows().keys() - before.keys()), None))
+            assert 'Tuner' in windows()[opened], windows()[opened]
+            subprocess.run(['wmctrl','-ic',opened], env=env, check=True)
+            wait(lambda: opened not in windows())
+            print('PASS: native LV2 GUI opens for the requested plugin; stale plugin ID rejected', flush=True)
 
             assert upload(latency_project.read_bytes())['ok']
             effect = wait(lambda: next((e for e in state()['effects']['state']['effects']
                                        if e['name']=='Latency Test'), None))
             args = dict(device='carla', patch=1, slot=effect['slot'], effect_id=effect['id'])
-            command('effect', target='pre', command=dict(args, op='parameters'))
+            command('effect',  command=dict(args, op='parameters'))
             editor = wait(lambda: state()['effects']['state'].get('parameter_editor'))
             delay = next(p['id'] for p in editor['parameters'] if p['symbol']=='delay')
             revision = state()['effects']['revision']
-            command('effect', target='pre', command=dict(args, op='set-parameters', values={delay:64}))
+            command('effect',  command=dict(args, op='set-parameters', values={delay:64}))
             wait(lambda: (fx:=state()['effects'])['revision']>revision and not fx['busy'])
             # Keep JACK processing while Carla's idle loop picks up the new latency.
             later = phase[0] + 96000
             wait(lambda: phase[0]>=later)
             fx = state()['effects']
             assert fx['state']['connected'] and not fx['error'], fx
-            command('effect', target='pre', command=dict(args, op='parameters'))
+            command('effect',  command=dict(args, op='parameters'))
             editor = wait(lambda: (fx:=state()['effects'])['state']['connected'] and
                           not fx['busy'] and not fx['error'] and fx['state'].get('parameter_editor'))
             assert next(p['value'] for p in editor['parameters'] if p['symbol']=='delay')==64
             print('PASS: bypass mix survives latency changing from zero to 64 samples', flush=True)
             command('shutdown')
             assert engine.wait(timeout=10)==0
-            print('PASS: Carla project import for PRE and POST, persisted changes, rejected files and rollback', flush=True)
+            print('PASS: Carla project import, persisted changes, rejected files and rollback', flush=True)
             return
         command('drum-settings', settings=dict(quantized=False, intro=0, stop_fade_seconds=0, bars=1, tempo=120))
         if not isolated:
@@ -534,22 +519,22 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
             except AssertionError:
                 print((root/'kit/state/native-rust/carla/editor.log').read_text()[-6000:])
                 raise
-        command('effect',target='pre',command={'op':'parameters','slot':0,'patch':1})
+        command('effect',command={'op':'parameters','slot':0,'patch':1})
         wait(lambda: not state()['effects']['busy'] and 'parameter_editor' in state()['effects']['state'])
         definition=state()['effects']['state']['parameter_editor']
         parameter=next(p for p in definition['parameters'] if not p['readonly'] and p['max']>p['min'] and not p.get('options'))
         value=parameter['min']+(parameter['max']-parameter['min'])*.33
         if parameter['step']:
             value=parameter['min']+round((value-parameter['min'])/parameter['step'])*parameter['step']
-        command('effect',target='pre',command={'op':'set-parameters','slot':0,'patch':1,'values':{parameter['id']:value}})
+        command('effect',command={'op':'set-parameters','slot':0,'patch':1,'values':{parameter['id']:value}})
         wait(lambda: not state()['effects']['busy'])
         actual=next(p['value'] for p in state()['effects']['state']['parameter_editor']['parameters'] if p['id']==parameter['id'])
         assert abs(actual-value)<.02
-        command('effect',target='pre',command={'op':'set-parameters','slot':0,'patch':1,'values':{parameter['id']:parameter['value']}})
+        command('effect',command={'op':'set-parameters','slot':0,'patch':1,'values':{parameter['id']:parameter['value']}})
         wait(lambda: not state()['effects']['busy'])
-        command('effect',target='pre',command={'op':'toggle','slot':0,'patch':1})
+        command('effect',command={'op':'toggle','slot':0,'patch':1})
         wait(lambda: not state()['effects']['busy'] and not state()['effects']['state']['effects'][0]['enabled'])
-        command('effect',target='pre',command={'op':'toggle','slot':0,'patch':1})
+        command('effect',command={'op':'toggle','slot':0,'patch':1})
         wait(lambda: not state()['effects']['busy'] and state()['effects']['state']['effects'][0]['enabled'])
         try:
             request('/api/state', auth=False)
@@ -562,9 +547,9 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
             wait(lambda: state()['effects']['device']=='gfx' and state()['effects']['error'],seconds=35)
             assert 'Installa il plug-in VST3 ToneLib-GFX.vst3' in state()['effects']['error']
             assert not state()['effects']['state']['connected']
-            command('device',device='carla',target='pre')
+            command('device',device='carla')
             wait(lambda: state()['effects']['device']=='carla' and state()['effects']['state']['connected'])
-            command('device',device='guitarix',target='pre')
+            command('device',device='guitarix')
             wait(lambda: state()['effects']['device']=='guitarix' and state()['effects']['state']['connected'],seconds=25)
             if desktop:
                 editor_home=root/'kit/state/native-rust/guitarix'
@@ -575,18 +560,10 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
             guitarix=state()['effects']['state']
             if guitarix['effects']:
                 effect=guitarix['effects'][0]
-                command('effect',target='pre',command={'op':'toggle','slot':effect['slot'],'effect_id':effect['id']})
+                command('effect',command={'op':'toggle','slot':effect['slot'],'effect_id':effect['id']})
                 wait(lambda: not state()['effects']['busy'] and next(e for e in state()['effects']['state']['effects'] if e['id']==effect['id'])['enabled']!=effect['enabled'])
-            command('device',device='carla',target='pre')
+            command('device',device='carla')
             wait(lambda: state()['effects']['device']=='carla' and state()['effects']['state']['connected'])
-        command('post-fx',target=1,enabled=True)
-        wait(lambda: state()['post_fx']['1']['effects'] and state()['post_fx']['1']['effects']['connected'],seconds=20)
-        assert len(state()['post_fx']['1']['effects']['effects'])==1
-        command('effect',target=1,command={'op':'toggle','slot':0,'patch':1})
-        wait(lambda: not state()['post_fx']['1']['busy'] and not state()['post_fx']['1']['effects']['effects'][0]['enabled'])
-        assert state()['effects']['state']['effects'][0]['enabled']
-        command('post-fx',target=1,enabled=False)
-        wait(lambda: not state()['post_fx']['1']['enabled'])
         catalog = request('/api/catalog')
         assert catalog['patterns']['waltz-pocket']['genreLabel'] == 'Jazz waltz · 3/4'
         assert catalog['instances'] == 6 and len(catalog['patterns']) == 510
@@ -655,10 +632,10 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
         time.sleep(.15)
         command('loop', loop=1, action='undo')
         wait(lambda: state()['loops'][0]['state'] == 4)
-        command('effect',target='pre',command={'op':'set-parameters','slot':0,'patch':1,'values':{'not-a-parameter':1}})
+        command('effect',command={'op':'set-parameters','slot':0,'patch':1,'values':{'not-a-parameter':1}})
         wait(lambda: not state()['effects']['busy'] and state()['effects']['error'])
         wait(lambda: state()['loops'][0]['state']==4)
-        command('effect',target='pre',command={'op':'parameters','slot':0,'patch':1})
+        command('effect',command={'op':'parameters','slot':0,'patch':1})
         wait(lambda: not state()['effects']['busy'] and state()['effects']['error'] is None)
         command('master', action='stop')
         wait(lambda: all(item['state'] in (0, 14) and not item['transport_busy'] for item in state()['loops']))
@@ -676,7 +653,7 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
         shutil.copyfile(saved/'loop-1.slsess',saved/'loop-2.slsess')
         command('loop', loop=1, action='clear')
         wait(lambda: state()['loops'][0]['state'] == 0)
-        command('effect',target='pre',command={'op':'toggle','slot':0,'patch':1})
+        command('effect',command={'op':'toggle','slot':0,'patch':1})
         wait(lambda: not state()['effects']['busy'] and not state()['effects']['state']['effects'][0]['enabled'])
         command('scene', action='load', name='Rust audio QA')
         wait(lambda: state()['effects']['state']['effects'][0]['enabled'])
@@ -692,7 +669,7 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
         try:
             command('loop', loop=1, action='clear')
             wait(lambda: state()['loops'][0]['state'] == 0)
-            command('effect', target='pre', command={'op':'toggle','slot':0,'patch':1})
+            command('effect',  command={'op':'toggle','slot':0,'patch':1})
             wait(lambda: not state()['effects']['busy'] and not state()['effects']['state']['effects'][0]['enabled'])
             command('scene', action='load', name='Rust audio QA')
             restored = state()
@@ -866,7 +843,7 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
         engine.wait(timeout=10)
         assert engine.returncode == 0
         assert not manifest.exists()
-        print('Rust runtime: loopers, audio, transport, scenes/effects, archives, drums/Sync/fades, routing/matrix, Carla/GFX/Guitarix, independent POST rack, MIDI gestures, lifecycle and authentication passed; isolated='+str(isolated)+'; desktop='+str(desktop))
+        print('Rust runtime: loopers, audio, transport, scenes/effects, archives, drums/Sync/fades, routing/matrix, Carla/GFX/Guitarix, MIDI gestures, lifecycle and authentication passed; isolated='+str(isolated)+'; desktop='+str(desktop))
 
 
 if __name__ == '__main__':

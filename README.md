@@ -12,7 +12,7 @@
   </tr>
   <tr>
     <td width="33%"><a href="docs/images/main.jpg"><img width="100%" src="docs/images/main.jpg" alt="FX-Kit 3.0.9, finestra principale: batteria, Master Loop Control, pannello Ingresso con ToneLib GFX, sei Loop e barra della pedaliera a gruppi A B C D"></a></td>
-    <td width="33%"><a href="docs/images/routings.jpg"><img width="100%" src="docs/images/routings.jpg" alt="Routings, schema: entrate, effetti PRE, loop e batteria, POST FX e uscite con i loro collegamenti"></a></td>
+    <td width="33%"><a href="docs/images/routings.jpg"><img width="100%" src="docs/images/routings.jpg" alt="Routings, schema: entrate, effetti PRE, loop, batteria e uscite con i loro collegamenti"></a></td>
     <td width="33%"><a href="docs/images/grid.jpg"><img width="100%" src="docs/images/grid.jpg" alt="Routings, matrice JACK: coppie stereo unite per impostazione predefinita, con i pulsanti Separa per dividerle in canali singoli"></a></td>
   </tr>
 </table>
@@ -44,8 +44,7 @@ avviato da una sessione grafica. `fx-kit tlzoom-kit` apre la stessa GUI nativa.
 FX-Kit è sviluppato e distribuito esclusivamente per Linux.
 
 Nelle interfacce desktop e Web, i nodi di **Routings** permettono di attivare
-il PLAY degli ingressi, commutare l’effetto PRE selezionato e accendere o
-spegnere ogni rack POST FX. I nodi delle uscite includono volume e VU stereo.
+il PLAY degli ingressi e commutare l’effetto PRE selezionato. I nodi delle uscite includono volume e VU stereo.
 
 Routings identifica esplicitamente il ponte desktop **PipeWire**, anche
 quando usa il servizio compatibile PulseAudio, sia in ingresso sia in uscita.
@@ -105,8 +104,8 @@ Carla usa un rack stereo isolato, prima dei loop. **Apri editor** permette di
 aggiungere plugin e modificarne i parametri. B seleziona il plugin, C lo
 attiva o disattiva; la scelta patch non è disponibile per la singola sessione
 Carla. Nei parametri di un plugin compatibile, **Apri GUI** apre la sua finestra
-originale sul desktop. Usa **Carica progetto…** nel pannello PRE o POST per sostituire il progetto
-del rack selezionato con un file `.carxp` e **Salva progetto…** per esportare il rack corrente.
+originale sul desktop. Usa **Carica progetto…** nel pannello Ingresso per sostituire il progetto
+con un file `.carxp` e **Salva progetto…** per esportare quello corrente.
 La sessione viene salvata e ripristinata automaticamente in
 `state/native-rust/carla/session.carxp` nella cartella dati del kit. Anche chiudendo
 la finestra dell'editor, il motore continua a elaborare l'audio.
@@ -150,7 +149,7 @@ B attiva o disattiva il suo PLAY. La navigazione include tutti gli ingressi fisi
 
 ## Ingressi e effetti PRE
 
-Ogni ingresso acceso nei Routings ha i propri effetti PRE, come ogni loop ha il suo POST FX. Il pannello **Ingresso** mostra una scheda per ogni ingresso acceso, intitolata con il nome dell’ingresso (rinominabile, al massimo 24 caratteri), con indicatore di segnale. Suona solo l’ingresso selezionato, gli altri restano muti; la scheda selezionata riceve i comandi del pannello e del Chocolate (A ingresso successivo, A lungo patch successiva, entrambi a rotazione).
+Ogni ingresso acceso nei Routings ha i propri effetti PRE. Il pannello **Ingresso** mostra una scheda per ogni ingresso acceso, intitolata con il nome dell’ingresso (rinominabile, al massimo 24 caratteri), con indicatore di segnale. Suona solo l’ingresso selezionato, gli altri restano muti; la scheda selezionata riceve i comandi del pannello e del Chocolate (A ingresso successivo, A lungo patch successiva, entrambi a rotazione).
 
 - **On/Off** spegne gli effetti di Guitarix, Carla e ToneLib GFX: l’ingresso passa diretto e il processore si ferma, conservando il dispositivo. Ogni ingresso usa istanze proprie (client JACK, porte MIDI/RPC e stato in `state/pre-fx/<n>`).
 - **ToneLib Zoom** e **Pocket Master** hanno una sola istanza: servono un solo ingresso acceso alla volta e nella tendina risultano occupati dall’altro ingresso.
@@ -158,7 +157,7 @@ Ogni ingresso acceso nei Routings ha i propri effetti PRE, come ogni loop ha il 
 - Un ingresso spento conserva le impostazioni e non avvia processori né stadi JACK: nessun consumo di CPU o memoria. Si ricordano fino a 16 ingressi (`pre_channels` nel kit).
 - Una porta fisica appartiene a un solo ingresso acceso: accendere una coppia stereo spegne gli ingressi singoli che la usano; unire due porte già accese separatamente è rifiutato.
 - Le scene salvano dispositivo, impostazioni e progetto Carla di ogni ingresso; il primo resta nel formato precedente.
-- Ogni ingresso ha un **volume dopo gli effetti PRE**, con indicatore di livello, nel pannello Ingresso e nel suo blocco in Routings; anche ogni **POST FX** ha il proprio volume, attivo quando il POST FX è acceso.
+- Ogni ingresso ha un **volume dopo gli effetti PRE**, con indicatore di livello, nel pannello Ingresso e nel suo blocco in Routings.
 
 ## Schede audio e parametri JACK
 
@@ -170,15 +169,15 @@ FX-Kit rileva da solo le schede audio USB e le uscite HDMI con un monitor colleg
 
 ToneLib GFX usa le assegnazioni On/Off effettive del preset e i CC/canali MIDI configurati: inserire NAM, IR o altri effetti non sposta i controller degli effetti esistenti. I controller assenti o condivisi non vengono sostituiti con numeri dedotti dalla posizione.
 
-I controlli dei SooperLooper sono su una sola riga: ciclo, PFX, Pan L/R e volume. Anche Batteria usa questa disposizione; nel Master il cerchio è in basso a sinistra e Fade in basso a destra. La barra Chocolate segue subito i pannelli, con quattro gruppi incorniciati A–D: la lettera compare una sola volta in un badge circolare colorato; Breve è sopra e Lungo sotto. I messaggi della barra standard condividono la riga inferiore di Chocolate con la connessione: spazio stabile per due righe, scorrimento interno e nessuna sovrapposizione ai loop. La finestra desktop adatta la propria altezza iniziale al contenuto.
+I controlli dei SooperLooper sono su una sola riga: ciclo, Pan L/R e volume. Anche Batteria usa questa disposizione; nel Master il cerchio è in basso a sinistra e Fade in basso a destra. La barra Chocolate segue subito i pannelli, con quattro gruppi incorniciati A–D: la lettera compare una sola volta in un badge circolare colorato; Breve è sopra e Lungo sotto. I messaggi della barra standard condividono la riga inferiore di Chocolate con la connessione: spazio stabile per due righe, scorrimento interno e nessuna sovrapposizione ai loop. La finestra desktop adatta la propria altezza iniziale al contenuto.
 
 L’editor Xephyr usa la finestra protetta condivisa, con riduzione a icona e ingrandimento, senza pulsante di chiusura. Una richiesta di chiusura riduce la finestra a icona e conserva il processo audio. «Apri editor desktop» riapre lo stesso editor.
 
 SonicMaster si apre nella propria finestra nativa, con una sola serie di pulsanti per minimizzare, massimizzare e chiudere. «Apri editor» riporta in primo piano la stessa finestra; cambiando dispositivo viene minimizzata.
 
-**REC/PLAY** registra se il loop è vuoto e chiude la registrazione se REC è già attivo. Se esiste già una registrazione, riavvia PLAY dall’inizio: alla prossima battuta con Sync attivo, immediatamente con Sync disattivato. Per incidere una nuova base, cancella prima il loop con Clear. Nei contesti dei looper, **A lungo** è **Clear**. Lo schema è uguale per loop e Master: **A** suona e riparte sempre dalla battuta, **B** ha le funzioni speciali, **C breve** è **Pause On/Off** e **C lungo** è **Stop con fade** (sfumatura Fade del Master). Pause On/Off mette in pausa all’istante, ignorando Fade, e riprende dallo stesso punto senza attendere la battuta; per tornare in battuta premi A (REC/PLAY nei loop, Play nel Master, che riparte dalla battuta anche durante la pausa). Nel Master **B** commuta **Sync On/Off** come il pulsante Sync. I pulsanti degli effetti POST sono etichettati **PFX**. Prima del volume, ogni loop ha un knob **Pan L/R** con scatto magnetico sul centro **C**; un doppio clic lo ricentra. Il pan agisce in tempo reale e si conserva nelle sessioni e nelle scene.
+**REC/PLAY** registra se il loop è vuoto e chiude la registrazione se REC è già attivo. Se esiste già una registrazione, riavvia PLAY dall’inizio: alla prossima battuta con Sync attivo, immediatamente con Sync disattivato. Per incidere una nuova base, cancella prima il loop con Clear. Nei contesti dei looper, **A lungo** è **Clear**. Lo schema è uguale per loop e Master: **A** suona e riparte sempre dalla battuta, **B** ha le funzioni speciali, **C breve** è **Pause On/Off** e **C lungo** è **Stop con fade** (sfumatura Fade del Master). Pause On/Off mette in pausa all’istante, ignorando Fade, e riprende dallo stesso punto senza attendere la battuta; per tornare in battuta premi A (REC/PLAY nei loop, Play nel Master, che riparte dalla battuta anche durante la pausa). Nel Master **B** commuta **Sync On/Off** come il pulsante Sync. Prima del volume, ogni loop ha un knob **Pan L/R** con scatto magnetico sul centro **C**; un doppio clic lo ricentra. Il pan agisce in tempo reale e si conserva nelle sessioni e nelle scene.
 
-La riga superiore contiene **Batteria** e **Master Loop Control**, con altezze uniformi. Allargando o restringendo la finestra i pannelli si ridispongono mantenendo questo ordine. Batteria mostra Kit, Genere e Groove sulla prima riga; BPM, Battute, Intro e Fill sulla seconda. Batteria e SooperLooper mostrano il cerchio di esecuzione in basso a sinistra, PFX al centro e volume a destra. Nel Master il cerchio è in basso a sinistra; Sync e Fade sono in basso a destra. I comandi di trasporto sono nella barra Chocolate.
+La riga superiore contiene **Batteria** e **Master Loop Control**, con altezze uniformi. Allargando o restringendo la finestra i pannelli si ridispongono mantenendo questo ordine. Batteria mostra Kit, Genere e Groove sulla prima riga; BPM, Battute, Intro e Fill sulla seconda. Batteria e SooperLooper mostrano il cerchio di esecuzione in basso a sinistra e il volume a destra. Nel Master il cerchio è in basso a sinistra; Sync e Fade sono in basso a destra. I comandi di trasporto sono nella barra Chocolate.
 
 Il blocco Ingressi è sostituito dai nodi selezionabili nell’albero di **Routings**, utilizzabili con clic, touch e tastiera. Le entrate sono porte di cattura JACK, senza uscite di Ardour o degli effetti. Le destinazioni sono uscite audio fisiche, il ponte audio del PC e la traccia di ritorno «FX-Kit» di Ardour. Cambiare scelta scollega la precedente soltanto dal kit; le connessioni delle altre applicazioni restano gestite dall’utente.
 
@@ -209,7 +208,7 @@ Nel **Master Loop Control** i comandi sono allineati a sinistra: **Nuovo**, **Ca
 
 L’archivio `.fxloop` contiene la **voce già salvata**, quindi premi **Salva** prima di esportare le modifiche correnti. Nella GUI, Esporta apre la finestra di salvataggio; nel browser supportato usa il selettore di destinazione del browser. Il nome proposto deriva dalla scena ed è modificabile. L’importazione conserva i nomi esistenti aggiungendo un suffisso numerico e richiede **Carica** per applicare la scena.
 
-L’esportazione non è una copia completa dell’installazione: **routings, ingressi e uscite, livelli del mixer e rack POST FX sono esclusi**. I livelli dei singoli loop contenuti nelle sessioni restano salvati. Carla conserva il progetto PRE; i plugin e le loro risorse esterne devono essere disponibili sul PC di destinazione. Gli altri dispositivi richiedono i modelli compatibili; per ToneLib GFX salva i parametri nell’editor nativo.
+L’esportazione non è una copia completa dell’installazione: **routings, ingressi, uscite e livelli del mixer sono esclusi**. I livelli dei singoli loop contenuti nelle sessioni restano salvati. Carla conserva il progetto PRE; i plugin e le loro risorse esterne devono essere disponibili sul PC di destinazione. Gli altri dispositivi richiedono i modelli compatibili; per ToneLib GFX salva i parametri nell’editor nativo.
 
 Il clock MIDI segue la posizione audio a ogni battuta. Sync tronca la coda oltre il confine musicale senza modificare i WAV originali. La batteria attende il collegamento audio prima dell’intro.
 
@@ -350,7 +349,7 @@ Con Sync attivo e batteria già in riproduzione, REC su un loop vuoto attende se
 
 ## Cambio dispositivo durante la riproduzione
 
-Il cambio di Dispositivo chiude il motore effetti precedente e avvia quello scelto, per risparmiare memoria e CPU. Loop e batteria continuano a girare; JACK e i bridge zita non vengono riavviati. Restano attive soltanto le istanze degli effetti accesi: un ingresso spento o con PRE su Off e un POST FX spento non avviano alcun motore né stadio di volume.
+Il cambio di Dispositivo chiude il motore effetti precedente e avvia quello scelto, per risparmiare memoria e CPU. Loop e batteria continuano a girare; JACK e i bridge zita non vengono riavviati. Restano attive soltanto le istanze degli effetti accesi: un ingresso spento o con PRE su Off non avvia alcun motore né stadio di volume.
 
 ## Continuità degli indicatori grafici
 

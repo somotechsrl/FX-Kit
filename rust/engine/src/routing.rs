@@ -175,12 +175,11 @@ pub fn layout(
     config: &FullConfig,
     channels: &[ChannelNode],
     monitor: bool,
-    racks: &BTreeMap<String, serde_json::Value>,
 ) -> serde_json::Value {
     use serde_json::{Value, json};
     let mut nodes = Vec::<Value>::new();
     let mut membership = BTreeMap::<String, String>::new();
-    let mut rows = [0usize; 5];
+    let mut rows = [0usize; 4];
     let mut add = |id: String, label: String, column: usize, names: Vec<String>, extra: Value| {
         let y = rows[column];
         rows[column] += 1;
@@ -209,7 +208,7 @@ pub fn layout(
         add(
             format!("endpoint-{i}"),
             e.label.clone(),
-            if e.role == "input" { 0 } else { 4 },
+            if e.role == "input" { 0 } else { 3 },
             e.ports.clone(),
             serde_json::to_value(e).unwrap_or_default(),
         );
@@ -249,20 +248,6 @@ pub fn layout(
             names,
             json!({"client":client}),
         );
-        if let Some(rack) = racks.get(&key) {
-            // Rack ports are transparent to the route tracing; the UI inserts this node before the output bus.
-            add(
-                format!("post-{key}"),
-                if key == "drums" {
-                    "Post FX".into()
-                } else {
-                    format!("Post FX {key}")
-                },
-                3,
-                vec![],
-                json!({"post_fx":{"target":if key=="drums"{json!(key)}else{json!(key.parse::<u16>().unwrap_or(0))},"source":client,"enabled":rack["enabled"]}}),
-            );
-        }
     }
 
     let mut edges = BTreeSet::<(String, String)>::new();
@@ -298,7 +283,7 @@ pub fn layout(
                 }
                 continue;
             }
-            // Only our transparent summing/destination/rack clients may be traversed.
+            // Only our transparent summing/destination clients may be traversed.
             let client = target.split(':').next().unwrap_or("");
             if !client.starts_with("FXKit_Rust_") {
                 continue;
@@ -368,7 +353,7 @@ pub fn layout(
             .collect::<BTreeSet<_>>();
         let live_sources = nodes
             .iter()
-            .filter(|n| n["column"].as_u64().unwrap_or(4) < 2)
+            .filter(|n| n["column"].as_u64().unwrap_or(3) < 2)
             .filter_map(|n| n["id"].as_str())
             .collect::<BTreeSet<_>>();
         let monitor_edges = edges
@@ -383,7 +368,7 @@ pub fn layout(
             edges.insert(("monitor".into(), b));
         }
     }
-    let mut stacks = [0u64; 5];
+    let mut stacks = [0u64; 4];
     for (column, stack) in stacks.iter_mut().enumerate() {
         let mut group = nodes.iter_mut().filter(|n| n["column"] == column);
         for n in &mut group {
@@ -396,23 +381,13 @@ pub fn layout(
     nodes.sort_by_key(|n| (n["column"].as_u64().unwrap(), n["order"].as_u64().unwrap()));
     for node in &mut nodes {
         let col = node["column"].as_u64().unwrap() as usize;
-        node["x"] = json!(20 + col * 196 - if col >= 3 { 30 } else { 0 });
+        node["x"] = json!(20 + col * 196);
         node["y"] = json!(position[col]);
         position[col] += node["height"].as_u64().unwrap() + 7;
         let id = node["id"].as_str().unwrap();
         node["connected"] = json!(edges.iter().any(|(a, b)| a == id || b == id));
     }
-    let sources = nodes
-        .iter()
-        .filter(|n| n["column"] == 2)
-        .map(|n| {
-            (
-                n["client"].as_str().unwrap_or("").to_owned(),
-                n["y"].clone(),
-            )
-        })
-        .collect::<BTreeMap<_, _>>();
-    // Each PRE sits beside its input, as each POST FX beside its loop.
+    // Each PRE sits beside its input.
     let input_rows = nodes
         .iter()
         .filter(|n| n["role"] == "input")
@@ -426,25 +401,9 @@ pub fn layout(
             node["y"] = y.clone();
         }
     }
-    for node in &mut nodes {
-        if let Some(client) = node["post_fx"]["source"].as_str()
-            && let Some(y) = sources.get(client)
-        {
-            node["y"] = y.clone();
-        }
-        if node["post_fx"].is_object() {
-            let owner = node["id"].as_str().unwrap().replacen("post-", "source-", 1);
-            node["connected"] = json!(
-                node["post_fx"]["enabled"] == true
-                    && edges
-                        .iter()
-                        .any(|(a, b)| a == &owner && b.starts_with("endpoint-"))
-            );
-        }
-    }
     let bypass_y = nodes
         .iter()
-        .filter(|n| matches!(n["column"].as_u64(), Some(1..=3)))
+        .filter(|n| matches!(n["column"].as_u64(), Some(1..=2)))
         .map(|n| n["y"].as_u64().unwrap() + n["height"].as_u64().unwrap())
         .max()
         .unwrap_or(29)
@@ -483,7 +442,7 @@ pub fn layout(
         .max()
         .unwrap_or(content + 29)
         .max(29 + 144);
-    json!({"width":948,"height":bottom+14,"nodes":nodes,"edges":lines,"headings":{"0":"ENTRATE","1":"EFFETTI PRE","2":"LOOP / BATTERIA","3":"POST FX","4":"USCITE"},"column_x":{"0":20,"1":216,"2":412,"3":578,"4":774}})
+    json!({"width":782,"height":bottom+14,"nodes":nodes,"edges":lines,"headings":{"0":"ENTRATE","1":"EFFETTI PRE","2":"LOOP / BATTERIA","3":"USCITE"},"column_x":{"0":20,"1":216,"2":412,"3":608}})
 }
 
 /// Inputs stored for each slot, with whether they are on; preferences of
@@ -850,7 +809,7 @@ mod tests {
             ("ardour:FX-Kit/audio_in 2", false, false),
             ("ardour:Other/audio_in 1", false, false),
             ("FXKit_Carla:audio-in1", false, false),
-            ("FXKit_Rust_Rack_1_carla:audio-out1", true, false),
+            ("FXKit_Rust_Pre_1_carla:audio-out1", true, false),
         ]
         .into_iter()
         .map(|(n, output, physical)| {
@@ -931,7 +890,7 @@ mod tests {
         );
     }
     #[test]
-    fn compact_layout_aligns_post_and_keeps_geometry_when_monitor_changes() {
+    fn compact_layout_keeps_geometry_when_monitor_changes() {
         let config = config();
         let mut ports = graph();
         let prefs = Preferences::default();
@@ -948,7 +907,6 @@ mod tests {
                 connections: vec!["USB:playback_1".into()],
             },
         );
-        let racks = BTreeMap::from([("1".into(), serde_json::json!({"enabled":false}))]);
         let channels = [ChannelNode {
             index: 0,
             label: "Ingresso 1 · Carla".into(),
@@ -956,9 +914,9 @@ mod tests {
             input: vec![],
             muted: false,
         }];
-        let before = layout(&ports, &endpoints, &config, &channels, false, &racks);
-        let after = layout(&ports, &endpoints, &config, &channels, true, &racks);
-        assert_eq!(before["width"], 948);
+        let before = layout(&ports, &endpoints, &config, &channels, false);
+        let after = layout(&ports, &endpoints, &config, &channels, true);
+        assert_eq!(before["width"], 782);
         let geometry = |view: &serde_json::Value| {
             view["nodes"]
                 .as_array()
@@ -976,14 +934,10 @@ mod tests {
         };
         assert_eq!(geometry(&before), geometry(&after));
         let nodes = before["nodes"].as_array().unwrap();
-        let source = nodes.iter().find(|n| n["id"] == "source-1").unwrap();
-        let post = nodes.iter().find(|n| n["id"] == "post-1").unwrap();
-        assert_eq!(source["y"], post["y"]);
-        assert_eq!(
-            post["x"].as_u64().unwrap() - source["x"].as_u64().unwrap() - 154,
-            12
-        );
-        for column in [0, 1, 2, 4] {
+        assert!(before["edges"].as_array().unwrap().iter().any(|e| {
+            e[0] == "source-1" && e[1].as_str().unwrap().starts_with("endpoint-")
+        }));
+        for column in 0..4 {
             let group = nodes
                 .iter()
                 .filter(|n| n["column"] == column)

@@ -1275,7 +1275,7 @@ mod socket_tests {
     #[test]
     fn scoped_hosts_get_short_distinct_sockets() {
         let deep = Path::new(
-            "/home/localuser/.local/share/fx-kit/tlzoom-kit/kit/state/post-fx/drums/state/native-rust/carla/FXKit_Rust_Rack_drums_gfx",
+            "/home/localuser/.local/share/fx-kit/tlzoom-kit/kit/state/pre-fx/1/state/native-rust/carla/FXKit_Rust_Pre_1_gfx",
         );
         let other = Path::new(
             "/home/localuser/.local/share/fx-kit/tlzoom-kit/kit/state/pre-fx/2/state/native-rust/carla/FXKit_Rust_Pre_2_gfx",

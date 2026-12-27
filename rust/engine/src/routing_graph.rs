@@ -107,16 +107,6 @@ fn plain_label(client: &str, config: &FullConfig) -> Option<String> {
         return Some(format!("Loop {n}"));
     }
     let name = client.strip_prefix("FXKit_Rust_")?;
-    for prefix in ["Rack_", "PostFx_"] {
-        if let Some(rest) = name.strip_prefix(prefix) {
-            let source = rest.split('_').next().unwrap_or(rest);
-            let volume = if prefix == "PostFx_" { "Volume " } else { "" };
-            return Some(match source {
-                "drums" => format!("{volume}Post FX · Batteria"),
-                source => format!("{volume}Post FX · Loop {source}"),
-            });
-        }
-    }
     Some(match name {
         "Output" => "Mix".into(),
         n => n.replace('_', " "),
@@ -160,9 +150,9 @@ fn merged_stages(ports: &Ports, config: &FullConfig) -> BTreeMap<String, String>
         side.iter()
             .all(|to| !to.is_empty() && to.iter().all(|n| split_port(n).0 == client))
     };
-    let stages = inputs.iter().filter(|(client, _)| {
-        client.starts_with("FXKit_Rust_Channel_") || client.starts_with("FXKit_Rust_PostFx_")
-    });
+    let stages = inputs
+        .iter()
+        .filter(|(client, _)| client.starts_with("FXKit_Rust_Channel_"));
     stages
         .filter_map(|(stage, from)| {
             let source = from.first()?.first()?;
@@ -669,15 +659,6 @@ mod tests {
                 "FXKit_Rust_Channel_2:input_1",
             ),
             ("FXKit_Rust_Channel_2:output_1", "TLZoom_Looper:common_in_1"),
-            (
-                "TLZoom_Looper:common_out_1",
-                "FXKit_Rust_Rack_1_gfx:audio-in1",
-            ),
-            (
-                "FXKit_Rust_Rack_1_gfx:audio-out1",
-                "FXKit_Rust_PostFx_1:input_1",
-            ),
-            ("FXKit_Rust_PostFx_1:output_1", "FXKit_Rust_Output:input_1"),
         ];
         let shown = |view: &Value, client: &str| {
             let nodes = view["nodes"].as_array().unwrap();
@@ -690,25 +671,15 @@ mod tests {
             node(&joined, "FXKit_Rust_Pre_2_gfx")["label"],
             "Effetto 3 · GFX"
         );
-        let rack = node(&joined, "FXKit_Rust_Rack_1_gfx");
-        assert_eq!(rack["label"], "Post FX · Loop 1");
-        assert_eq!(rack["outputs"][0]["name"], "FXKit_Rust_PostFx_1:output_1");
-        for stage in ["FXKit_Rust_Channel_1", "FXKit_Rust_PostFx_1"] {
-            assert!(!shown(&joined, stage));
-        }
-        assert_eq!(joined["wires"].as_array().unwrap().len(), 4);
+        assert!(!shown(&joined, "FXKit_Rust_Channel_1"));
         // The effect also goes elsewhere: both boxes, with their own names.
-        links.push(("FXKit_Rust_Rack_1_gfx:audio-out1", "Other:in_1"));
+        links.push(("FXKit_Carla_GFX:audio-out1", "Other:in_1"));
         let split = view(
             &ports(&links, &[("FXKit_Rust_Channel_2:input_2", false)]),
             &[],
         );
-        assert_eq!(
-            node(&split, "FXKit_Rust_PostFx_1")["label"],
-            "Volume Post FX · Loop 1"
-        );
+        assert!(shown(&split, "FXKit_Rust_Channel_1"));
         assert_eq!(node(&split, "FXKit_Rust_Channel_2")["label"], "Volume 3");
-        assert!(!shown(&split, "FXKit_Rust_Channel_1"));
     }
     #[test]
     fn matrix_stages_are_hidden_and_cycles_still_laid_out() {

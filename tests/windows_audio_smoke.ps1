@@ -253,7 +253,7 @@ try {
 
     if ($InputSwitches) { Switch-Input 'senza effetti' }
 
-    Api command @{kind='device';device='carla';target='pre'} | Out-Null
+    Api command @{kind='device';device='carla'} | Out-Null
     Wait-State {param($s) $s.effects.device -eq 'carla' -and $s.effects.state.connected} | Out-Null
     $project = Join-Path $base 'carla.carxp'
     $projectUrl = "$($session.origin)/api/carla/project/pre"
@@ -278,7 +278,7 @@ try {
     if ($CheckEditor) {
         $editorPath = Join-Path $Bundle 'carla\control\Carla-Control.exe'
         foreach ($opening in 1..3) {
-            Api command @{kind='native-editor';target='pre'} | Out-Null
+            Api command @{kind='native-editor'} | Out-Null
             $deadline = (Get-Date).AddSeconds(20)
             do {
                 $editor = Get-Process Carla-Control -ErrorAction SilentlyContinue |
@@ -306,10 +306,10 @@ public static class FxKitPluginWindow {
     public static extern bool IsWindowVisible(IntPtr window);
 }
 '@
-        Api command @{kind='device';device='gfx';target='pre'} | Out-Null
+        Api command @{kind='device';device='gfx'} | Out-Null
         Wait-State {param($s) $s.effects.device -eq 'gfx' -and $s.effects.state.connected} | Out-Null
         foreach ($opening in 1..2) {
-            Api command @{kind='native-editor';target='pre'} | Out-Null
+            Api command @{kind='native-editor'} | Out-Null
             $deadline = (Get-Date).AddSeconds(20)
             do {
                 $editor = Get-Process fx-kit-engine -ErrorAction SilentlyContinue |

@@ -254,7 +254,8 @@ table button.help {
   align-items: center;
   gap: 0.4rem;
 }
-.module-controls > .post { justify-self: center; }
+/* The volume always closes the row. */
+.module-controls > #drum-volume { grid-column: 3; }
 .master-controls { --module-end-size: max-content; margin-top: auto; align-items: end; }
 .master-controls .fade { width:auto; white-space:nowrap; }
 .master-controls .fade input,
@@ -269,11 +270,6 @@ table button.help {
 @container (max-width: 31rem) {
   .master-controls { grid-template-columns: var(--audio-ring-size) minmax(0, 1fr); }
   .master-controls .master-field { grid-column: 1 / -1; grid-row: 2; }
-}
-.post {
-  font-size: 0.8rem;
-  line-height: 1.15;
-  padding-inline: 0.45rem;
 }
 .transport {
   display: flex;
@@ -606,8 +602,9 @@ button[aria-pressed="true"] {
 }
 .loops {
   display: grid;
-  /* All loops share one row; narrower screens fold them into two even rows. */
-  grid-template-columns: repeat(var(--loop-columns, 4), minmax(0, 1fr));
+  /* Loops as wide as their controls need, all on one row; narrower screens
+     fold them into two even rows. */
+  grid-template-columns: repeat(var(--loop-columns, 4), minmax(0, 12rem));
   gap: 0.4rem;
 }
 .loop.panel {
@@ -1194,12 +1191,6 @@ dialog::backdrop {
   gap: 0.5rem;
   margin-bottom: 0.75rem;
 }
-.post-controls {
-  display: flex;
-  gap: 0.5rem;
-  align-items: end;
-  flex-wrap: wrap;
-}
 .confirm-text {
   font-size: 1rem;
 }
@@ -1227,7 +1218,7 @@ dialog::backdrop {
     width: 10rem;
   }
 }
-@media (max-width: 1199px) {
+@media (max-width: 1099px) {
   .loops {
     grid-template-columns: repeat(var(--loop-rows-columns, 2), minmax(0, 1fr));
   }
@@ -1843,7 +1834,7 @@ dialog[open]:has(.routing-matrix) > [data-dialog-part="modal-body"] {
 }
 
 .loop .module-controls {
-  grid-template-columns: var(--audio-ring-size) minmax(2.4rem, 1fr) repeat(2, var(--audio-ring-size));
+  grid-template-columns: minmax(var(--audio-ring-size), 1fr) repeat(2, var(--audio-ring-size));
   gap: .3rem;
 }
 .pan-dial::before {

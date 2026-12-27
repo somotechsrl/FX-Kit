@@ -112,20 +112,6 @@ impl Selection {
             }
             return Ok(vec![]);
         }
-        if text == "post-fx-toggle" {
-            return Ok(
-                if self.config.looper_post_fx
-                    && (self.selected.is_loop() || self.selected == Context::Name("drums".into()))
-                {
-                    Self::at(
-                        Context::Name(format!("post-fx-{}", self.selected.key())),
-                        text,
-                    )
-                } else {
-                    vec![]
-                },
-            );
-        }
         if [
             "drums:toggle",
             "drums:start",
@@ -264,9 +250,6 @@ impl Selection {
             // B long Fill, C long stop with fade.
             result.insert(81, "drums:fill".into());
             result.insert(82, "drums:stop".into());
-        }
-        if self.config.looper_post_fx && self.selected == Context::Name("drums".into()) {
-            result.insert(80, "post-fx-toggle".into());
         }
         result
     }
@@ -408,7 +391,6 @@ pub fn command_label(action: &str) -> &str {
         "pause_toggle" => "Pause On/Off",
         "stop" => "Stop istantaneo",
         "stop_fade" => "Stop con fade",
-        "post-fx-toggle" => "Post FX On/Off",
         "undo" => "Undo",
         "clear" => "Clear",
         "save" => "Salva",

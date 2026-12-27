@@ -6,7 +6,7 @@ nella modalità app di Edge o nel browser predefinito.
 
 Il profilo Windows usa le porte JACK per l'audio e WinMM per il controller
 Chocolate, Zoom G Series e Pocket Master. Gli editor desktop specifici di
-Linux e i rack POST non sono inclusi.
+Linux non sono inclusi.
 
 L'avvio automatico di JACK apre in stereo l'uscita predefinita di Windows,
 preferendo WASAPI. Per attivare un ingresso, configura JACK in QjackCtl e

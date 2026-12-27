@@ -19,9 +19,8 @@ GUI, Web, CLI e Chocolate usano lo stesso dispatcher e le stesse transizioni.
 Il desktop Rust GTK 4 incorpora la stessa interfaccia Web con WebKitGTK 6: layout,
 controlli e finestre condividono i sorgenti della precedente GUI Python. Il renderer
 usa accelerazione disattivata, sessione effimera e navigazione limitata al motore locale.
-I rack POST riutilizzano i controller PRE, con nomi JACK e porte propri.
 Scene e archivi `.fxloop` mantengono il formato precedente: il caricamento
-non modifica il dispositivo, i collegamenti del mixer o i rack POST.
+non modifica il dispositivo o i collegamenti del mixer.
 Il progetto PRE di Carla e i parametri compatibili degli altri dispositivi
 fanno parte della scena. Un recupero precede il caricamento.
 
@@ -68,7 +67,7 @@ IPC del desktop.
 
 La prova audio comprende segnale reale, REC/PLAY, DUB/Undo, gain/pan, scene ed
 effetti PRE, import/export HTTP, batteria PCM, REC Sync, sfumature, selezioni
-I/O, matrice JACK, parametri e bypass Carla/Guitarix/GFX, rack POST indipendente,
+I/O, matrice JACK, parametri e bypass Carla/Guitarix/GFX,
 gesti MIDI brevi/lunghi e arresto/riavvio. La correlazione di due registrazioni
 identiche verifica la fase audio dopo Master start, pausa/ripresa e riavvio della
 batteria Sync con loop inizialmente sfasati (`--rust-sync`).

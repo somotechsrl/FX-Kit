@@ -12,8 +12,6 @@ pub struct Config {
     #[serde(default = "prefix")]
     pub instance_prefix: String,
     #[serde(default)]
-    pub looper_post_fx: bool,
-    #[serde(default)]
     pub chocolate_contexts: Vec<String>,
     #[serde(default)]
     pub chocolate_bindings: Bindings,

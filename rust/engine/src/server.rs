@@ -15,7 +15,7 @@ use std::{
 };
 use tiny_http::{Header, Request, Response, Server, StatusCode};
 
-const CARLA_PROJECT_ROUTE: &str = "/api/carla/project/";
+const CARLA_PROJECT_ROUTE: &str = "/api/carla/project/pre";
 const LOOP_AUDIO_ROUTE: &str = "/api/loop/audio/";
 const PLUGIN_FILE_ROUTE: &str = "/api/plugin-files/";
 enum LoopAudio {
@@ -37,7 +37,6 @@ enum CommandBody {
         transfer: LoopAudio,
     },
     CarlaProject {
-        target: Value,
         transfer: CarlaProject,
     },
     /// Name of a file just stored in the plug-in file library.
@@ -188,11 +187,7 @@ fn command_body(
             )?)
         };
         Ok(CommandBody::LoopAudio { number, transfer })
-    } else if let Some(target) = path.strip_prefix(CARLA_PROJECT_ROUTE) {
-        let target = match target {
-            "pre" | "drums" => json!(target),
-            n => json!(n.parse::<u16>().context("Rack non valido")?),
-        };
+    } else if path == CARLA_PROJECT_ROUTE {
         let transfer = if request.method().as_str() == "GET" {
             CarlaProject::Export
         } else {
@@ -205,7 +200,7 @@ fn command_body(
                 .context("Progetto Carla non valido")?,
             )
         };
-        Ok(CommandBody::CarlaProject { target, transfer })
+        Ok(CommandBody::CarlaProject { transfer })
     } else {
         Ok(CommandBody::Json(serde_json::from_slice(&body(
             request,
@@ -459,22 +454,18 @@ impl HttpServer {
                     break;
                 };
                 let result = match value {
-                    Ok(CommandBody::CarlaProject { target, transfer }) => {
+                    Ok(CommandBody::CarlaProject { transfer }) => {
                         match engine
-                            .effect_controller(&target)
-                            .and_then(|rack| rack.carla_project(transfer))
+                            .effect_controller()
+                            .and_then(|effects| effects.carla_project(transfer))
                         {
                             Ok(result) => {
                                 std::thread::spawn(move || {
                                     match result.recv_timeout(Duration::from_secs(35)) {
                                         Ok(Ok(Some(bytes))) => {
-                                            let slot = target
-                                                .as_str()
-                                                .map_or_else(|| target.to_string(), str::to_owned);
-                                            let filename = format!("carla-{slot}.carxp");
                                             let _ = request.respond(attachment(
                                                 Response::from_data(bytes),
-                                                &filename,
+                                                "carla-pre.carxp",
                                             ));
                                         }
                                         Ok(Ok(None)) => {
@@ -546,7 +537,7 @@ impl HttpServer {
         }
         if (method == "POST" && path == "/api/command")
             || (matches!(method.as_str(), "GET" | "POST")
-                && (path.starts_with(CARLA_PROJECT_ROUTE) || path.starts_with(LOOP_AUDIO_ROUTE)))
+                && (path == CARLA_PROJECT_ROUTE || path.starts_with(LOOP_AUDIO_ROUTE)))
             || (method == "POST" && path.starts_with(PLUGIN_FILE_ROUTE))
         {
             if let Err(error) = self.command_uploads.try_send(request) {

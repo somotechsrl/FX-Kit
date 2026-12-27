@@ -93,7 +93,7 @@ pub fn label(channel: &Channel, index: usize, input: Option<&str>) -> String {
 }
 
 /// Channel 1 keeps the clients and state of earlier versions; the others run
-/// their own processor instances, as the POST racks do.
+/// their own processor instances.
 fn profiles(
     paths: &Paths,
     config: &FullConfig,

@@ -213,6 +213,5 @@
     },
     "default_device": "zoom"
   },
-  "looper_post_fx": true,
   "ardour_return_only": true
 }

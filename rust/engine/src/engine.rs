@@ -47,7 +47,6 @@ pub struct Engine {
     #[cfg(unix)]
     bridges: Option<crate::bridges::Bridges>,
     pedals: Option<crate::pedals::Pedals>,
-    racks: BTreeMap<String, crate::effects::rack::Rack>,
     pub paths: Paths,
     pub config: FullConfig,
     pub library: Library,
@@ -115,7 +114,6 @@ impl Engine {
             input_choices: vec![],
             channel_inputs: vec![],
             pedals: None,
-            racks: BTreeMap::new(),
             #[cfg(unix)]
             bridges: None,
             paths,
@@ -262,29 +260,6 @@ impl Engine {
             }
             self.output = Some(GainStage::new("FXKit_Rust_Output")?);
             self.monitor = Some(GainStage::new("FXKit_Rust_Monitor")?);
-            if self.config.loops.looper_post_fx {
-                for n in 1..=self.config.loops.instances {
-                    self.racks.insert(
-                        n.to_string(),
-                        crate::effects::rack::Rack::new(
-                            &self.paths,
-                            &self.config,
-                            &n.to_string(),
-                            n,
-                        )?,
-                    );
-                }
-                self.racks.insert(
-                    "drums".into(),
-                    crate::effects::rack::Rack::new(
-                        &self.paths,
-                        &self.config,
-                        "drums",
-                        self.config.loops.instances + 1,
-                    )?,
-                );
-            }
-
             // Windows JACK registers the looper clients one at a time during startup.
             let initial = if cfg!(windows) {
                 1
@@ -312,7 +287,6 @@ impl Engine {
         }
         self.phase = "stopping".into();
         self.routing_error = None;
-        self.racks.clear();
         #[cfg(unix)]
         {
             self.bridges = None;
@@ -822,11 +796,6 @@ impl Engine {
                 if changed {
                     self.paths.save_preferences(&self.preferences)?;
                 }
-            }
-        }
-        for rack in self.racks.values_mut() {
-            if let Some(controller) = &mut rack.controller {
-                controller.poll()?;
             }
         }
         let mut notices = vec![];
@@ -1352,13 +1321,7 @@ impl Engine {
             for channel in &channels {
                 add_pairs(&mut wanted, channel, &ins);
             }
-            route_post_fx(
-                self.racks.get(&l.spec.number.to_string()),
-                &ports,
-                &outs,
-                &mix,
-                (&mut wanted, &mut owned_inputs, &mut owned_outputs),
-            );
+            add_pairs(&mut wanted, &outs, &mix);
             owned_inputs.extend(ins);
             owned_outputs.extend(outs);
         }
@@ -1378,13 +1341,7 @@ impl Engine {
         if let Some(p) = &self.player {
             let out = client_ports(&ports, &p.name, true);
             if !self.preferences.bypassed_sources.contains(&p.name) {
-                route_post_fx(
-                    self.racks.get("drums"),
-                    &ports,
-                    &out,
-                    &mix,
-                    (&mut wanted, &mut owned_inputs, &mut owned_outputs),
-                );
+                add_pairs(&mut wanted, &out, &mix);
             }
             owned_outputs.extend(out);
         }
@@ -1498,11 +1455,6 @@ impl Engine {
                 .unwrap_or(&self.status)
                 .clone(),
             engine: json!({"phase":self.phase,"error":self.error,"runtime":"rust"}),
-            post_fx: self
-                .racks
-                .iter()
-                .map(|(k, r)| (k.clone(), r.snapshot()))
-                .collect(),
             tuner: json!({"pitch": self.pitch}),
             matrix_levels: external.as_ref().map(|s|s.matrix_levels.clone()).unwrap_or_else(||self.matrix.levels()),
             output_levels: external.as_ref().map(|s|s.levels.clone()).unwrap_or_else(||json!({"ready":self.phase=="running","outputs":self.output_stages.iter().map(|(ports,stage)|json!({"ports":ports,"peaks":stage.peaks(),"db":output_db(&self.preferences,ports)})).collect::<Vec<_>>(),"monitor":self.monitor.as_ref().filter(|_|self.preferences.monitor_enabled).map(|m|m.peaks().into_iter().fold(-120f64,f64::max)),"jack":self.graph.as_ref().map(|g|json!({"sample_rate":g.rate(),"buffer_size":g.buffer()}))})),
@@ -1618,11 +1570,6 @@ impl Engine {
                 &self.config,
                 &self.channel_nodes(),
                 self.preferences.monitor_enabled,
-                &self
-                    .racks
-                    .iter()
-                    .map(|(k, r)| (k.clone(), r.snapshot()))
-                    .collect(),
             );
             routing.monitor = self.preferences.monitor_enabled;
             routing.monitor_db = self.preferences.monitor_db;
@@ -1656,11 +1603,6 @@ impl Engine {
                 &self.config,
                 &self.channel_nodes(),
                 self.preferences.monitor_enabled,
-                &self
-                    .racks
-                    .iter()
-                    .map(|(k, r)| (k.clone(), r.snapshot()))
-                    .collect(),
             ),
             bypassed: self.preferences.bypassed_sources.clone(),
             candidate: self.routing_candidate.clone(),
@@ -1868,7 +1810,7 @@ impl Engine {
                 }
                 _ => bail!("Comando salvataggio non valido"),
             },
-            Command::Device { device, target } => {
+            Command::Device { device } => {
                 let profile = self
                     .config
                     .effect_control
@@ -1877,60 +1819,34 @@ impl Engine {
                     .context("Dispositivo non valido")?
                     .label
                     .clone();
-                if target == "pre" {
-                    let index = self.preferences.selected_channel;
-                    crate::channels::check_device(
-                        &self.config,
-                        &crate::channels::running(
-                            &self.preferences.channels,
-                            &self.present_inputs(),
-                        ),
-                        index,
-                        &device,
-                    )?;
-                    ensure!(
-                        self.preferences.channels[index].active,
-                        "Accendi prima l’ingresso nei Routings"
-                    );
-                    self.preferences.channels[index].device = device;
-                    self.save_routing()?;
-                } else {
-                    let key = target_key(&target)?;
-                    self.racks
-                        .get_mut(&key)
-                        .context("Rack non disponibile")?
-                        .select(&device)?;
-                }
+                let index = self.preferences.selected_channel;
+                crate::channels::check_device(
+                    &self.config,
+                    &crate::channels::running(
+                        &self.preferences.channels,
+                        &self.present_inputs(),
+                    ),
+                    index,
+                    &device,
+                )?;
+                ensure!(
+                    self.preferences.channels[index].active,
+                    "Accendi prima l’ingresso nei Routings"
+                );
+                self.preferences.channels[index].device = device;
+                self.save_routing()?;
                 format!("Selezione dispositivo · {profile}")
             }
-            Command::Effect { command, target } => {
+            Command::Effect { command } => {
                 let message = effect_notice(&command);
-                self.effect_controller(&target)?.enqueue(command)?;
+                self.effect_controller()?.enqueue(command)?;
                 message
             }
-            Command::NativeEditor { target } => {
-                let rack = self.effect_controller(&target)?;
-                let device = rack.device_label().to_owned();
-                rack.open_native()?;
+            Command::NativeEditor => {
+                let effects = self.effect_controller()?;
+                let device = effects.device_label().to_owned();
+                effects.open_native()?;
                 format!("Apertura editor desktop · {device}")
-            }
-            Command::PostFxVolume { target, db } => {
-                let key = target_key(&target)?;
-                self.racks
-                    .get_mut(&key)
-                    .context("POST FX non disponibile")?
-                    .set_volume(db)?;
-                "Volume POST FX regolato".into()
-            }
-            Command::PostFx { target, enabled } => {
-                let key = target_key(&target)?;
-                self.racks
-                    .get_mut(&key)
-                    .context("POST FX non disponibile")?
-                    .enable(enabled)?;
-                self.route()?;
-                self.racks.get_mut(&key).unwrap().retire();
-                post_fx_notice(enabled).into()
             }
             Command::ChannelSelect { channel } => {
                 self.select_channel(channel)?;
@@ -2073,19 +1989,8 @@ impl Engine {
         self.notify(message);
         Ok(())
     }
-    pub(crate) fn effect_controller(
-        &mut self,
-        target: &Value,
-    ) -> Result<&mut crate::effects::Controller> {
-        if target == "pre" {
-            self.effects_mut().context("Effetti non disponibili")
-        } else {
-            let key = target_key(target)?;
-            self.racks
-                .get_mut(&key)
-                .context("POST FX non disponibile")?
-                .control()
-        }
+    pub(crate) fn effect_controller(&mut self) -> Result<&mut crate::effects::Controller> {
+        self.effects_mut().context("Effetti non disponibili")
     }
     fn matrix_pairs(&self, pairs: Vec<Vec<String>>) -> Result<Vec<crate::matrix::Pair>> {
         ensure!(
@@ -2215,15 +2120,6 @@ impl Engine {
             match command.target {
                 Context::Number(n) if n > 0 => {
                     self.request_loop_action(n, &command.action)?;
-                }
-                Context::Name(ref name) if name.starts_with("post-fx-") => {
-                    let key = name.trim_start_matches("post-fx-");
-                    let rack = self.racks.get_mut(key).context("POST FX non disponibile")?;
-                    let enabled = !rack.enabled;
-                    rack.enable(enabled)?;
-                    self.route()?;
-                    self.racks.get_mut(key).unwrap().retire();
-                    self.notify(post_fx_notice(enabled));
                 }
                 _ => {
                     if let Some(scope) = command.action.strip_suffix(":sync-toggle") {
@@ -2736,13 +2632,6 @@ fn action_notice(context: &str, action: &str) -> String {
         fx_kit_core::context::command_label(action)
     )
 }
-fn post_fx_notice(enabled: bool) -> &'static str {
-    if enabled {
-        "POST FX attivo"
-    } else {
-        "POST FX disattivato"
-    }
-}
 fn effect_notice(command: &Value) -> String {
     match command["op"].as_str() {
         Some("parameters") => "Lettura parametri effetto",
@@ -2776,17 +2665,6 @@ fn routing_notice(command: &Command) -> &'static str {
         _ => "Routings aggiornati",
     }
 }
-fn target_key(target: &Value) -> Result<String> {
-    if let Some(name) = target.as_str() {
-        ensure!(name == "drums", "Rack non valido");
-        Ok(name.into())
-    } else {
-        let n = target.as_u64().context("Rack non valido")?;
-        ensure!(n > 0 && n <= u16::MAX as u64, "Rack non valido");
-        Ok(n.to_string())
-    }
-}
-
 /// First drum frame at or after `earliest` where the next round starts, seen
 /// from the drum frame `now`.
 /// With a playing reference loop (length, position in seconds) it is that loop's
@@ -2843,44 +2721,6 @@ fn channel_gain(channel: &crate::paths::Channel, selected: bool) -> f64 {
     }
 }
 
-type Wiring<'a> = (
-    &'a mut BTreeSet<(String, String)>,
-    &'a mut BTreeSet<String>,
-    &'a mut BTreeSet<String>,
-);
-/// A source through its POST FX, when on and connected, and then the POST FX
-/// volume, into the mix; else straight into the mix.
-fn route_post_fx(
-    rack: Option<&crate::effects::rack::Rack>,
-    ports: &crate::jack_audio::Ports,
-    source: &[String],
-    mix: &[String],
-    (wanted, owned_inputs, owned_outputs): Wiring,
-) {
-    let Some(rack) = rack else {
-        add_pairs(wanted, source, mix);
-        return;
-    };
-    let Some((ins, rack_out)) = rack
-        .io()
-        .filter(|(ins, outs)| ins.iter().chain(outs).all(|p| ports.contains_key(p)))
-    else {
-        add_pairs(wanted, source, mix);
-        return;
-    };
-    add_pairs(wanted, source, &ins);
-    owned_inputs.extend(ins);
-    match rack.stage() {
-        Some(stage) => {
-            add_pairs(wanted, &rack_out, &stage.inputs());
-            add_pairs(wanted, &stage.outputs(), mix);
-            owned_inputs.extend(stage.inputs());
-            owned_outputs.extend(stage.outputs());
-        }
-        None => add_pairs(wanted, &rack_out, mix),
-    }
-    owned_outputs.extend(rack_out);
-}
 #[cfg(test)]
 mod tests {
     use super::{fade_gain, next_round};

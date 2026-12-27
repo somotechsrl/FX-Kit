@@ -112,7 +112,7 @@ fn pedal() -> bool {
 fn pre_channels() -> usize {
     16
 }
-/// One input with its own PRE processor, like a loop with its POST FX. Every
+/// One input with its own PRE processor. Every
 /// active input is mixed into loops and monitor; the selected one receives
 /// the controls. An input switched off keeps its settings here.
 /// A connection chosen in the Matrice JACK, with its volume in dB.
@@ -131,7 +131,7 @@ pub struct Channel {
     pub input: Vec<String>,
     pub active: bool,
     pub device: String,
-    /// PRE processor switched off, as a POST FX: the input passes straight
+    /// PRE processor switched off: the input passes straight
     /// and the processor stops, remembering `device`. Hardware units and the
     /// bypass have no switch.
     pub pre_off: bool,
@@ -299,7 +299,6 @@ impl Paths {
             "chocolate_bindings",
             "chocolate_hold_bindings",
             "effect_control",
-            "looper_post_fx",
             "direct_pre_monitor",
             "jack_probe",
             "clock_transport",

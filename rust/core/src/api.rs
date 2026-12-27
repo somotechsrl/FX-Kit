@@ -227,9 +227,6 @@ impl EngineClient {
         Ok(())
     }
 }
-fn pre_effect_target() -> Value {
-    Value::String("pre".into())
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
@@ -294,27 +291,11 @@ pub enum Command {
     },
     Device {
         device: String,
-        #[serde(default = "pre_effect_target")]
-        target: Value,
     },
     Effect {
         command: Value,
-        #[serde(default = "pre_effect_target")]
-        target: Value,
     },
-    NativeEditor {
-        #[serde(default = "pre_effect_target")]
-        target: Value,
-    },
-    PostFx {
-        target: Value,
-        enabled: bool,
-    },
-    /// Volume after the POST FX of a loop or of the drums, in dB.
-    PostFxVolume {
-        target: Value,
-        db: f64,
-    },
+    NativeEditor,
     Scene {
         action: String,
         #[serde(default)]
@@ -341,7 +322,7 @@ pub enum Command {
         channel: usize,
         db: f64,
     },
-    /// PRE processor On/Off, as a POST FX.
+    /// PRE processor On/Off.
     ChannelPre {
         channel: usize,
         enabled: bool,
@@ -512,7 +493,6 @@ pub struct Snapshot {
     pub status: String,
     pub engine: Value,
     pub master: Value,
-    pub post_fx: BTreeMap<String, Value>,
     pub tuner: Value,
     pub connections: Value,
     pub output_levels: Value,
