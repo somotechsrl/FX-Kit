@@ -69,6 +69,9 @@ sudo raspi-config nonint do_wifi_country IT   # il Paese in cui la usi, una volt
 sudo fx-kit-pi-wifi on una-password           # almeno 8 caratteri
 ```
 
+L'accesso Web (`fx-kit-pi --url`) serve a configurare tutto da un computer;
+l'accesso Telefono solo a controllare l'esecuzione e a verificare lo stato.
+
 Accendi anche **Telefono** nell'interfaccia. Chi si collega alla rete `FX-Kit`
 viene portato alla vista da palco: scegli quindi una password che conosci solo
 tu. La rete torna attiva a ogni avvio e il cavo Ethernet resta utilizzabile.

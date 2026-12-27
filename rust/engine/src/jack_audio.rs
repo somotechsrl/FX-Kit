@@ -10,6 +10,7 @@ use std::{
         Arc,
         atomic::{AtomicBool, AtomicU32, Ordering},
     },
+    time::{Duration, Instant},
 };
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PortInfo {
@@ -131,22 +132,38 @@ impl Graph {
         }
         Ok(())
     }
-    fn reconcile_edge(&self, source: &str, target: &str, connected: bool) -> Result<()> {
-        let change = if connected {
-            self.connect(source, target)
-        } else {
-            self.disconnect(source, target)
-        };
-        if let Err(error) = change
-            && let (Some(port), Some(_)) = (
+    fn reconcile_edge(
+        &self,
+        source: &str,
+        target: &str,
+        connected: bool,
+        deadline: Instant,
+    ) -> Result<()> {
+        // A client that is closing (or just opening) keeps its ports listed for
+        // a moment while JACK already refuses them: only a refusal that lasts
+        // is an error.
+        loop {
+            let change = if connected {
+                self.connect(source, target)
+            } else {
+                self.disconnect(source, target)
+            };
+            let Err(error) = change else { break };
+            // A disappearing endpoint can be picked up again on the next pass.
+            let (Some(port), Some(_)) = (
                 self.client.port_by_name(source),
                 self.client.port_by_name(target),
-            )
-            && port.is_connected_to(target) != Ok(connected)
-        {
-            return Err(error);
+            ) else {
+                break;
+            };
+            if port.is_connected_to(target) == Ok(connected) {
+                break;
+            }
+            if Instant::now() >= deadline {
+                return Err(error);
+            }
+            std::thread::sleep(Duration::from_millis(20));
         }
-        // A disappearing endpoint can be picked up again on the next pass.
         Ok(())
     }
     /// Only explicitly owned inputs and outputs may lose stale edges.
@@ -157,6 +174,8 @@ impl Graph {
         outputs: &BTreeSet<String>,
     ) -> Result<()> {
         let graph = self.read();
+        // Shared by all the edges: the engine never waits longer than this.
+        let deadline = Instant::now() + Duration::from_millis(200);
         for (name, p) in &graph {
             if !p.output {
                 continue;
@@ -165,13 +184,13 @@ impl Graph {
                 if (outputs.contains(name) || inputs.contains(target))
                     && !wanted.contains(&(name.clone(), target.clone()))
                 {
-                    self.reconcile_edge(name, target, false)?;
+                    self.reconcile_edge(name, target, false, deadline)?;
                 }
             }
         }
         for (s, t) in wanted {
             if graph.contains_key(s) && graph.contains_key(t) {
-                self.reconcile_edge(s, t, true)?;
+                self.reconcile_edge(s, t, true, deadline)?;
             }
         }
         Ok(())

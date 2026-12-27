@@ -161,6 +161,8 @@ Ogni ingresso acceso nei Routings ha i propri effetti PRE. Il pannello **Ingress
 
 ## Telefono o tablet come telecomando
 
+L’accesso Web è l’interfaccia completa e serve a configurare: schede, Routings, effetti, pedaliera, file. L’accesso Telefono serve solo a controllare l’esecuzione e a verificare lo stato.
+
 **Telefono**, nell’intestazione, accende l’accesso dalla rete locale e mostra un codice QR: inquadrandolo si apre nel browser la vista da palco, con batteria, Master, ingresso, loop e i pulsanti A–D della pedaliera. L’accesso è spento finché non lo accendi; usa una porta separata (17891, o un’altra se occupata) e un codice proprio, che scade quando lo spegni. Dal telefono si suona e si avvia il motore, ma non si raggiungono file, Routings e impostazioni. Il collegamento non è cifrato: usalo su una rete fidata.
 
 ## Schede audio e parametri JACK

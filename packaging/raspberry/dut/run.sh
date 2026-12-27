@@ -10,6 +10,7 @@ exec qemu-system-arm -machine virt,highmem=off -cpu cortex-a15 -smp 4 -m 1G -acc
     -kernel boot/vmlinuz -initrd boot/initrd.img -append "console=ttyAMA0 $cmdline" \
     -drive file=disk.raw,format=raw,if=none,id=card,cache=none,discard=unmap -device virtio-blk-pci,drive=card \
     -netdev tap,id=net,ifname=tap0,script=no,downscript=no -device "virtio-net-pci,netdev=net,romfile=,mac=$(cat mac)" \
+    -netdev user,id=admin,hostfwd=tcp:127.0.0.1:12222-:22,hostfwd=tcp:127.0.0.1:12890-:17890 -device virtio-net-pci,netdev=admin,romfile= \
     -audiodev none,id=audio -device virtio-sound-pci,audiodev=audio,streams=2 \
     -device virtio-rng-pci -display none \
     -chardev socket,id=console,path=/run/fx-kit-dut.console,server=on,wait=off,logfile=serial.log -serial chardev:console \

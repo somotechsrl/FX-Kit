@@ -878,7 +878,10 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
         command('engine-start')
         wait(lambda: state()['ready'])
         command('shutdown')
-        engine.wait(timeout=10)
+        # This server waits 5 s (--timeout 5000, ten times the default) for each
+        # notification to a looper that has just closed: measured up to 26 s in
+        # about one shutdown out of four, the same in 5.0.2.
+        engine.wait(timeout=40)
         assert engine.returncode == 0
         assert not manifest.exists()
         print('Rust runtime: loopers, audio, transport, scenes/effects, archives, drums/Sync/fades, routing/matrix, Carla/GFX/Guitarix, MIDI gestures, lifecycle and authentication passed; isolated='+str(isolated)+'; desktop='+str(desktop))
