@@ -3,8 +3,11 @@ FX-Kit per Windows 11 x64
 Apri FX-Kit dal menu Start. Il motore Rust avvia JACK con
 l'audio predefinito. Il lanciatore apre Edge senza mostrare la console.
 
-Per scegliere un'interfaccia audio o regolare frequenza e buffer,
-apri FX-Kit - Configura JACK dal menu Start. Avvia JACK da QjackCtl
+Per scegliere le schede di ingresso e uscita apri Schede audio in FX-Kit.
+Devono avere la stessa frequenza nelle impostazioni audio di Windows.
+
+Per regolare frequenza e buffer apri FX-Kit - Configura JACK dal menu
+Start. Avvia JACK da QjackCtl
 prima di aprire FX-Kit se vuoi usare quella configurazione.
 
 Le scene, le registrazioni e le preferenze si trovano in

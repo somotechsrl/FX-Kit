@@ -159,7 +159,10 @@ fn main() -> Result<()> {
     let stop = fx_kit_engine::runtime::stop_flag()?;
     #[cfg(windows)]
     if args.start_jack && !args.no_start {
-        engine.jack = Some(fx_kit_engine::runtime::WindowsJack::start(&engine.paths)?);
+        engine.jack = Some(fx_kit_engine::runtime::WindowsJack::start(
+            &engine.paths,
+            engine.card_choice(),
+        ));
     }
     if !args.no_start
         && let Err(e) = engine.start()

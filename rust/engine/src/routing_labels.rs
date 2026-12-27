@@ -95,12 +95,45 @@ pub fn client_label(client: &str, prefs: &Preferences) -> String {
         return label;
     }
     if client == "system" {
-        return jack_card().unwrap_or_else(|| "JACK".into());
+        let cards = jack_cards();
+        return match (cards.0, cards.1) {
+            (Some(input), Some(output)) if input != output => format!("{input} / {output}"),
+            (input, output) => input
+                .or(output)
+                .or_else(jack_card)
+                .unwrap_or_else(|| "JACK".into()),
+        };
     }
     if client == "FXKit_PC_in" || client == "FXKit_PC_out" {
         return "Audio PC".into();
     }
     device.replace('_', " ")
+}
+/// The input and output cards of the JACK server FX-Kit starts on Windows.
+static JACK_CARDS: Mutex<(Option<String>, Option<String>)> = Mutex::new((None, None));
+pub fn set_jack_cards(input: Option<String>, output: Option<String>) {
+    if let Ok(mut cards) = JACK_CARDS.lock() {
+        *cards = (input, output);
+    }
+}
+fn jack_cards() -> (Option<String>, Option<String>) {
+    JACK_CARDS.lock().map(|c| c.clone()).unwrap_or_default()
+}
+/// The name of the card a port belongs to: on Windows the input and the output
+/// of `system` can be two cards.
+fn port_client_label(client: &str, port: &str, prefs: &Preferences) -> String {
+    if client == "system" {
+        let (input, output) = jack_cards();
+        let card = if port.starts_with("capture") {
+            input
+        } else {
+            output
+        };
+        if let Some(card) = card {
+            return card;
+        }
+    }
+    client_label(client, prefs)
 }
 /// Short names of the cards by id, from `<root>/cards` (/proc/asound).
 pub fn card_names(root: &std::path::Path) -> BTreeMap<String, String> {
@@ -162,7 +195,7 @@ fn jack_card() -> Option<String> {
     name
 }
 pub fn endpoint_label(names: &[String], prefs: &Preferences) -> String {
-    let Some((client, _)) = names.first().map(|n| split_port(n)) else {
+    let Some((client, first)) = names.first().map(|n| split_port(n)) else {
         return String::new();
     };
     if client == "PipeWire" {
@@ -181,7 +214,7 @@ pub fn endpoint_label(names: &[String], prefs: &Preferences) -> String {
             (owner, track, detail)
         })
         .collect::<Vec<_>>();
-    let title = client_label(client, prefs);
+    let title = port_client_label(client, first, prefs);
     if labels
         .iter()
         .all(|(c, track, _)| *c == client && *track == labels[0].1)
@@ -273,7 +306,7 @@ pub fn matrix(ports: Ports, config: &FullConfig, prefs: &Preferences) -> Value {
             (json!([terminal.replace('_', " "), ""]), Value::Null)
         };
         let mut row = serde_json::to_value(p).expect("port metadata");
-        row["label"] = json!({"client":client_label(client,prefs),"track":track,"detail":detail,"stereo":stereo});
+        row["label"] = json!({"client":port_client_label(client,port,prefs),"track":track,"detail":detail,"stereo":stereo});
         result.insert(name, row);
     }
     Value::Object(result)

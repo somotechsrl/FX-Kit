@@ -264,6 +264,11 @@ pub enum Command {
     PedalDevice {
         device: String,
     },
+    /// Chooses the cards JACK opens on Windows; empty follows the Windows default.
+    AudioCards {
+        input: String,
+        output: String,
+    },
     /// Learns the next message of the selected pedal as switch `letter`; empty cancels.
     PedalLearn {
         letter: String,

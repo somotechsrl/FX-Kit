@@ -1001,6 +1001,18 @@ dialog::backdrop {
 .plugin-gui {
   margin-bottom: .65rem;
 }
+/* Audio cards (Windows): both choices on one row, stacked on narrow screens. */
+.card-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .65rem;
+}
+.card-fields label { display: grid; gap: .25rem; min-width: 0; }
+.card-fields select { width: 100%; min-width: 0; height: var(--control); box-sizing: border-box; }
+.card-fields + p { margin: .75rem 0 0; }
+@media (max-width: 720px) {
+  .card-fields { grid-template-columns: minmax(0, 1fr); }
+}
 /* Plug-in file: label, library choice and import on one aligned row. */
 .plugin-file {
   display: grid;

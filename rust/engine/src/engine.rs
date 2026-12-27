@@ -373,7 +373,15 @@ impl Engine {
         }
         let lead = self.graph.as_ref().map_or(0, |g| g.buffer() as u64 * 3);
         let bar = p.frames / u64::from(p.bars.max(1));
-        Ok(next_round(position, position + lead, p.intro, bar, bar, p.rate, None))
+        Ok(next_round(
+            position,
+            position + lead,
+            p.intro,
+            bar,
+            bar,
+            p.rate,
+            None,
+        ))
     }
     /// A button B, L1…L6 of the Master Loop Control. It chooses the parts the
     /// Master Play starts and, while the Master plays, starts the part at the
@@ -448,7 +456,9 @@ impl Engine {
     /// Monitor volume, lowered by a running stop fade.
     fn monitor_gain(&self) -> f64 {
         level_gain(self.preferences.monitor_db)
-            * self.monitor_fade.map_or(1., |(at, seconds)| fade_gain(at, seconds))
+            * self
+                .monitor_fade
+                .map_or(1., |(at, seconds)| fade_gain(at, seconds))
     }
     /// The shared JACK server went away (e.g. stopped from QjackCtl): JACK shut
     /// our clients down. The engine is switched off at once, instead of running
@@ -477,11 +487,12 @@ impl Engine {
     #[cfg(windows)]
     fn recover_jack(&mut self) -> bool {
         let now = Instant::now();
-        // Default device changed in Windows: JACK follows it at once.
+        // Default device changed in Windows, or a chosen card plugged in or out:
+        // JACK follows it at once.
         let changed = self
             .jack
             .as_ref()
-            .is_some_and(crate::runtime::WindowsJack::defaults_changed);
+            .is_some_and(crate::runtime::WindowsJack::devices_changed);
         if !changed {
             if !self.graph.as_ref().is_some_and(Graph::stalled) {
                 self.audio_stall = None;
@@ -504,14 +515,9 @@ impl Engine {
             return true;
         }
         let _ = self.stop();
-        let result = self
-            .jack
-            .as_mut()
-            .map_or(Ok(()), crate::runtime::WindowsJack::launch)
-            .and_then(|()| self.start());
-        match result {
+        match self.relaunch_jack(true) {
             Ok(()) => self.notify(if changed {
-                "Audio predefinito di Windows cambiato: JACK riavviato"
+                "Scheda audio cambiata: JACK riavviato"
             } else {
                 "Driver audio fermo: JACK riavviato"
             }),
@@ -521,6 +527,59 @@ impl Engine {
             }
         }
         true
+    }
+    #[cfg(windows)]
+    fn relaunch_jack(&mut self, start: bool) -> Result<()> {
+        if let Some(jack) = self.jack.as_mut() {
+            jack.launch()?;
+        }
+        if start { self.start() } else { Ok(()) }
+    }
+    /// The cards chosen for JACK on Windows.
+    #[cfg(windows)]
+    pub fn card_choice(&self) -> crate::runtime::CardChoice {
+        let card = |key: &str| {
+            let name = self.preferences.extra.get(key)?.as_str()?;
+            (!name.is_empty()).then(|| name.to_owned())
+        };
+        crate::runtime::CardChoice {
+            input: card("audio_input"),
+            output: card("audio_output"),
+        }
+    }
+    /// Uses the cards chosen in FX-Kit, restarting JACK only when they differ
+    /// from the open ones. An engine switched off by the user stays off.
+    #[cfg(windows)]
+    fn choose_cards(&mut self, input: String, output: String) -> Result<String> {
+        let some = |name: &String| Some(name.clone()).filter(|n| !n.is_empty());
+        let choice = crate::runtime::CardChoice {
+            input: some(&input),
+            output: some(&output),
+        };
+        self.jack
+            .as_ref()
+            .context("JACK non è gestito da FX-Kit")?
+            .check(&choice)?;
+        for (key, name) in [("audio_input", input), ("audio_output", output)] {
+            if name.is_empty() {
+                self.preferences.extra.remove(key);
+            } else {
+                self.preferences.extra.insert(key.into(), json!(name));
+            }
+        }
+        self.paths.save_preferences(&self.preferences)?;
+        let restart = self.jack.as_mut().is_some_and(|jack| jack.choose(choice));
+        if restart {
+            let start = self.phase != "stopped" || self.error.is_some();
+            self.stop()?;
+            if let Some(jack) = self.jack.as_mut() {
+                jack.terminate()?;
+            }
+            self.relaunch_jack(start).inspect_err(|e| {
+                self.error = Some(e.to_string());
+            })?;
+        }
+        Ok("Schede audio aggiornate".into())
     }
     pub fn notify(&mut self, message: impl Into<String>) {
         self.notice = Some((Instant::now() + Duration::from_secs(4), message.into()));
@@ -991,8 +1050,8 @@ impl Engine {
             for l in &mut self.loops {
                 // The Master Play starts only the loops enabled in its L1…L6
                 // buttons; the excluded ones stop and wait for their button.
-                let excluded = self.master_active
-                    && self.settings.master_loops_off.contains(&l.spec.number);
+                let excluded =
+                    self.master_active && self.settings.master_loops_off.contains(&l.spec.number);
                 if excluded {
                     if matches!(l.state.state, 4 | 5 | 10) {
                         l.action("stop", 0.)?;
@@ -1447,7 +1506,7 @@ impl Engine {
             tuner: json!({"pitch": self.pitch}),
             matrix_levels: external.as_ref().map(|s|s.matrix_levels.clone()).unwrap_or_else(||self.matrix.levels()),
             output_levels: external.as_ref().map(|s|s.levels.clone()).unwrap_or_else(||json!({"ready":self.phase=="running","outputs":self.output_stages.iter().map(|(ports,stage)|json!({"ports":ports,"peaks":stage.peaks(),"db":output_db(&self.preferences,ports)})).collect::<Vec<_>>(),"monitor":self.monitor.as_ref().filter(|_|self.preferences.monitor_enabled).map(|m|m.peaks().into_iter().fold(-120f64,f64::max)),"jack":self.graph.as_ref().map(|g|json!({"sample_rate":g.rate(),"buffer_size":g.buffer()}))})),
-            connections: json!({"audio_ready":self.phase=="running","pedal":self.pedals.as_ref().map(|p|p.snapshot()),"pedal_pressed":self.pedals.as_ref().map(|p|p.pressed()),"chocolate_connected":self.pedals.as_ref().is_some_and(|p|p.connected()),"chocolate_programming":self.pedals.as_ref().is_some_and(|p|p.programming()),"pedal_programmable":self.pedals.as_ref().and_then(|p|p.programmable())}),
+            connections: json!({"audio_ready":self.phase=="running","audio_cards":self.audio_cards(),"pedal":self.pedals.as_ref().map(|p|p.snapshot()),"pedal_pressed":self.pedals.as_ref().map(|p|p.pressed()),"chocolate_connected":self.pedals.as_ref().is_some_and(|p|p.connected()),"chocolate_programming":self.pedals.as_ref().is_some_and(|p|p.programming()),"pedal_programmable":self.pedals.as_ref().and_then(|p|p.programmable())}),
             ..Snapshot::default()
         })
     }
@@ -1461,6 +1520,14 @@ impl Engine {
             }
         }
         ports
+    }
+    /// The cards to choose from, only where FX-Kit starts JACK (Windows).
+    fn audio_cards(&self) -> Value {
+        #[cfg(windows)]
+        if let Some(jack) = &self.jack {
+            return jack.snapshot();
+        }
+        Value::Null
     }
     /// The pedal device chosen in the selector, if any.
     fn pedal_device(&self) -> Option<String> {
@@ -1629,6 +1696,14 @@ impl Engine {
                 self.shutdown = true;
                 return Ok(());
             }
+            #[cfg(windows)]
+            Some("audio-cards") => {
+                if let Command::AudioCards { input, output } = serde_json::from_value(value)? {
+                    let message = self.choose_cards(input, output)?;
+                    self.notify(message);
+                }
+                return Ok(());
+            }
             _ => {}
         }
         ensure!(self.phase == "running", "Il motore audio non è attivo");
@@ -1689,6 +1764,8 @@ impl Engine {
                         .unwrap_or_else(|| "automatica (Chocolate)".into())
                 )
             }
+            // On Windows it is handled above, also with the engine off.
+            Command::AudioCards { .. } => anyhow::bail!("Disponibile solo in Windows"),
             Command::PedalLearn { letter } => {
                 let pedals = self.pedals.as_mut().context("Pedaliera non configurata")?;
                 if letter.is_empty() {
@@ -1911,7 +1988,10 @@ impl Engine {
                 format!("Canale rinominato · {}", self.channel_label(channel))
             }
             Command::MonitorVolume { db } => {
-                ensure!(db.is_finite() && (-60. ..=6.).contains(&db), "Volume non valido");
+                ensure!(
+                    db.is_finite() && (-60. ..=6.).contains(&db),
+                    "Volume non valido"
+                );
                 self.preferences.monitor_db = db;
                 self.save_routing()?;
                 "Volume monitor regolato".into()

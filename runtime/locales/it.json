@@ -383,7 +383,6 @@
   "Tasto dedicato": "Tasto dedicato",
   "lungo": "lungo",
   "Per le pedaliere con più tasti e senza rilascio, A lungo … D lungo assegnano a un tasto libero la funzione lunga della lettera.": "Per le pedaliere con più tasti e senza rilascio, A lungo … D lungo assegnano a un tasto libero la funzione lunga della lettera.",
-  "Audio predefinito di Windows cambiato: JACK riavviato": "Audio predefinito di Windows cambiato: JACK riavviato",
   "Driver audio fermo: JACK riavviato": "Driver audio fermo: JACK riavviato",
   "Volume PRE regolato": "Volume PRE regolato",
   "Volume POST FX regolato": "Volume POST FX regolato",
@@ -410,5 +409,17 @@
   "I testi delle licenze sono nella cartella «licenses» installata con FX-Kit.": "I testi delle licenze sono nella cartella «licenses» installata con FX-Kit.",
   "Programmi proprietari facoltativi, non open source": "Programmi proprietari facoltativi, non open source",
   "FX-Kit è software open source, con licenza GNU GPL versione 3 o successiva. Codice sorgente:": "FX-Kit è software open source, con licenza GNU GPL versione 3 o successiva. Codice sorgente:",
-  "Usa questi programmi, librerie e suoni, ciascuno con la propria licenza. Grazie ai loro autori.": "Usa questi programmi, librerie e suoni, ciascuno con la propria licenza. Grazie ai loro autori."
+  "Usa questi programmi, librerie e suoni, ciascuno con la propria licenza. Grazie ai loro autori.": "Usa questi programmi, librerie e suoni, ciascuno con la propria licenza. Grazie ai loro autori.",
+  "Schede audio": "Schede audio",
+  "Predefinita di Windows": "Predefinita di Windows",
+  "Uscita": "Uscita",
+  "Schede audio: applicazione in corso…": "Schede audio: applicazione in corso…",
+  "Schede audio aggiornate": "Schede audio aggiornate",
+  "Scheda audio cambiata: JACK riavviato": "Scheda audio cambiata: JACK riavviato",
+  "Disponibile solo in Windows": "Disponibile solo in Windows",
+  "JACK è stato avviato fuori da FX-Kit: scegli le schede da lì": "JACK è stato avviato fuori da FX-Kit: scegli le schede da lì",
+  "JACK non è gestito da FX-Kit": "JACK non è gestito da FX-Kit",
+  "Le due schede devono avere la stessa frequenza. Applica riavvia l’audio: ferma prima le registrazioni. Se una scheda scelta viene scollegata si usa quella predefinita di Windows finché non torna.": "Le due schede devono avere la stessa frequenza. Applica riavvia l’audio: ferma prima le registrazioni. Se una scheda scelta viene scollegata si usa quella predefinita di Windows finché non torna.",
+  "Le due schede hanno frequenze diverse": "Le due schede hanno frequenze diverse",
+  "scegline altre o uniforma la frequenza nelle impostazioni audio di Windows": "scegline altre o uniforma la frequenza nelle impostazioni audio di Windows"
 }

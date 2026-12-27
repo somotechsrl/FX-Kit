@@ -1784,6 +1784,40 @@ $("tuner-open").onclick = async () => {
   leaseLast = Date.now();
   await command({ kind: "tuner", client: tunerClient, enabled: true });
 };
+// Windows only: the cards of the JACK server FX-Kit starts. Both are applied
+// together, so JACK restarts once.
+let audioCards = null;
+$("cards-open").onclick = () => {
+  const cards = audioCards;
+  if (!cards) return;
+  const rate = new Intl.NumberFormat(language, { maximumFractionDigits: 1 });
+  const field = (label, devices, chosen) => {
+    const select = make("select");
+    const items = [["", t("Predefinita di Windows")], ...devices.map(({ name, label, rate: hz }) =>
+      [name, label + (hz ? " · " + rate.format(hz / 1000) + " kHz" : "")])];
+    if (chosen && !devices.some(({ name }) => name === chosen))
+      items.push([chosen, chosen.replace(/^.*?::/, "") + " · " + t("non collegata")]);
+    options(select, items, chosen || "");
+    select.value = chosen || "";
+    const box = make("label", label);
+    box.append(select);
+    return [box, select];
+  };
+  const [inputBox, input] = field(t("Ingresso"), cards.inputs, cards.input);
+  const [outputBox, output] = field(t("Uscita"), cards.outputs, cards.output);
+  const fields = make("div", undefined, "card-fields");
+  fields.append(inputBox, outputBox);
+  const actions = make("div", undefined, "actions");
+  actions.append(button(t("Annulla"), closeDialog), button(t("Applica"), async () => {
+    const payload = { kind: "audio-cards", input: input.value, output: output.value };
+    closeDialog();
+    notice(t("Schede audio: applicazione in corso…"));
+    await command(payload);
+  }));
+  showDialog(t("Schede audio"), "cards", false, fields,
+    make("p", t("Le due schede devono avere la stessa frequenza. Applica riavvia l’audio: ferma prima le registrazioni. Se una scheda scelta viene scollegata si usa quella predefinita di Windows finché non torna.")),
+    actions);
+};
 let routes,
   routeLast = 0,
   leaseLast = 0;
@@ -2689,6 +2723,9 @@ async function poll() {
     const phase = data.engine?.phase || "running";
     if (phase === "running" && !catalog) await loadCatalog();
     renderEngine(phase, data.engine?.error);
+    // Also with the engine off: another card may be what it needs to start.
+    audioCards = data.connections?.audio_cards;
+    $("cards-open").hidden = !audioCards;
     if (phase !== "running") return;
     renderJackTiming(data.output_levels?.jack);
     if (panelKind) {

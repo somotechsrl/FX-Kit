@@ -95,66 +95,174 @@ pub fn start_shared_jack() -> Result<()> {
     }
     anyhow::bail!("JACK avviato tramite jackdbus ma non risponde: controlla QjackCtl")
 }
-/// The Windows default devices JACK opens: the input with its channel count,
-/// the output, and the output's own sample rate (a card such as the Zoom
-/// G Series works only at 44.1 kHz and refuses any other rate).
+/// The Windows devices JACK opens: the input with its channel count, the
+/// output, and the output's own sample rate (a card such as the Zoom G Series
+/// works only at 44.1 kHz and refuses any other rate).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct WindowsDefaults {
+pub struct WindowsDevices {
     pub input: Option<(String, u32)>,
     pub output: Option<String>,
     pub rate: Option<u32>,
 }
-/// Reads the default devices from `jackd -d portaudio -l`: one block per
-/// device ("-------- device #N ---"), marked "[ Default Windows WASAPI Input ]"
-/// (preferred) or "[ Default Input ]", and the same for the output.
+/// The cards chosen in FX-Kit; `None` follows the Windows default.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CardChoice {
+    pub input: Option<String>,
+    pub output: Option<String>,
+}
+/// A device of `jackd -d portaudio -l`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AudioDevice {
+    pub name: String,
+    inputs: u32,
+    outputs: u32,
+    pub rate: Option<u32>,
+    /// "[ Default Windows WASAPI Input ]", "[ Default Output ]"…
+    headings: Vec<String>,
+}
+const WASAPI: &str = "Windows WASAPI::";
+impl AudioDevice {
+    fn channels(&self, input: bool) -> u32 {
+        if input { self.inputs } else { self.outputs }
+    }
+    /// The name without the number Windows puts before a card moved to
+    /// another USB port: "Line (2- UMC404HD)" is still "Line (UMC404HD)".
+    fn key(name: &str) -> String {
+        let Some((endpoint, card)) = name.split_once(" (") else {
+            return name.into();
+        };
+        let card = card
+            .split_once("- ")
+            .filter(|(n, _)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+            .map_or(card, |(_, card)| card);
+        format!("{endpoint} ({card}")
+    }
+    /// Card and endpoint: "Windows WASAPI::Line (2- UMC404HD)" is "UMC404HD" and "Line".
+    fn parts(name: &str) -> (String, Option<String>) {
+        let key = Self::key(name);
+        let short = key.split_once("::").map_or(key.as_str(), |(_, n)| n);
+        match short.split_once(" (") {
+            Some((endpoint, card)) => (
+                card.strip_suffix(')').unwrap_or(card).into(),
+                Some(endpoint.into()),
+            ),
+            None => (short.into(), None),
+        }
+    }
+    pub fn card(name: &str) -> String {
+        Self::parts(name).0
+    }
+    pub fn label(name: &str) -> String {
+        match Self::parts(name) {
+            (card, Some(endpoint)) => format!("{card} · {endpoint}"),
+            (card, None) => card,
+        }
+    }
+}
+/// Reads the device list: one block per device ("-------- device #N ---").
 #[cfg_attr(not(windows), allow(dead_code))]
-pub fn portaudio_defaults(list: &str) -> WindowsDefaults {
-    let blocks = list
-        .split("-------- device #")
+pub fn portaudio_devices(list: &str) -> Vec<AudioDevice> {
+    list.split("-------- device #")
         .skip(1)
-        .map(|block| {
+        .filter_map(|block| {
             let field = |name: &str| {
                 block.lines().find_map(|line| {
                     let (key, value) = line.split_once('=')?;
                     (key.trim() == name).then(|| value.trim().to_owned())
                 })
             };
-            (
-                block,
-                field("Name"),
-                field("Max inputs").and_then(|n| n.parse::<u32>().ok()),
-                field("Default sample rate")
+            let count = |name| field(name).and_then(|n| n.parse().ok()).unwrap_or(0);
+            Some(AudioDevice {
+                name: field("Name").filter(|n| !n.is_empty())?,
+                inputs: count("Max inputs"),
+                outputs: count("Max outputs"),
+                rate: field("Default sample rate")
                     .and_then(|r| r.parse::<f64>().ok())
                     .filter(|r| *r >= 8000.)
                     .map(|r| r.round() as u32),
-            )
-        })
-        .collect::<Vec<_>>();
-    let find = |direction: &str| {
-        [
-            format!("[ Default Windows WASAPI {direction} ]"),
-            format!("[ Default {direction} ]"),
-        ]
-        .iter()
-        .find_map(|heading| {
-            blocks.iter().find(|(block, name, ..)| {
-                block.contains(heading.as_str()) && name.as_ref().is_some_and(|n| !n.is_empty())
+                headings: block
+                    .lines()
+                    .map(str::trim)
+                    .filter(|l| l.starts_with("[ Default "))
+                    .map(str::to_owned)
+                    .collect(),
             })
         })
-        .cloned()
-    };
-    let output = find("Output");
-    WindowsDefaults {
-        input: find("Input").and_then(|(_, name, inputs, _)| {
-            let inputs = inputs.filter(|n| *n > 0)?.min(8);
-            Some((name?, inputs))
-        }),
-        rate: output.as_ref().and_then(|(.., rate)| *rate),
-        output: output.and_then(|(_, name, ..)| name),
+        .collect()
+}
+/// The devices offered in FX-Kit: the WASAPI ones, the interface JACK uses.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn offered(devices: &[AudioDevice], input: bool) -> Vec<&AudioDevice> {
+    devices
+        .iter()
+        .filter(|d| d.name.starts_with(WASAPI) && d.channels(input) > 0)
+        .collect()
+}
+/// The chosen card among the connected ones, even if Windows renumbered it.
+fn connected<'a>(devices: &'a [AudioDevice], name: &str, input: bool) -> Option<&'a AudioDevice> {
+    let offered = offered(devices, input);
+    offered
+        .iter()
+        .find(|d| d.name == name)
+        .or_else(|| {
+            offered
+                .iter()
+                .find(|d| AudioDevice::key(&d.name) == AudioDevice::key(name))
+        })
+        .copied()
+}
+/// The device to open: the chosen one, or the Windows default (WASAPI
+/// preferred) without a choice or while the chosen card is not connected.
+fn pick<'a>(
+    devices: &'a [AudioDevice],
+    chosen: Option<&str>,
+    input: bool,
+) -> Option<&'a AudioDevice> {
+    if let Some(chosen) = chosen {
+        let same = connected(devices, chosen, input);
+        if same.is_some() {
+            return same;
+        }
+    }
+    let direction = if input { "Input" } else { "Output" };
+    [
+        format!("[ Default Windows WASAPI {direction} ]"),
+        format!("[ Default {direction} ]"),
+    ]
+    .iter()
+    .find_map(|heading| devices.iter().find(|d| d.headings.contains(heading)))
+}
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn resolve(devices: &[AudioDevice], choice: &CardChoice) -> WindowsDevices {
+    let output = pick(devices, choice.output.as_deref(), false);
+    WindowsDevices {
+        input: pick(devices, choice.input.as_deref(), true)
+            .filter(|d| d.inputs > 0)
+            .map(|d| (d.name.clone(), d.inputs.min(8))),
+        output: output.map(|d| d.name.clone()),
+        rate: output.and_then(|d| d.rate),
     }
 }
+/// JACK opens both cards at one rate, and WASAPI accepts only the one set in
+/// Windows: refuses a choice whose input would stay closed.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn check_choice(devices: &[AudioDevice], choice: &CardChoice) -> Result<()> {
+    if *choice == CardChoice::default() {
+        return Ok(());
+    }
+    let rate = |chosen: &Option<String>, input| {
+        pick(devices, chosen.as_deref(), input).and_then(|d| d.rate)
+    };
+    if let (Some(input), Some(output)) = (rate(&choice.input, true), rate(&choice.output, false)) {
+        ensure!(
+            input == output,
+            "Le due schede hanno frequenze diverse · {input} Hz / {output} Hz · scegline altre o uniforma la frequenza nelle impostazioni audio di Windows"
+        );
+    }
+    Ok(())
+}
 #[cfg(windows)]
-fn windows_defaults(jack_dir: &std::path::Path) -> Result<WindowsDefaults> {
+fn list_devices(jack_dir: &std::path::Path) -> Result<Vec<AudioDevice>> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     // JACK's device-list mode prints the endpoints before exiting. Under its
@@ -167,18 +275,20 @@ fn windows_defaults(jack_dir: &std::path::Path) -> Result<WindowsDefaults> {
         .output()?;
     let mut list = String::from_utf8_lossy(&devices.stdout).into_owned();
     list += &String::from_utf8_lossy(&devices.stderr);
-    Ok(portaudio_defaults(&list))
+    Ok(portaudio_devices(&list))
 }
-/// Starts JACK in duplex on the Windows default input and output; without a
-/// default input, or when the duplex stream cannot open, on the output only.
-/// The flag is true when a default input existed but could not be opened.
+/// Starts JACK in duplex on the chosen or default input and output; without an
+/// input, or when the duplex stream cannot open, on the output only.
+/// The flag is true when an input existed but could not be opened.
 #[cfg(windows)]
-pub fn windows_jack(paths: &Paths) -> Result<(Option<OwnedProcess>, WindowsDefaults, bool)> {
+fn windows_jack(
+    paths: &Paths,
+    defaults: WindowsDevices,
+) -> Result<(Option<OwnedProcess>, WindowsDevices, bool)> {
     if jack_probe() {
-        return Ok((None, WindowsDefaults::default(), false));
+        return Ok((None, WindowsDevices::default(), false));
     }
     let jack_dir = paths.resources.join("jack");
-    let defaults = windows_defaults(&jack_dir)?;
     let playback = defaults
         .output
         .clone()
@@ -252,56 +362,88 @@ pub const EXTERNAL_JACK_STALLED: &str = "Driver audio JACK fermo: riavvia il ser
 pub struct WindowsJack {
     paths: Paths,
     process: Option<OwnedProcess>,
-    /// Defaults JACK was started with, and the latest read by the watcher.
-    started: WindowsDefaults,
-    latest: Arc<std::sync::Mutex<Option<WindowsDefaults>>>,
-    /// The default input could not be opened: a card just plugged in is often
-    /// not ready yet, so the duplex start is retried a few times.
+    choice: CardChoice,
+    /// Devices JACK was started with.
+    started: WindowsDevices,
+    listing: Arc<std::sync::Mutex<Listing>>,
+    /// The listing read by the last launch: only later ones can restart JACK.
+    launch_read: u64,
+    /// The input could not be opened: a card just plugged in is often not
+    /// ready yet, so the duplex start is retried a few times.
     missing_input: bool,
     retries: u8,
 }
-/// Duplex attempts after the first one when the default input does not open.
+/// The latest device list, with the number of times it was read.
+#[cfg(windows)]
+#[derive(Default)]
+struct Listing {
+    reads: u64,
+    devices: Vec<AudioDevice>,
+}
+/// Duplex attempts after the first one when the input does not open.
 #[cfg(windows)]
 const INPUT_RETRIES: u8 = 3;
 #[cfg(windows)]
 impl WindowsJack {
-    pub fn start(paths: &Paths) -> Result<Self> {
-        let (process, started, missing_input) = windows_jack(paths)?;
-        let latest = Arc::new(std::sync::Mutex::new(None));
-        // Reads the defaults every 5 s off the engine thread: the device list
-        // takes a moment. The thread ends with the engine.
-        let watcher = Arc::downgrade(&latest);
+    /// Starts JACK on the chosen cards. A failure is not fatal: the engine
+    /// reports it at its own start, and other cards can be chosen in FX-Kit.
+    pub fn start(paths: &Paths, choice: CardChoice) -> Self {
+        let listing = Arc::new(std::sync::Mutex::new(Listing::default()));
+        // Reads the devices every 5 s off the engine thread: the list takes a
+        // moment. The thread ends with the engine.
+        let watcher = Arc::downgrade(&listing);
         let jack_dir = paths.resources.join("jack");
         std::thread::spawn(move || {
             loop {
                 std::thread::sleep(Duration::from_secs(5));
-                let Ok(defaults) = windows_defaults(&jack_dir) else {
+                let Ok(devices) = list_devices(&jack_dir) else {
                     continue;
                 };
-                let Some(latest) = watcher.upgrade() else {
+                let Some(listing) = watcher.upgrade() else {
                     break;
                 };
-                if let Ok(mut latest) = latest.lock() {
-                    *latest = Some(defaults);
-                }
+                Self::store(&listing, devices);
             }
         });
-        Ok(Self {
+        let mut jack = Self {
             paths: paths.clone(),
-            process,
-            started,
-            latest,
-            missing_input,
+            process: None,
+            choice,
+            started: WindowsDevices::default(),
+            listing,
+            launch_read: 0,
+            missing_input: false,
             retries: 0,
-        })
+        };
+        if let Err(e) = jack.launch() {
+            eprintln!("Avvio di JACK non riuscito: {e:#}");
+        }
+        jack
+    }
+    fn store(listing: &std::sync::Mutex<Listing>, devices: Vec<AudioDevice>) -> u64 {
+        let mut listing = listing.lock().unwrap_or_else(|e| e.into_inner());
+        listing.reads += 1;
+        listing.devices = devices;
+        listing.reads
+    }
+    fn listing(&self) -> std::sync::MutexGuard<'_, Listing> {
+        self.listing.lock().unwrap_or_else(|e| e.into_inner())
     }
     /// Stops the server started by FX-Kit; a server started by the user is left running.
     pub fn terminate(&mut self) -> Result<()> {
-        let mut process = self.process.take().context(EXTERNAL_JACK_STALLED)?;
-        process.terminate()
+        match self.process.take() {
+            Some(mut process) => process.terminate(),
+            None => {
+                ensure!(!jack_probe(), EXTERNAL_JACK_STALLED);
+                Ok(())
+            }
+        }
     }
     pub fn launch(&mut self) -> Result<()> {
-        let (process, started, missing_input) = windows_jack(&self.paths)?;
+        let devices = list_devices(&self.paths.resources.join("jack"))?;
+        let wanted = resolve(&devices, &self.choice);
+        self.launch_read = Self::store(&self.listing, devices);
+        let (process, started, missing_input) = windows_jack(&self.paths, wanted)?;
         self.retries = if missing_input && self.missing_input && started == self.started {
             self.retries.saturating_add(1)
         } else {
@@ -310,23 +452,60 @@ impl WindowsJack {
         self.process = process;
         self.started = started;
         self.missing_input = missing_input;
-        if let Ok(mut latest) = self.latest.lock() {
-            *latest = None;
-        }
+        let input = self.started.input.as_ref().filter(|_| !missing_input);
+        crate::routing_labels::set_jack_cards(
+            input.map(|(name, _)| AudioDevice::card(name)),
+            self.started.output.as_deref().map(AudioDevice::card),
+        );
         Ok(())
     }
-    /// True when FX-Kit owns the server and the Windows default input or output
-    /// changed since it started (a card plugged in or chosen in Windows), or
-    /// the default input did not open and a retry is still due.
-    pub fn defaults_changed(&self) -> bool {
+    /// True when FX-Kit owns the server and the devices to open changed since
+    /// it started (a card plugged in or chosen in Windows), or the input did
+    /// not open and a retry is still due.
+    pub fn devices_changed(&self) -> bool {
         let retry = self.missing_input && self.retries < INPUT_RETRIES;
-        self.process.is_some()
-            && self
-                .latest
-                .lock()
-                .ok()
-                .and_then(|l| l.clone())
-                .is_some_and(|latest| latest.output.is_some() && (latest != self.started || retry))
+        let listing = self.listing();
+        if self.process.is_none() || listing.reads <= self.launch_read {
+            return false;
+        }
+        let latest = resolve(&listing.devices, &self.choice);
+        latest.output.is_some() && (latest != self.started || retry)
+    }
+    /// Checks the cards chosen in FX-Kit before they are used.
+    pub fn check(&self, choice: &CardChoice) -> Result<()> {
+        ensure!(
+            self.process.is_some() || !jack_probe(),
+            "JACK è stato avviato fuori da FX-Kit: scegli le schede da lì"
+        );
+        check_choice(&self.listing().devices, choice)
+    }
+    /// Keeps the choice; true when JACK must restart to use it.
+    pub fn choose(&mut self, choice: CardChoice) -> bool {
+        self.choice = choice;
+        self.process.is_none() || resolve(&self.listing().devices, &self.choice) != self.started
+    }
+    /// The cards for the interface, with the choice and what JACK opened.
+    pub fn snapshot(&self) -> serde_json::Value {
+        let listing = self.listing();
+        let list = |input| {
+            offered(&listing.devices, input)
+                .into_iter()
+                .map(|d| serde_json::json!({"name": d.name, "label": AudioDevice::label(&d.name), "rate": d.rate}))
+                .collect::<Vec<_>>()
+        };
+        // The offered name of the choice, which can differ in its number.
+        let chosen = |choice: &Option<String>, input| {
+            choice.as_ref().map(|name| {
+                connected(&listing.devices, name, input)
+                    .map_or_else(|| name.clone(), |d| d.name.clone())
+            })
+        };
+        serde_json::json!({
+            "inputs": list(true),
+            "outputs": list(false),
+            "input": chosen(&self.choice.input, true),
+            "output": chosen(&self.choice.output, false),
+        })
     }
 }
 pub fn jack_server() -> Result<()> {
@@ -590,7 +769,7 @@ Max inputs                  = 0
 Max outputs                 = 2
 Default sample rate         = 44100.00
 ";
-        let defaults = portaudio_defaults(list);
+        let defaults = resolve(&portaudio_devices(list), &CardChoice::default());
         assert_eq!(
             defaults.input,
             Some(("Windows WASAPI::Microfono (UMC404HD 192k)".into(), 4))
@@ -602,9 +781,78 @@ Default sample rate         = 44100.00
         assert_eq!(defaults.rate, Some(44100));
         // Same device default in both directions, without WASAPI.
         let shared = "-------- device #0 ---\n[ Default Input ]\n[ Default Output ]\nName = MME::Mapper\nMax inputs = 0\n";
-        let defaults = portaudio_defaults(shared);
+        let defaults = resolve(&portaudio_devices(shared), &CardChoice::default());
         assert_eq!(defaults.input, None);
         assert_eq!(defaults.output.as_deref(), Some("MME::Mapper"));
         assert_eq!(defaults.rate, None);
+    }
+    #[test]
+    fn chosen_cards_replace_the_defaults_while_connected() {
+        let device = |name: &str, inputs: u32, rate: u32, heading: &str| {
+            format!(
+                "-------- device #1 ---\n{heading}\nName = {name}\nMax inputs = {inputs}\nMax outputs = {}\nDefault sample rate = {rate}.00\n",
+                if inputs > 0 { 0 } else { 2 }
+            )
+        };
+        let zoom = device(
+            "Windows WASAPI::Speakers (3- ZOOM G Series)",
+            0,
+            44100,
+            "[ Default Windows WASAPI Output ]",
+        ) + &device(
+            "Windows WASAPI::Microphone (3- ZOOM G Series)",
+            2,
+            44100,
+            "[ Default Windows WASAPI Input ]",
+        ) + &device("MME::Line (UMC404HD)", 2, 44100, "");
+        let umc = |n: &str| {
+            device(
+                &format!("Windows WASAPI::Speakers ({n}UMC404HD)"),
+                0,
+                48000,
+                "",
+            ) + &device(&format!("Windows WASAPI::Line ({n}UMC404HD)"), 2, 48000, "")
+        };
+        let choice = CardChoice {
+            input: Some("Windows WASAPI::Line (2- UMC404HD)".into()),
+            output: Some("Windows WASAPI::Speakers (2- UMC404HD)".into()),
+        };
+        // Plugged into another USB port, Windows renumbers the card.
+        for number in ["2- ", "4- ", ""] {
+            let devices = portaudio_devices(&(zoom.clone() + &umc(number)));
+            assert_eq!(offered(&devices, true).len(), 2);
+            let open = resolve(&devices, &choice);
+            assert_eq!(
+                open.output,
+                Some(format!("Windows WASAPI::Speakers ({number}UMC404HD)"))
+            );
+            assert_eq!(
+                open.input,
+                Some((format!("Windows WASAPI::Line ({number}UMC404HD)"), 2))
+            );
+            assert_eq!(open.rate, Some(48000));
+            assert!(check_choice(&devices, &choice).is_ok());
+            // Input at 48 kHz with the default output at 44.1 kHz.
+            let mixed = CardChoice {
+                output: None,
+                ..choice.clone()
+            };
+            assert!(check_choice(&devices, &mixed).is_err());
+            assert!(check_choice(&devices, &CardChoice::default()).is_ok());
+        }
+        // Unplugged: the Windows default until it comes back.
+        let devices = portaudio_devices(&zoom);
+        assert_eq!(
+            resolve(&devices, &choice),
+            resolve(&devices, &CardChoice::default())
+        );
+        assert_eq!(
+            AudioDevice::label("Windows WASAPI::Line (2- UMC404HD)"),
+            "UMC404HD · Line"
+        );
+        assert_eq!(
+            AudioDevice::card("Windows WASAPI::Headset (3- Jabra (BT))"),
+            "Jabra (BT)"
+        );
     }
 }
