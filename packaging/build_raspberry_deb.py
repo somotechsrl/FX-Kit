@@ -89,10 +89,10 @@ def stage(package, arch='armhf'):
         unit = unit.replace('/usr/bin/fx-kit-pi', '/usr/bin/' + board['launcher'])
         (units / f'fx-kit-{target}.service').write_text(unit)
         shutil.copy2(board['docs'], docs / f'README-{target}.md')
-    for name in ('fx-kit-pi-wifi', 'fx-kit-pi-root'):
-        command = package / 'usr/bin' / name
-        shutil.copy2(PI / name, command)
-        command.chmod(0o755)
+    for tool in ('fx-kit-pi-wifi', 'fx-kit-pi-root'):
+        target = package / 'usr/bin' / tool
+        shutil.copy2(PI / tool, target)
+        target.chmod(0o755)
     # Licenza di FX-Kit: GPL-3.0-or-later (testo completo in LICENSE).
     shutil.copy2(ROOT / 'LICENSE', docs / 'copyright')
     install_notices(docs / 'licenses', arch)

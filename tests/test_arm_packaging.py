@@ -28,6 +28,8 @@ class ArmPackagingTests(unittest.TestCase):
                 self.assertIn(f'ExecStart=/usr/bin/{profile["launcher"]}\n', service)
                 self.assertIn(f'.config/fx-kit/{profile["config"]}\n', service)
                 self.assertTrue((package / f'usr/share/doc/fx-kit-bundle/README-{target}.md').is_file())
+            for tool in ('fx-kit-pi-wifi', 'fx-kit-pi-root'):
+                self.assertTrue((package / 'usr/bin' / tool).stat().st_mode & 0o111)
             config = json.loads((package / 'opt/fx-kit/apps/tlzoom-kit/config/kit.json').read_text())
             self.assertEqual(config['instances'], 4)
             self.assertFalse(config['desktop_editors'])
