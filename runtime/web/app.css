@@ -602,9 +602,9 @@ button[aria-pressed="true"] {
 }
 .loops {
   display: grid;
-  /* Loops as wide as their controls need, all on one row; narrower screens
+  /* All loops share one row as wide as the panels above; narrower screens
      fold them into two even rows. */
-  grid-template-columns: repeat(var(--loop-columns, 4), minmax(0, 12rem));
+  grid-template-columns: repeat(var(--loop-columns, 4), minmax(0, 1fr));
   gap: 0.4rem;
 }
 .loop.panel {
@@ -849,16 +849,18 @@ button[data-pedal][aria-pressed="true"] {
 .status-bar {
   position: relative;
   bottom: 0;
-  max-width: 1540px;
   width: 100%;
-  margin: 0 auto;
+  /* The same scrollbar space as the panels above keeps both edges aligned. */
+  overflow: hidden;
+  scrollbar-gutter: stable;
   flex: 0 0 auto;
   min-height: var(--footer-height);
   padding: 0.55rem 0.65rem 0.3rem;
   display: grid;
   grid-template-rows: var(--chocolate-height);
   /* Loop audio transfers sit beside Chocolate, apart from the pedal gestures. */
-  grid-template-columns: minmax(0, 1fr) 13.5rem;
+  grid-template-columns: minmax(0, calc(1540px - 15.2rem)) 13.5rem;
+  justify-content: center;
   gap: 0.15rem 0.4rem;
   z-index: 5;
 }
@@ -1261,7 +1263,7 @@ dialog::backdrop {
     padding: 0.6rem;
   }
   .status-bar {
-    padding-inline: 0.6rem;
+    padding-inline: 0.5rem;
   }
   .status-tools {
     gap: 0.25rem 0.4rem;
@@ -1345,7 +1347,7 @@ dialog::backdrop {
   position: fixed;
   bottom: 0;
   height: var(--footer-height);
-  max-width: none;
+  scrollbar-gutter: auto;
   display: block;
   background: #111b20;
   padding: 0.3rem 0.6rem;
