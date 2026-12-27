@@ -26,8 +26,35 @@ pub fn stop_flag() -> Result<Arc<AtomicBool>> {
     }
     Ok(stop)
 }
+/// Whether a JACK server answers. Safe to call while one is starting.
 pub fn jack_probe() -> bool {
+    #[cfg(windows)]
+    if !server_listens() {
+        return false;
+    }
     jack::Client::new("FXKit_Probe", jack::ClientOptions::NO_START_SERVER).is_ok()
+}
+/// The Windows server creates one pipe instance and must be the first to connect
+/// to it; a client arriving before makes it give up. It creates the second
+/// instance once started, and one always listens beside its own connection.
+/// Listing the pipes counts the instances (as file size) without connecting.
+#[cfg(windows)]
+fn server_listens() -> bool {
+    let server = std::env::var("JACK_DEFAULT_SERVER")
+        .ok()
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "default".into());
+    pipe_instances(&format!("server_jack_{server}_0")) >= 2
+}
+#[cfg(windows)]
+fn pipe_instances(name: &str) -> u64 {
+    std::fs::read_dir(r"\\.\pipe\")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .find(|pipe| pipe.file_name() == name)
+        .and_then(|pipe| pipe.metadata().ok())
+        .map_or(0, |pipe| pipe.len())
 }
 /// Starts the shared desktop JACK server through jackdbus when it is not
 /// running (e.g. after it was stopped while the engine was off), with the
