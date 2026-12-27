@@ -1,17 +1,17 @@
 pub mod carla;
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 pub mod gfx;
 pub mod guitarix;
 pub mod hardware;
 mod lv2;
-#[cfg(windows)]
-#[path = "midi_windows.rs"]
+#[cfg(not(target_os = "linux"))]
+#[path = "midi_ports.rs"]
 pub mod midi;
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 pub mod midi;
 pub mod native;
 pub mod plugin_files;
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 mod x11;
 
 use crate::paths::{Paths, Profile};
@@ -48,7 +48,7 @@ enum Backend {
     Hardware(Box<hardware::Hardware>),
     Guitarix(Box<guitarix::Guitarix>),
     Carla(carla::Carla),
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     Gfx(Box<gfx::Gfx>),
 }
 impl Backend {
@@ -62,7 +62,7 @@ impl Backend {
                 paths, profile,
             )?))),
             "carla" => Ok(Self::Carla(carla::Carla::start(paths, profile)?)),
-            #[cfg(unix)]
+            #[cfg(target_os = "linux")]
             "tonelib-gfx" => Ok(Self::Gfx(Box::new(gfx::Gfx::start(paths, profile)?))),
             backend => bail!("Adapter Rust ancora da completare: {backend}"),
         }
@@ -73,7 +73,7 @@ impl Backend {
             Self::Hardware(b) => b.alive(),
             Self::Guitarix(b) => b.alive(),
             Self::Carla(b) => b.alive(),
-            #[cfg(unix)]
+            #[cfg(target_os = "linux")]
             Self::Gfx(b) => b.alive(),
         }
     }
@@ -185,16 +185,16 @@ impl Backend {
             Self::Hardware(b) => b.execute(command),
             Self::Guitarix(b) => b.execute(command),
             Self::Carla(b) => b.execute(command),
-            #[cfg(unix)]
+            #[cfg(target_os = "linux")]
             Self::Gfx(b) => b.execute(command),
         }
     }
     fn has_parameter_api(&self) -> bool {
-        #[cfg(unix)]
+        #[cfg(target_os = "linux")]
         {
             !matches!(self, Self::Gfx(_))
         }
-        #[cfg(not(unix))]
+        #[cfg(not(target_os = "linux"))]
         {
             true
         }
@@ -363,7 +363,7 @@ impl Controller {
                             if backend.is_none()&&worker_profiles[&device].native_engine {
                                 match Backend::new(&paths,&worker_profiles[&device]){Ok(b)=>backend=Some(b),Err(e)=>{let _=updates.send(Update{device:device.clone(),state:None,error:Some(e.to_string()),completed:true});continue;}}
                             }
-                            #[cfg(unix)]
+                            #[cfg(target_os = "linux")]
                             if let Some(Backend::Gfx(gfx))=&mut backend{let result=gfx.execute(Some(serde_json::json!({"op":"native-editor"})));let _=updates.send(Update{device:device.clone(),state:result.as_ref().ok().cloned(),error:result.err().map(|e|e.to_string()),completed:true});continue;}
                             if let Some(Backend::Carla(carla))=&mut backend{let result=carla.execute(Some(serde_json::json!({"op":"native-editor"})));let _=updates.send(Update{device:device.clone(),state:result.as_ref().ok().cloned(),error:result.err().map(|e|e.to_string()),completed:true});continue;}
                             let profile=&worker_profiles[&device];

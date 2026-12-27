@@ -164,12 +164,49 @@ impl Stage {
     }
 }
 /// This machine's address on the network of its default route. Connecting a
-/// UDP socket only picks the route: nothing is sent.
+/// UDP socket only picks the route: nothing is sent. Without a default route
+/// (a Raspberry that makes its own Wi-Fi network) the network it serves.
 fn lan_address() -> Option<IpAddr> {
-    let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
-    socket.connect("192.0.2.1:9").ok()?;
-    let address = socket.local_addr().ok()?.ip();
-    (!address.is_loopback() && !address.is_unspecified()).then_some(address)
+    let route = || {
+        let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
+        socket.connect("192.0.2.1:9").ok()?;
+        let address = socket.local_addr().ok()?.ip();
+        (!address.is_loopback() && !address.is_unspecified()).then_some(address)
+    };
+    #[cfg(unix)]
+    return route().or_else(|| interface_addresses().into_iter().next().map(IpAddr::V4));
+    #[cfg(not(unix))]
+    route()
+}
+/// Private IPv4 addresses of the active interfaces.
+#[cfg(unix)]
+fn interface_addresses() -> Vec<std::net::Ipv4Addr> {
+    let mut first: *mut libc::ifaddrs = std::ptr::null_mut();
+    let mut found = vec![];
+    // SAFETY: getifaddrs fills a list that stays valid until freeifaddrs; an
+    // AF_INET entry holds a sockaddr_in.
+    unsafe {
+        if libc::getifaddrs(&mut first) != 0 {
+            return found;
+        }
+        let mut next = first;
+        while let Some(entry) = next.as_ref() {
+            next = entry.ifa_next;
+            let up = entry.ifa_flags & libc::IFF_RUNNING as libc::c_uint != 0;
+            if up
+                && !entry.ifa_addr.is_null()
+                && i32::from((*entry.ifa_addr).sa_family) == libc::AF_INET
+            {
+                let address = entry.ifa_addr.cast::<libc::sockaddr_in>().read_unaligned();
+                found.push(std::net::Ipv4Addr::from(u32::from_be(
+                    address.sin_addr.s_addr,
+                )));
+            }
+        }
+        libc::freeifaddrs(first);
+    }
+    found.retain(|a| a.is_private());
+    found
 }
 /// Side in modules and the dark ones as an SVG path.
 fn qr(text: &str) -> Result<(i32, String)> {
@@ -197,6 +234,11 @@ fn qr(text: &str) -> Result<(i32, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    #[test]
+    fn interface_addresses_are_private() {
+        assert!(interface_addresses().iter().all(|a| !a.is_loopback()));
+    }
     #[test]
     fn the_stage_runs_only_its_own_commands() {
         for kind in ["context", "chocolate", "engine-start"] {

@@ -262,8 +262,15 @@ impl HttpServer {
             .port();
         let authority = format!("127.0.0.1:{port}");
         let public_authority = if host == "0.0.0.0" {
-            #[cfg(unix)]
+            #[cfg(target_os = "linux")]
             let hostname = fs::read_to_string("/proc/sys/kernel/hostname")?;
+            #[cfg(target_os = "macos")]
+            let hostname = {
+                let output = std::process::Command::new("/usr/sbin/scutil")
+                    .args(["--get", "LocalHostName"])
+                    .output()?;
+                String::from_utf8(output.stdout)?
+            };
             #[cfg(windows)]
             let hostname = std::env::var("COMPUTERNAME")?;
             format!(

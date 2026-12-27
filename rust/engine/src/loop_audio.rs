@@ -83,7 +83,12 @@ impl SndFile {
     fn new() -> Result<Self> {
         Ok(Self {
             lib: open(
-                &["libsndfile.so.1", "libsndfile-1.dll", "sndfile.dll"],
+                &[
+                    "libsndfile.so.1",
+                    "libsndfile.1.dylib",
+                    "libsndfile-1.dll",
+                    "sndfile.dll",
+                ],
                 "libsndfile",
             )?,
         })
@@ -214,6 +219,7 @@ pub fn resample(audio: Audio, rate: u32) -> Result<Audio> {
     let lib = open(
         &[
             "libsamplerate.so.0",
+            "libsamplerate.0.dylib",
             "libsamplerate-0.dll",
             "samplerate.dll",
         ],

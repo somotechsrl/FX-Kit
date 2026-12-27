@@ -69,7 +69,7 @@ impl Pedals {
             let sources = midi.sources(&names, self.allow_virtual);
             if sources != self.sources {
                 self.gestures.reset();
-                #[cfg(windows)]
+                #[cfg(not(target_os = "linux"))]
                 midi.retain_sources(&sources);
             }
             // A replugged pedal can keep its address while losing the subscription.

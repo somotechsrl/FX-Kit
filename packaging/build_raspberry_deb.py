@@ -89,6 +89,10 @@ def stage(package, arch='armhf'):
         unit = unit.replace('/usr/bin/fx-kit-pi', '/usr/bin/' + board['launcher'])
         (units / f'fx-kit-{target}.service').write_text(unit)
         shutil.copy2(board['docs'], docs / f'README-{target}.md')
+    for name in ('fx-kit-pi-wifi', 'fx-kit-pi-root'):
+        command = package / 'usr/bin' / name
+        shutil.copy2(PI / name, command)
+        command.chmod(0o755)
     # Licenza di FX-Kit: GPL-3.0-or-later (testo completo in LICENSE).
     shutil.copy2(ROOT / 'LICENSE', docs / 'copyright')
     install_notices(docs / 'licenses', arch)
@@ -103,14 +107,14 @@ def stage(package, arch='armhf'):
     shutil.copy2(PI/'postinst',control/'postinst')
     (control/'postinst').chmod(0o755)
     dependencies = (
-        'libc6 (>= 2.39), alsa-utils, jackd2, jack-example-tools, zita-ajbridge, guitarix, '
+        'libc6 (>= 2.39), alsa-utils, jackd2, jack-example-tools, zita-ajbridge, a2jmidid, guitarix, '
         'libgstreamer1.0-0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, '
         'gstreamer1.0-libav, libjack-jackd2-0, libasound2t64, liblo7, libsigc++-2.0-0v5, '
         'libsndfile1, libsamplerate0, librubberband2, libxml2, libstdc++6, '
         'libgcc-s1, libmagic1t64, procps, util-linux'
     )
     # LV2 plug-ins Carla can load on the board; projects name them by URI.
-    suggests = 'lsp-plugins-lv2, x42-plugins, guitarix-lv2, calf-plugins, dragonfly-reverb-lv2'
+    suggests = 'network-manager, x42-plugins, guitarix-lv2, calf-plugins, dragonfly-reverb-lv2'
     (control / 'control').write_text(
         f'Package: {name}\nVersion: {profile["version"]}\nArchitecture: {profile["arch"]}\n'
         'Maintainer: Somotech <noreply@github.com>\nSection: sound\nPriority: optional\n'

@@ -20,7 +20,7 @@ come progetto `.carxp`. Dalla UI Web scegli **Carla** e **Carica progetto…**:
 se un plugin manca, il caricamento viene annullato e resta il rack precedente.
 Parametri, file dei plugin (per esempio i modelli NAM) e On/Off si regolano
 dalla UI Web. I plugin si installano dai pacchetti Debian, per esempio
-`lsp-plugins-lv2`, `x42-plugins`, `guitarix-lv2`, `calf-plugins` e
+`x42-plugins`, `guitarix-lv2`, `calf-plugins` e
 `dragonfly-reverb-lv2`; i plugin VST3 per PC x86 non funzionano su ARM.
 
 La selezione mostra i motori installati e le pedaliere collegate; Zoom e Pocket
@@ -58,6 +58,53 @@ systemctl --user start fx-kit-raspberry.service
 systemctl --user status fx-kit-raspberry.service
 fx-kit-pi --url
 ```
+
+## Rete Wi-Fi per il palco
+
+La scheda può creare una propria rete Wi-Fi, senza dipendere da quella del
+locale (serve NetworkManager, presente in Raspberry Pi OS):
+
+```bash
+sudo raspi-config nonint do_wifi_country IT   # il Paese in cui la usi, una volta
+sudo fx-kit-pi-wifi on una-password           # almeno 8 caratteri
+```
+
+Accendi anche **Telefono** nell'interfaccia. Chi si collega alla rete `FX-Kit`
+viene portato alla vista da palco: scegli quindi una password che conosci solo
+tu. La rete torna attiva a ogni avvio e il cavo Ethernet resta utilizzabile.
+`sudo fx-kit-pi-wifi off` la rimuove.
+
+## Spegnere senza danni: sistema in sola lettura
+
+Sul palco la corrente si stacca senza preavviso. `protect-image.sh` prepara la
+scheda SD perché non sia un problema: il sistema resta in sola lettura e le
+modifiche vivono in memoria; loop salvati e impostazioni di FX-Kit stanno in
+una partizione separata (`FXDATA`), scritta subito e con journal.
+
+Si esegue su un PC Linux, con la scheda SD inserita ma non montata. Fai prima
+una copia della scheda:
+
+```bash
+sudo packaging/raspberry/protect-image.sh /dev/sdX 5 -   # 5 GiB al sistema, il resto ai dati
+```
+
+Aggiornamenti, plug-in, rete e Wi-Fi si modificano dopo avere sbloccato il sistema:
+
+```bash
+sudo fx-kit-pi-root rw && sudo reboot    # modificabile
+sudo fx-kit-pi-root ro && sudo reboot    # di nuovo protetto
+fx-kit-pi-root status
+```
+
+Un loop in registrazione e non ancora salvato va comunque perso. Una scheda SD
+può guastarsi anche da sola: conserva una copia dei loop esportati.
+
+## Prova senza scheda (DUT)
+
+`packaging/raspberry/dut/` accende la stessa immagine su un ARM a 32 bit
+emulato, in un contenitore Incus: `hook.sh` la adatta, `setup.sh` prepara il
+contenitore, `run.sh` è la scheda. Serve per avvio, aggiornamenti e
+spegnimenti improvvisi; è troppo lento per giudicare l'audio.
 
 ## Configurazione audio
 

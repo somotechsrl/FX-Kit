@@ -1710,7 +1710,7 @@ $("tuner-open").onclick = async () => {
   leaseLast = Date.now();
   await command({ kind: "tuner", client: tunerClient, enabled: true });
 };
-// Windows only: the cards of the JACK server FX-Kit starts. Both are applied
+// Windows and macOS only: the cards of the JACK server FX-Kit starts. Both are applied
 // together, so JACK restarts once.
 let audioCards = null;
 $("cards-open").onclick = () => {
@@ -1719,7 +1719,7 @@ $("cards-open").onclick = () => {
   const rate = new Intl.NumberFormat(language, { maximumFractionDigits: 1 });
   const field = (label, devices, chosen) => {
     const select = make("select");
-    const items = [["", t("Predefinita di Windows")], ...devices.map(({ name, label, rate: hz }) =>
+    const items = [["", t("Predefinita del sistema")], ...devices.map(({ name, label, rate: hz }) =>
       [name, label + (hz ? " · " + rate.format(hz / 1000) + " kHz" : "")])];
     if (chosen && !devices.some(({ name }) => name === chosen))
       items.push([chosen, chosen.replace(/^.*?::/, "") + " · " + t("non collegata")]);
@@ -1741,7 +1741,7 @@ $("cards-open").onclick = () => {
     await command(payload);
   }));
   showDialog(t("Schede audio"), "cards", false, fields,
-    make("p", t("Le due schede devono avere la stessa frequenza. Applica riavvia l’audio: ferma prima le registrazioni. Se una scheda scelta viene scollegata si usa quella predefinita di Windows finché non torna.")),
+    make("p", t("Le due schede devono avere la stessa frequenza. Applica riavvia l’audio: ferma prima le registrazioni. Se una scheda scelta viene scollegata si usa quella predefinita del sistema finché non torna.")),
     actions);
 };
 // A phone or tablet as remote control: access from the network is off until asked.

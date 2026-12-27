@@ -1,4 +1,5 @@
-//! WinMM supplies the transport for the shared pedal and hardware protocols.
+//! WinMM (Windows) and CoreMIDI (macOS) supply the transport for the shared
+//! pedal and hardware protocols.
 use anyhow::{Context, Result, ensure};
 use crossbeam_channel::{Receiver, Sender};
 use fx_kit_core::midi::MidiFrames;
@@ -31,8 +32,35 @@ fn device_name(name: String, id: &str) -> String {
         .map_or(name, |(_, known)| (*known).into())
 }
 
+/// CoreMIDI reports devices plugged in later only to a running run loop of the
+/// thread that opened the first client: one thread keeps it for the process.
+#[cfg(target_os = "macos")]
+fn watch_devices() {
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFRunLoopRun();
+    }
+    static WATCH: std::sync::Once = std::sync::Once::new();
+    WATCH.call_once(|| {
+        let (ready, opened) = crossbeam_channel::bounded(1);
+        std::thread::spawn(move || {
+            let client = MidiInput::new("FX-Kit devices");
+            let _ = ready.send(());
+            while client.is_ok() {
+                // SAFETY: runs the run loop of this thread; it returns only when
+                // the loop has no source.
+                unsafe { CFRunLoopRun() };
+                std::thread::sleep(std::time::Duration::from_secs(1));
+            }
+        });
+        let _ = opened.recv();
+    });
+}
+
 impl Midi {
     pub fn new(name: &str) -> Result<Self> {
+        #[cfg(target_os = "macos")]
+        watch_devices();
         MidiInput::new(name)?;
         let (send, receive) = crossbeam_channel::bounded(256);
         Ok(Self {

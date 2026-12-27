@@ -41,7 +41,7 @@ impl Graph {
         let marker = std::env::var_os("XDG_RUNTIME_DIR")
             .map(std::path::PathBuf::from)
             .is_some_and(|p| p.join("fx-kit/jack-dummy").is_file());
-        let dbus = cfg!(unix)
+        let dbus = cfg!(target_os = "linux")
             && std::process::Command::new("gdbus")
                 .args([
                     "call",
@@ -64,7 +64,7 @@ impl Graph {
         Ok(Self {
             client,
             dummy: marker || dbus || crate::isolated::directory().is_some(),
-            shared: cfg!(unix)
+            shared: cfg!(target_os = "linux")
                 && std::env::var_os("FX_KIT_HEADLESS").is_none()
                 && crate::isolated::directory().is_none(),
         })

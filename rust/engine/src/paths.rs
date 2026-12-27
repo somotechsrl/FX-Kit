@@ -197,6 +197,14 @@ impl Paths {
         })
         .map(PathBuf::from)
         .context("Directory utente non disponibile")?;
+        // Settings and recordings of the desktop systems with one folder per application.
+        let folder = if cfg!(target_os = "macos") {
+            Some(home.join("Library/Application Support/FX-Kit"))
+        } else if cfg!(windows) {
+            Some(home.join("FX-Kit"))
+        } else {
+            None
+        };
         let resources = resources
             .or_else(|| std::env::var_os("FX_KIT_RESOURCE_ROOT").map(PathBuf::from))
             .or_else(|| {
@@ -214,11 +222,9 @@ impl Paths {
         let config_home = std::env::var_os("XDG_CONFIG_HOME")
             .map(PathBuf::from)
             .unwrap_or_else(|| {
-                if cfg!(windows) {
-                    home.join("FX-Kit/config")
-                } else {
-                    home.join(".config")
-                }
+                folder
+                    .as_ref()
+                    .map_or_else(|| home.join(".config"), |f| f.join("config"))
             });
         let app = std::env::var("FX_KIT_APP").unwrap_or_else(|_| "tlzoom-kit".into());
         ensure!(app == "tlzoom-kit", "Unsupported application ID");
@@ -228,11 +234,9 @@ impl Paths {
                 std::env::var_os("XDG_DATA_HOME")
                     .map(PathBuf::from)
                     .unwrap_or_else(|| {
-                        if cfg!(windows) {
-                            home.join("FX-Kit/data")
-                        } else {
-                            home.join(".local/share")
-                        }
+                        folder
+                            .as_ref()
+                            .map_or_else(|| home.join(".local/share"), |f| f.join("data"))
                     })
                     .join(namespace())
                     .join(&app)
@@ -242,9 +246,13 @@ impl Paths {
             std::env::var_os("XDG_RUNTIME_DIR")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| {
-                    #[cfg(unix)]
+                    #[cfg(target_os = "linux")]
                     {
                         PathBuf::from(format!("/run/user/{}", unsafe { libc::getuid() }))
+                    }
+                    #[cfg(target_os = "macos")]
+                    {
+                        home.join("Library/Application Support/FX-Kit/run")
                     }
                     #[cfg(windows)]
                     {
@@ -321,7 +329,7 @@ impl Paths {
         atomic_json(&target, &data)?;
         Ok(config)
     }
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     pub fn bind_locally(&self, command: &mut std::process::Command) -> Result<()> {
         let library = self.resources.join("runtime/loopback-bind.so");
         ensure!(

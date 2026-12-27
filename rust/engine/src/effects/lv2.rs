@@ -96,7 +96,14 @@ pub fn search_path() -> Vec<PathBuf> {
             }
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(home) = std::env::var_os("HOME") {
+            roots.push(PathBuf::from(home).join("Library/Audio/Plug-Ins/LV2"));
+        }
+        roots.push("/Library/Audio/Plug-Ins/LV2".into());
+    }
+    #[cfg(target_os = "linux")]
     {
         if let Some(home) = std::env::var_os("HOME") {
             roots.push(PathBuf::from(home).join(".lv2"));

@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Third-party notices shared by every package: Linux amd64, ARMHF and Windows.
+"""Third-party notices shared by every package: Linux amd64, ARMHF, Windows and macOS.
 
 Copies the licence texts of the bundled sounds and data, and generates the
 notices of the Rust crates linked into the executables from the locked sources.
@@ -12,7 +12,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = {'amd64': 'x86_64-unknown-linux-gnu', 'armhf': 'armv7-unknown-linux-gnueabihf',
-           'windows': 'x86_64-pc-windows-gnu'}
+           'windows': 'x86_64-pc-windows-gnu', 'macos': 'x86_64-apple-darwin'}
 TEXTS = ('LICEN', 'COPYING', 'COPYRIGHT', 'NOTICE', 'UNLICENSE')
 COMMON = Path('/usr/share/common-licenses')
 
@@ -57,8 +57,9 @@ def install(destination, platform):
     for name in ('Apache-2.0', 'MPL-2.0'):
         shutil.copyfile(COMMON / name, destination / (name + '.txt'))
     (destination / 'Rust-crates.txt').write_text(rust_notices(platform), encoding='utf-8')
-    if platform == 'windows':
-        shutil.copy2(ROOT / 'packaging/windows/SOURCES.txt', destination / 'SOURCES.txt')
+    sources = ROOT / 'packaging' / platform / 'SOURCES.txt'
+    if sources.is_file():
+        shutil.copy2(sources, destination / 'SOURCES.txt')
     for file in destination.iterdir():
         if file.is_file():
             file.chmod(0o644)

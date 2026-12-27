@@ -44,7 +44,7 @@ pub struct Engine {
     /// Inputs a channel can receive and the input of each channel, refreshed by `route`.
     input_choices: Vec<Endpoint>,
     channel_inputs: Vec<Vec<String>>,
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     bridges: Option<crate::bridges::Bridges>,
     pedals: Option<crate::pedals::Pedals>,
     pub paths: Paths,
@@ -85,19 +85,19 @@ pub struct Engine {
     routing_error: Option<String>,
     notice: Option<(Instant, String)>,
     /// Shared JACK server being started in the background by the power button.
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     jack_start: Option<std::thread::JoinHandle<Result<()>>>,
     /// Next check of the shared JACK server after one of our clients was shut down.
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     jack_check: Instant,
     tuner: Option<Capture>,
     tuner_leases: BTreeMap<String, Instant>,
     tuner_samples: Vec<f64>,
     pitch: Option<Pitch>,
     routing_candidate: Vec<String>,
-    #[cfg(windows)]
-    pub jack: Option<crate::runtime::WindowsJack>,
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
+    pub jack: Option<crate::runtime::ManagedJack>,
+    #[cfg(not(target_os = "linux"))]
     audio_stall: Option<Instant>,
 }
 impl Engine {
@@ -114,7 +114,7 @@ impl Engine {
             input_choices: vec![],
             channel_inputs: vec![],
             pedals: None,
-            #[cfg(unix)]
+            #[cfg(target_os = "linux")]
             bridges: None,
             paths,
             config,
@@ -148,18 +148,18 @@ impl Engine {
             next_route: Instant::now(),
             routing_error: None,
             notice: None,
-            #[cfg(unix)]
+            #[cfg(target_os = "linux")]
             jack_start: None,
-            #[cfg(unix)]
+            #[cfg(target_os = "linux")]
             jack_check: Instant::now(),
             tuner: None,
             tuner_leases: BTreeMap::new(),
             tuner_samples: vec![],
             routing_candidate: vec![],
             pitch: None,
-            #[cfg(windows)]
+            #[cfg(not(target_os = "linux"))]
             jack: None,
-            #[cfg(windows)]
+            #[cfg(not(target_os = "linux"))]
             audio_stall: None,
         })
     }
@@ -168,7 +168,7 @@ impl Engine {
         // engine was off): start it again with the standard settings in the
         // background, so the interface shows the progress at once; `tick`
         // starts the engine when JACK answers.
-        #[cfg(unix)]
+        #[cfg(target_os = "linux")]
         if self.phase == "stopped"
             && self.jack_start.is_none()
             && crate::isolated::directory().is_none()
@@ -186,7 +186,7 @@ impl Engine {
         let result = self.start_once();
         // A JACK server whose driver stopped refuses new clients: restart the
         // server started by FX-Kit once, then retry.
-        #[cfg(windows)]
+        #[cfg(not(target_os = "linux"))]
         if result.is_err()
             && !crate::runtime::jack_probe()
             && let Some(jack) = self.jack.as_mut()
@@ -198,7 +198,7 @@ impl Engine {
         result
     }
     /// Completes a power-on that waited for the shared JACK server.
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     fn finish_jack_start(&mut self) -> Result<()> {
         let Some(handle) = self.jack_start.take_if(|h| h.is_finished()) else {
             return Ok(());
@@ -251,7 +251,7 @@ impl Engine {
             self.matrix = crate::matrix::Matrix::restore(&self.preferences.matrix_routes);
             self.channels.clear();
             self.sync_channels()?;
-            #[cfg(unix)]
+            #[cfg(target_os = "linux")]
             if crate::isolated::directory().is_none() {
                 self.bridges = Some(crate::bridges::Bridges::new(
                     &self.config,
@@ -281,13 +281,13 @@ impl Engine {
         Ok(())
     }
     pub fn stop(&mut self) -> Result<()> {
-        #[cfg(unix)]
+        #[cfg(target_os = "linux")]
         {
             self.jack_start = None;
         }
         self.phase = "stopping".into();
         self.routing_error = None;
-        #[cfg(unix)]
+        #[cfg(target_os = "linux")]
         {
             self.bridges = None;
         }
@@ -439,7 +439,7 @@ impl Engine {
     /// on with dead clients and retrying bridges and loops at every cycle; the
     /// power button starts it again. A client kicked out while the server still
     /// answers is left to the usual checks; the server is probed every 2 s at most.
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     fn jack_lost(&mut self) -> bool {
         let shut_down = self.output.as_ref().is_some_and(|o| !o.alive())
             || self.channels.iter().flatten().any(|c| !c.stage.alive());
@@ -456,17 +456,17 @@ impl Engine {
         self.notify(message);
         true
     }
-    /// Restarts JACK and the engine when the Windows audio driver has stopped
+    /// Restarts JACK and the engine when the audio driver has stopped
     /// for three seconds (e.g. after the output device was reset).
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     fn recover_jack(&mut self) -> bool {
         let now = Instant::now();
-        // Default device changed in Windows, or a chosen card plugged in or out:
+        // Default device changed in the system, or a chosen card plugged in or out:
         // JACK follows it at once.
         let changed = self
             .jack
             .as_ref()
-            .is_some_and(crate::runtime::WindowsJack::devices_changed);
+            .is_some_and(crate::runtime::ManagedJack::devices_changed);
         if !changed {
             if !self.graph.as_ref().is_some_and(Graph::stalled) {
                 self.audio_stall = None;
@@ -502,15 +502,15 @@ impl Engine {
         }
         true
     }
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     fn relaunch_jack(&mut self, start: bool) -> Result<()> {
         if let Some(jack) = self.jack.as_mut() {
             jack.launch()?;
         }
         if start { self.start() } else { Ok(()) }
     }
-    /// The cards chosen for JACK on Windows.
-    #[cfg(windows)]
+    /// The cards chosen for JACK, where FX-Kit starts it (Windows and macOS).
+    #[cfg(not(target_os = "linux"))]
     pub fn card_choice(&self) -> crate::runtime::CardChoice {
         let card = |key: &str| {
             let name = self.preferences.extra.get(key)?.as_str()?;
@@ -523,7 +523,7 @@ impl Engine {
     }
     /// Uses the cards chosen in FX-Kit, restarting JACK only when they differ
     /// from the open ones. An engine switched off by the user stays off.
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     fn choose_cards(&mut self, input: String, output: String) -> Result<String> {
         let some = |name: &String| Some(name.clone()).filter(|n| !n.is_empty());
         let choice = crate::runtime::CardChoice {
@@ -630,18 +630,18 @@ impl Engine {
             .context("Loop non disponibile")
     }
     pub fn tick(&mut self) -> Result<()> {
-        #[cfg(unix)]
+        #[cfg(target_os = "linux")]
         if self.jack_start.is_some() {
             return self.finish_jack_start();
         }
         if self.phase == "stopped" || self.phase == "error" {
             return Ok(());
         }
-        #[cfg(unix)]
+        #[cfg(target_os = "linux")]
         if self.jack_lost() {
             return Ok(());
         }
-        #[cfg(windows)]
+        #[cfg(not(target_os = "linux"))]
         if self.recover_jack() {
             return Ok(());
         }
@@ -719,13 +719,13 @@ impl Engine {
         }
         self.save_matrix();
         // Cards chosen in the Matrice JACK stay open as well.
-        #[cfg(unix)]
+        #[cfg(target_os = "linux")]
         let (matrix_sources, matrix_targets) = self
             .graph
             .as_ref()
             .map(|graph| self.matrix.clients(&self.listed_ports(graph.read())))
             .unwrap_or_default();
-        #[cfg(unix)]
+        #[cfg(target_os = "linux")]
         if let Some(bridges) = &mut self.bridges
             && let Some(graph) = &self.graph
         {
@@ -1463,9 +1463,9 @@ impl Engine {
         })
     }
     /// JACK ports plus the detected cards whose bridge opens on demand.
-    #[cfg_attr(windows, allow(unused_mut))]
+    #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
     fn listed_ports(&self, mut ports: Ports) -> Ports {
-        #[cfg(unix)]
+        #[cfg(target_os = "linux")]
         if let Some(bridges) = &self.bridges {
             for (name, info) in bridges.placeholders() {
                 ports.entry(name).or_insert(info);
@@ -1473,9 +1473,9 @@ impl Engine {
         }
         ports
     }
-    /// The cards to choose from, only where FX-Kit starts JACK (Windows).
+    /// The cards to choose from, only where FX-Kit starts JACK (Windows and macOS).
     fn audio_cards(&self) -> Value {
-        #[cfg(windows)]
+        #[cfg(not(target_os = "linux"))]
         if let Some(jack) = &self.jack {
             return jack.snapshot();
         }
@@ -1638,7 +1638,7 @@ impl Engine {
                 self.shutdown = true;
                 return Ok(());
             }
-            #[cfg(windows)]
+            #[cfg(not(target_os = "linux"))]
             Some("audio-cards") => {
                 if let Command::AudioCards { input, output } = serde_json::from_value(value)? {
                     let message = self.choose_cards(input, output)?;

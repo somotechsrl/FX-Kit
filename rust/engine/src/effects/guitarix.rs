@@ -48,7 +48,7 @@ impl Guitarix {
             .args(["-N", "-J", "-D", "-n", name, "-p", &port.to_string()])
             .env("XDG_CONFIG_HOME", &root)
             .env("LANG", "C.UTF-8");
-        #[cfg(unix)]
+        #[cfg(target_os = "linux")]
         paths.bind_locally(&mut command)?;
         drop(reservation);
         let mut process = OwnedProcess::spawn(&mut command, "Guitarix", &root.join("engine.log"))?;

@@ -2,7 +2,6 @@
 """Stage the native Windows engine and its offline audio dependencies."""
 import argparse
 import hashlib
-import json
 from pathlib import Path
 import shutil
 import sys
@@ -11,7 +10,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "packaging"))
-from notices import install as install_notices  # noqa: E402
+from payload import resources  # noqa: E402
 # Native libsndfile/libsamplerate for the loop audio import/export of the engine: the
 # Cygwin copies used by SooperLooper cannot be loaded by the native engine.
 NATIVE_AUDIO = (
@@ -106,44 +105,9 @@ def main():
     fix_carla_control(carla / "control/lib/library.zip")
     shutil.copy2(args.carla.parent / "README.txt", stage / "licenses/Carla-README.txt")
     shutil.copy2(ROOT / "packaging/windows/jack-start.sh", stage / "jack")
-    for name in ("apps.json", "VERSION"):
-        shutil.copy2(ROOT / name, stage)
     for name in ("launch.ps1", "install-tonelib.ps1", "LEGGIMI.txt", "PLUG-IN.html"):
         shutil.copy2(ROOT / "packaging/windows" / name, stage)
-    runtime = stage / "runtime"
-    runtime.mkdir()
-    for name in ("web", "locales", "pocket"):
-        shutil.copytree(ROOT / "runtime" / name, runtime / name)
-    for name in ("fx-kit.png", "zoom_parameters.json"):
-        shutil.copy2(ROOT / "runtime" / name, runtime)
-    docs = stage / "docs"
-    docs.mkdir()
-    for manual in ("manuale-fx-kit.pdf", "fx-kit-manual-en.pdf"):
-        shutil.copy2(ROOT / "docs" / manual, docs)
-    for name in ("sooperlooper-sync-bounds.patch", "sooperlooper-resume-fade.patch"):
-        shutil.copy2(ROOT / "packaging" / name, stage / "licenses")
-    shutil.copy2(ROOT / "packaging/windows/liblo-loopback.patch", stage / "licenses")
-    # Licenza di FX-Kit: GPL-3.0-or-later.
-    shutil.copy2(ROOT / "LICENSE", stage / "licenses/FX-Kit-LICENSE.txt")
-    install_notices(stage / "licenses", "windows")
-    source = ROOT / "apps/tlzoom-kit"
-    app = stage / "apps/tlzoom-kit"
-    shutil.copytree(source / "data/drums", app / "data/drums")
-    config = json.loads((source / "config/kit.json").read_text())
-    profiles = config["effect_control"]
-    profiles["devices"] = {
-        "direct": profiles["devices"]["direct"],
-        "carla": profiles["devices"]["carla"],
-        "gfx": profiles["devices"]["gfx"],
-        **{
-            name: {**profiles["devices"][name], "native_editor": None}
-            for name in ("pocket", "zoom")
-        },
-    }
-    profiles["default_device"] = "direct"
-    config["desktop_editors"] = True
-    (app / "config").mkdir()
-    (app / "config/kit.json").write_text(json.dumps(config, indent=2) + "\n")
+    resources(stage, ("direct", "carla", "gfx", "pocket", "zoom"), "windows")
     print(stage)
 
 

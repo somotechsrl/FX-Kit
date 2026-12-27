@@ -15,6 +15,12 @@
       "architectures": ["x86_64"],
       "package": "msi",
       "versions": ["11"]
+    },
+    {
+      "system": "macos",
+      "architectures": ["x86_64"],
+      "package": "pkg",
+      "versions": ["11"]
     }
   ]
 }

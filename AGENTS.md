@@ -44,7 +44,7 @@
 
 # Piattaforme supportate
 
-- FX-Kit supporta Linux e Windows 11 x64. La build Windows usa il motore Rust condiviso e il bundle MSI unico. Non reintrodurre macOS salvo nuova richiesta esplicita.
+- FX-Kit supporta Linux, Windows 11 x64 e, dal 27 dicembre 2026 su richiesta esplicita dell’utente, macOS su Mac Intel. Windows e macOS usano il motore Rust condiviso e un pacchetto unico (MSI e `.pkg`).
 - Conservare il percorso Linux AMD64 e le release storiche.
 - Il percorso ARM64 è stato eliminato su richiesta dell'utente (14 dicembre 2026), perché troppo pesante: non produrre più bundle ARM64.
 - Raspberry Pi 3 B+ con Raspberry Pi OS a 32 bit (Debian 13 Trixie) e NanoPi NEO H3 (512 MB) con Debian 13 Trixie usano lo stesso bundle ARMHF, con il motore headless condiviso: un unico pacchetto che contiene i profili di entrambe le schede.

@@ -261,7 +261,7 @@ le modifiche comuni e contiene l’integrazione Linux. `main` conserva la versio
 stabile verificata. Le correzioni condivise vanno sviluppate in `common` e
 integrate in `debian`.
 
-La matrice in `packaging/targets.json` contiene Debian / Linux AMD64 e Windows 11 x64.
+La matrice in `packaging/targets.json` contiene Debian / Linux AMD64, Windows 11 x64 e macOS 11 o successivo su Mac Intel.
 Raspberry Pi 3 B+ (Raspberry Pi OS a 32 bit) e NanoPi NEO H3 usano un unico
 bundle Linux ARMHF, descritto nella [guida Raspberry Pi](packaging/raspberry/README.md).
 Il percorso ARM64 non è più prodotto; le release storiche restano invariate.
@@ -272,6 +272,8 @@ descrive le funzioni del profilo e il confezionamento. Nel menu Start,
 i progetti Carla. I collegamenti di avvio aprono FX-Kit senza mostrare la
 console PowerShell. Ogni architettura
 Linux usa un unico pacchetto completo.
+
+Su Mac Intel un unico pacchetto `.pkg` installa FX-Kit.app con JACK2 e SooperLooper: la [guida macOS](packaging/macos/README.md) descrive installazione, limiti e build.
 
 ## Release Linux
 

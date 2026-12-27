@@ -9,7 +9,7 @@ enum Action {
     JackStart,
     JackServer,
     /// Supervises an external zita bridge: `bridge-watch -- zita-a2j -v ...`.
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     BridgeWatch,
     SelfTest,
 }
@@ -58,7 +58,7 @@ struct Args {
     manifest: Option<PathBuf>,
     #[arg(long)]
     no_start: bool,
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     #[arg(long)]
     start_jack: bool,
     #[arg(long, hide = true)]
@@ -82,9 +82,9 @@ fn main() -> Result<()> {
         return Ok(());
     }
     if args.headless && !args.audio_child {
-        #[cfg(windows)]
+        #[cfg(not(target_os = "linux"))]
         anyhow::bail!("Modalità ALSA headless disponibile su Linux");
-        #[cfg(unix)]
+        #[cfg(target_os = "linux")]
         return fx_kit_engine::runtime::headless(fx_kit_engine::runtime::HeadlessOptions {
             input: args.input.or_else(|| std::env::var("FX_KIT_PI_INPUT").ok()),
             output: args
@@ -107,12 +107,12 @@ fn main() -> Result<()> {
                 3
             });
         }
-        #[cfg(unix)]
+        #[cfg(target_os = "linux")]
         Some(Action::JackStart) => return fx_kit_engine::runtime::start_shared_jack(),
-        #[cfg(windows)]
+        #[cfg(not(target_os = "linux"))]
         Some(Action::JackStart) => anyhow::bail!("jack-start è disponibile solo su Linux"),
         Some(Action::JackServer) => return fx_kit_engine::runtime::jack_server(),
-        #[cfg(unix)]
+        #[cfg(target_os = "linux")]
         Some(Action::BridgeWatch) => return fx_kit_engine::bridges::watch(&args.command),
         _ => {}
     }
@@ -157,9 +157,9 @@ fn main() -> Result<()> {
     let mut engine = Engine::new(paths)?;
     let server = HttpServer::bind(&engine, &args.host, args.port, args.manifest)?;
     let stop = fx_kit_engine::runtime::stop_flag()?;
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     if args.start_jack && !args.no_start {
-        engine.jack = Some(fx_kit_engine::runtime::WindowsJack::start(
+        engine.jack = Some(fx_kit_engine::runtime::ManagedJack::start(
             &engine.paths,
             engine.card_choice(),
         ));

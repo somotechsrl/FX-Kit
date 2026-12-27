@@ -1097,7 +1097,7 @@ impl Carla {
         command
             .arg("--carla-runtime")
             .arg(paths.resources.join("carla"));
-        #[cfg(unix)]
+        #[cfg(target_os = "linux")]
         paths.bind_locally(&mut command)?;
         let log = root.join("engine.log");
         let control = socket.clone();

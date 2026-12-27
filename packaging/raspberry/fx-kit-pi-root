@@ -1,0 +1,25 @@
+#!/bin/sh
+# System protected from power cuts: root in read-only mode, FX-Kit data apart.
+#   sudo fx-kit-pi-root ro | rw     takes effect after a restart
+#   fx-kit-pi-root status
+# It needs the partition FXDATA, made by protect-image.sh.
+set -eu
+cmdline=/boot/firmware/cmdline.txt
+option=overlayroot=tmpfs:recurse=0
+write() {
+    mount -o remount,rw /boot/firmware
+    sed -i -E 's/ *overlayroot=[^ ]*//g' "$cmdline"
+    [ -z "$1" ] || sed -i "s/\$/ $1/" "$cmdline"
+    sync
+    mount -o remount,ro /boot/firmware
+}
+case "${1:-status}" in
+ro)
+    findmnt -no SOURCE /data >/dev/null || { echo 'Manca la partizione dati FXDATA' >&2; exit 1; }
+    write "$option"; echo 'Dal prossimo avvio il sistema è in sola lettura' ;;
+rw) write ''; echo 'Dal prossimo avvio il sistema è modificabile' ;;
+status)
+    [ "$(findmnt -no FSTYPE /)" = overlay ] && echo 'Sistema in sola lettura' || echo 'Sistema modificabile'
+    findmnt -no SOURCE,FSTYPE,OPTIONS /data || echo 'Partizione dati assente' ;;
+*) sed -n '2,5s/^# *//p' "$0"; exit 2 ;;
+esac

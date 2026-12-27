@@ -140,7 +140,7 @@ impl Looper {
             }
         }
         drop(reservation);
-        #[cfg(unix)]
+        #[cfg(target_os = "linux")]
         paths.bind_locally(&mut command)?;
         let process = OwnedProcess::spawn(
             &mut command,
