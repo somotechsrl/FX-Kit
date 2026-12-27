@@ -132,7 +132,9 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
         capture=lib.jack_port_register(probe.client,b'capture',b'32 bit float mono audio',1|4,0)
         peaks=[]
         matrix_peaks=[]
-        matrix_capture=lib.jack_port_register(probe.client,b'matrix/in',b'32 bit float mono audio',1,0)
+        lib.jack_port_unregister.argtypes=[ptr,ptr]
+        def matrix_port():return lib.jack_port_register(probe.client,b'matrix/in',b'32 bit float mono audio',1,0)
+        matrix_capture=[matrix_port()]
         phase_ports=[lib.jack_port_register(probe.client,name,b'32 bit float mono audio',1|4,0) for name in (b'phase/capture_1',b'phase/capture_2')]
         phase_samples=[deque(maxlen=96000),deque(maxlen=96000)]
         phase=[0]
@@ -148,8 +150,10 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
             peaks.append(max(abs(received[i]) for i in range(frames)))
             if capture_resume[0]:
                 resume_samples.extend(received[i] for i in range(frames))
-            matrix_received=lib.jack_port_get_buffer(matrix_capture,frames)
-            matrix_peaks.append(max(abs(matrix_received[i]) for i in range(frames)))
+            matrix_target=matrix_capture[0]
+            if matrix_target:
+                matrix_received=lib.jack_port_get_buffer(matrix_target,frames)
+                matrix_peaks.append(max(abs(matrix_received[i]) for i in range(frames)))
             at=phase[0]%len(signal)
             first=min(frames,len(signal)-at)
             source=probe_signal[0]
@@ -838,6 +842,18 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
         matrix_peaks.clear()
         wait(lambda: len(matrix_peaks)>=10 and .008<max(matrix_peaks[-10:])<.012)
         assert 'RustProbe:matrix/in' in request('/api/routing')['matrix']['RustProbe:tone']['connections']
+        if not isolated:
+            # A destination gone for longer than the old 20 s limit: not shown
+            # meanwhile, connected again at its volume when it comes back.
+            gone,matrix_capture[0]=matrix_capture[0],None
+            time.sleep(.2)
+            assert lib.jack_port_unregister(probe.client,gone)==0
+            time.sleep(22)
+            shown=request('/api/routing')['matrix']
+            assert 'RustProbe:matrix/in' not in shown and 'RustProbe:matrix/in' not in shown['RustProbe:tone']['connections']
+            matrix_peaks.clear()
+            matrix_capture[0]=matrix_port()
+            wait(lambda: len(matrix_peaks)>=10 and .008<max(matrix_peaks[-10:])<.012)
         command('jack-connection',pairs=pair,enabled=False)
         matrix_peaks.clear()
         wait(lambda: len(matrix_peaks)>=10 and max(matrix_peaks[-10:])<1e-5)

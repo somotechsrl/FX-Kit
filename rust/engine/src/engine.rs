@@ -685,6 +685,13 @@ impl Engine {
             self.notify(format!("Matrice JACK · {e}"));
         }
         self.save_matrix();
+        // Cards chosen in the Matrice JACK stay open as well.
+        #[cfg(unix)]
+        let (matrix_sources, matrix_targets) = self
+            .graph
+            .as_ref()
+            .map(|graph| self.matrix.clients(&self.listed_ports(graph.read())))
+            .unwrap_or_default();
         #[cfg(unix)]
         if let Some(bridges) = &mut self.bridges
             && let Some(graph) = &self.graph
@@ -706,8 +713,6 @@ impl Engine {
             // Taken from the settings, not from the ports present: a bridge
             // that is down has no ports, and would never be asked back up.
             let mut wanted_inputs = crate::routing::input_clients(&self.preferences);
-            // Cards chosen in the Matrice JACK stay open as well.
-            let (matrix_sources, matrix_targets) = self.matrix.clients();
             wanted_inputs.extend(matrix_sources);
             let mut wanted = wanted;
             wanted.extend(matrix_targets);
