@@ -89,7 +89,7 @@ control=STAGE/'DEBIAN';control.mkdir()
 (control/'conffiles').write_text('/etc/apparmor.d/fx-kit-desktop\n')
 size=sum(p.stat().st_size for p in STAGE.rglob('*') if p.is_file())//1024
 depends=', '.join((
-    'bash','libc6 (>= 2.39)','systemd','util-linux','procps',
+    'bash','libc6 (>= 2.39)','libstdc++6','systemd','util-linux','procps',
     # Audio: JACK, ALSA bridges, loopers, effects hosts.
     'jackd2','libjack-jackd2-0','a2jmidid','zita-ajbridge','alsa-utils','libasound2t64',
     'liblo7','libsigc++-2.0-0v5','libsndfile1','libsamplerate0','librubberband2','libfftw3-double3','libxml2',
@@ -98,7 +98,7 @@ depends=', '.join((
     'libgstreamer1.0-0','gstreamer1.0-plugins-base','gstreamer1.0-plugins-good','gstreamer1.0-libav',
     'gstreamer1.0-pulseaudio','gstreamer1.0-pipewire','gstreamer1.0-alsa',
     # Embedded plugin editors and desktop integration.
-    'xserver-xephyr','xvfb','openbox','wmctrl','xauth','libglib2.0-bin','xdg-utils',
+    'wmctrl','libglib2.0-bin','xdg-utils',
     'libgtk-4-1 (>= 4.12)','libwebkitgtk-6.0-4',
 ))
 legacy=('fx-kit','fx-kit-gui','fx-kit-web','tsmega-kit','tonelib-kit','tlzoom-kit','sonicmaster-kit','glzoom-kit')

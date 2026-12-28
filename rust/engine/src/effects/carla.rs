@@ -181,40 +181,6 @@ pub(super) fn runtime_files(runtime: Option<&Path>) -> RuntimeFiles {
         }
     }
 }
-/// The VST3 binaries a project loads.
-#[cfg(any(all(target_os = "linux", target_env = "gnu"), test))]
-fn vst3_binaries(project: &str) -> Vec<PathBuf> {
-    use quick_xml::{Reader, events::Event};
-    let mut reader = Reader::from_str(project);
-    let (mut tag, mut kind, mut found) = (vec![], String::new(), vec![]);
-    let mut value = String::new();
-    while let Ok(event) = reader.read_event() {
-        match event {
-            Event::Start(start) => {
-                tag = start.name().as_ref().to_vec();
-                value.clear();
-            }
-            Event::Text(text) => value.push_str(&text.decode().unwrap_or_default()),
-            Event::GeneralRef(name) => {
-                let name = name.decode().unwrap_or_default();
-                if let Ok(text) = quick_xml::escape::unescape(&format!("&{name};")) {
-                    value.push_str(&text);
-                }
-            }
-            Event::End(_) => {
-                match tag.as_slice() {
-                    b"Type" => kind = value.trim().to_owned(),
-                    b"Binary" if kind == "VST3" => found.push(PathBuf::from(value.trim())),
-                    _ => {}
-                }
-                tag.clear();
-            }
-            Event::Eof => break,
-            _ => {}
-        }
-    }
-    found
-}
 /// A new plug-in is trusted after this time: if Carla stops sooner, the next
 /// start returns to the chain before it.
 const TRIAL: Duration = Duration::from_secs(10);
@@ -242,9 +208,6 @@ struct Host {
     trial: Option<Instant>,
     /// Plug-in left out at start because it had stopped Carla.
     recovered: Option<String>,
-    /// VST3 modules opened ahead of Carla, by path; closed after its library.
-    #[cfg(all(target_os = "linux", target_env = "gnu"))]
-    modules: BTreeMap<PathBuf, libloading::os::unix::Library>,
     /// LV2 metadata, read on first use.
     lv2: Option<super::lv2::Catalog>,
 }
@@ -259,6 +222,18 @@ impl Host {
         // Before Carla: its plug-in windows need an application in this process.
         #[cfg(target_os = "macos")]
         super::cocoa::start()?;
+        // Before any plug-in: one that carries its own libstdc++ (ToneLib GFX)
+        // shares some symbols with the system copy whatever the way it is
+        // opened (even with RTLD_DEEPBIND), and then fails on numbers and NAM
+        // models. In the global scope the system copy serves all of them.
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        let _ = unsafe {
+            libloading::os::unix::Library::open(
+                Some("libstdc++.so.6"),
+                libc::RTLD_NOW | libc::RTLD_GLOBAL,
+            )
+        }?
+        .into_raw();
         let library = unsafe { Library::new(library_name) }?;
         let handle = unsafe {
             library.get::<unsafe extern "C" fn() -> *mut c_void>(b"carla_standalone_host_init\0")?()
@@ -279,8 +254,6 @@ impl Host {
             removed: None,
             trial: None,
             recovered: None,
-            #[cfg(all(target_os = "linux", target_env = "gnu"))]
-            modules: BTreeMap::new(),
             lv2: None,
         };
         #[cfg(windows)]
@@ -387,22 +360,7 @@ impl Host {
         fs::remove_file(self.trial_file())?;
         Ok(Some(name))
     }
-    /// Opens a VST3 module before Carla does. A plug-in with its own libstdc++
-    /// must resolve its C++ locale symbols together (e.g. while reading a NAM
-    /// model).
-    #[cfg(all(target_os = "linux", target_env = "gnu"))]
-    fn open_module(&mut self, path: &Path) -> Result<()> {
-        if !self.modules.contains_key(path) {
-            let module = load_vst3_module(path)?;
-            self.modules.insert(path.into(), module);
-        }
-        Ok(())
-    }
     fn add(&mut self, plugin: &Plugin) -> Result<()> {
-        #[cfg(all(target_os = "linux", target_env = "gnu"))]
-        if plugin.format == Format::Vst3 {
-            self.open_module(Path::new(&plugin.filename))?;
-        }
         let filename = CString::new(plugin.filename.as_str())?;
         let label = CString::new(plugin.label.as_str())?;
         let added = api!(
@@ -488,11 +446,6 @@ impl Host {
     }
     /// Loads a project after the plug-ins already present.
     fn append(&mut self, project: &Path) -> Result<()> {
-        #[cfg(all(target_os = "linux", target_env = "gnu"))]
-        for module in vst3_binaries(&String::from_utf8_lossy(&fs::read(project)?)) {
-            // Carla reports a missing plug-in itself.
-            let _ = self.open_module(&module);
-        }
         let path = cpath(project)?;
         ensure!(
             api!(
@@ -1452,31 +1405,6 @@ impl Carla {
     }
 }
 
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
-fn load_vst3_module(path: &Path) -> Result<libloading::os::unix::Library> {
-    let module = if path.is_dir() {
-        let arch = match std::env::consts::ARCH {
-            "x86" => "i386",
-            "arm" => "armv7l",
-            arch => arch,
-        };
-        let mut filename = path.file_stem().context("Nome VST3 non valido")?.to_owned();
-        filename.push(".so");
-        path.join("Contents")
-            .join(format!("{arch}-linux"))
-            .join(filename)
-    } else {
-        path.to_owned()
-    };
-    unsafe {
-        libloading::os::unix::Library::open(
-            Some(&module),
-            libc::RTLD_NOW | libc::RTLD_LOCAL | libc::RTLD_DEEPBIND,
-        )
-    }
-    .with_context(|| format!("Impossibile caricare il modulo VST3 {}", module.display()))
-}
-
 /// Wraps a saved plug-in state (`CARLA-PRESET`) as a project with that plug-in.
 /// Works on bytes: some plug-ins keep names that are not UTF-8.
 fn single_plugin_project(preset: &[u8]) -> Result<Vec<u8>> {
@@ -1538,10 +1466,7 @@ mod socket_tests {
         let project = super::single_plugin_project(preset).unwrap();
         let project = String::from_utf8(project).unwrap();
         assert_eq!(super::project_plugins(&project).unwrap(), 1);
-        assert_eq!(
-            super::vst3_binaries(&project),
-            [Path::new("/lib/A & B.vst3")]
-        );
+        assert!(project.contains("<Binary>/lib/A &amp; B.vst3</Binary>"));
         assert!(super::single_plugin_project(b"<CARLA-PROJECT/>").is_err());
     }
     #[test]

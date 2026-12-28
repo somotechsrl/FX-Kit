@@ -4,6 +4,7 @@
 Also checks that a plug-in which stops Carla leaves the chain as it was. With
 the ToneLib GFX VST3 mounted, plays it between two other effects.
 """
+import ctypes
 import json
 import os
 from pathlib import Path
@@ -28,6 +29,44 @@ def wait(predicate, seconds=15, message=''):
             return
         time.sleep(.05)
     raise AssertionError(message or 'timeout')
+
+
+class Pointer:
+    """The mouse on the private display, relative to a window."""
+
+    def __init__(self, env, title):
+        self.x11, self.test = ctypes.CDLL('libX11.so.6'), ctypes.CDLL('libXtst.so.6')
+        self.x11.XOpenDisplay.restype = ctypes.c_void_p
+        self.display = ctypes.c_void_p(self.x11.XOpenDisplay(env['DISPLAY'].encode()))
+        tree = subprocess.check_output(['xwininfo', '-root', '-tree'], env=env, text=True)
+        lines = [line for line in tree.splitlines() if title in line]
+        assert lines, tree
+        text = subprocess.check_output(['xwininfo', '-id', lines[0].split()[0]], env=env, text=True)
+        self.left, self.top = (int(text.split(f'Absolute upper-left {axis}:')[1].split()[0]) for axis in 'XY')
+
+    def move(self, x, y):
+        self.test.XTestFakeMotionEvent(self.display, -1, int(self.left+x), int(self.top+y), 0)
+        self.x11.XFlush(self.display)
+        time.sleep(.03)
+
+    def button(self, down):
+        self.test.XTestFakeButtonEvent(self.display, 1, int(down), 0)
+        self.x11.XFlush(self.display)
+        time.sleep(.1)
+
+    def click(self, x, y):
+        self.move(x, y)
+        self.button(True)
+        self.button(False)
+        time.sleep(1)
+
+    def drag(self, start, end):
+        self.move(*start)
+        self.button(True)
+        for i in range(1, 21):
+            self.move(*(a+(b-a)*i/20 for a, b in zip(start, end)))
+        time.sleep(.3)
+        self.button(False)
 
 
 class Chain:
@@ -211,6 +250,19 @@ with tempfile.TemporaryDirectory(prefix='carla-chain-') as folder:
             chain.stop()
             chain.start()
             assert chain.names()[1] == 'ToneLib-GFX'
+            # NAM models go through the C++ runtime the plug-in carries: from the
+            # welcome page, the first models of the NAM tab onto the empty chain.
+            chain.request('plugin-editor', **chain.slot('ToneLib-GFX'))
+            time.sleep(5)
+            mouse = Pointer(env, 'ToneLib-GFX')
+            mouse.click(804, 517)
+            mouse.click(870, 55)
+            mouse.drag((829, 216), (363, 210))
+            wait(lambda: chain.process.poll() is not None or 'NAM model prepared' in
+                 (home/'carla.log').read_text(errors='replace'), 15, 'no NAM model')
+            assert chain.process.poll() is None, 'NAM model stopped Carla'
+            assert 'sampleRate=, ' not in (home/'carla.log').read_text(errors='replace')
+            print('PASS: ToneLib GFX loads a NAM model', flush=True)
             print('PASS: ToneLib GFX plays inside a chain, with its window, and returns after a restart', flush=True)
         chain.stop()
         print(f'Longest silence while editing the chain: {max(gaps):.1f} ms', flush=True)

@@ -319,8 +319,6 @@ const credits = [
     ["Rust", "The Rust Project", "MIT / Apache-2.0"],
     ["GTK", "GNOME", "LGPL-2.1+"],
     ["WebKitGTK", "WebKit, Igalia, Apple", "LGPL-2.1+ / BSD"],
-    ["Xephyr, Xvfb", "X.Org", "MIT"],
-    ["Openbox", "Dana Jansens, Mikael Magnusson", "GPL-2.0+"],
     ["wmctrl", "Tomas Styblo", "GPL-2.0+"],
     ["libxml2", "Daniel Veillard", "MIT"],
     ["libsigc++", "libsigc++", "LGPL-2.1+"],
@@ -330,8 +328,8 @@ const credits = [
   ]],
   ["Librerie Rust", [
     ["anyhow, serde, serde_json, clap, reqwest, rustls, regex, uuid, tempfile, flate2, crc32fast, libc, getrandom, crossbeam", "", "MIT / Apache-2.0"],
-    ["rustfft, rtrb, tiny_http, alsa, signal-hook, x11rb, ctrlc, oxttl, oxrdf", "", "MIT / Apache-2.0"],
-    ["jack, gtk4-rs, quick-xml, zip", "", "MIT"],
+    ["rustfft, rtrb, tiny_http, alsa, signal-hook, ctrlc, oxttl, oxrdf, windows-sys", "", "MIT / Apache-2.0"],
+    ["jack, gtk4-rs, quick-xml, zip, midir, objc2, qrcodegen, uds_windows", "", "MIT"],
     ["symphonia", "", "MPL-2.0"],
     ["libloading", "", "ISC"],
   ]],
@@ -344,6 +342,7 @@ const credits = [
   ["Protocolli delle pedaliere", [
     ["SonicMaster (Pocket Master)", "Andrii Klaptsov", "MIT"],
     ["pocket-master-mcp", "", "MIT"],
+    ["Zoom G Series", "cwoodard1121", "MIT"],
     ["mvave-chocolate-sysex", "cbix", ""],
   ]],
   ["Programmi proprietari facoltativi, non open source", [["ToneLib Zoom, ToneLib GFX", "ToneLib", ""]]],

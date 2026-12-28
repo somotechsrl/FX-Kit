@@ -188,7 +188,7 @@ FX-Kit rileva da solo le schede audio USB e le uscite HDMI con un monitor colleg
 
 I controlli dei SooperLooper sono su una sola riga: ciclo, Pan L/R e volume. Anche Batteria usa questa disposizione; nel Master il cerchio è in basso a sinistra e Fade in basso a destra. La barra Chocolate segue subito i pannelli, con quattro gruppi incorniciati A–D: la lettera compare una sola volta in un badge circolare colorato; Breve è sopra e Lungo sotto. I messaggi della barra standard condividono la riga inferiore di Chocolate con la connessione: spazio stabile per due righe, scorrimento interno e nessuna sovrapposizione ai loop. La finestra desktop adatta la propria altezza iniziale al contenuto.
 
-L’editor Xephyr usa la finestra protetta condivisa, con riduzione a icona e ingrandimento, senza pulsante di chiusura. Una richiesta di chiusura riduce la finestra a icona e conserva il processo audio. «Apri editor desktop» riapre lo stesso editor.
+Gli editor desktop si aprono in finestre separate: chiudendole l’effetto continua a suonare e «Apri editor desktop» le riapre.
 
 SonicMaster si apre nella propria finestra nativa, con una sola serie di pulsanti per minimizzare, massimizzare e chiudere. «Apri editor» riporta in primo piano la stessa finestra; cambiando dispositivo viene minimizzata.
 

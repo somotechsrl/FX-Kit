@@ -8,6 +8,9 @@ from SonicMaster, Copyright (c) 2026 Andrii Klaptsov, and pocket-master-mcp,
 Copyright (c) 2026 pocket-master-mcp contributors, both MIT: see
 SonicMaster-MIT.txt and pocket-master-protocol-MIT.txt.
 
+The Zoom effect catalogue (runtime/zoom_parameters.json) is
+Copyright (c) 2026 cwoodard1121, MIT: see zoom-catalog-MIT.txt.
+
 Standalone drum component reused from SonicMaster-kit for Pocket Master.
 Pattern library exported from IntervalsMaster; sample attribution and licenses
 are recorded in data/drums/README.md and LICENSES/.
