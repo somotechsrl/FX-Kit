@@ -345,7 +345,6 @@ const credits = [
     ["Zoom G Series", "cwoodard1121", "MIT"],
     ["mvave-chocolate-sysex", "cbix", ""],
   ]],
-  ["Programmi proprietari facoltativi, non open source", [["ToneLib Zoom, ToneLib GFX", "ToneLib", ""]]],
 ];
 function creditsContent() {
   const list = make("div", undefined, "credits");
