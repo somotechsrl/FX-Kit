@@ -1,7 +1,7 @@
 # FX-Kit per macOS
 
 Un unico pacchetto `.pkg` per Mac Intel con macOS 11 o successivo: motore Rust
-condiviso, JACK2, SooperLooper, batteria e interfaccia Web. Installa
+condiviso, JACK2, SooperLooper, Carla, batteria e interfaccia Web. Installa
 `FX-Kit.app` in Applicazioni e non richiede Homebrew né altri programmi.
 
 ## Installazione e uso
@@ -15,7 +15,12 @@ condiviso, JACK2, SooperLooper, batteria e interfaccia Web. Installa
 - FX-Kit avvia JACK sulle schede predefinite del sistema. Per sceglierne altre
   usa **Schede audio**. Con due schede diverse JACK le unisce da solo.
 - Pedaliere MIDI, Zoom G Series e Pocket Master usano CoreMIDI.
-- Carla, Guitarix, ToneLib GFX e i plug-in LV2 non fanno parte di questa build.
+- L’effetto **Carla** carica i plug-in per Mac Intel installati nel sistema: LV2,
+  VST2, VST3 e Audio Unit. Il rack si crea con
+  [Carla per macOS](https://github.com/falkTX/Carla/releases), si salva come
+  progetto `.carxp` e si apre in FX-Kit con **Carica progetto…**. Parametri e
+  finestre dei plug-in si aprono da FX-Kit; l’editor Carla Control non è incluso.
+- Guitarix e ToneLib GFX non fanno parte di questa build.
 - Impostazioni e registrazioni sono in `~/Library/Application Support/FX-Kit` e
   restano dopo la disinstallazione, che consiste nello spostare FX-Kit.app nel
   Cestino. Il registro del motore è `run/engine.log` in quella cartella.
@@ -30,7 +35,7 @@ elenca gli archivi dei sorgenti, da raccogliere in una cartella con quei nomi;
 gli indirizzi dei progetti sono in `SOURCES.txt`.
 
 1. Sul PC di packaging: `python3 packaging/macos/stage.py --sources <sorgenti> --destination <payload>`.
-2. Sul Mac, compilare JACK, SooperLooper e le librerie:
+2. Sul Mac, compilare JACK, SooperLooper, Carla e le librerie:
    `packaging/macos/build-audio.sh <sorgenti> <audio>`.
 3. Sul Mac, compilare il motore con
    `MACOSX_DEPLOYMENT_TARGET=11.0 cargo build --locked --release -p fx-kit-engine`.

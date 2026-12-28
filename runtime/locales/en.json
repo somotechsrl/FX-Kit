@@ -338,6 +338,8 @@
   "battiti mancanti": "beats left",
   "Nessuno (bypass)": "None (bypass)",
   "Bypass · l’ingresso raggiunge i loop senza effetti PRE": "Bypass · the input reaches the loops without PRE effects",
+  "Carla · Carica un progetto .carxp con plug-in installati": "Carla · Load a .carxp project with its plug-ins installed",
+  "Carla · Carica un progetto .carxp con plugin LV2 installati": "Carla · Load a .carxp project with its LV2 plug-ins installed",
   "Carla · Apri editor per aggiungere plugin": "Carla · Open the editor to add plugins",
   "Audio loop": "Loop audio",
   "Formato": "Format",

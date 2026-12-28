@@ -15,7 +15,7 @@ from payload import resources  # noqa: E402
 
 # Only used to build; not part of the package.
 TOOLS = ("cmake", "pkgconf", "m4", "autoconf", "automake", "libtool")
-LICENCE = re.compile(r"[^/]+/(COPYING|LICENSE|COPYRIGHT|AUTHORS)[^/]*", re.I)
+LICENCE = re.compile(r"[^/]+/((COPYING|LICENSE|COPYRIGHT|AUTHORS)[^/]*|doc/L?GPL\.txt)", re.I)
 
 
 def main():
@@ -25,7 +25,8 @@ def main():
     args = parser.parse_args()
     stage = args.destination
     stage.mkdir(parents=True, exist_ok=False)
-    resources(stage, ("direct", "pocket", "zoom"), "macos")
+    resources(stage, ("direct", "carla", "pocket", "zoom"), "macos")
+    shutil.copy2(ROOT / "packaging/carla-lv2-dry-wet.patch", stage / "licenses")
     sources, texts = stage / "licenses/sources", stage / "licenses/texts"
     sources.mkdir()
     texts.mkdir()

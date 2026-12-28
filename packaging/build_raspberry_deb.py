@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 from build_rust import build as build_rust
 from notices import install as install_notices
+from payload import headless_carla
 from versioning import package_version
 
 
@@ -68,9 +69,7 @@ def stage(package, arch='armhf'):
     devices = config['effect_control']['devices']
     config['effect_control']['devices'] = {name: devices[name] for name in ('direct', 'zoom', 'pocket', 'guitarix', 'carla')}
     # Headless Carla: the rack comes from a .carxp project loaded in the browser.
-    carla = config['effect_control']['devices']['carla']
-    carla.pop('native_editor', None)
-    carla['empty_text'] = 'Carla · Carica un progetto .carxp con plugin LV2 installati'
+    headless_carla(config['effect_control']['devices']['carla'], 'plugin LV2')
     config['effect_control'].update(default_device='guitarix',available_only=True)
     config_path.write_text(json.dumps(config, indent=2) + '\n')
     (base / 'apps/tlzoom-kit/vendor').mkdir()

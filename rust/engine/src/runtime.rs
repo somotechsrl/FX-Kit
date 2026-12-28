@@ -626,6 +626,8 @@ pub fn self_test(paths: &Paths) -> Result<()> {
             "libjack.0.dylib",
             "libsndfile.1.dylib",
             "libsamplerate.0.dylib",
+            // Opened by Carla with this name.
+            "libjack.dylib",
         ][..]
     } else {
         &["libjack.so.0", "libasound.so.2", "libgstreamer-1.0.so.0"][..]
@@ -634,6 +636,11 @@ pub fn self_test(paths: &Paths) -> Result<()> {
         unsafe {
             libloading::Library::new(name)?;
         }
+    }
+    // A missing library of its own would show only when the effect is chosen.
+    #[cfg(target_os = "macos")]
+    unsafe {
+        libloading::Library::new(paths.resources.join("carla/libcarla_standalone2.dylib"))?;
     }
     #[cfg(windows)]
     for (relative, argument) in [

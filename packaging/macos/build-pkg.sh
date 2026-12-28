@@ -13,11 +13,12 @@ work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 app="$work/root/FX-Kit.app"; kit="$app/Contents/Resources/fx-kit"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp -R "$payload" "$kit"
-mkdir -p "$kit/bin" "$kit/lib/jack"
+mkdir -p "$kit/bin" "$kit/lib/jack" "$kit/carla"
 install -m 755 "$engine" "$kit/bin/fx-kit-engine"
 install -m 755 "$audio/bin/jackd" "$audio/bin/sooperlooper" "$kit/bin/"
 install -m 755 "$audio"/lib/jack/jack_{coreaudio,dummy}.so "$kit/lib/jack/"
-strip -S -x "$kit"/bin/* 2>/dev/null
+install -m 755 "$audio/lib/libcarla_standalone2.dylib" "$kit/carla/"
+strip -S -x "$kit"/bin/* "$kit"/carla/* 2>/dev/null
 
 # Copies a library of this build, and those it needs, beside the programs and
 # makes every reference relative to the file that has it.
@@ -39,6 +40,10 @@ for file in "$kit"/lib/jack/*.so; do
     install_name_tool -id "@loader_path/$(basename "$file")" "$file"
     relocate "$file" "@loader_path/.."
 done
+for file in "$kit"/carla/*; do
+    install_name_tool -id "@loader_path/$(basename "$file")" "$file"
+    relocate "$file" "@loader_path/../lib"
+done
 # Loaded by name by the engine.
 for name in libjack.0.dylib libsndfile.1.dylib libsamplerate.0.dylib; do
     [ -e "$kit/lib/$name" ] && continue
@@ -46,7 +51,8 @@ for name in libjack.0.dylib libsndfile.1.dylib libsamplerate.0.dylib; do
     install_name_tool -id "@loader_path/$name" "$kit/lib/$name"
     relocate "$kit/lib/$name" "@loader_path"
 done
-if otool -L "$kit"/bin/* "$kit"/lib/*.dylib "$kit"/lib/jack/*.so | grep -E '^\s+/' | grep -vE '^\s+/(usr/lib|System)/'; then
+ln -s libjack.0.dylib "$kit/lib/libjack.dylib" # The name Carla opens.
+if otool -L "$kit"/bin/* "$kit"/carla/* "$kit"/lib/*.dylib "$kit"/lib/jack/*.so | grep -E '^\s+/' | grep -vE '^\s+/(usr/lib|System)/'; then
     echo "Librerie esterne al pacchetto" >&2; exit 1
 fi
 
@@ -79,7 +85,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 PLIST
 plutil -lint "$app/Contents/Info.plist" >/dev/null
 chmod -R u+w,go-w,a+rX "$app"; xattr -cr "$app"
-for file in "$kit"/lib/*.dylib "$kit"/lib/jack/*.so "$kit"/bin/*; do codesign --force -s - "$file" 2>/dev/null; done
+for file in "$kit"/lib/*.dylib "$kit"/lib/jack/*.so "$kit"/carla/* "$kit"/bin/*; do codesign --force -s - "$file" 2>/dev/null; done
 codesign --force -s - "$app"
 codesign --verify --deep --strict "$app"
 

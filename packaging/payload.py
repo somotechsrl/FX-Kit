@@ -8,6 +8,12 @@ from notices import install as install_notices
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def headless_carla(profile, plugins):
+    """Carla without its editor: the rack comes from a .carxp project."""
+    profile.pop("native_editor", None)
+    profile["empty_text"] = f"Carla · Carica un progetto .carxp con {plugins} installati"
+
+
 def resources(stage, devices, platform):
     """Interface, drum library, manuals, licences and configuration.
 
@@ -44,6 +50,8 @@ def resources(stage, devices, platform):
         name: {**known[name], "native_editor": None} if name in ("pocket", "zoom") else known[name]
         for name in devices
     }
+    if platform == "macos":
+        headless_carla(profiles["devices"]["carla"], "plug-in")
     profiles["default_device"] = "direct"
     config["desktop_editors"] = True
     (app / "config").mkdir()

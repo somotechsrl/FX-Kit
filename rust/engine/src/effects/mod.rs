@@ -1,4 +1,6 @@
 pub mod carla;
+#[cfg(target_os = "macos")]
+mod cocoa;
 #[cfg(target_os = "linux")]
 pub mod gfx;
 pub mod guitarix;

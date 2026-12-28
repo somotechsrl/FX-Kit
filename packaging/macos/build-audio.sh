@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds JACK, SooperLooper and their libraries from source on an Intel Mac with
+# Builds JACK, SooperLooper, Carla and their libraries from source on an Intel Mac with
 # the Command Line Tools: no Homebrew, so the result also runs on macOS 11.
 # Usage: build-audio.sh <checked sources> <work and output folder>
 set -euo pipefail
@@ -77,6 +77,14 @@ looper() {
     make -j"$jobs"
     cp src/sooperlooper "$PREFIX/bin/"
 }
+# Only the host library: the editor and the discovery tool belong to the Carla
+# application, OSC to its remote control.
+carla_host() {
+    patch -p1 < "$project/packaging/carla-lv2-dry-wet.patch"
+    make -j"$jobs" HAVE_LIBLO=false backend
+    install -m 755 bin/libcarla_standalone2.dylib "$PREFIX/lib/"
+    install_name_tool -id "$PREFIX/lib/libcarla_standalone2.dylib" "$PREFIX/lib/libcarla_standalone2.dylib"
+}
 build cmake true
 build pkgconf pkgconf_tool
 # Independent libraries are built side by side; each group runs in order.
@@ -100,5 +108,8 @@ jobs=$(((jobs + 1) / 2))
 running=()
 for group in autotools_chain codecs dsp control; do $group & running+=($!); done
 for pid in "${running[@]}"; do wait "$pid"; done
-build sooperlooper looper
+running=()
+build sooperlooper looper & running+=($!)
+build carla carla_host & running+=($!)
+for pid in "${running[@]}"; do wait "$pid"; done
 echo COMPLETATO

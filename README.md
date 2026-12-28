@@ -276,7 +276,7 @@ i progetti Carla. I collegamenti di avvio aprono FX-Kit senza mostrare la
 console PowerShell. Ogni architettura
 Linux usa un unico pacchetto completo.
 
-Su Mac Intel un unico pacchetto `.pkg` installa FX-Kit.app con JACK2 e SooperLooper: la [guida macOS](packaging/macos/README.md) descrive installazione, limiti e build.
+Su Mac Intel un unico pacchetto `.pkg` installa FX-Kit.app con JACK2, SooperLooper e Carla: la [guida macOS](packaging/macos/README.md) descrive installazione, limiti e build.
 
 ## Release Linux
 

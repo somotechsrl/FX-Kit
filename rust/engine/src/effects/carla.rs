@@ -174,7 +174,11 @@ impl Host {
             (
                 runtime.into(),
                 runtime.join("resources"),
-                runtime.join("libcarla_standalone2.dll"),
+                runtime.join(if cfg!(target_os = "macos") {
+                    "libcarla_standalone2.dylib"
+                } else {
+                    "libcarla_standalone2.dll"
+                }),
             )
         } else {
             (
@@ -184,6 +188,9 @@ impl Host {
                     .unwrap_or_else(|| PathBuf::from("/usr/lib/carla/libcarla_standalone2.so")),
             )
         };
+        // Before Carla: its plug-in windows need an application in this process.
+        #[cfg(target_os = "macos")]
+        super::cocoa::start()?;
         let library = unsafe { Library::new(library_name) }?;
         let handle = unsafe {
             library.get::<unsafe extern "C" fn() -> *mut c_void>(b"carla_standalone_host_init\0")?()
@@ -342,6 +349,8 @@ impl Host {
                 }
             }
         }
+        #[cfg(target_os = "macos")]
+        super::cocoa::dispatch_events();
         api!(self, "carla_engine_idle", unsafe extern "C" fn(*mut c_void));
         Ok(())
     }
@@ -860,6 +869,8 @@ impl Host {
                 .any(|name| { std::env::var_os(name).is_some_and(|display| !display.is_empty()) }),
             "Sessione grafica non disponibile"
         );
+        #[cfg(target_os = "macos")]
+        super::cocoa::come_forward();
         api!(
             self,
             "carla_show_custom_ui",
@@ -1093,7 +1104,7 @@ impl Carla {
         if let Some(vst3) = vst3 {
             command.arg("--carla-vst3").arg(vst3);
         }
-        #[cfg(windows)]
+        #[cfg(not(target_os = "linux"))]
         command
             .arg("--carla-runtime")
             .arg(paths.resources.join("carla"));

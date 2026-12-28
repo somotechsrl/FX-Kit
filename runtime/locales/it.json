@@ -262,6 +262,8 @@
   "battiti mancanti": "battiti mancanti",
   "Nessuno (bypass)": "Nessuno (bypass)",
   "Bypass · l’ingresso raggiunge i loop senza effetti PRE": "Bypass · l’ingresso raggiunge i loop senza effetti PRE",
+  "Carla · Carica un progetto .carxp con plug-in installati": "Carla · Carica un progetto .carxp con plug-in installati",
+  "Carla · Carica un progetto .carxp con plugin LV2 installati": "Carla · Carica un progetto .carxp con plugin LV2 installati",
   "Carla · Apri editor per aggiungere plugin": "Carla · Apri editor per aggiungere plugin",
   "Audio loop": "Audio loop",
   "Formato": "Formato",
