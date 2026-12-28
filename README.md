@@ -66,7 +66,7 @@ Per NanoPi NEO H3 con 512 MB e Debian 13 a 32 bit, consulta la
 
 Un'unica applicazione GTK per una performance con sei loop indipendenti,
 master, batteria, ingressi JACK e controller effetti. La tendina Dispositivo
-sceglie **Nessuno (bypass)**, **ToneLib Zoom**, **Pocket Master**, **Guitarix**,
+sceglie **Nessuno (bypass)**, **Zoom G Series**, **Pocket Master**, **Guitarix**,
 oppure **Carla**. Con **Nessuno (bypass)**, primo della lista,
 l'ingresso raggiunge loop e monitor senza effetti PRE. La scelta viene conservata
 per l'avvio successivo.
@@ -93,7 +93,8 @@ con l’installer ufficiale, aggiungilo con **+** e clicca la sua scheda per apr
 la finestra. Gli ingressi e le scene che usavano il vecchio dispositivo «ToneLib
 GFX» passano da soli a una catena Carla con GFX e le stesse impostazioni; la
 catena Carla precedente resta in `session.before-gfx.carxp`.
-ToneLib Zoom e SonicMaster si possono avviare separatamente. FX-Kit controlla
+**Zoom G Series** è provato con la G5n; altri modelli Zoom possono non essere
+riconosciuti. Gli editor ToneLib Zoom e SonicMaster si possono avviare separatamente. FX-Kit controlla
 Zoom e Pocket Master direttamente via USB MIDI.
 
 L'audio rimane locale: JACK, SooperLooper e GStreamer; nessun Web Audio.
@@ -164,7 +165,7 @@ B attiva o disattiva il suo PLAY. La navigazione include tutti gli ingressi fisi
 Ogni ingresso acceso nei Routings ha i propri effetti PRE. Il pannello **Ingresso** mostra una scheda per ogni ingresso acceso, intitolata con il nome dell’ingresso (rinominabile, al massimo 24 caratteri), con indicatore di segnale. Suona solo l’ingresso selezionato, gli altri restano muti; la scheda selezionata riceve i comandi del pannello e del Chocolate (A ingresso successivo, A lungo patch successiva, entrambi a rotazione).
 
 - **On/Off** spegne gli effetti di Guitarix e Carla: l’ingresso passa diretto e il processore si ferma, conservando il dispositivo. Ogni ingresso usa istanze proprie (client JACK, porte MIDI/RPC e stato in `state/pre-fx/<n>`).
-- **ToneLib Zoom** e **Pocket Master** hanno una sola istanza: servono un solo ingresso acceso alla volta e nella tendina risultano occupati dall’altro ingresso.
+- **Zoom G Series** e **Pocket Master** hanno una sola istanza: servono un solo ingresso acceso alla volta e nella tendina risultano occupati dall’altro ingresso.
 - Senza effetto attivo il pannello mostra l’ingresso con «Bypass».
 - Un ingresso spento conserva le impostazioni e non avvia processori né stadi JACK: nessun consumo di CPU o memoria. Si ricordano fino a 16 ingressi (`pre_channels` nel kit).
 - Una porta fisica appartiene a un solo ingresso acceso: accendere una coppia stereo spegne gli ingressi singoli che la usano; unire due porte già accese separatamente è rifiutato.

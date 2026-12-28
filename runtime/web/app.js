@@ -382,7 +382,7 @@ const helpers = {
   ],
   effects: [
     t("Ingresso"),
-    t("Ogni ingresso acceso nei Routings ha la sua scheda con i propri effetti PRE; suonano tutti insieme e M ne silenzia uno. La scheda selezionata riceve i comandi del pannello e del Chocolate: A passa all’ingresso successivo, A lungo Mute. On/Off spegne gli effetti di Guitarix e Carla: l’ingresso passa diretto senza usare CPU. ToneLib Zoom e Pocket Master servono un solo ingresso alla volta. Gli ingressi spenti conservano le impostazioni e non consumano CPU né memoria.") + " " + t("Con Carla la catena si compone qui: + aggiunge un plug-in installato sul PC che esegue FX-Kit, × lo rimuove e Annulla rimozione lo riporta con le sue regolazioni. Trascina una scheda per spostarla (con il dito tienila premuta un istante) oppure usa Alt e le frecce. La catena si salva da sola.") + " " + t("Seleziona un dispositivo e una patch. Premi il nome di un effetto per i parametri. La barra Chocolate seleziona gli effetti e ne cambia lo stato On/Off. Le modifiche vengono validate e rilette dal dispositivo. Gli editor originali si aprono sul desktop del PC che esegue FX-Kit. Non vengono inviati comandi di salvataggio dei preset alle pedaliere."),
+    t("Ogni ingresso acceso nei Routings ha la sua scheda con i propri effetti PRE; suonano tutti insieme e M ne silenzia uno. La scheda selezionata riceve i comandi del pannello e del Chocolate: A passa all’ingresso successivo, A lungo Mute. On/Off spegne gli effetti di Guitarix e Carla: l’ingresso passa diretto senza usare CPU. Zoom G Series e Pocket Master servono un solo ingresso alla volta. Gli ingressi spenti conservano le impostazioni e non consumano CPU né memoria.") + " " + t("Con Carla la catena si compone qui: + aggiunge un plug-in installato sul PC che esegue FX-Kit, × lo rimuove e Annulla rimozione lo riporta con le sue regolazioni. Trascina una scheda per spostarla (con il dito tienila premuta un istante) oppure usa Alt e le frecce. La catena si salva da sola.") + " " + t("Seleziona un dispositivo e una patch. Premi il nome di un effetto per i parametri. La barra Chocolate seleziona gli effetti e ne cambia lo stato On/Off. Le modifiche vengono validate e rilette dal dispositivo. Gli editor originali si aprono sul desktop del PC che esegue FX-Kit. Non vengono inviati comandi di salvataggio dei preset alle pedaliere."),
   ],
   loop: [
     "Loop",
@@ -1737,7 +1737,7 @@ function update(data) {
   renderChannels(data);
   const fx = data.effects;
   const availableDevices = new Set(fx.available_devices || catalog.devices.map(device => device.id));
-  // One instance only (ToneLib Zoom, Pocket Master…): busy while another input that is on uses it.
+  // One instance only (Zoom G Series, Pocket Master…): busy while another input that is on uses it.
   const selectedIndex = data.selected_channel ?? 0;
   const usedBy = (device) => device.bypass || device.switchable || device.shared ? null : (data.channels || [])
     .map((channel, index) => [channel, index])

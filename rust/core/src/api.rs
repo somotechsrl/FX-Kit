@@ -539,7 +539,7 @@ pub struct Device {
     #[serde(default)]
     pub bypass: bool,
     /// Processor that runs one instance per input and can be switched off;
-    /// the others (hardware, ToneLib Zoom) serve one input at a time.
+    /// the others (the hardware pedalboards) serve one input at a time.
     #[serde(default)]
     pub switchable: bool,
     /// External pedal controlled by MIDI: any input can choose it, all
