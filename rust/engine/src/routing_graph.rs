@@ -542,7 +542,7 @@ mod tests {
             serde_json::from_str(include_str!("../../../apps/tlzoom-kit/config/kit.json")).unwrap();
         let channels = ["2", "3"].map(|id| Channel {
             id: id.into(),
-            effect: "GFX".into(),
+            effect: "Carla".into(),
             title: format!("Card · {id}"),
         });
         graph(ports, volumes, &config, &Preferences::default(), &channels)
@@ -559,8 +559,11 @@ mod tests {
     fn wires_run_rightwards_and_boxes_never_overlap() {
         let ports = ports(
             &[
-                ("Card_in:capture_1", "FXKit_Rust_Pre_1_gfx:in_1"),
-                ("FXKit_Rust_Pre_1_gfx:out_1", "FXKit_Rust_Channel_1:input_1"),
+                ("Card_in:capture_1", "FXKit_Rust_Pre_1_carla:in_1"),
+                (
+                    "FXKit_Rust_Pre_1_carla:out_1",
+                    "FXKit_Rust_Channel_1:input_1",
+                ),
                 ("FXKit_Rust_Channel_1:output_1", "TLZoom_Looper:common_in_1"),
                 ("FXKit_Rust_Channel_1:output_1", "FXKit_Rust_Output:input_1"),
                 ("TLZoom_Looper:common_out_1", "FXKit_Rust_Output:input_1"),
@@ -589,8 +592,8 @@ mod tests {
             }
         }
         assert_eq!(
-            node(&view, "FXKit_Rust_Pre_1_gfx")["label"],
-            "Effetto 2 · GFX"
+            node(&view, "FXKit_Rust_Pre_1_carla")["label"],
+            "Effetto 2 · Carla"
         );
         assert_eq!(node(&view, "TLZoom_Looper")["label"], "Loop 1");
         // The card JACK runs on: its inputs and outputs are two boxes.
@@ -652,10 +655,10 @@ mod tests {
     #[test]
     fn an_effect_and_its_own_volume_share_one_box() {
         let mut links = vec![
-            ("FXKit_Carla_GFX:audio-out1", "FXKit_Rust_Channel_1:input_1"),
+            ("FXKit_Carla:audio-out1", "FXKit_Rust_Channel_1:input_1"),
             ("FXKit_Rust_Channel_1:output_1", "TLZoom_Looper:common_in_1"),
             (
-                "FXKit_Rust_Pre_2_gfx:audio-out1",
+                "FXKit_Rust_Pre_2_carla:audio-out1",
                 "FXKit_Rust_Channel_2:input_1",
             ),
             ("FXKit_Rust_Channel_2:output_1", "TLZoom_Looper:common_in_1"),
@@ -665,15 +668,15 @@ mod tests {
             nodes.iter().any(|n| n["client"] == client)
         };
         let joined = view(&ports(&links, &[]), &[]);
-        assert_eq!(node(&joined, "FXKit_Carla_GFX")["label"], "Effetto 2 · GFX");
-        assert_eq!(node(&joined, "FXKit_Carla_GFX")["title"], "Card · 2");
+        assert_eq!(node(&joined, "FXKit_Carla")["label"], "Effetto 2 · Carla");
+        assert_eq!(node(&joined, "FXKit_Carla")["title"], "Card · 2");
         assert_eq!(
-            node(&joined, "FXKit_Rust_Pre_2_gfx")["label"],
-            "Effetto 3 · GFX"
+            node(&joined, "FXKit_Rust_Pre_2_carla")["label"],
+            "Effetto 3 · Carla"
         );
         assert!(!shown(&joined, "FXKit_Rust_Channel_1"));
         // The effect also goes elsewhere: both boxes, with their own names.
-        links.push(("FXKit_Carla_GFX:audio-out1", "Other:in_1"));
+        links.push(("FXKit_Carla:audio-out1", "Other:in_1"));
         let split = view(
             &ports(&links, &[("FXKit_Rust_Channel_2:input_2", false)]),
             &[],

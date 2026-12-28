@@ -107,7 +107,7 @@ def main():
     shutil.copy2(ROOT / "packaging/windows/jack-start.sh", stage / "jack")
     for name in ("launch.ps1", "install-tonelib.ps1", "LEGGIMI.txt", "PLUG-IN.html"):
         shutil.copy2(ROOT / "packaging/windows" / name, stage)
-    resources(stage, ("direct", "carla", "gfx", "pocket", "zoom"), "windows")
+    resources(stage, ("direct", "carla", "pocket", "zoom"), "windows")
     print(stage)
 
 

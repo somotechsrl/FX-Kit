@@ -64,7 +64,7 @@ pub struct Engine {
     matrix: crate::matrix::Matrix,
     player: Option<Player>,
     settings: DrumSettings,
-    preferences: Preferences,
+    pub(crate) preferences: Preferences,
     pending: Vec<Pending>,
     fade: Option<(Instant, f64)>,
     /// Fade of the direct PRE monitor, started by a stop with fade: the
@@ -108,6 +108,7 @@ impl Engine {
         library.validate(&settings)?;
         let mut preferences = paths.preferences()?;
         preferences.normalize(config.pre_channels);
+        paths.convert_replaced(&config, &mut preferences)?;
         let selection = Selection::new(config.loops.clone())?;
         Ok(Self {
             channels: vec![],
@@ -1822,10 +1823,7 @@ impl Engine {
                 let index = self.preferences.selected_channel;
                 crate::channels::check_device(
                     &self.config,
-                    &crate::channels::running(
-                        &self.preferences.channels,
-                        &self.present_inputs(),
-                    ),
+                    &crate::channels::running(&self.preferences.channels, &self.present_inputs()),
                     index,
                     &device,
                 )?;
@@ -1839,8 +1837,36 @@ impl Engine {
             }
             Command::Effect { command } => {
                 let message = effect_notice(&command);
+                let added = (command["op"] == "add-plugin")
+                    .then(|| command["plugin"].as_str().map(str::to_owned))
+                    .flatten();
                 self.effect_controller()?.enqueue(command)?;
+                if let Some(plugin) = added {
+                    let recent = &mut self.preferences.recent_plugins;
+                    recent.retain(|p| *p != plugin);
+                    recent.insert(0, plugin);
+                    recent.truncate(RECENT_PLUGINS);
+                    self.paths.save_preferences(&self.preferences)?;
+                }
                 message
+            }
+            Command::PluginFavourite { plugin, enabled } => {
+                ensure!(
+                    !plugin.is_empty() && plugin.len() <= 4096,
+                    "Plugin non valido"
+                );
+                let favourites = &mut self.preferences.favourite_plugins;
+                favourites.retain(|p| *p != plugin);
+                if enabled {
+                    favourites.push(plugin);
+                }
+                self.paths.save_preferences(&self.preferences)?;
+                if enabled {
+                    "Aggiunto ai preferiti"
+                } else {
+                    "Tolto dai preferiti"
+                }
+                .into()
             }
             Command::NativeEditor => {
                 let effects = self.effect_controller()?;
@@ -2404,17 +2430,30 @@ impl Engine {
         settings: &Settings,
     ) -> Result<bool> {
         let mut compatible = true;
+        // A chain saved under a replaced device loads as one of the new device;
+        // the settings of older versions have no equivalent.
+        let devices = self.config.effect_control.clone();
+        let current = |device: Option<&str>, effects: &Value| {
+            let device = device.unwrap_or_default();
+            if effects["kind"] == "carla" {
+                devices.current(device).to_owned()
+            } else {
+                device.to_owned()
+            }
+        };
         if let Some(controller) = self
             .channels
             .first_mut()
             .and_then(|c| c.as_mut())
             .and_then(|c| c.controller.as_mut())
-            && settings
-                .additional
-                .get("effect_device")
-                .and_then(Value::as_str)
-                == Some(controller.view.device.as_str())
             && let Some(data) = &settings.effects
+            && current(
+                settings
+                    .additional
+                    .get("effect_device")
+                    .and_then(Value::as_str),
+                data,
+            ) == controller.view.device
         {
             compatible &= controller.restore_scene(folder, data)?;
         }
@@ -2437,7 +2476,9 @@ impl Engine {
             else {
                 continue;
             };
-            if saved["device"] != controller.view.device.as_str() || saved["effects"].is_null() {
+            if current(saved["device"].as_str(), &saved["effects"]) != controller.view.device
+                || saved["effects"].is_null()
+            {
                 continue;
             }
             let stage = tempfile::tempdir_in(folder)?;
@@ -2632,6 +2673,8 @@ fn action_notice(context: &str, action: &str) -> String {
         fx_kit_core::context::command_label(action)
     )
 }
+/// Length of the list of plug-ins added last.
+const RECENT_PLUGINS: usize = 12;
 fn effect_notice(command: &Value) -> String {
     match command["op"].as_str() {
         Some("parameters") => "Lettura parametri effetto",
@@ -2641,6 +2684,10 @@ fn effect_notice(command: &Value) -> String {
         Some("patch-select") => "Selezione patch",
         Some("patch-save") => "Salvataggio patch",
         Some("select-effect") => "Selezione effetto",
+        Some("add-plugin") => "Aggiunta effetto…",
+        Some("move-plugin") => "Spostamento effetto",
+        Some("remove-plugin") => "Rimozione effetto",
+        Some("undo-remove") => "Ripristino effetto…",
         Some("toggle") => "Effetto · On/Off",
         Some("patch-next" | "patch-previous" | "effect-next" | "effect-previous") => {
             return action_notice(

@@ -67,21 +67,32 @@ Per NanoPi NEO H3 con 512 MB e Debian 13 a 32 bit, consulta la
 Un'unica applicazione GTK per una performance con sei loop indipendenti,
 master, batteria, ingressi JACK e controller effetti. La tendina Dispositivo
 sceglie **Nessuno (bypass)**, **ToneLib Zoom**, **Pocket Master**, **Guitarix**,
-**ToneLib GFX** oppure **Carla**. Con **Nessuno (bypass)**, primo della lista,
+oppure **Carla**. Con **Nessuno (bypass)**, primo della lista,
 l'ingresso raggiunge loop e monitor senza effetti PRE. La scelta viene conservata
 per l'avvio successivo.
 
 Patch, selezione effetti e On/Off si gestiscono dal pannello comune o da
 Chocolate. Il nome della patch è evidenziato in alto a destra. Cliccando una
 scheda si aprono i parametri della patch corrente: popup condiviso per i modelli
-supportati di Zoom, Pocket Master e Guitarix; editor originale per ToneLib GFX e Carla.
+supportati di Zoom, Pocket Master, Guitarix e Carla; finestra propria per i plug-in
+con troppi parametri, come ToneLib GFX.
 Le modifiche vengono validate e rilette dal dispositivo. Il controller non invia
 comandi di salvataggio dei preset alle pedaliere.
 
-**Apri editor** apre Guitarix, Carla o la finestra del VST3 ToneLib GFX.
-Con il profilo **ToneLib GFX**, Carla carica il plug-in installato e collega le
-sue porte a JACK. I preset si selezionano nell’editor del plug-in. Installa e
-attiva ToneLib GFX con l’installer ufficiale.
+**Apri editor** apre Guitarix o Carla.
+Con **Carla** la catena si compone nel pannello: **+** apre l’elenco di tutti i
+plug-in riconosciuti da Carla sul PC che esegue FX-Kit (LV2, VST2, VST3, LADSPA,
+DSSI, JSFX, SF2/SFZ e quelli interni), con ricerca, categoria, formato, preferiti
+e usati di recente; un clic aggiunge in fondo. Le schede si trascinano con il
+mouse, con il dito tenendole premute un istante oppure con Alt+frecce; **×**
+rimuove e **Annulla rimozione** riporta l’ultimo plug-in con le sue regolazioni.
+La catena si salva da sola. Se un plug-in ferma Carla mentre viene aggiunto, torna
+la catena precedente.
+ToneLib GFX è un plug-in della catena Carla come gli altri: installalo e attivalo
+con l’installer ufficiale, aggiungilo con **+** e clicca la sua scheda per aprirne
+la finestra. Gli ingressi e le scene che usavano il vecchio dispositivo «ToneLib
+GFX» passano da soli a una catena Carla con GFX e le stesse impostazioni; la
+catena Carla precedente resta in `session.before-gfx.carxp`.
 ToneLib Zoom e SonicMaster si possono avviare separatamente. FX-Kit controlla
 Zoom e Pocket Master direttamente via USB MIDI.
 
@@ -89,7 +100,7 @@ L'audio rimane locale: JACK, SooperLooper e GStreamer; nessun Web Audio.
 Pocket Master usa il proprio ingresso USB a 44,1 kHz, adattato ai 48 kHz del
 kit. In **Routings**, il clic su un nodo di entrata seleziona un solo ingresso alla volta, anche con Pocket Master;
 disattivandolo nessun ingresso entra nel kit. Il clic su un nodo di uscita sceglie una sola destinazione, indipendente dall’ingresso.
-Guitarix, ToneLib GFX e Carla elaborano la stessa sorgente prima dei loop. Non è
+Guitarix e Carla elaborano la stessa sorgente prima dei loop. Non è
 presente una seconda tendina audio. La batteria viene miscelata dopo i loop,
 senza essere registrata. I ritorni del kit sono esclusi dagli ingressi.
 
@@ -152,7 +163,7 @@ B attiva o disattiva il suo PLAY. La navigazione include tutti gli ingressi fisi
 
 Ogni ingresso acceso nei Routings ha i propri effetti PRE. Il pannello **Ingresso** mostra una scheda per ogni ingresso acceso, intitolata con il nome dell’ingresso (rinominabile, al massimo 24 caratteri), con indicatore di segnale. Suona solo l’ingresso selezionato, gli altri restano muti; la scheda selezionata riceve i comandi del pannello e del Chocolate (A ingresso successivo, A lungo patch successiva, entrambi a rotazione).
 
-- **On/Off** spegne gli effetti di Guitarix, Carla e ToneLib GFX: l’ingresso passa diretto e il processore si ferma, conservando il dispositivo. Ogni ingresso usa istanze proprie (client JACK, porte MIDI/RPC e stato in `state/pre-fx/<n>`).
+- **On/Off** spegne gli effetti di Guitarix e Carla: l’ingresso passa diretto e il processore si ferma, conservando il dispositivo. Ogni ingresso usa istanze proprie (client JACK, porte MIDI/RPC e stato in `state/pre-fx/<n>`).
 - **ToneLib Zoom** e **Pocket Master** hanno una sola istanza: servono un solo ingresso acceso alla volta e nella tendina risultano occupati dall’altro ingresso.
 - Senza effetto attivo il pannello mostra l’ingresso con «Bypass».
 - Un ingresso spento conserva le impostazioni e non avvia processori né stadi JACK: nessun consumo di CPU o memoria. Si ricordano fino a 16 ingressi (`pre_channels` nel kit).
@@ -173,8 +184,6 @@ FX-Kit rileva da solo le schede audio USB e le uscite HDMI con un monitor colleg
 **I parametri di JACK non si impostano in FX-Kit.** Frequenza di campionamento, dimensione del buffer (frame per periodo) e driver vanno configurati con gli strumenti di JACK, ad esempio **QjackCtl** (o `jack_control` per jackdbus), e restano salvati nella configurazione di JACK. FX-Kit li legge e li mostra nell’intestazione; i ponti seguono la frequenza di JACK e ricampionano le schede che non la supportano. Su Windows FX-Kit avvia JACK in duplex sui dispositivi audio predefiniti di Windows e lo riavvia quando cambiano. Se una scheda appena collegata non è ancora pronta, JACK parte con la sola uscita e FX-Kit ritenta il duplex fino a tre volte. Il JACK per Windows apre una sola scheda di ingresso e una di uscita alla volta.
 
 ## Interfaccia
-
-ToneLib GFX usa le assegnazioni On/Off effettive del preset e i CC/canali MIDI configurati: inserire NAM, IR o altri effetti non sposta i controller degli effetti esistenti. I controller assenti o condivisi non vengono sostituiti con numeri dedotti dalla posizione.
 
 I controlli dei SooperLooper sono su una sola riga: ciclo, Pan L/R e volume. Anche Batteria usa questa disposizione; nel Master il cerchio è in basso a sinistra e Fade in basso a destra. La barra Chocolate segue subito i pannelli, con quattro gruppi incorniciati A–D: la lettera compare una sola volta in un badge circolare colorato; Breve è sopra e Lungo sotto. I messaggi della barra standard condividono la riga inferiore di Chocolate con la connessione: spazio stabile per due righe, scorrimento interno e nessuna sovrapposizione ai loop. La finestra desktop adatta la propria altezza iniziale al contenuto.
 
@@ -215,11 +224,11 @@ Nel **Master Loop Control** i comandi sono allineati a sinistra: **Nuovo**, **Ca
 
 L’archivio `.fxloop` contiene la **voce già salvata**, quindi premi **Salva** prima di esportare le modifiche correnti. Nella GUI, Esporta apre la finestra di salvataggio; nel browser supportato usa il selettore di destinazione del browser. Il nome proposto deriva dalla scena ed è modificabile. L’importazione conserva i nomi esistenti aggiungendo un suffisso numerico e richiede **Carica** per applicare la scena.
 
-L’esportazione non è una copia completa dell’installazione: **routings, ingressi, uscite e livelli del mixer sono esclusi**. I livelli dei singoli loop contenuti nelle sessioni restano salvati. Carla conserva il progetto PRE; i plugin e le loro risorse esterne devono essere disponibili sul PC di destinazione. Gli altri dispositivi richiedono i modelli compatibili; per ToneLib GFX salva i parametri nell’editor nativo.
+L’esportazione non è una copia completa dell’installazione: **routings, ingressi, uscite e livelli del mixer sono esclusi**. I livelli dei singoli loop contenuti nelle sessioni restano salvati. Carla conserva il progetto PRE; i plugin e le loro risorse esterne devono essere disponibili sul PC di destinazione. Gli altri dispositivi richiedono i modelli compatibili.
 
 Il clock MIDI segue la posizione audio a ogni battuta. Sync tronca la coda oltre il confine musicale senza modificare i WAV originali. La batteria attende il collegamento audio prima dell’intro.
 
-Carla conserva il progetto completo; le pedaliere richiedono i modelli originali del preset. Per ToneLib GFX salva prima i parametri nell’editor nativo. Scalette e integrazione MIDImix sono state rimosse; i dati precedenti restano sul disco.
+Carla conserva il progetto completo; le pedaliere richiedono i modelli originali del preset. Scalette e integrazione MIDImix sono state rimosse; i dati precedenti restano sul disco.
 
 ## Installazione e aggiornamenti
 
@@ -366,7 +375,7 @@ Circoli, VU meter e tempi continuano ad aggiornarsi anche se il gestore grafico 
 
 I popup di primo livello del client si aprono in finestre separate non modali: Routings può restare aperto mentre usi Main. I dettagli aperti dentro una finestra restano modali. La catena Effetti PRE mantiene un’altezza stabile durante i cambi di driver e mostra uno scorrimento interno quando necessario.
 
-I parametri degli effetti si aprono in un modale con manopole, interruttori e selettori in tempo reale, anche in Carla. ToneLib GFX mantiene il proprio editor. Routings e gli editor desktop sono indipendenti; le altre sottofinestre sono modali. Durante l’uso di ToneLib Zoom, FX-Kit lascia libero il protocollo MIDI del pedale; chiudi l’editor desktop per riprendere i controlli diretti.
+I parametri degli effetti si aprono in un modale con manopole, interruttori e selettori in tempo reale, anche in Carla. I plug-in con centinaia di parametri, come ToneLib GFX, aprono la propria finestra. Routings e gli editor desktop sono indipendenti; le altre sottofinestre sono modali. Durante l’uso di ToneLib Zoom, FX-Kit lascia libero il protocollo MIDI del pedale; chiudi l’editor desktop per riprendere i controlli diretti.
 
 In Routings, **L↔R** calibra separatamente l’ordine dei canali di ciascuna uscita stereo. L’impostazione è conservata per quella destinazione e mantiene invariati i valori Pan dei loop.
 

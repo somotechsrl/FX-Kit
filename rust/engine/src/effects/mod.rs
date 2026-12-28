@@ -1,8 +1,6 @@
 pub mod carla;
 #[cfg(target_os = "macos")]
 mod cocoa;
-#[cfg(target_os = "linux")]
-pub mod gfx;
 pub mod guitarix;
 pub mod hardware;
 mod lv2;
@@ -13,8 +11,7 @@ pub mod midi;
 pub mod midi;
 pub mod native;
 pub mod plugin_files;
-#[cfg(target_os = "linux")]
-mod x11;
+pub mod plugins;
 
 use crate::paths::{Paths, Profile};
 use anyhow::{Result, bail, ensure};
@@ -50,8 +47,6 @@ enum Backend {
     Hardware(Box<hardware::Hardware>),
     Guitarix(Box<guitarix::Guitarix>),
     Carla(carla::Carla),
-    #[cfg(target_os = "linux")]
-    Gfx(Box<gfx::Gfx>),
 }
 impl Backend {
     fn new(paths: &Paths, profile: &Profile) -> Result<Self> {
@@ -64,8 +59,6 @@ impl Backend {
                 paths, profile,
             )?))),
             "carla" => Ok(Self::Carla(carla::Carla::start(paths, profile)?)),
-            #[cfg(target_os = "linux")]
-            "tonelib-gfx" => Ok(Self::Gfx(Box::new(gfx::Gfx::start(paths, profile)?))),
             backend => bail!("Adapter Rust ancora da completare: {backend}"),
         }
     }
@@ -75,8 +68,6 @@ impl Backend {
             Self::Hardware(b) => b.alive(),
             Self::Guitarix(b) => b.alive(),
             Self::Carla(b) => b.alive(),
-            #[cfg(target_os = "linux")]
-            Self::Gfx(b) => b.alive(),
         }
     }
     fn scene(&mut self, command: &Value) -> Result<Value> {
@@ -99,28 +90,22 @@ impl Backend {
             let mut rows = Vec::new();
             for mut effect in state["effects"].as_array().cloned().unwrap_or_default() {
                 let mut values = serde_json::Map::new();
-                if self.has_parameter_api() {
-                    let result = self.execute(Some(serde_json::json!({"op":"parameters","slot":effect["slot"],"effect_id":effect["id"]})))?;
-                    for p in result["parameter_editor"]["parameters"]
-                        .as_array()
-                        .ok_or_else(|| anyhow::anyhow!("Schema parametri mancante"))?
-                    {
-                        if p["readonly"] != true {
-                            values.insert(
-                                p["id"]
-                                    .as_str()
-                                    .ok_or_else(|| anyhow::anyhow!("ID parametro mancante"))?
-                                    .into(),
-                                p["value"].clone(),
-                            );
-                        }
+                let result = self.execute(Some(serde_json::json!({"op":"parameters","slot":effect["slot"],"effect_id":effect["id"]})))?;
+                for p in result["parameter_editor"]["parameters"]
+                    .as_array()
+                    .ok_or_else(|| anyhow::anyhow!("Schema parametri mancante"))?
+                {
+                    if p["readonly"] != true {
+                        values.insert(
+                            p["id"]
+                                .as_str()
+                                .ok_or_else(|| anyhow::anyhow!("ID parametro mancante"))?
+                                .into(),
+                            p["value"].clone(),
+                        );
                     }
                 }
-                effect["parameters"] = if self.has_parameter_api() {
-                    Value::Object(values)
-                } else {
-                    Value::Null
-                };
+                effect["parameters"] = Value::Object(values);
                 rows.push(effect);
             }
             if !state["effect_slot"].is_null() {
@@ -187,18 +172,6 @@ impl Backend {
             Self::Hardware(b) => b.execute(command),
             Self::Guitarix(b) => b.execute(command),
             Self::Carla(b) => b.execute(command),
-            #[cfg(target_os = "linux")]
-            Self::Gfx(b) => b.execute(command),
-        }
-    }
-    fn has_parameter_api(&self) -> bool {
-        #[cfg(target_os = "linux")]
-        {
-            !matches!(self, Self::Gfx(_))
-        }
-        #[cfg(not(target_os = "linux"))]
-        {
-            true
         }
     }
 }
@@ -214,7 +187,7 @@ pub struct Scope {
 }
 /// Processors that can run more than once: the others are devices or bypass.
 pub fn multi_instance(profile: &Profile) -> bool {
-    ["carla", "tonelib-gfx", "guitarix"].contains(&profile.backend.as_str())
+    ["carla", "guitarix"].contains(&profile.backend.as_str())
 }
 /// The patch reached by patch-next/patch-previous from `current` (0-based)
 /// among `count`: past the last it starts again from the first, and back.
@@ -365,8 +338,6 @@ impl Controller {
                             if backend.is_none()&&worker_profiles[&device].native_engine {
                                 match Backend::new(&paths,&worker_profiles[&device]){Ok(b)=>backend=Some(b),Err(e)=>{let _=updates.send(Update{device:device.clone(),state:None,error:Some(e.to_string()),completed:true});continue;}}
                             }
-                            #[cfg(target_os = "linux")]
-                            if let Some(Backend::Gfx(gfx))=&mut backend{let result=gfx.execute(Some(serde_json::json!({"op":"native-editor"})));let _=updates.send(Update{device:device.clone(),state:result.as_ref().ok().cloned(),error:result.err().map(|e|e.to_string()),completed:true});continue;}
                             if let Some(Backend::Carla(carla))=&mut backend{let result=carla.execute(Some(serde_json::json!({"op":"native-editor"})));let _=updates.send(Update{device:device.clone(),state:result.as_ref().ok().cloned(),error:result.err().map(|e|e.to_string()),completed:true});continue;}
                             let profile=&worker_profiles[&device];
                             if profile.external_device {backend=None;}

@@ -29,8 +29,6 @@ subprocess.run(['cc','-shared','-fPIC','-O2',str(common/'loopback-bind.c'),'-ldl
 for name in ('legacy','native','guitar-lab'):
     if (STAGE/name).exists():shutil.rmtree(STAGE/name)
 native=STAGE/'native';native.mkdir()
-shutil.copytree(ROOT/'apps/tonelib-kit/config/Gadwin',native/'gfx-profile/Gadwin',ignore=shutil.ignore_patterns('*.reginfo','*_temp*'))
-shutil.copy2(ROOT/'apps/tonelib-kit/config/gfx-profile-updates.json',native/'gfx-profile/updates.json')
 for app in APPS:
     source=ROOT/'apps'/app;dest=STAGE/'apps'/app
     (dest/'config').mkdir(parents=True)

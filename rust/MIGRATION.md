@@ -11,7 +11,7 @@ strumenti di build, senza entrare nel runtime installato.
 processo indipendente per ciascun loop, controllato tramite OSC locale. Carla
 è un altro processo Rust, che carica la libreria nativa del produttore e riceve
 comandi tramite socket Unix privato. Guitarix usa JSON-RPC locale; ToneLib GFX
-lavora in un display X11 privato, con MIDI e lettura dei preset. I controlli
+è un plug-in della catena Carla. I controlli
 Zoom e Pocket Master usano ALSA/SysEx. ToneLib Zoom e SonicMaster rimangono
 editor esterni dei produttori.
 
@@ -67,7 +67,7 @@ IPC del desktop.
 
 La prova audio comprende segnale reale, REC/PLAY, DUB/Undo, gain/pan, scene ed
 effetti PRE, import/export HTTP, batteria PCM, REC Sync, sfumature, selezioni
-I/O, matrice JACK, parametri e bypass Carla/Guitarix/GFX,
+I/O, matrice JACK, parametri e bypass Carla/Guitarix,
 gesti MIDI brevi/lunghi e arresto/riavvio. La correlazione di due registrazioni
 identiche verifica la fase audio dopo Master start, pausa/ripresa e riavvio della
 batteria Sync con loop inizialmente sfasati (`--rust-sync`).

@@ -69,8 +69,9 @@ struct Args {
     carla_socket: Option<PathBuf>,
     #[arg(long, hide = true, default_value = "FXKit_Carla")]
     carla_name: String,
+    /// Lists the plug-ins Carla can load into this file; `root` is the cache.
     #[arg(long, hide = true)]
-    carla_vst3: Option<PathBuf>,
+    carla_plugins: Option<PathBuf>,
     #[arg(long, hide = true)]
     carla_runtime: Option<PathBuf>,
 }
@@ -116,6 +117,15 @@ fn main() -> Result<()> {
         Some(Action::BridgeWatch) => return fx_kit_engine::bridges::watch(&args.command),
         _ => {}
     }
+    if let Some(output) = args.carla_plugins {
+        return fx_kit_engine::effects::plugins::search(
+            &output,
+            &args
+                .root
+                .ok_or_else(|| anyhow::anyhow!("Missing plug-in cache"))?,
+            args.carla_runtime.as_deref(),
+        );
+    }
     if args.carla_host {
         return fx_kit_engine::effects::carla::serve(
             args.root
@@ -123,7 +133,6 @@ fn main() -> Result<()> {
             args.carla_socket
                 .ok_or_else(|| anyhow::anyhow!("Missing Carla socket"))?,
             args.carla_name,
-            args.carla_vst3,
             args.carla_runtime,
         );
     }

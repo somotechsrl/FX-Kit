@@ -176,8 +176,6 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
         (resources/'runtime').mkdir()
         (resources/'runtime/web').symlink_to('/work/runtime/web')
         (resources/'runtime/locales').symlink_to('/work/runtime/locales')
-        (resources/'native/gfx-profile').mkdir(parents=True)
-        (resources/'native/gfx-profile/Gadwin').symlink_to('/work/apps/tonelib-kit/config/Gadwin')
         subprocess.run(['cc','-shared','-fPIC','/work/runtime/jack_client_name.c','-ldl','-o',str(resources/'runtime/jack-client-name.so')],check=True)
         config=json.loads(Path('/work/apps/tlzoom-kit/config/kit.json').read_text())
         config['effect_control']['default_device']='carla'
@@ -336,13 +334,13 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
             command('context', context=1)
             assert state()['status']=='Contesto Chocolate · Loop 1'
             profiles = {device['id']: device for device in request('/api/catalog')['devices']}
-            assert not profiles['carla']['patch_selector'] and not profiles['gfx']['patch_selector']
+            assert not profiles['carla']['patch_selector'] and 'gfx' not in profiles
             assert profiles['guitarix']['patch_selector']
             command('effect',  command={'op':'patch-select','number':1})
             wait(lambda: state()['effects']['error']=='Selezione patch non disponibile')
             command('context', context='editor')
             revision = state()['effects']['revision']
-            command('chocolate', context='editor', letter='A', held=False)
+            command('chocolate', context='editor', letter='A', held=True)
             wait(lambda: (fx:=state()['effects'])['revision']>revision and
                  fx['error']=='Selezione patch non disponibile')
             def editor_window():
@@ -581,10 +579,6 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
         else:
             raise AssertionError('Anonymous API accepted')
         if os.environ.get('FX_KIT_QA_SYNC_ONLY')!='1':
-            command('device',device='gfx')
-            wait(lambda: state()['effects']['device']=='gfx' and state()['effects']['error'],seconds=35)
-            assert 'Installa il plug-in VST3 ToneLib-GFX.vst3' in state()['effects']['error']
-            assert not state()['effects']['state']['connected']
             command('device',device='carla')
             wait(lambda: state()['effects']['device']=='carla' and state()['effects']['state']['connected'])
             command('device',device='guitarix')
@@ -884,7 +878,7 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
         engine.wait(timeout=40)
         assert engine.returncode == 0
         assert not manifest.exists()
-        print('Rust runtime: loopers, audio, transport, scenes/effects, archives, drums/Sync/fades, routing/matrix, Carla/GFX/Guitarix, MIDI gestures, lifecycle and authentication passed; isolated='+str(isolated)+'; desktop='+str(desktop))
+        print('Rust runtime: loopers, audio, transport, scenes/effects, archives, drums/Sync/fades, routing/matrix, Carla/Guitarix, MIDI gestures, lifecycle and authentication passed; isolated='+str(isolated)+'; desktop='+str(desktop))
 
 
 if __name__ == '__main__':

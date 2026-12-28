@@ -39,20 +39,6 @@ impl Editor {
         let config_home = home.join(".config");
         // Some editors create their own subdirectory but expect the XDG base to exist.
         std::fs::create_dir_all(&config_home)?;
-        if profile.backend == "tonelib-gfx" {
-            let destination = config_home.join("Gadwin");
-            if !destination.exists() {
-                let candidates = [
-                    paths.resources.join("native/gfx-profile/Gadwin"),
-                    paths.resources.join("apps/tonelib-kit/config/Gadwin"),
-                ];
-                let source = candidates
-                    .iter()
-                    .find(|p| p.is_dir())
-                    .context("Profilo ToneLib GFX non disponibile")?;
-                copy_profile(source, &destination)?;
-            }
-        }
         command
             .env("HOME", &home)
             .env("XDG_CONFIG_HOME", config_home)

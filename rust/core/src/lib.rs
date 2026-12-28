@@ -9,7 +9,6 @@ pub mod clock;
 pub mod config;
 pub mod context;
 pub mod controls;
-pub mod gfx;
 pub mod midi;
 pub mod osc;
 pub mod parameters;

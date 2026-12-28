@@ -262,6 +262,7 @@ mod tests {
         assert!(Access::Stage.serves("GET", "/api/state"));
         for path in [
             "/api/routing",
+            "/api/plugins",
             "/api/stage",
             "/api/carla/project/pre",
             "/api/scene/export",

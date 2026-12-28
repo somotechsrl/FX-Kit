@@ -592,6 +592,22 @@ impl HttpServer {
             });
             return;
         }
+        if method == "GET" && path == "/api/plugins" {
+            let paths = engine.paths.clone();
+            let preferences = &engine.preferences;
+            let marks = json!({"favourites":preferences.favourite_plugins,
+                "recent":preferences.recent_plugins});
+            // The search opens every new plug-in file: never on this thread.
+            std::thread::spawn(move || match crate::effects::plugins::refresh(&paths) {
+                Ok(plugins) => {
+                    let mut reply = marks;
+                    reply["plugins"] = plugins.iter().map(|p| p.view()).collect();
+                    json_reply(request, 200, reply);
+                }
+                Err(error) => json_reply(request, 503, json!({"error":error.to_string()})),
+            });
+            return;
+        }
         let result = (|| -> Result<Option<Value>> {
             if method == "GET" {
                 match path.as_str() {

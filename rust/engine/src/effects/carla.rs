@@ -1,5 +1,6 @@
 //! Carla runs in a separate Rust host process. The application talks over a private Unix socket.
 //! Its C API stays inside that process; plugin failures cannot unwind into the coordinator.
+use super::plugins::{Format, Plugin};
 use crate::{paths::Paths, processes::OwnedProcess};
 use anyhow::{Context, Result, bail, ensure};
 use fx_kit_core::{osc, parameters, scenes::atomic_json};
@@ -154,6 +155,78 @@ fn cpath(path: &Path) -> Result<CString> {
         path.to_str().context("Percorso Carla non valido")?,
     )?)
 }
+/// Carla's files: from FX-Kit's own folder, else from the system package.
+pub(super) struct RuntimeFiles {
+    pub binaries: PathBuf,
+    pub resources: PathBuf,
+    pub library: PathBuf,
+}
+pub(super) fn runtime_files(runtime: Option<&Path>) -> RuntimeFiles {
+    if let Some(runtime) = runtime {
+        RuntimeFiles {
+            binaries: runtime.into(),
+            resources: runtime.join("resources"),
+            library: runtime.join(if cfg!(target_os = "macos") {
+                "libcarla_standalone2.dylib"
+            } else {
+                "libcarla_standalone2.dll"
+            }),
+        }
+    } else {
+        RuntimeFiles {
+            binaries: PathBuf::from("/usr/lib/carla"),
+            resources: PathBuf::from("/usr/share/carla/resources"),
+            library: bundled_standalone()
+                .unwrap_or_else(|| PathBuf::from("/usr/lib/carla/libcarla_standalone2.so")),
+        }
+    }
+}
+/// The VST3 binaries a project loads.
+#[cfg(any(all(target_os = "linux", target_env = "gnu"), test))]
+fn vst3_binaries(project: &str) -> Vec<PathBuf> {
+    use quick_xml::{Reader, events::Event};
+    let mut reader = Reader::from_str(project);
+    let (mut tag, mut kind, mut found) = (vec![], String::new(), vec![]);
+    let mut value = String::new();
+    while let Ok(event) = reader.read_event() {
+        match event {
+            Event::Start(start) => {
+                tag = start.name().as_ref().to_vec();
+                value.clear();
+            }
+            Event::Text(text) => value.push_str(&text.decode().unwrap_or_default()),
+            Event::GeneralRef(name) => {
+                let name = name.decode().unwrap_or_default();
+                if let Ok(text) = quick_xml::escape::unescape(&format!("&{name};")) {
+                    value.push_str(&text);
+                }
+            }
+            Event::End(_) => {
+                match tag.as_slice() {
+                    b"Type" => kind = value.trim().to_owned(),
+                    b"Binary" if kind == "VST3" => found.push(PathBuf::from(value.trim())),
+                    _ => {}
+                }
+                tag.clear();
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    found
+}
+/// A new plug-in is trusted after this time: if Carla stops sooner, the next
+/// start returns to the chain before it.
+const TRIAL: Duration = Duration::from_secs(10);
+/// Carla's `PLUGIN_OPTIONS_NULL`: the plug-in's own defaults.
+const DEFAULT_OPTIONS: u32 = 0x10000;
+/// Above this many parameters only the plug-in's own window is usable: it is
+/// also the most Carla shows.
+const PARAMETERS_IN_PANEL: u32 = 200;
+struct Removed {
+    name: String,
+    position: usize,
+}
 struct Host {
     library: Library,
     handle: *mut c_void,
@@ -162,32 +235,27 @@ struct Host {
     wet: BTreeMap<String, f64>,
     editor: Option<OwnedProcess>,
     editor_executable: PathBuf,
-    vst3: Option<PathBuf>,
     initialized: bool,
+    /// The last plug-in removed; its settings are in `removed.carxp`.
+    removed: Option<Removed>,
+    /// End of the trial of the plug-in added last.
+    trial: Option<Instant>,
+    /// Plug-in left out at start because it had stopped Carla.
+    recovered: Option<String>,
+    /// VST3 modules opened ahead of Carla, by path; closed after its library.
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    modules: BTreeMap<PathBuf, libloading::os::unix::Library>,
     /// LV2 metadata, read on first use.
     lv2: Option<super::lv2::Catalog>,
 }
 impl Host {
-    fn new(root: &Path, name: &str, vst3: Option<PathBuf>, runtime: Option<&Path>) -> Result<Self> {
+    fn new(root: &Path, name: &str, runtime: Option<&Path>) -> Result<Self> {
         fs::create_dir_all(root)?;
-        let (binaries, resources, library_name) = if let Some(runtime) = runtime {
-            (
-                runtime.into(),
-                runtime.join("resources"),
-                runtime.join(if cfg!(target_os = "macos") {
-                    "libcarla_standalone2.dylib"
-                } else {
-                    "libcarla_standalone2.dll"
-                }),
-            )
-        } else {
-            (
-                PathBuf::from("/usr/lib/carla"),
-                PathBuf::from("/usr/share/carla/resources"),
-                bundled_standalone()
-                    .unwrap_or_else(|| PathBuf::from("/usr/lib/carla/libcarla_standalone2.so")),
-            )
-        };
+        let RuntimeFiles {
+            binaries,
+            resources,
+            library: library_name,
+        } = runtime_files(runtime);
         // Before Carla: its plug-in windows need an application in this process.
         #[cfg(target_os = "macos")]
         super::cocoa::start()?;
@@ -207,30 +275,36 @@ impl Host {
                 || PathBuf::from("carla-control"),
                 |path| path.join("control/Carla-Control.exe"),
             ),
-            vst3,
             initialized: false,
+            removed: None,
+            trial: None,
+            recovered: None,
+            #[cfg(all(target_os = "linux", target_env = "gnu"))]
+            modules: BTreeMap::new(),
             lv2: None,
         };
         #[cfg(windows)]
-        let osc_port = if this.vst3.is_none() {
-            // Carla Control derives its TCP and UDP addresses from one URL.
-            (20_000..30_000)
-                .find(|&port| {
-                    if let Ok(_listener) = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port))
-                    {
-                        UdpSocket::bind((Ipv4Addr::LOCALHOST, port)).is_ok()
-                    } else {
-                        false
-                    }
-                })
-                .map(i32::from)
-                .context("Nessuna porta disponibile per Carla Control")?
-        } else {
-            0
-        };
+        // Carla Control derives its TCP and UDP addresses from one URL.
+        let osc_port = (20_000..30_000)
+            .find(|&port| {
+                if let Ok(_listener) = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port)) {
+                    UdpSocket::bind((Ipv4Addr::LOCALHOST, port)).is_ok()
+                } else {
+                    false
+                }
+            })
+            .map(i32::from)
+            .context("Nessuna porta disponibile per Carla Control")?;
         #[cfg(not(windows))]
         let osc_port = 0;
+        // JSFX plug-ins find their shared files from these folders.
+        let scripts = std::env::join_paths(Format::Jsfx.roots())?;
         for (option, value, contents) in [
+            (
+                19,
+                Format::Jsfx.code(),
+                scripts.to_str().context("Percorso JSFX non valido")?,
+            ),
             (1, 2, ""),
             (2, 0, ""),
             (15, 1, ""),
@@ -270,57 +344,167 @@ impl Host {
         );
         ensure!(ok, "{}", this.last_error()?);
         this.initialized = true;
+        this.recovered = this.undo_failed_trial()?;
         let project = root.join("session.carxp");
         if project.is_file() {
             this.load(&project)?;
-        }
-        if this.count()? == 0
-            && let Some(path) = this.vst3.as_deref()
-        {
-            const VST3: i32 = 6;
-            let binary = if cfg!(windows) {
-                4
-            } else if cfg!(target_pointer_width = "64") {
-                2
-            } else {
-                1
-            };
-            let filename = CString::new(path.to_str().context("Percorso VST3 non valido")?)?;
-            let added = api!(
-                this,
-                "carla_add_plugin",
-                unsafe extern "C" fn(
-                    *mut c_void,
-                    i32,
-                    i32,
-                    *const c_char,
-                    *const c_char,
-                    *const c_char,
-                    i64,
-                    *const c_void,
-                    u32,
-                ) -> bool,
-                binary,
-                VST3,
-                filename.as_ptr(),
-                std::ptr::null(),
-                std::ptr::null(),
-                0,
-                std::ptr::null(),
-                0
-            );
-            ensure!(
-                added,
-                "Carla non riesce a caricare il VST3: {}",
-                this.last_error()?
-            );
-            this.save(&project)?;
         }
         this.wet = fs::read(root.join("session.wet-mix.json"))
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
         Ok(this)
+    }
+    /// Name of the plug-in on trial, present only while it is.
+    fn trial_file(&self) -> PathBuf {
+        self.root.join("session.trial")
+    }
+    fn before_trial(&self) -> PathBuf {
+        self.root.join("session.before-add.carxp")
+    }
+    /// Remembers the present chain before a plug-in enters it.
+    fn begin_trial(&mut self, name: &str) -> Result<()> {
+        self.save(&self.before_trial())?;
+        fs::write(self.trial_file(), name)?;
+        self.trial = Some(Instant::now() + TRIAL);
+        Ok(())
+    }
+    fn end_trial(&mut self) {
+        self.trial = None;
+        let _ = fs::remove_file(self.trial_file());
+    }
+    /// A trial file at start means that Carla stopped during the trial.
+    fn undo_failed_trial(&self) -> Result<Option<String>> {
+        let Ok(name) = fs::read_to_string(self.trial_file()) else {
+            return Ok(None);
+        };
+        let (before, session) = (self.before_trial(), self.root.join("session.carxp"));
+        fs::copy(&before, &session)?;
+        fs::copy(
+            before.with_extension("wet-mix.json"),
+            session.with_extension("wet-mix.json"),
+        )?;
+        fs::remove_file(self.trial_file())?;
+        Ok(Some(name))
+    }
+    /// Opens a VST3 module before Carla does. A plug-in with its own libstdc++
+    /// must resolve its C++ locale symbols together (e.g. while reading a NAM
+    /// model).
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    fn open_module(&mut self, path: &Path) -> Result<()> {
+        if !self.modules.contains_key(path) {
+            let module = load_vst3_module(path)?;
+            self.modules.insert(path.into(), module);
+        }
+        Ok(())
+    }
+    fn add(&mut self, plugin: &Plugin) -> Result<()> {
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        if plugin.format == Format::Vst3 {
+            self.open_module(Path::new(&plugin.filename))?;
+        }
+        let filename = CString::new(plugin.filename.as_str())?;
+        let label = CString::new(plugin.label.as_str())?;
+        let added = api!(
+            self,
+            "carla_add_plugin",
+            unsafe extern "C" fn(
+                *mut c_void,
+                i32,
+                i32,
+                *const c_char,
+                *const c_char,
+                *const c_char,
+                i64,
+                *const c_void,
+                u32,
+            ) -> bool,
+            plugin.build,
+            plugin.format.code(),
+            filename.as_ptr(),
+            std::ptr::null(),
+            label.as_ptr(),
+            plugin.unique,
+            std::ptr::null(),
+            DEFAULT_OPTIONS
+        );
+        ensure!(added, "{} · {}", plugin.name, self.last_error()?);
+        self.idle()
+    }
+    /// Moves a plug-in by swapping neighbours, the only order change of Carla.
+    fn move_plugin(&mut self, mut from: usize, to: usize) -> Result<()> {
+        ensure!(
+            from.max(to) < self.count()? as usize,
+            "Posizione non valida"
+        );
+        while from != to {
+            let next = if to > from { from + 1 } else { from - 1 };
+            let moved = api!(
+                self,
+                "carla_switch_plugins",
+                unsafe extern "C" fn(*mut c_void, u32, u32) -> bool,
+                from as u32,
+                next as u32
+            );
+            ensure!(moved, "{}", self.last_error()?);
+            self.idle()?;
+            from = next;
+        }
+        Ok(())
+    }
+    fn remove(&mut self, slot: usize, name: &str) -> Result<()> {
+        // The plug-in's state, as a project that adds only this one.
+        let folder = tempfile::tempdir_in(&self.root)?;
+        let state = folder.path().join("removed.carxs");
+        let file = cpath(&state)?;
+        ensure!(
+            api!(
+                self,
+                "carla_save_plugin_state",
+                unsafe extern "C" fn(*mut c_void, u32, *const c_char) -> bool,
+                slot as u32,
+                file.as_ptr()
+            ),
+            "{}",
+            self.last_error()?
+        );
+        let project = single_plugin_project(&fs::read(state)?)?;
+        fs::write(self.root.join("removed.carxp"), project)?;
+        ensure!(
+            api!(
+                self,
+                "carla_remove_plugin",
+                unsafe extern "C" fn(*mut c_void, u32) -> bool,
+                slot as u32
+            ),
+            "{}",
+            self.last_error()?
+        );
+        self.removed = Some(Removed {
+            name: name.into(),
+            position: slot,
+        });
+        self.idle()
+    }
+    /// Loads a project after the plug-ins already present.
+    fn append(&mut self, project: &Path) -> Result<()> {
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        for module in vst3_binaries(&String::from_utf8_lossy(&fs::read(project)?)) {
+            // Carla reports a missing plug-in itself.
+            let _ = self.open_module(&module);
+        }
+        let path = cpath(project)?;
+        ensure!(
+            api!(
+                self,
+                "carla_load_project",
+                unsafe extern "C" fn(*mut c_void, *const c_char) -> bool,
+                path.as_ptr()
+            ),
+            "{}",
+            self.last_error()?
+        );
+        Ok(())
     }
     fn last_error(&self) -> Result<String> {
         Ok(text(api!(
@@ -554,7 +738,18 @@ impl Host {
             ensure!(!info.is_null(), "Plugin non disponibile");
             let info = unsafe { &*info };
             let (name, label, hints) = (text(info.name), text(info.label), info.hints);
-            let params = self.parameters(slot)?;
+            let window_only = hints & PLUGIN_HAS_CUSTOM_UI != 0
+                && api!(
+                    self,
+                    "carla_get_parameter_count",
+                    unsafe extern "C" fn(*mut c_void, u32) -> u32,
+                    slot
+                ) >= PARAMETERS_IN_PANEL;
+            let params = if window_only {
+                vec![]
+            } else {
+                self.parameters(slot)?
+            };
             let enable = params
                 .iter()
                 // LV2 bypass ports use either case (e.g. Ardour ACE: "enable").
@@ -572,12 +767,12 @@ impl Host {
             } else {
                 active
             };
-            effects.push(json!({"slot":slot,"id":format!("{label}|{name}"),"name":name,"enabled":enabled,"toggle_available":enable.is_some()||hints&0x10!=0,"enable_parameter":enable,"has_native_ui":hints&PLUGIN_HAS_CUSTOM_UI!=0}));
+            effects.push(json!({"slot":slot,"id":format!("{label}|{name}"),"name":name,"enabled":enabled,"toggle_available":enable.is_some()||hints&0x10!=0,"enable_parameter":enable,"has_native_ui":hints&PLUGIN_HAS_CUSTOM_UI!=0,"window_only":window_only}));
         }
         self.selected = self.selected.min(effects.len().saturating_sub(1));
         let selected = effects.get(self.selected).cloned().unwrap_or(Value::Null);
         Ok(
-            json!({"connected":true,"patch_number":1,"patch_count":1,"patch_name":"Sessione Carla","patches":[{"number":1,"name":"Sessione Carla"}],"effect_count":effects.len(),"effect_number":if effects.is_empty(){0}else{self.selected+1},"effect_slot":selected["slot"],"effect_name":selected["name"],"enabled":selected["enabled"],"effects":effects}),
+            json!({"connected":true,"patch_number":1,"patch_count":1,"patch_name":"Sessione Carla","patches":[{"number":1,"name":"Sessione Carla"}],"effect_count":effects.len(),"effect_number":if effects.is_empty(){0}else{self.selected+1},"effect_slot":selected["slot"],"effect_name":selected["name"],"enabled":selected["enabled"],"effects":effects,"editable":true,"removed":self.removed.as_ref().map(|r|&r.name),"recovered":self.recovered}),
         )
     }
     fn save(&self, path: &Path) -> Result<()> {
@@ -606,7 +801,6 @@ impl Host {
             .suffix(".carxp")
             .tempfile_in(path.parent().context("Percorso progetto non valido")?)?;
         fs::write(staged.path(), without_connections(fs::read(path)?))?;
-        let path = cpath(staged.path())?;
         ensure!(
             api!(
                 self,
@@ -616,22 +810,14 @@ impl Host {
             "{}",
             self.last_error()?
         );
-        ensure!(
-            api!(
-                self,
-                "carla_load_project",
-                unsafe extern "C" fn(*mut c_void, *const c_char) -> bool,
-                path.as_ptr()
-            ),
-            "{}",
-            self.last_error()?
-        );
+        self.append(staged.path())?;
         self.wet = if wet_path.is_file() {
             serde_json::from_slice(&fs::read(wet_path)?)?
         } else {
             BTreeMap::new()
         };
         self.selected = 0;
+        self.removed = None;
         Ok(())
     }
     fn execute(&mut self, command: Option<Value>) -> Result<Value> {
@@ -663,6 +849,64 @@ impl Host {
                 }
             }
             "select-effect" => {}
+            "add-plugin" => {
+                let plugin: Plugin = serde_json::from_value(command["definition"].clone())
+                    .context("Plugin non valido")?;
+                self.begin_trial(&plugin.name)?;
+                if let Err(error) = self.add(&plugin) {
+                    self.end_trial();
+                    return Err(error);
+                }
+                self.selected = self.count()?.saturating_sub(1) as usize;
+                self.recovered = None;
+                self.save(&self.root.join("session.carxp"))?;
+            }
+            "move-plugin" | "remove-plugin" => {
+                ensure!(
+                    command["effect_id"].is_string() && command["slot"].is_u64(),
+                    "Plugin non disponibile"
+                );
+                if op == "move-plugin" {
+                    let to = command["to"].as_u64().context("Posizione non valida")? as usize;
+                    self.move_plugin(self.selected, to)?;
+                    self.selected = to;
+                } else {
+                    let name = state["effects"][self.selected]["name"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned();
+                    self.remove(self.selected, &name)?;
+                }
+                self.save(&self.root.join("session.carxp"))?;
+            }
+            "undo-remove" => {
+                let removed = self
+                    .removed
+                    .take()
+                    .context("Nessun effetto da ripristinare")?;
+                let before = self.count()?;
+                self.begin_trial(&removed.name)?;
+                let restored = self
+                    .append(&self.root.join("removed.carxp"))
+                    .and_then(|()| self.idle())
+                    .and_then(|()| {
+                        ensure!(
+                            self.count()? == before + 1,
+                            "{} non è più disponibile",
+                            removed.name
+                        );
+                        let position = removed.position.min(before as usize);
+                        self.move_plugin(before as usize, position)?;
+                        self.selected = position;
+                        Ok(())
+                    });
+                if let Err(error) = restored {
+                    self.end_trial();
+                    self.removed = Some(removed);
+                    return Err(error);
+                }
+                self.save(&self.root.join("session.carxp"))?;
+            }
             "toggle" => {
                 let effect = &state["effects"][self.selected];
                 let slot = effect["slot"]
@@ -778,13 +1022,7 @@ impl Host {
                 self.show_plugin_ui(slot as u32)?;
             }
             "native-editor" => {
-                if self.vst3.is_some() {
-                    ensure!(
-                        self.count()? == 1,
-                        "Il profilo richiede un solo plug-in VST3"
-                    );
-                    self.show_plugin_ui(0)?;
-                } else if !self.editor.as_mut().is_some_and(|p| p.alive()) {
+                if !self.editor.as_mut().is_some_and(|p| p.alive()) {
                     if self.editor.is_some() && self.has_legacy_osc_unregister() {
                         self.release_editor_registration()?;
                     }
@@ -816,10 +1054,6 @@ impl Host {
                 self.load(Path::new(path))?;
             }
             "import-project" => {
-                ensure!(
-                    self.vst3.is_none(),
-                    "Seleziona Carla per caricare un progetto"
-                );
                 let path = command["path"].as_str().context("Percorso mancante")?;
                 let expected = command["plugins"]
                     .as_u64()
@@ -947,6 +1181,7 @@ impl Host {
             return Ok(());
         }
         let _ = self.save(&self.root.join("session.carxp"));
+        self.end_trial();
         self.editor = None;
         let deadline = Instant::now() + Duration::from_secs(4);
         while !api!(
@@ -987,16 +1222,8 @@ fn bundled_standalone() -> Option<PathBuf> {
         .filter(|path| path.is_file())
 }
 
-pub fn serve(
-    root: PathBuf,
-    socket: PathBuf,
-    name: String,
-    vst3: Option<PathBuf>,
-    runtime: Option<PathBuf>,
-) -> Result<()> {
-    #[cfg(all(target_os = "linux", target_env = "gnu"))]
-    let _vst3_module = vst3.as_deref().map(load_vst3_module).transpose()?;
-    let mut host = Host::new(&root, &name, vst3, runtime.as_deref())?;
+pub fn serve(root: PathBuf, socket: PathBuf, name: String, runtime: Option<PathBuf>) -> Result<()> {
+    let mut host = Host::new(&root, &name, runtime.as_deref())?;
     ensure!(!socket.exists(), "Socket Carla già presente");
     let listener = UnixListener::bind(&socket)?;
     #[cfg(unix)]
@@ -1009,6 +1236,9 @@ pub fn serve(
     let result = (|| -> Result<()> {
         while !stop.load(Ordering::Acquire) {
             host.idle()?;
+            if host.trial.is_some_and(|end| Instant::now() > end) {
+                host.end_trial();
+            }
             match listener.accept() {
                 Ok((mut stream, _)) => {
                     stream.set_read_timeout(Some(Duration::from_secs(2)))?;
@@ -1062,25 +1292,8 @@ impl Carla {
             .get("client_name")
             .and_then(Value::as_str)
             .unwrap_or("FXKit_Carla");
-        let vst3 = profile
-            .extra
-            .get("vst3")
-            .and_then(Value::as_str)
-            .map(find_vst3)
-            .transpose()?;
         let root = paths.root.join("state/native-rust/carla");
-        let root = if vst3.is_some() {
-            ensure!(
-                client_name
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || c == b'_'),
-                "Nome client Carla non valido"
-            );
-            root.join(client_name)
-        } else {
-            super::native::migrate_profile(&paths.root.join("state/native/carla"), &root)?;
-            root
-        };
+        super::native::migrate_profile(&paths.root.join("state/native/carla"), &root)?;
         fs::create_dir_all(&root)?;
         // Unix socket paths are limited to 108 bytes: the state folder of a
         // scoped instance (PRE of an input, POST rack) is too deep, so the
@@ -1101,9 +1314,6 @@ impl Carla {
             .arg(&socket)
             .arg("--carla-name")
             .arg(client_name);
-        if let Some(vst3) = vst3 {
-            command.arg("--carla-vst3").arg(vst3);
-        }
         #[cfg(not(target_os = "linux"))]
         command
             .arg("--carla-runtime")
@@ -1122,7 +1332,7 @@ impl Carla {
             process,
             socket,
             root,
-            kit: paths.root.clone(),
+            kit: paths.kit.clone(),
         };
         let deadline = Instant::now() + Duration::from_secs(10);
         while !this.socket.exists() {
@@ -1139,6 +1349,17 @@ impl Carla {
     pub fn alive(&mut self) -> bool {
         self.process.alive()
     }
+    /// Whether the process is gone; a crash takes a moment to show.
+    fn stopped(&mut self) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while self.process.alive() {
+            if Instant::now() > deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        true
+    }
     pub fn execute(&mut self, mut command: Option<Value>) -> Result<Value> {
         let mut timeout = Duration::from_secs(5);
         if let Some(command) = command.as_mut().filter(|c| c["op"] == "set-file") {
@@ -1148,7 +1369,33 @@ impl Carla {
             command["path"] = json!(path);
             timeout = Duration::from_secs(15);
         }
-        let mut state = self.request(command, timeout)?;
+        let mut added = None;
+        if let Some(command) = command.as_mut() {
+            match command["op"].as_str() {
+                Some("add-plugin") => {
+                    let id = command["plugin"].as_str().context("Plugin mancante")?;
+                    let plugin = super::plugins::resolve(id)?;
+                    command["definition"] = serde_json::to_value(&plugin)?;
+                    added = Some(plugin.name);
+                }
+                Some("undo-remove") => added = Some(String::new()),
+                _ => {}
+            }
+        }
+        if added.is_some() {
+            timeout = Duration::from_secs(30);
+        }
+        let mut state = match self.request(command, timeout) {
+            // The next request starts Carla again with the chain before it.
+            Err(_) if added.is_some() && self.stopped() => bail!(
+                "Il plugin ha fermato Carla: catena precedente ripristinata{}",
+                added
+                    .filter(|name| !name.is_empty())
+                    .map(|name| format!(" · {name}"))
+                    .unwrap_or_default()
+            ),
+            reply => reply?,
+        };
         if let Some(files) = state["parameter_editor"]["files"].as_array_mut() {
             for file in files {
                 let extensions: Vec<String> =
@@ -1221,8 +1468,6 @@ fn load_vst3_module(path: &Path) -> Result<libloading::os::unix::Library> {
     } else {
         path.to_owned()
     };
-    // Load the module before Carla opens it. A plug-in with its own libstdc++
-    // must resolve its C++ locale symbols together (e.g. while reading a NAM model).
     unsafe {
         libloading::os::unix::Library::open(
             Some(&module),
@@ -1232,25 +1477,27 @@ fn load_vst3_module(path: &Path) -> Result<libloading::os::unix::Library> {
     .with_context(|| format!("Impossibile caricare il modulo VST3 {}", module.display()))
 }
 
-fn find_vst3(name: &str) -> Result<PathBuf> {
-    ensure!(
-        Path::new(name).file_name().and_then(|part| part.to_str()) == Some(name),
-        "Nome VST3 non valido"
-    );
-    #[cfg(windows)]
-    let roots = [PathBuf::from(r"C:\Program Files\Common Files\VST3")];
-    #[cfg(unix)]
-    let roots = [
-        PathBuf::from("/usr/lib/vst3"),
-        PathBuf::from("/usr/local/lib/vst3"),
-    ];
-    roots
-        .into_iter()
-        .map(|root| root.join(name))
-        .find(|path| path.exists())
-        .with_context(|| {
-            format!("Installa il plug-in VST3 {name} con l’installer ufficiale e riavvia FX-Kit.")
-        })
+/// Wraps a saved plug-in state (`CARLA-PRESET`) as a project with that plug-in.
+/// Works on bytes: some plug-ins keep names that are not UTF-8.
+fn single_plugin_project(preset: &[u8]) -> Result<Vec<u8>> {
+    let find = |from: usize, tag: &[u8]| {
+        preset[from..]
+            .windows(tag.len())
+            .position(|w| w == tag)
+            .map(|at| from + at)
+    };
+    let body = find(0, b"<CARLA-PRESET")
+        .and_then(|at| find(at, b">"))
+        .and_then(|start| Some(&preset[start + 1..find(start, b"</CARLA-PRESET>")?]))
+        .context("Stato del plugin non valido")?;
+    Ok([
+        b"<?xml version='1.0' encoding='UTF-8'?>\n<!DOCTYPE CARLA-PROJECT>\n\
+          <CARLA-PROJECT VERSION='2.0'>\n<Plugin>"
+            .as_slice(),
+        body,
+        b"</Plugin>\n</CARLA-PROJECT>\n",
+    ]
+    .concat())
 }
 
 /// Short, stable control socket name for the Carla host of `root`.
@@ -1284,12 +1531,26 @@ mod socket_tests {
         assert_eq!(super::without_connections(clean.clone()), clean);
     }
     #[test]
+    fn a_removed_plugin_returns_as_a_project() {
+        let preset =
+            b"<?xml version='1.0'?>\n<!DOCTYPE CARLA-PRESET>\n<CARLA-PRESET VERSION='2.0'>\n\
+            <Info><Type>VST3</Type><Binary>/lib/A &amp; B.vst3</Binary></Info></CARLA-PRESET>\n";
+        let project = super::single_plugin_project(preset).unwrap();
+        let project = String::from_utf8(project).unwrap();
+        assert_eq!(super::project_plugins(&project).unwrap(), 1);
+        assert_eq!(
+            super::vst3_binaries(&project),
+            [Path::new("/lib/A & B.vst3")]
+        );
+        assert!(super::single_plugin_project(b"<CARLA-PROJECT/>").is_err());
+    }
+    #[test]
     fn scoped_hosts_get_short_distinct_sockets() {
         let deep = Path::new(
-            "/home/localuser/.local/share/fx-kit/tlzoom-kit/kit/state/pre-fx/1/state/native-rust/carla/FXKit_Rust_Pre_1_gfx",
+            "/home/localuser/.local/share/fx-kit/tlzoom-kit/kit/state/pre-fx/1/state/native-rust/carla/FXKit_Rust_Pre_1_carla",
         );
         let other = Path::new(
-            "/home/localuser/.local/share/fx-kit/tlzoom-kit/kit/state/pre-fx/2/state/native-rust/carla/FXKit_Rust_Pre_2_gfx",
+            "/home/localuser/.local/share/fx-kit/tlzoom-kit/kit/state/pre-fx/2/state/native-rust/carla/FXKit_Rust_Pre_2_carla",
         );
         let socket = Path::new("/run/user/1000/fx-kit").join(control_socket_name(deep));
         assert!(socket.as_os_str().len() < 108, "{socket:?}");

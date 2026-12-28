@@ -22,21 +22,21 @@
       <li><strong>VST3</strong> · lascia all’installer del produttore il percorso
         <code>C:\Program Files\Common Files\VST3</code>.</li>
       <li><strong>VST2</strong> · conserva la cartella scelta durante l’installazione e
-        aggiungila ai percorsi VST2 in Carla, se necessario.</li>
+        aggiungila alla variabile di ambiente <code>VST_PATH</code> se non è tra quelle abituali.</li>
       <li><strong>LV2</strong> · usa il bundle <code>.lv2</code> completo per Windows e
         installalo in <code>%APPDATA%\LV2</code> o
         <code>C:\Program Files\Common Files\LV2</code>.</li>
     </ul>
 
-    <h2>Creare o aprire un rack</h2>
+    <h2>Comporre la catena</h2>
     <ol>
-      <li>Apri <a href="https://kx.studio/Applications%3ACarla">Carla completo per Windows x64</a>.
-        Usa <strong>Plugin → Add New</strong> e avvia <strong>Refresh</strong> per cercare i
-        plug-in installati. Per i VST2 in cartelle personalizzate controlla i percorsi nelle impostazioni.</li>
-      <li>Aggiungi gli effetti, poi salva il progetto come <code>.carxp</code>.</li>
-      <li>In FX-Kit seleziona <strong>Carla</strong> negli effetti PRE e scegli
-        <strong>Carica progetto…</strong>. <strong>Apri editor desktop</strong> apre
-        Carla Control per regolare gli effetti del rack.</li>
+      <li>In FX-Kit seleziona <strong>Carla</strong> negli effetti PRE e premi <strong>+</strong>:
+        l’elenco mostra i plug-in installati e si aggiorna a ogni apertura. Un clic aggiunge l’effetto.</li>
+      <li>Trascina le schede per cambiare l’ordine; <strong>×</strong> rimuove un effetto e
+        <strong>Annulla rimozione</strong> lo riporta. La catena si salva da sola.</li>
+      <li><strong>Carica progetto…</strong> e <strong>Salva progetto…</strong> gestiscono i file
+        <code>.carxp</code>, anche quelli creati con
+        <a href="https://kx.studio/Applications%3ACarla">Carla completo per Windows x64</a>.</li>
     </ol>
 
     <h2>Modelli e file dei plug-in</h2>

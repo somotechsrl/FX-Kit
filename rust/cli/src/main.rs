@@ -122,12 +122,6 @@ fn main() -> Result<()> {
                             value["state"].as_i64().unwrap_or(-1) as i32,
                             value["length"].as_f64().unwrap_or(0.),
                         ))?,
-                        "gfx-preset" => serde_json::to_value(fx_kit_core::gfx::preset(
-                            &serde_json::from_value::<Vec<u8>>(value["data"].clone())?,
-                        )?)?,
-                        "gfx-midi" => serde_json::to_value(fx_kit_core::gfx::midi_bindings(
-                            value["xml"].as_str().unwrap_or("").as_bytes(),
-                        )?)?,
                         "gestures" => {
                             let mut selection =
                                 Selection::new(serde_json::from_value(value["config"].clone())?)?;

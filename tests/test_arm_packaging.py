@@ -35,9 +35,9 @@ class ArmPackagingTests(unittest.TestCase):
             self.assertFalse(config['desktop_editors'])
             devices = config['effect_control']['devices']
             self.assertEqual(set(devices), {'direct', 'zoom', 'pocket', 'guitarix', 'carla'})
-            # Headless Carla: no Carla Control, the rack is loaded from a project.
+            # Headless Carla: no Carla Control, the chain is composed in FX-Kit.
             self.assertNotIn('native_editor', devices['carla'])
-            self.assertIn('.carxp', devices['carla']['empty_text'])
+            self.assertIn('premi +', devices['carla']['empty_text'])
             self.assertIn('libmagic1t64', control)
 
 

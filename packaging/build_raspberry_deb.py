@@ -68,8 +68,7 @@ def stage(package, arch='armhf'):
                   desktop_editors=False, ardour_return_only=False,desktop_audio=False)
     devices = config['effect_control']['devices']
     config['effect_control']['devices'] = {name: devices[name] for name in ('direct', 'zoom', 'pocket', 'guitarix', 'carla')}
-    # Headless Carla: the rack comes from a .carxp project loaded in the browser.
-    headless_carla(config['effect_control']['devices']['carla'], 'plugin LV2')
+    headless_carla(config['effect_control']['devices']['carla'])
     config['effect_control'].update(default_device='guitarix',available_only=True)
     config_path.write_text(json.dumps(config, indent=2) + '\n')
     (base / 'apps/tlzoom-kit/vendor').mkdir()

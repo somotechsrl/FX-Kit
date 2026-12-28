@@ -238,6 +238,7 @@ mod tests {
         let paths = Paths {
             resources: root.path().into(),
             root: root.path().join("kit"),
+            kit: root.path().join("kit"),
             runtime: root.path().join("run"),
             config_home: root.path().join("config"),
             app: "tlzoom-kit".into(),
@@ -251,6 +252,7 @@ mod tests {
         );
         let (second, scoped) = profiles(&paths, &config, 1).unwrap();
         assert_eq!(second.root, paths.root.join("state/pre-fx/2"));
+        assert_eq!(second.kit, paths.root, "plug-in files are shared");
         assert_eq!(
             scoped["carla"].extra["client_name"],
             "FXKit_Rust_Pre_2_carla"

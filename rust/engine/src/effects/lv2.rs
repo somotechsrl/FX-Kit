@@ -15,6 +15,12 @@ use std::{
 
 const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 const LV2_PLUGIN: &str = "http://lv2plug.in/ns/lv2core#Plugin";
+const LV2_CORE: &str = "http://lv2plug.in/ns/lv2core#";
+const LV2_PORT: &str = "http://lv2plug.in/ns/lv2core#port";
+const DOAP_NAME: &str = "http://usefulinc.com/ns/doap#name";
+const DOAP_MAINTAINER: &str = "http://usefulinc.com/ns/doap#maintainer";
+const DOAP_DEVELOPER: &str = "http://usefulinc.com/ns/doap#developer";
+const FOAF_NAME: &str = "http://xmlns.com/foaf/0.1/name";
 const RDFS_SEE_ALSO: &str = "http://www.w3.org/2000/01/rdf-schema#seeAlso";
 const PATCH_WRITABLE: &str = "http://lv2plug.in/ns/ext/patch#writable";
 const RDFS_RANGE: &str = "http://www.w3.org/2000/01/rdf-schema#range";
@@ -156,38 +162,153 @@ fn index(roots: &[PathBuf]) -> HashMap<String, Description> {
         let mut bundles: Vec<_> = entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
         bundles.sort();
         for bundle in bundles {
-            let manifest = bundle.join("manifest.ttl");
-            if !manifest.is_file() {
-                continue;
-            }
-            let statements = parse(&manifest);
-            let plugins: Vec<String> = statements
-                .iter()
-                .filter(|t| {
-                    t.predicate.as_str() == RDF_TYPE && named(&t.object) == Some(LV2_PLUGIN)
-                })
-                .filter_map(|t| subject(&t.subject).map(str::to_owned))
-                .collect();
-            for plugin in plugins {
-                if found.contains_key(&plugin) {
-                    continue;
-                }
-                let mut files = vec![manifest.clone()];
-                for statement in &statements {
-                    if subject(&statement.subject) == Some(plugin.as_str())
-                        && statement.predicate.as_str() == RDFS_SEE_ALSO
-                        && let Some(file) =
-                            named(&statement.object).and_then(|iri| bundle_file(&bundle, iri))
-                        && !files.contains(&file)
-                    {
-                        files.push(file);
-                    }
-                }
-                found.insert(plugin, Description { files });
+            for (plugin, description) in index_bundle(&bundle) {
+                found.entry(plugin).or_insert(description);
             }
         }
     }
     found
+}
+
+/// The plug-ins one bundle declares, with the files describing each.
+fn index_bundle(bundle: &Path) -> HashMap<String, Description> {
+    let mut found = HashMap::new();
+    let manifest = bundle.join("manifest.ttl");
+    if !manifest.is_file() {
+        return found;
+    }
+    let statements = parse(&manifest);
+    let plugins = statements
+        .iter()
+        .filter(|t| t.predicate.as_str() == RDF_TYPE && named(&t.object) == Some(LV2_PLUGIN))
+        .filter_map(|t| subject(&t.subject).map(str::to_owned));
+    for plugin in plugins {
+        let mut files = vec![manifest.clone()];
+        for statement in &statements {
+            if subject(&statement.subject) == Some(plugin.as_str())
+                && statement.predicate.as_str() == RDFS_SEE_ALSO
+                && let Some(file) =
+                    named(&statement.object).and_then(|iri| bundle_file(bundle, iri))
+                && !files.contains(&file)
+            {
+                files.push(file);
+            }
+        }
+        found.insert(plugin, Description { files });
+    }
+    found
+}
+
+/// A plug-in as its bundle describes it.
+pub struct Listed {
+    pub uri: String,
+    pub name: String,
+    pub maker: String,
+    /// None when the bundle gives no class.
+    pub category: Option<&'static str>,
+    pub audio_ins: u32,
+    pub audio_outs: u32,
+}
+
+fn class_category(class: &str) -> Option<&'static str> {
+    Some(match class.strip_prefix(LV2_CORE)? {
+        "AmplifierPlugin" | "SimulatorPlugin" => "amp",
+        "DistortionPlugin" | "WaveshaperPlugin" => "distortion",
+        "EQPlugin" | "ParaEQPlugin" | "MultiEQPlugin" => "eq",
+        "DynamicsPlugin" | "CompressorPlugin" | "LimiterPlugin" | "GatePlugin"
+        | "ExpanderPlugin" | "EnvelopePlugin" => "dynamics",
+        "ReverbPlugin" => "reverb",
+        "DelayPlugin" => "delay",
+        "ModulatorPlugin" | "ChorusPlugin" | "FlangerPlugin" | "PhaserPlugin" => "modulation",
+        "FilterPlugin" | "AllpassPlugin" | "BandpassPlugin" | "CombPlugin" | "HighpassPlugin"
+        | "LowpassPlugin" => "filter",
+        "PitchPlugin" | "SpectralPlugin" => "pitch",
+        "InstrumentPlugin" | "GeneratorPlugin" | "OscillatorPlugin" | "ConstantPlugin" => {
+            "instrument"
+        }
+        "UtilityPlugin" | "AnalyserPlugin" | "ConverterPlugin" | "FunctionPlugin"
+        | "MixerPlugin" | "SpatialPlugin" | "MIDIPlugin" => "utility",
+        _ => return None,
+    })
+}
+
+/// Every plug-in declared by `bundle`.
+pub fn bundle_plugins(bundle: &Path) -> Vec<Listed> {
+    let mut plugins: Vec<_> = index_bundle(bundle).into_iter().collect();
+    plugins.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut parsed: HashMap<PathBuf, Vec<Triple>> = HashMap::new();
+    for file in plugins.iter().flat_map(|(_, d)| &d.files) {
+        if !parsed.contains_key(file) {
+            parsed.insert(file.clone(), parse(file));
+        }
+    }
+    let mut nodes: HashMap<&NamedOrBlankNode, Vec<&Triple>> = HashMap::new();
+    for triple in parsed.values().flatten() {
+        nodes.entry(&triple.subject).or_default().push(triple);
+    }
+    let of = |node: &NamedOrBlankNode| nodes.get(node).map_or(&[][..], Vec::as_slice);
+    let node = |term: &Term| match term {
+        Term::NamedNode(n) => Some(NamedOrBlankNode::from(n.clone())),
+        Term::BlankNode(n) => Some(NamedOrBlankNode::from(n.clone())),
+        _ => None,
+    };
+    plugins
+        .into_iter()
+        .filter_map(|(uri, _)| {
+            let own = of(&oxrdf::NamedNode::new(&uri).ok()?.into()).to_vec();
+            let all = |predicate: &str| {
+                own.iter()
+                    .filter(|t| t.predicate.as_str() == predicate)
+                    .map(|t| &t.object)
+                    .collect::<Vec<_>>()
+            };
+            let name = all(DOAP_NAME)
+                .into_iter()
+                .find_map(literal)
+                .unwrap_or(&uri)
+                .to_owned();
+            let maker = [DOAP_MAINTAINER, DOAP_DEVELOPER]
+                .iter()
+                .flat_map(|predicate| all(predicate))
+                .filter_map(node)
+                .find_map(|person| {
+                    of(&person)
+                        .iter()
+                        .find(|t| t.predicate.as_str() == FOAF_NAME)
+                        .and_then(|t| literal(&t.object))
+                        .map(str::to_owned)
+                })
+                .unwrap_or_default();
+            let (mut audio_ins, mut audio_outs) = (0, 0);
+            let mut ports: Vec<_> = all(LV2_PORT).into_iter().filter_map(node).collect();
+            ports.sort_by_cached_key(ToString::to_string);
+            ports.dedup();
+            for port in ports {
+                let is = |class: &str| {
+                    of(&port).iter().any(|t| {
+                        t.predicate.as_str() == RDF_TYPE
+                            && named(&t.object).and_then(|c| c.strip_prefix(LV2_CORE))
+                                == Some(class)
+                    })
+                };
+                if is("AudioPort") {
+                    audio_ins += u32::from(is("InputPort"));
+                    audio_outs += u32::from(is("OutputPort"));
+                }
+            }
+            Some(Listed {
+                category: all(RDF_TYPE)
+                    .into_iter()
+                    .filter_map(named)
+                    .find_map(class_category),
+                uri,
+                name,
+                maker,
+                audio_ins,
+                audio_outs,
+            })
+        })
+        .collect()
 }
 
 fn subject(node: &NamedOrBlankNode) -> Option<&str> {

@@ -12,6 +12,9 @@ use std::{
 pub struct Paths {
     pub resources: PathBuf,
     pub root: PathBuf,
+    /// Root of the whole kit, also where `root` belongs to one input: it holds
+    /// what the inputs share, such as the plug-in files.
+    pub kit: PathBuf,
     pub runtime: PathBuf,
     pub config_home: PathBuf,
     pub app: String,
@@ -57,7 +60,27 @@ pub struct EffectConfig {
     pub default_device: String,
     #[serde(default)]
     pub available_only: bool,
+    /// Devices of earlier versions now replaced by a chain of another device.
+    #[serde(default)]
+    pub replaced: BTreeMap<String, Replaced>,
     pub devices: BTreeMap<String, Profile>,
+}
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct Replaced {
+    pub device: String,
+    /// JACK client of the old device on input 1: it also named its sessions.
+    pub client: String,
+}
+impl EffectConfig {
+    /// The present name of a device saved by any version.
+    pub fn current<'a>(&'a self, device: &'a str) -> &'a str {
+        self.replaced
+            .get(device)
+            .filter(|new| {
+                !self.devices.contains_key(device) && self.devices.contains_key(&new.device)
+            })
+            .map_or(device, |new| &new.device)
+    }
 }
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct FullConfig {
@@ -159,6 +182,9 @@ pub struct Preferences {
     pub selected_channel: usize,
     /// Connections chosen in the Matrice JACK, restored at every start.
     pub matrix_routes: Vec<MatrixRoute>,
+    /// Plug-ins marked by the user, and those added last (newest first).
+    pub favourite_plugins: Vec<String>,
+    pub recent_plugins: Vec<String>,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
@@ -180,6 +206,8 @@ impl Default for Preferences {
             channels: vec![],
             selected_channel: 0,
             matrix_routes: vec![],
+            favourite_plugins: vec![],
+            recent_plugins: vec![],
             extra: BTreeMap::new(),
         }
     }
@@ -277,6 +305,7 @@ impl Paths {
         }
         Ok(Self {
             resources,
+            kit: root.clone(),
             root,
             runtime,
             config_home,
@@ -351,6 +380,60 @@ impl Paths {
     }
     pub fn preferences(&self) -> Result<Preferences> {
         Preferences::read(&self.device_file())
+    }
+    /// Moves the inputs that used a replaced device to the one that took its
+    /// place, with their sounds. What was there before stays beside it, in
+    /// files named `before-<device>`.
+    pub fn convert_replaced(
+        &self,
+        config: &FullConfig,
+        preferences: &mut Preferences,
+    ) -> Result<()> {
+        let effects = &config.effect_control;
+        let mut original = None;
+        for index in 0..preferences.channels.len() {
+            let old = preferences.channels[index].device.clone();
+            let new = effects.current(&old).to_owned();
+            if new == old {
+                continue;
+            }
+            if original.is_none() {
+                original = Some(fs::read(self.device_file()).unwrap_or_default());
+                let copy = self
+                    .device_file()
+                    .with_extension(format!("before-{old}.json"));
+                if !copy.exists() {
+                    fs::write(copy, original.as_deref().unwrap_or_default())?;
+                }
+            }
+            let (root, client) = if index == 0 {
+                (self.root.clone(), effects.replaced[&old].client.clone())
+            } else {
+                let number = index + 1;
+                (
+                    self.root.join("state/pre-fx").join(number.to_string()),
+                    format!("FXKit_Rust_Pre_{number}_{old}"),
+                )
+            };
+            let sessions = root.join("state/native-rust/carla");
+            for name in ["session.carxp", "session.wet-mix.json"] {
+                let (source, target) = (sessions.join(&client).join(name), sessions.join(name));
+                if !source.is_file() {
+                    continue;
+                }
+                let (stem, extension) = name.split_once('.').unwrap_or((name, ""));
+                let copy = sessions.join(format!("{stem}.before-{old}.{extension}"));
+                if target.is_file() && !copy.exists() {
+                    fs::copy(&target, copy)?;
+                }
+                fs::copy(source, target)?;
+            }
+            preferences.channels[index].device = new;
+        }
+        if original.is_some() {
+            self.save_preferences(preferences)?;
+        }
+        Ok(())
     }
     pub fn save_preferences(&self, p: &Preferences) -> Result<()> {
         let mut saved = p.clone();

@@ -278,7 +278,7 @@ try {
     if ($CheckEditor) {
         $editorPath = Join-Path $Bundle 'carla\control\Carla-Control.exe'
         foreach ($opening in 1..3) {
-            Api command @{kind='native-editor'} | Out-Null
+            Api command @{kind='effect';command=@{op='plugin-editor';slot=$card.slot;effect_id=$card.id}} | Out-Null
             $deadline = (Get-Date).AddSeconds(20)
             do {
                 $editor = Get-Process Carla-Control -ErrorAction SilentlyContinue |
@@ -306,10 +306,16 @@ public static class FxKitPluginWindow {
     public static extern bool IsWindowVisible(IntPtr window);
 }
 '@
-        Api command @{kind='device';device='gfx'} | Out-Null
-        Wait-State {param($s) $s.effects.device -eq 'gfx' -and $s.effects.state.connected} | Out-Null
+        Api command @{kind='device';device='carla'} | Out-Null
+        Wait-State {param($s) $s.effects.device -eq 'carla' -and $s.effects.state.connected} | Out-Null
+        $plugin = (Api plugins).plugins | Where-Object { $_.format -eq 'vst3' -and $_.name -match 'ToneLib.*GFX' } |
+            Select-Object -First 1
+        if (-not $plugin) { throw 'VST3 ToneLib GFX assente dall elenco dei plug-in' }
+        Api command @{kind='effect';command=@{op='add-plugin';plugin=$plugin.id}} | Out-Null
+        $state = Wait-State {param($s) @($s.effects.state.effects | Where-Object { $_.name -match 'ToneLib.*GFX' }).Count -gt 0}
+        $card = $state.effects.state.effects | Where-Object { $_.name -match 'ToneLib.*GFX' } | Select-Object -First 1
         foreach ($opening in 1..2) {
-            Api command @{kind='native-editor'} | Out-Null
+            Api command @{kind='effect';command=@{op='plugin-editor';slot=$card.slot;effect_id=$card.id}} | Out-Null
             $deadline = (Get-Date).AddSeconds(20)
             do {
                 $editor = Get-Process fx-kit-engine -ErrorAction SilentlyContinue |

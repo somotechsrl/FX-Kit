@@ -15,8 +15,8 @@ mode.add_argument('--rust-isolated',action='store_true',help='Run the Rust engin
 mode.add_argument('--rust-sync',action='store_true',help='Measure loop alignment on private JACK without switching vendor editors.')
 mode.add_argument('--rust-pan',action='store_true',help='Measure Rust loop panning and resume fade on private JACK.')
 mode.add_argument('--rust-engine',action='store_true',help='Test the Rust-owned engine against private JACK and disposable data.')
-mode.add_argument('--carla-gfx',type=Path,metavar='VST3_BUNDLE',
-                  help='Test the installed ToneLib GFX VST3 with private JACK and X11.')
+mode.add_argument('--carla-chain',action='store_true',help='Edit a Carla chain on private JACK and measure the interruptions.')
+parser.add_argument('--gfx',type=Path,metavar='VST3_BUNDLE',help='With --carla-chain, also play the installed ToneLib GFX in the chain.')
 parser.add_argument('--packaged',action='store_true',help='Test the engine executable installed inside the image.')
 parser.add_argument('--image',help='Use a prepared validation image, including a target ARM ABI image.')
 args=parser.parse_args()
@@ -24,7 +24,7 @@ image=args.image or image
 binary='/opt/fx-kit/bin/fx-kit-engine' if args.packaged else '/work/target/debug/fx-kit-engine'
 container=[*ENGINE,'run','--rm','--network','none','--ipc','private','--env','FX_KIT_RUNTIME_VERSION='+package_version(),
            '--mount',f'type=bind,src={ROOT},dst=/work','--workdir','/work']
-if args.carla_gfx is None:
+if not args.carla_chain:
     desktop = args.rust_desktop or args.rust_carla_editor
     subprocess.run([*container, '--init', '--shm-size', '256m', '--user', '0', '--device', '/dev/snd/seq', '--env', 'FX_KIT_QA_RUST_BINARY='+binary, '--env', 'PYTHONPATH=/work/tests', '--env', 'FX_KIT_QA_PRIVATE_IPC=1', '--env', 'FX_KIT_QA_RUST_ISOLATED='+str(int(args.rust_isolated)), '--env','FX_KIT_QA_SYNC_ONLY='+str(int(args.rust_sync)),
                     '--env', 'FX_KIT_QA_RUST_DESKTOP='+str(int(desktop)), '--env', 'FX_KIT_QA_PAN_ONLY='+str(int(args.rust_pan)),
@@ -33,13 +33,16 @@ if args.carla_gfx is None:
                     *(['-a','python3'] if desktop else []), 'tests/rust_engine_smoke.py'],
                    check=True, timeout=300)
 else:
-    bundle=args.carla_gfx.resolve()
-    if not bundle.is_dir():
-        parser.error('--carla-gfx requires the ToneLib GFX VST3 bundle directory.')
-    subprocess.run([*container,'--init','--user','0',
+    mounts=[]
+    if args.gfx:
+        bundle=args.gfx.resolve()
+        if not bundle.is_dir():
+            parser.error('--gfx requires the ToneLib GFX VST3 bundle directory.')
+        mounts=['--mount',f'type=bind,src={bundle},dst=/usr/local/lib/vst3/ToneLib-GFX.vst3,readonly']
+    subprocess.run([*container,'--init','--shm-size','256m','--user','0',
                     '--env','FX_KIT_QA_RUST_BINARY='+binary,
-                    '--mount',f'type=bind,src={bundle},dst=/usr/lib/vst3/ToneLib-GFX.vst3,readonly',
+                    *mounts,
                     '--entrypoint','/usr/bin/xvfb-run',image,
                     '-a','-s','-screen 0 1280x1024x24 -nolisten tcp','bash','-c','openbox --sm-disable >/tmp/openbox.log 2>&1 & '
                     'while ! xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id"; do sleep .1; done; '
-                    'exec python3 -u tests/carla_gfx_smoke.py'],check=True,timeout=60)
+                    'exec python3 -u tests/carla_chain_smoke.py'],check=True,timeout=180)

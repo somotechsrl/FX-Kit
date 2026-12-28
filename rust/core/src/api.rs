@@ -295,6 +295,11 @@ pub enum Command {
     Effect {
         command: Value,
     },
+    /// Marks a plug-in of `/api/plugins` as a favourite.
+    PluginFavourite {
+        plugin: String,
+        enabled: bool,
+    },
     NativeEditor,
     Scene {
         action: String,

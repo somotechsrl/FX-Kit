@@ -16,11 +16,12 @@ condiviso, JACK2, SooperLooper, Carla, batteria e interfaccia Web. Installa
   usa **Schede audio**. Con due schede diverse JACK le unisce da solo.
 - Pedaliere MIDI, Zoom G Series e Pocket Master usano CoreMIDI.
 - L’effetto **Carla** carica i plug-in per Mac Intel installati nel sistema: LV2,
-  VST2, VST3 e Audio Unit. Il rack si crea con
-  [Carla per macOS](https://github.com/falkTX/Carla/releases), si salva come
-  progetto `.carxp` e si apre in FX-Kit con **Carica progetto…**. Parametri e
+  VST2 e VST3 si aggiungono con **+**. Le Audio Unit non compaiono
+  nell’elenco: si inseriscono con
+  [Carla per macOS](https://github.com/falkTX/Carla/releases), si salva il
+  progetto `.carxp` e lo si apre in FX-Kit con **Carica progetto…**. Parametri e
   finestre dei plug-in si aprono da FX-Kit; l’editor Carla Control non è incluso.
-- Guitarix e ToneLib GFX non fanno parte di questa build.
+- Guitarix non fa parte di questa build.
 - Impostazioni e registrazioni sono in `~/Library/Application Support/FX-Kit` e
   restano dopo la disinstallazione, che consiste nello spostare FX-Kit.app nel
   Cestino. Il registro del motore è `run/engine.log` in quella cartella.

@@ -382,7 +382,7 @@ const helpers = {
   ],
   effects: [
     t("Ingresso"),
-    t("Ogni ingresso acceso nei Routings ha la sua scheda con i propri effetti PRE; suonano tutti insieme e M ne silenzia uno. La scheda selezionata riceve i comandi del pannello e del Chocolate: A passa all’ingresso successivo, A lungo Mute. On/Off spegne gli effetti di Guitarix, Carla e ToneLib GFX: l’ingresso passa diretto senza usare CPU. ToneLib Zoom e Pocket Master servono un solo ingresso alla volta. Gli ingressi spenti conservano le impostazioni e non consumano CPU né memoria.") + " " + t("Seleziona un dispositivo e una patch. Premi il nome di un effetto per i parametri. La barra Chocolate seleziona gli effetti e ne cambia lo stato On/Off. Le modifiche vengono validate e rilette dal dispositivo. Gli editor originali si aprono sul desktop del PC che esegue FX-Kit. Non vengono inviati comandi di salvataggio dei preset alle pedaliere."),
+    t("Ogni ingresso acceso nei Routings ha la sua scheda con i propri effetti PRE; suonano tutti insieme e M ne silenzia uno. La scheda selezionata riceve i comandi del pannello e del Chocolate: A passa all’ingresso successivo, A lungo Mute. On/Off spegne gli effetti di Guitarix e Carla: l’ingresso passa diretto senza usare CPU. ToneLib Zoom e Pocket Master servono un solo ingresso alla volta. Gli ingressi spenti conservano le impostazioni e non consumano CPU né memoria.") + " " + t("Con Carla la catena si compone qui: + aggiunge un plug-in installato sul PC che esegue FX-Kit, × lo rimuove e Annulla rimozione lo riporta con le sue regolazioni. Trascina una scheda per spostarla (con il dito tienila premuta un istante) oppure usa Alt e le frecce. La catena si salva da sola.") + " " + t("Seleziona un dispositivo e una patch. Premi il nome di un effetto per i parametri. La barra Chocolate seleziona gli effetti e ne cambia lo stato On/Off. Le modifiche vengono validate e rilette dal dispositivo. Gli editor originali si aprono sul desktop del PC che esegue FX-Kit. Non vengono inviati comandi di salvataggio dei preset alle pedaliere."),
   ],
   loop: [
     "Loop",
@@ -1089,10 +1089,11 @@ function buildLoops() {
     });
   }
 }
+const effectCards = (container) => [...container.querySelectorAll(".effect-card")];
 function drawEffectLinks(container) {
   const links = container.querySelector(".effect-links");
   if (!links) return;
-  const cards = [...container.querySelectorAll(".effect-card")];
+  const cards = effectCards(container);
   links.style.height = Math.max(container.clientHeight, ...cards.map(card => card.offsetTop + card.offsetHeight)) + "px";
   const ns = links.namespaceURI;
   links.replaceChildren();
@@ -1127,8 +1128,16 @@ effectResize.observe(document.querySelector("main"));
 effectResize.observe($("modal"));
 
 function renderEffects(container, data, emptyText = "") {
-  container.replaceChildren();
   data ||= {};
+  // Redrawing keeps the position; an effect just added comes into view.
+  const scroll = container.scrollTop, before = effectCards(container).length;
+  requestAnimationFrame(() => {
+    const added = before && effectCards(container).length === before + 1;
+    container.scrollTop = added ? container.scrollHeight : scroll;
+  });
+  container.replaceChildren();
+  // A chain the user composes: Carla. The other devices have their own order.
+  const editable = data.connected && data.editable === true;
   if (!data.effects?.length) {
     container.append(
       make(
@@ -1137,6 +1146,7 @@ function renderEffects(container, data, emptyText = "") {
         "muted",
       ),
     );
+    if (editable) container.append(addEffectButton());
     return;
   }
   for (const effect of data.effects) {
@@ -1167,8 +1177,26 @@ function renderEffects(container, data, emptyText = "") {
     toggle.disabled = effect.toggle_available === false;
     toggle.setAttribute("aria-label", effect.name + " · On/Off");
     pressed(toggle, effect.enabled);
-    card.append(name, toggle);
+    const actions = make("div", undefined, "effect-actions");
+    actions.append(toggle);
+    card.append(name, actions);
+    if (editable) {
+      const remove = button("×", () => chainCommand("remove-plugin", data, effect), "effect-remove");
+      remove.setAttribute("aria-label", t("Rimuovi") + " " + effect.name);
+      actions.append(remove);
+      name.setAttribute("aria-keyshortcuts", "Alt+ArrowLeft Alt+ArrowRight");
+      movable(container, card, data, effect);
+    }
     container.append(card);
+  }
+  if (editable) container.append(addEffectButton());
+  if (movedEffect !== null) {
+    const index = data.effects.findIndex(effect => effect.id === movedEffect);
+    movedEffect = null;
+    if (index >= 0) {
+      effectCards(container)[index].scrollIntoView({ block: "nearest" });
+      effectCards(container)[index].querySelector(".effect-name").focus({ preventScroll: true });
+    }
   }
   if (data.effects.length > 1) {
     const links = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -1178,10 +1206,274 @@ function renderEffects(container, data, emptyText = "") {
     drawEffectLinks(container);
   }
 }
+// The chain commands name the effect they saw: the engine refuses them if the
+// chain changed meanwhile.
+const chainCommand = (op, data, effect, values = {}) => command({ kind: "effect",
+  command: { op, patch: data.patch_number, slot: effect.slot, effect_id: effect.id, ...values } });
+let recoveredPlugin = null;
+let chainDrag = null;
+let movedEffect = null;
+async function moveEffect(data, effect, to) {
+  const from = data.effects.indexOf(effect);
+  if (to < 0 || to >= data.effects.length || to === from) return;
+  movedEffect = effect.id;
+  if (!await chainCommand("move-plugin", data, effect, { to })) movedEffect = null;
+}
+/// Place, among the cards, where a card dropped at this point would go.
+function dropIndex(cards, x, y) {
+  const boxes = cards.map(card => card.getBoundingClientRect());
+  const distance = box => Math.max(box.top - y, y - box.bottom, 0);
+  const nearest = Math.min(...boxes.map(distance));
+  const top = boxes.find(box => distance(box) === nearest).top;
+  const row = boxes.map((box, index) => [box, index]).filter(([box]) => Math.abs(box.top - top) < 2);
+  const next = row.find(([box]) => x < box.left + box.width / 2);
+  return next ? next[1] : row.at(-1)[1] + 1;
+}
+// Drag with the mouse at once, with a finger after a short hold, so that a
+// swipe still scrolls; Alt + arrows from the keyboard.
+function movable(container, card, data, effect) {
+  const from = data.effects.indexOf(effect);
+  card.classList.add("movable");
+  card.addEventListener("keydown", event => {
+    if (!event.altKey || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+    event.preventDefault();
+    void moveEffect(data, effect, from + (event.key === "ArrowRight" ? 1 : -1));
+  });
+  card.addEventListener("contextmenu", event => { if (chainDrag) event.preventDefault(); });
+  card.addEventListener("pointerdown", event => {
+    if (event.button || chainDrag || data.effects.length < 2) return;
+    const start = [event.clientX, event.clientY];
+    const line = make("div", undefined, "effect-drop");
+    let target = from, active = false;
+    const begin = () => {
+      active = true;
+      chainDrag = card;
+      card.classList.add("dragging");
+      container.append(line);
+      scroll = setInterval(edge, 30);
+      place(start[0], start[1]);
+    };
+    // Held near the top or bottom of a wrapped chain, it scrolls.
+    let point = start, scroll = 0;
+    const edge = () => {
+      const box = container.getBoundingClientRect(), before = container.scrollTop;
+      if (point[1] < box.top + 14) container.scrollTop -= 6;
+      else if (point[1] > box.bottom - 14) container.scrollTop += 6;
+      if (container.scrollTop !== before) place(point[0], point[1]);
+    };
+    const hold = event.pointerType === "mouse" ? null : setTimeout(begin, 280);
+    const place = (x, y) => {
+      point = [x, y];
+      const cards = effectCards(container);
+      const index = dropIndex(cards, x, y);
+      target = index > from ? index - 1 : index;
+      // On a chain that wraps, the line stays on the row under the pointer.
+      const after = index === cards.length ||
+        (index > 0 && y < cards[index].getBoundingClientRect().top);
+      const beside = cards[after ? index - 1 : index];
+      const gap = after ? beside.offsetLeft + beside.offsetWidth + 7 : beside.offsetLeft - 10;
+      line.style.left = Math.max(0, gap) + "px";
+      line.style.top = beside.offsetTop + "px";
+      line.style.height = beside.offsetHeight + "px";
+    };
+    const move = next => {
+      if (next.pointerId !== event.pointerId) return;
+      const far = Math.hypot(next.clientX - start[0], next.clientY - start[1]) > 6;
+      if (!active) {
+        if (!far) return;
+        if (hold !== null) return end();
+        begin();
+      }
+      next.preventDefault();
+      place(next.clientX, next.clientY);
+    };
+    const still = next => { if (active) next.preventDefault(); };
+    const end = () => {
+      clearTimeout(hold);
+      clearInterval(scroll);
+      line.remove();
+      card.classList.remove("dragging");
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", drop);
+      window.removeEventListener("pointercancel", end);
+      window.removeEventListener("keydown", escape, true);
+      card.removeEventListener("touchmove", still);
+      if (active) {
+        // The click that follows a drag must not open the parameters.
+        window.addEventListener("click", stop, { capture: true, once: true });
+        setTimeout(() => window.removeEventListener("click", stop, { capture: true }), 50);
+      }
+      chainDrag = null;
+    };
+    const stop = click => { click.preventDefault(); click.stopPropagation(); };
+    const drop = next => {
+      if (next.pointerId !== event.pointerId) return;
+      const moved = active && target !== from;
+      end();
+      if (moved) void moveEffect(data, effect, target);
+    };
+    const escape = key => { if (key.key === "Escape" && active) { key.stopPropagation(); end(); } };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", drop);
+    window.addEventListener("pointercancel", end);
+    window.addEventListener("keydown", escape, true);
+    card.addEventListener("touchmove", still, { passive: false });
+  });
+}
+function addEffectButton() {
+  const add = button("+", () => pluginDialog(), "effect-add");
+  add.setAttribute("aria-label", t("Aggiungi effetto"));
+  return add;
+}
+$("effect-undo").onclick = () => command({ kind: "effect", command: { op: "undo-remove" } });
+const pluginCategories = [
+  ["amp", "Ampli e casse"], ["distortion", "Distorsione"], ["dynamics", "Dinamica"],
+  ["eq", "Equalizzatore"], ["filter", "Filtro"], ["modulation", "Modulazione"],
+  ["pitch", "Intonazione"], ["delay", "Delay"], ["reverb", "Riverbero"],
+  ["utility", "Utilità"], ["instrument", "Strumenti"], ["other", "Altro"],
+];
+const pluginFormats = { internal: "Carla", ladspa: "LADSPA", dssi: "DSSI", lv2: "LV2",
+  vst2: "VST2", vst3: "VST3", sf2: "SF2", sfz: "SFZ", jsfx: "JSFX" };
+// What a plug-in does to the signal of the chain.
+const pluginSignals = {
+  effect: ["green", "Elabora il suono dell’ingresso"],
+  source: ["yellow", "Genera suono: si somma all’ingresso"],
+  silent: ["grey", "Senza uscita audio: l’ingresso passa invariato"],
+};
+const pluginSignal = plugin => !plugin.audio_outs ? "silent" : plugin.audio_ins ? "effect" : "source";
+const pluginPageSize = 12;
+// Kept between openings, for a chain built one plug-in at a time.
+const pluginFilter = { text: "", show: "all", category: "", format: "" };
+async function pluginDialog() {
+  let plugins = [], favourites = new Set(), recent = [], page = 0, loading = true;
+  const search = make("input");
+  search.type = "search";
+  search.value = pluginFilter.text;
+  search.autocomplete = "off";
+  const field = (text, control) => {
+    const label = make("label", t(text));
+    label.append(control);
+    return label;
+  };
+  const show = make("select"), category = make("select"), format = make("select");
+  const filters = make("div", undefined, "plugin-filters");
+  filters.append(field("Cerca", search), field("Mostra", show), field("Categoria", category), field("Formato", format));
+  const position = make("span", undefined, "plugin-position");
+  position.setAttribute("role", "status");
+  const previous = button("‹", () => { page--; render(); });
+  previous.setAttribute("aria-label", t("Pagina precedente"));
+  const next = button("›", () => { page++; render(); });
+  next.setAttribute("aria-label", t("Pagina successiva"));
+  const pages = make("div", undefined, "plugin-pages");
+  pages.append(previous, position, next);
+  const table = make("table", undefined, "plugin-table");
+  const head = make("tr");
+  for (const [text, cls] of [["", "favourite"], ["Effetto", "name"], ["Autore", "maker"], ["Categoria", "category"], ["Formato", "format"]]) {
+    const cell = make("th", t(text), "plugin-" + cls);
+    if (!text) cell.setAttribute("aria-label", t("Preferiti"));
+    head.append(cell);
+  }
+  const top = make("thead"), rows = make("tbody");
+  top.append(head);
+  table.append(top, rows);
+  const legend = make("div", undefined, "plugin-legend");
+  for (const [color, text] of Object.values(pluginSignals)) {
+    const item = make("span");
+    item.append(make("i", undefined, "plugin-dot " + color), t(text));
+    legend.append(item);
+  }
+  function choices() {
+    options(show, [["all", t("Tutti")], ["favourites", t("Preferiti")], ["recent", t("Usati di recente")]], pluginFilter.show);
+    options(category, [["", t("Tutte")], ...pluginCategories.map(([id, text]) => [id, t(text)])], pluginFilter.category);
+    const present = Object.entries(pluginFormats).filter(([id]) => plugins.some(p => p.format === id));
+    if (!loading && pluginFilter.format && !present.some(([id]) => id === pluginFilter.format)) pluginFilter.format = "";
+    options(format, [["", t("Tutti")], ...present], pluginFilter.format);
+  }
+  function matching() {
+    const words = pluginFilter.text.toLowerCase().split(/\s+/).filter(Boolean);
+    const list = pluginFilter.show === "recent"
+      ? recent.map(id => plugins.find(p => p.id === id)).filter(Boolean)
+      : plugins.filter(p => pluginFilter.show === "all" || favourites.has(p.id));
+    return list.filter(p => (!pluginFilter.category || p.category === pluginFilter.category) &&
+      (!pluginFilter.format || p.format === pluginFilter.format) &&
+      words.every(word => (p.name + " " + p.maker).toLowerCase().includes(word)));
+  }
+  function row(plugin) {
+    const line = make("tr");
+    const star = button("", async () => {
+      const enabled = !favourites.has(plugin.id);
+      if (!await command({ kind: "plugin-favourite", plugin: plugin.id, enabled })) return;
+      if (enabled) favourites.add(plugin.id); else favourites.delete(plugin.id);
+      mark();
+    }, "plugin-star");
+    const mark = () => {
+      setText(star, favourites.has(plugin.id) ? "★" : "☆");
+      pressed(star, favourites.has(plugin.id));
+    };
+    star.setAttribute("aria-label", t("Preferito") + " · " + plugin.name);
+    mark();
+    const signal = pluginSignals[pluginSignal(plugin)];
+    const dot = make("i", undefined, "plugin-dot " + signal[0]);
+    dot.setAttribute("role", "img");
+    dot.setAttribute("aria-label", t(signal[1]));
+    const add = button("", async () => {
+      if (await command({ kind: "effect", command: { op: "add-plugin", plugin: plugin.id } })) closeDialog();
+    }, "plugin-add");
+    add.append(dot, make("span", plugin.name));
+    add.title = plugin.name;
+    const category = pluginCategories.find(([id]) => id === plugin.category)?.[1] || "Altro";
+    for (const [content, cls] of [[star, "favourite"], [add, "name"], [plugin.maker || "—", "maker"],
+      [t(category), "category"], [pluginFormats[plugin.format], "format"]]) {
+      const cell = make("td", undefined, "plugin-" + cls);
+      cell.append(content);
+      line.append(cell);
+    }
+    return line;
+  }
+  function render() {
+    const found = matching();
+    const last = Math.max(0, Math.ceil(found.length / pluginPageSize) - 1);
+    page = Math.min(Math.max(page, 0), last);
+    const first = page * pluginPageSize;
+    rows.replaceChildren(...found.slice(first, first + pluginPageSize).map(row));
+    previous.disabled = page === 0;
+    next.disabled = page === last;
+    setText(position, loading ? t("Ricerca dei plugin…")
+      : !found.length ? t("Nessun effetto trovato")
+        : `${first + 1}–${Math.min(first + pluginPageSize, found.length)} ${t("di")} ${found.length}`);
+  }
+  const change = (key, control) => () => { pluginFilter[key] = control.value; page = 0; render(); };
+  search.oninput = change("text", search);
+  show.onchange = change("show", show);
+  category.onchange = change("category", category);
+  format.onchange = change("format", format);
+  choices();
+  render();
+  const body = make("div", undefined, "plugin-browser");
+  const list = make("div", undefined, "plugin-list");
+  list.append(table);
+  body.append(filters, pages, list, legend);
+  showDialog(t("Aggiungi effetto"), "plugins", false, body);
+  search.focus();
+  try {
+    const reply = await api("plugins");
+    plugins = reply.plugins;
+    favourites = new Set(reply.favourites);
+    recent = reply.recent;
+    loading = false;
+    choices();
+    render();
+  } catch (error) {
+    notice(error.message);
+    loading = false;
+    render();
+  }
+}
 async function requestParameters(data, effect) {
   const panel = state.effects;
-  if (panel?.parameter_mode === "native") {
-    await command({ kind: "native-editor" });
+  // Too many parameters for a panel (ToneLib GFX): the plug-in's own window.
+  if (effect.window_only) {
+    await chainCommand("plugin-editor", data, effect);
     return;
   }
   if (openPanel("parameters", { slot: effect.slot })) return;
@@ -1487,9 +1779,17 @@ function update(data) {
     fx.state.effect_slot,
     fx.state.patch_number,
     fx.state.connected,
+    fx.state.editable,
     fx.error,
   ]);
-  if (key !== effectKey) {
+  $("effect-undo").hidden = bypassed || fx.state.editable !== true;
+  $("effect-undo").disabled = !fx.state.removed || fx.busy;
+  $("effect-undo").title = fx.state.removed || "";
+  if (fx.state.recovered && fx.state.recovered !== recoveredPlugin)
+    notice(t("Plugin escluso: aveva fermato Carla") + " · " + fx.state.recovered);
+  recoveredPlugin = fx.state.recovered;
+  // A card being dragged keeps its place until it is dropped.
+  if (key !== effectKey && !chainDrag) {
     effectKey = key;
     renderEffects($("effect-chain"), bypassed ? {} : fx.state,
       !channel?.active ? "Nessun ingresso acceso: accendilo nei Routings."

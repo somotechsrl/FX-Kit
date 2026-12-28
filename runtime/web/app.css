@@ -482,11 +482,93 @@ button[aria-pressed="true"] {
 .effect-card.selected {
   border-color: #d6bd64;
 }
-.effect-card > .toggle {
+.effect-actions {
+  display: flex;
+  gap: 0.2rem;
+  margin-top: auto;
+}
+.effect-actions > button {
   height: var(--effect-toggle-height);
   min-height: var(--effect-toggle-height);
-  margin-top: auto;
   font-size: 0.75rem;
+}
+.effect-actions > .toggle { flex: 1 1 auto; }
+.effect-actions > .effect-remove {
+  flex: 0 0 var(--effect-toggle-height);
+  padding: 0;
+  font-size: 0.95rem;
+  line-height: 1;
+}
+/* A chain the user composes (Carla): cards to drag and one to add. */
+.effect-card.movable { cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.effect-card.dragging { opacity: 0.55; border-style: dashed; cursor: grabbing; }
+.effect-drop {
+  position: absolute;
+  width: 3px;
+  border-radius: 2px;
+  background: #68ddce;
+  pointer-events: none;
+}
+.effect-add {
+  flex: 0 0 2.4rem;
+  height: var(--effect-card-height);
+  min-height: var(--effect-card-height);
+  padding: 0;
+  border-style: dashed;
+  font-size: 1.4rem;
+}
+/* The plug-ins to add. Every page takes the height of a full one. */
+.plugin-browser { display: grid; gap: 0.5rem; --plugin-row: 2rem; }
+.plugin-filters {
+  display: grid;
+  grid-template-columns: minmax(12rem, 1fr) repeat(3, 11rem);
+  gap: 0.5rem;
+}
+.plugin-filters label { display: grid; gap: 0.2rem; min-width: 0; }
+.plugin-filters :is(input, select) { width: 100%; min-width: 0; }
+.plugin-pages { display: flex; align-items: center; gap: 0.5rem; }
+.plugin-pages button { width: var(--control); padding: 0; }
+.plugin-position { min-width: 11rem; text-align: center; font-variant-numeric: tabular-nums; }
+.plugin-list { height: calc(var(--plugin-row) * 13 + 2px); }
+.plugin-table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.plugin-table :is(th, td) {
+  height: var(--plugin-row);
+  padding: 0 0.4rem;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-bottom: 1px solid var(--line);
+  box-sizing: border-box;
+}
+.plugin-table .plugin-favourite { width: 2.4rem; padding-inline: 0.15rem; }
+.plugin-table .plugin-maker { width: 24%; }
+.plugin-table .plugin-category { width: 9rem; }
+.plugin-table .plugin-format { width: 5.6rem; }
+.plugin-table button { height: 1.7rem; min-height: 1.7rem; }
+.plugin-star { width: 1.9rem; padding: 0; border: 0; background: none; font-size: 1.05rem; }
+.plugin-star[aria-pressed="true"] { background: none; color: var(--yellow); }
+.plugin-add {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  text-align: left;
+}
+.plugin-add > span { overflow: hidden; text-overflow: ellipsis; }
+.plugin-dot { flex: 0 0 0.6rem; width: 0.6rem; height: 0.6rem; border-radius: 50%; display: inline-block; }
+.plugin-dot.green { background: var(--green); }
+.plugin-dot.yellow { background: var(--yellow); }
+.plugin-dot.grey { background: var(--grey); }
+.plugin-legend { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; font-size: 0.8rem; color: var(--muted); }
+.plugin-legend > span { display: inline-flex; align-items: center; gap: 0.35rem; }
+@media (max-width: 760px) {
+  .plugin-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* Room for the names: category and format can be filtered above. */
+  .plugin-table :is(.plugin-maker, .plugin-category) { display: none; }
+  .plugin-table .plugin-format { width: 5.2rem; }
+  /* Two rows of cards on a phone, so that "+" and the next effects show. */
+  .effect-chain { --effect-chain-height: calc(var(--effect-card-height) * 2 + 1.25rem + 0.4rem + 2px); }
 }
 /* Input channels: one tab each, all of them always mixed. */
 .channel-tabs {
@@ -1773,7 +1855,7 @@ dialog[open]:has(.routing-matrix) > [data-dialog-part="modal-body"] {
   font-size: 0.8rem;
 }
 .effect-state,
-.effect-card > .toggle {
+.effect-actions > .toggle {
   --effect-state-bg: #4b3339;
   --effect-state-border: #79515b;
   --effect-state-text: #edc8cf;
@@ -1784,12 +1866,12 @@ dialog[open]:has(.routing-matrix) > [data-dialog-part="modal-body"] {
   text-align: center;
 }
 .effect-state[data-enabled="true"],
-.effect-card > .toggle[aria-pressed="true"] {
+.effect-actions > .toggle[aria-pressed="true"] {
   --effect-state-bg: #244b42;
   --effect-state-border: #467668;
   --effect-state-text: #c6e4da;
 }
-.effect-card > .toggle:hover:enabled {
+.effect-actions > .toggle:hover:enabled {
   background: var(--effect-state-bg);
   border-color: var(--effect-state-border);
   color: var(--effect-state-text);
