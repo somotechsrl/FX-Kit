@@ -34,7 +34,7 @@ USB restano utilizzabili interfaccia Web e riproduzione dei loop salvati.
 
 ## Scheda SD pronta: nessuna installazione, nessun monitor
 
-La release 5.0.3 contiene `fx-kit-5.0.3-raspberry-pi3-armhf.img.xz`: sistema,
+Dalla 5.0.3 le release contengono `fx-kit-X.Y.Z-raspberry-pi3-armhf.img.xz`: sistema,
 FX-Kit e plug-in LV2 già installati. Serve una scheda SD da almeno 8 GB, che
 viene cancellata per intero.
 
