@@ -456,8 +456,10 @@ button[aria-pressed="true"] {
 .effect-card {
   height: var(--effect-card-height);
   min-height: var(--effect-card-height);
-  flex: 0 1 7.4rem;
+  /* Full size when the row has room, narrower before starting another row. */
+  flex: 1 1 5.4rem;
   min-width: 0;
+  max-width: 7.4rem;
   border: 1px solid var(--line);
   border-radius: 7px;
   display: flex;
@@ -1295,9 +1297,6 @@ dialog::backdrop {
   }
 }
 @media (min-width: 981px) and (max-width: 1100px) {
-  .effect-card {
-    flex-basis: 6.7rem;
-  }
   .effect-footer .patch-field {
     width: 10rem;
   }
