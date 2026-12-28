@@ -148,6 +148,8 @@ const functionIcons = {
   routing: { line: "M7 6h3c4 0 3 12 7 12M7 6h10M4.5 3.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M19.5 3.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M19.5 15.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5" },
   effects: { line: "M10 3l2 6l6 2l-6 2l-2 6l-2-6l-6-2l6-2zM19 15v6M16 18h6" },
   power: { line: "M12 3v9M7 6.5a8 8 0 1 0 10 0" },
+  // The sound jumps over the effect.
+  bypass: { line: "M3 14a9 9 0 0 1 17.5-2.5M21 5.5v6h-6", solid: "M12 14.5a3 3 0 1 0 0 6a3 3 0 1 0 0-6" },
   next: { line: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M10 8l4 4l-4 4" },
   previous: { line: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M14 8l-4 4l4 4" },
   other: { line: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18", solid: "M12 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4" },
@@ -166,6 +168,7 @@ const actionIcons = {
   "editor:patch-next": "next", "editor:patch-previous": "previous",
   "editor:effect-next": "next", "editor:effect-previous": "previous",
   "editor:channel-next": "next", "editor:toggle": "power",
+  "editor:active": "power", "editor:bypass": "bypass",
 };
 const contextIcons = { 0: "master", drums: "drums", editor: "input", routing: "routing" };
 function gestureIcon(binding) {
@@ -181,6 +184,10 @@ function gestureIcon(binding) {
   icon.dataset.icon = name;
   return icon;
 }
+function selectedEffect() {
+  const { effects, effect_slot } = state.effects.state;
+  return effects?.find(effect => effect.slot === effect_slot);
+}
 function contextLabel(context) {
   return t(catalog.contexts.find(item => item.id === context)?.label || "Loop");
 }
@@ -188,9 +195,17 @@ function patchSelectionAvailable(deviceProfile, effects) {
   return deviceProfile?.patch_selector !== false &&
     (effects.patch_count ?? effects.patches?.length ?? 0) > 1;
 }
+// C on the input's effects: bypass and, held, On/Off with Carla; the other
+// processors have On/Off alone.
+function effectGesture(binding) {
+  const action = binding.commands[0]?.action, both = !!state.effects.state.editable;
+  if (action === "editor:toggle" && both)
+    return { ...binding, label: "Bypass", commands: [{ ...binding.commands[0], action: "editor:bypass" }] };
+  return action === "editor:active" && !both ? { ...binding, available: false } : binding;
+}
 function renderChocolate(context) {
   const legend = $("chocolate-legend");
-  const gestures = catalog?.chocolate?.find(item => item.context === context)?.gestures || [];
+  const gestures = (catalog?.chocolate?.find(item => item.context === context)?.gestures || []).map(effectGesture);
   setText($("chocolate-context"), contextLabel(context));
   const key = JSON.stringify([context, gestures]);
   if (legend.dataset.bindings !== key) {
@@ -256,13 +271,15 @@ function renderChocolate(context) {
         const fx = state.effects;
         const profile = catalog.devices.find(device => device.id === fx.device);
         return !fx.state.connected || !!fx.pending ||
-          (item.action === "editor:toggle" && fx.state.effects?.find(effect => effect.slot === fx.state.effect_slot)?.toggle_available === false) ||
+          (["editor:toggle", "editor:bypass"].includes(item.action) && selectedEffect()?.toggle_available === false) ||
+          (item.action === "editor:active" && !selectedEffect()) ||
           (item.action.startsWith("editor:patch-") && !patchSelectionAvailable(profile, fx.state)) ||
           (item.action.startsWith("editor:effect-") && !(fx.state.effect_count > 1));
       }
       return false;
     });
-    if (commands.some(item => item.action === "editor:toggle")) pressed(control, !!state.effects.state.enabled);
+    const lamp = { "editor:toggle": "enabled", "editor:active": "active", "editor:bypass": "bypassed" }[commands[0]?.action];
+    if (lamp && control.binding.available) pressed(control, !!selectedEffect()?.[lamp]);
     else control.removeAttribute("aria-pressed");
   }
 }
@@ -380,7 +397,7 @@ const helpers = {
   ],
   effects: [
     t("Ingresso"),
-    t("Ogni ingresso acceso nei Routings ha la sua scheda con i propri effetti PRE; suonano tutti insieme e M ne silenzia uno. La scheda selezionata riceve i comandi del pannello e del Chocolate: A passa all’ingresso successivo, A lungo Mute. On/Off spegne gli effetti di Guitarix e Carla: l’ingresso passa diretto senza usare CPU. Zoom G Series e Pocket Master servono un solo ingresso alla volta. Gli ingressi spenti conservano le impostazioni e non consumano CPU né memoria.") + " " + t("Con Carla la catena si compone qui: + aggiunge un plug-in installato sul PC che esegue FX-Kit, × lo rimuove e Annulla rimozione lo riporta con le sue regolazioni. Trascina una scheda per spostarla (con il dito tienila premuta un istante) oppure usa Alt e le frecce. La catena si salva da sola.") + " " + t("Seleziona un dispositivo e una patch. Premi il nome di un effetto per i parametri. La barra Chocolate seleziona gli effetti e ne cambia lo stato On/Off. Le modifiche vengono validate e rilette dal dispositivo. Gli editor originali si aprono sul desktop del PC che esegue FX-Kit. Non vengono inviati comandi di salvataggio dei preset alle pedaliere."),
+    t("Ogni ingresso acceso nei Routings ha la sua scheda con i propri effetti PRE; suonano tutti insieme e M ne silenzia uno. La scheda selezionata riceve i comandi del pannello e del Chocolate: A passa all’ingresso successivo, A lungo Mute. On/Off spegne gli effetti di Guitarix e Carla: l’ingresso passa diretto senza usare CPU. Zoom G Series e Pocket Master servono un solo ingresso alla volta. Gli ingressi spenti conservano le impostazioni e non consumano CPU né memoria.") + " " + t("Con Carla la catena si compone qui: + aggiunge un plug-in installato sul PC che esegue FX-Kit, il cestino lo rimuove e Annulla rimozione lo riporta con le sue regolazioni. Trascina una scheda per spostarla (con il dito tienila premuta un istante) oppure usa Alt e le frecce. Il primo pulsante accende o spegne il plug-in: spento, la catena resta muta. Il secondo è il bypass: il suono passa senza quell’effetto. La catena si salva da sola.") + " " + t("Seleziona un dispositivo e una patch. Premi il nome di un effetto per i parametri. La barra Chocolate seleziona gli effetti e ne cambia lo stato On/Off; con Carla C breve è Bypass e C lungo On/Off. Le modifiche vengono validate e rilette dal dispositivo. Gli editor originali si aprono sul desktop del PC che esegue FX-Kit. Non vengono inviati comandi di salvataggio dei preset alle pedaliere."),
   ],
   loop: [
     "Loop",
@@ -1158,32 +1175,37 @@ function renderEffects(container, data, emptyText = "") {
       () => requestParameters(data, effect),
       "effect-name",
     );
-    const toggle = button(
-      effect.enabled ? "On" : "Off",
-      () =>
-        command({
-          kind: "effect",
-          command: {
-            op: "toggle",
-            patch: data.patch_number,
-            slot: effect.slot,
-            effect_id: effect.id,
-          },
-        }),
-      "toggle",
-    );
-    toggle.disabled = effect.toggle_available === false;
-    toggle.setAttribute("aria-label", effect.name + " · On/Off");
-    pressed(toggle, effect.enabled);
     const actions = make("div", undefined, "effect-actions");
-    actions.append(toggle);
     card.append(name, actions);
     if (editable) {
-      const remove = button("×", () => chainCommand("remove-plugin", data, effect), "effect-remove");
-      remove.setAttribute("aria-label", t("Rimuovi") + " " + effect.name);
-      actions.append(remove);
+      // On/Off and bypass are two commands in Carla: off mutes the chain.
+      const action = (icon, cls, label, hint, op) => {
+        const control = button(undefined, () => chainCommand(op, data, effect), cls);
+        control.append(lineIcon("effect-icon", functionIcons[icon]));
+        control.setAttribute("aria-label", effect.name + " · " + t(label));
+        control.title = t(hint);
+        actions.append(control);
+        return control;
+      };
+      const power = action("power", "toggle", "On/Off", effect.active
+        ? "On. Premi per spegnere: il plug-in si ferma e la catena resta muta."
+        : "Off: il plug-in è fermo e la catena resta muta. Premi per accendere.", "active");
+      pressed(power, effect.active);
+      const bypass = action("bypass", "effect-bypass", "Bypass", effect.toggle_available === false
+        ? "Questo plug-in non offre il bypass."
+        : effect.bypassed ? "Bypass attivo: il suono passa senza questo effetto. Premi per risentirlo."
+        : "Bypass: il suono passa senza questo effetto.", "bypass");
+      bypass.disabled = effect.toggle_available === false;
+      pressed(bypass, effect.bypassed);
+      action("clear", "effect-remove", "Rimuovi", "Rimuovi dalla catena", "remove-plugin");
       name.setAttribute("aria-keyshortcuts", "Alt+ArrowLeft Alt+ArrowRight");
       movable(container, card, data, effect);
+    } else {
+      const toggle = button(effect.enabled ? "On" : "Off", () => chainCommand("toggle", data, effect), "toggle");
+      toggle.disabled = effect.toggle_available === false;
+      toggle.setAttribute("aria-label", effect.name + " · On/Off");
+      pressed(toggle, effect.enabled);
+      actions.append(toggle);
     }
     container.append(card);
   }

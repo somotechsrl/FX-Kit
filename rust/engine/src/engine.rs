@@ -2181,11 +2181,18 @@ impl Engine {
                         self.select_channel(next)?;
                         self.notify(format!("Canale attivo · {}", self.channel_label(next)));
                     } else if let Some(action) = command.action.strip_prefix("editor:") {
+                        let effects = self.effects_mut().context("Effetti non disponibili")?;
+                        // C is bypass and, held, On/Off where the processor has
+                        // both (Carla); elsewhere either gesture is On/Off.
+                        let both = effects.view.state.extra.get("editable") == Some(&json!(true));
+                        let action = match (action, both) {
+                            ("toggle", true) => "bypass",
+                            ("active", false) => "toggle",
+                            _ => action,
+                        };
                         let effect = json!({"op":action});
                         let message = effect_notice(&effect);
-                        self.effects_mut()
-                            .context("Effetti non disponibili")?
-                            .enqueue(effect)?;
+                        effects.enqueue(effect)?;
                         self.notify(message);
                     } else {
                         bail!("Adapter comando non disponibile: {}", command.action);
@@ -2688,7 +2695,8 @@ fn effect_notice(command: &Value) -> String {
         Some("move-plugin") => "Spostamento effetto",
         Some("remove-plugin") => "Rimozione effetto",
         Some("undo-remove") => "Ripristino effetto…",
-        Some("toggle") => "Effetto · On/Off",
+        Some("toggle" | "active") => "Effetto · On/Off",
+        Some("bypass") => "Effetto · Bypass",
         Some("patch-next" | "patch-previous" | "effect-next" | "effect-previous") => {
             return action_notice(
                 "Effetto",

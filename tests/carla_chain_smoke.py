@@ -202,6 +202,39 @@ with tempfile.TemporaryDirectory(prefix='carla-chain-') as folder:
         assert chain.names() == before
         print('PASS: add, move, remove and restore keep order and settings', flush=True)
 
+        # Off mutes the chain, bypass lets the sound through; both are saved.
+        def flags(name):
+            effect = next(e for e in chain.request()['effects'] if e['name'] == name)
+            return effect['active'], effect['bypassed'], effect['enabled']
+
+        def level():
+            time.sleep(.5)
+            heard()
+            time.sleep(.5)
+            return heard()[1]
+
+        for name in before:
+            assert flags(name) == (True, False, True), name
+            chain.request('active', **chain.slot(name))
+            assert flags(name) == (False, False, False) and level() < 1e-4, name
+            chain.request('toggle', **chain.slot(name))
+            assert flags(name) == (True, False, True) and level() > .01, name
+            chain.request('bypass', **chain.slot(name))
+            assert flags(name) == (True, True, False) and level() > .01, name
+            chain.request('active', **chain.slot(name))
+            chain.request('bypass', **chain.slot(name))
+            assert flags(name) == (False, False, False) and level() < 1e-4, name
+            chain.request('active', **chain.slot(name))
+        chain.request('bypass', **chain.slot(target))
+        chain.request('active', **chain.slot(before[-1]))
+        chain.stop()
+        chain.start()
+        assert flags(target)[1] and not flags(before[-1])[0], chain.request()
+        chain.request('bypass', **chain.slot(target))
+        chain.request('active', **chain.slot(before[-1]))
+        assert level() > .01
+        print('PASS: Off mutes, bypass passes the sound, both return after a restart', flush=True)
+
         for name in ('Crash Playing', 'Crash Loading'):
             try:
                 add(found['lv2', name])

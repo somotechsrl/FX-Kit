@@ -495,12 +495,15 @@ button[aria-pressed="true"] {
   font-size: 0.75rem;
 }
 .effect-actions > .toggle { flex: 1 1 auto; }
-.effect-actions > .effect-remove {
-  flex: 0 0 var(--effect-toggle-height);
+/* Carla: power, bypass and remove, all of one size. */
+.effect-actions > button:has(> .effect-icon) {
+  display: grid;
+  place-items: center;
+  flex: 1 1 0;
+  min-width: 0;
   padding: 0;
-  font-size: 0.95rem;
-  line-height: 1;
 }
+.effect-icon { width: 1rem; height: 1rem; }
 /* A chain the user composes (Carla): cards to drag and one to add. */
 .effect-card.movable { cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .effect-card.dragging { opacity: 0.55; border-style: dashed; cursor: grabbing; }
@@ -1869,6 +1872,11 @@ dialog[open]:has(.routing-matrix) > [data-dialog-part="modal-body"] {
   --effect-state-bg: #244b42;
   --effect-state-border: #467668;
   --effect-state-text: #c6e4da;
+}
+.effect-actions > .effect-bypass[aria-pressed="true"] {
+  background: #55471f;
+  border-color: #c79b39;
+  color: #f3dfa9;
 }
 .effect-actions > .toggle:hover:enabled {
   background: var(--effect-state-bg);

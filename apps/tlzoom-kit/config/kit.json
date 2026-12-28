@@ -35,7 +35,8 @@
       "patch_next": "editor:patch-next",
       "overdub": "editor:effect-next",
       "effect_previous": "editor:effect-previous",
-      "pause": "editor:toggle"
+      "pause": "editor:toggle",
+      "effect_active": "editor:active"
     }
   },
   "chocolate_hold_bindings": {
@@ -44,7 +45,8 @@
     },
     "editor": {
       "record_play": "patch_next",
-      "overdub": "effect_previous"
+      "overdub": "effect_previous",
+      "pause": "effect_active"
     }
   },
   "effect_control": {

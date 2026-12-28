@@ -84,8 +84,10 @@ Con **Carla** la catena si compone nel pannello: **+** apre l’elenco di tutti 
 plug-in riconosciuti da Carla sul PC che esegue FX-Kit (LV2, VST2, VST3, LADSPA,
 DSSI, JSFX, SF2/SFZ e quelli interni), con ricerca, categoria, formato, preferiti
 e usati di recente; un clic aggiunge in fondo. Le schede si trascinano con il
-mouse, con il dito tenendole premute un istante oppure con Alt+frecce; **×**
-rimuove e **Annulla rimozione** riporta l’ultimo plug-in con le sue regolazioni.
+mouse, con il dito tenendole premute un istante oppure con Alt+frecce.
+Ogni scheda ha tre pulsanti: accensione (un plug-in spento si ferma e la catena
+resta muta), bypass (il suono passa senza quell’effetto) e cestino; **Annulla
+rimozione** riporta l’ultimo plug-in con le sue regolazioni.
 La catena si salva da sola. Se un plug-in ferma Carla mentre viene aggiunto, torna
 la catena precedente.
 ToneLib GFX è un plug-in della catena Carla come gli altri: installalo e attivalo
@@ -148,7 +150,7 @@ Il pannello attivo ha la cornice verde acqua e uno sfondo leggermente tinto dell
 | Loop | REC/PLAY; lungo Clear | DUB; lungo Undo | Pause On/Off; lungo Stop con fade |
 | Master | Play | Sync On/Off | Pause On/Off; lungo Stop con fade |
 | Batteria | Start | Sync On/Off; lungo Fill | Pause On/Off; lungo Stop con fade |
-| Ingresso | Ingresso successivo; lungo Patch successiva (dopo l’ultima torna alla prima) | Effetto successivo; lungo precedente | On/Off |
+| Ingresso | Ingresso successivo; lungo Patch successiva (dopo l’ultima torna alla prima) | Effetto successivo; lungo precedente | On/Off (con Carla: Bypass; lungo On/Off) |
 | Routings | Ingresso successivo; lungo precedente | PLAY On/Off | — |
 
 Il **Fill** (B lungo nella Batteria) suona il fill del groove al posto della battuta successiva e poi il suo crash di atterraggio, senza cambiare la frase.

@@ -713,20 +713,58 @@ impl Host {
                 })
                 .map(|p| p["id"].clone());
             let active = self.internal(slot, -2)? > 0.5;
-            let enabled = if let Some(id) = &enable {
-                active && self.parameter_value(slot, id.as_str().unwrap().parse()?)? >= 0.5
-            } else if hints & 0x10 != 0 {
-                active && self.internal(slot, -3)? > 0.
+            // In Carla a plug-in that is not active mutes the chain; in bypass
+            // the sound goes past it.
+            let bypassed = if let Some(id) = &enable {
+                self.parameter_value(slot, id.as_str().unwrap().parse()?)? < 0.5
             } else {
-                active
+                hints & 0x10 != 0 && self.internal(slot, -3)? <= 0.
             };
-            effects.push(json!({"slot":slot,"id":format!("{label}|{name}"),"name":name,"enabled":enabled,"toggle_available":enable.is_some()||hints&0x10!=0,"enable_parameter":enable,"has_native_ui":hints&PLUGIN_HAS_CUSTOM_UI!=0,"window_only":window_only}));
+            let enabled = active && !bypassed;
+            effects.push(json!({"slot":slot,"id":format!("{label}|{name}"),"name":name,"enabled":enabled,"active":active,"bypassed":bypassed,"toggle_available":enable.is_some()||hints&0x10!=0,"enable_parameter":enable,"has_native_ui":hints&PLUGIN_HAS_CUSTOM_UI!=0,"window_only":window_only}));
         }
         self.selected = self.selected.min(effects.len().saturating_sub(1));
         let selected = effects.get(self.selected).cloned().unwrap_or(Value::Null);
         Ok(
             json!({"connected":true,"patch_number":1,"patch_count":1,"patch_name":"Sessione Carla","patches":[{"number":1,"name":"Sessione Carla"}],"effect_count":effects.len(),"effect_number":if effects.is_empty(){0}else{self.selected+1},"effect_slot":selected["slot"],"effect_name":selected["name"],"enabled":selected["enabled"],"effects":effects,"editable":true,"removed":self.removed.as_ref().map(|r|&r.name),"recovered":self.recovered}),
         )
+    }
+    /// Lets the sound past a plug-in, with its own switch when it has one or
+    /// with Carla's dry/wet, which comes back as it was.
+    fn set_bypass(&mut self, effect: &Value, slot: u32, bypass: bool) -> Result<()> {
+        ensure!(
+            effect["toggle_available"] == true,
+            "Il plugin non espone un bypass audio"
+        );
+        if let Some(id) = effect["enable_parameter"].as_str() {
+            api!(
+                self,
+                "carla_set_parameter_value",
+                unsafe extern "C" fn(*mut c_void, u32, u32, f32),
+                slot,
+                id.parse()?,
+                if bypass { 0. } else { 1. }
+            );
+            return Ok(());
+        }
+        let id = effect["id"].as_str().context("Plugin non disponibile")?;
+        let wet = self.internal(slot, -3)?;
+        if bypass && wet > 0. {
+            self.wet.insert(id.into(), wet as f64);
+        }
+        let wet = if bypass {
+            0.
+        } else {
+            self.wet.get(id).copied().unwrap_or(1.) as f32
+        };
+        api!(
+            self,
+            "carla_set_drywet",
+            unsafe extern "C" fn(*mut c_void, u32, f32),
+            slot,
+            wet
+        );
+        Ok(())
     }
     fn save(&self, path: &Path) -> Result<()> {
         let parent = path.parent().context("Percorso progetto non valido")?;
@@ -860,60 +898,34 @@ impl Host {
                 }
                 self.save(&self.root.join("session.carxp"))?;
             }
-            "toggle" => {
+            // `toggle` is the pedal's On/Off: heard or in bypass, never mute.
+            "toggle" | "bypass" | "active" => {
                 let effect = &state["effects"][self.selected];
                 let slot = effect["slot"]
                     .as_u64()
                     .context("Nessun plugin selezionato")? as u32;
-                let enabled = !effect["enabled"]
-                    .as_bool()
-                    .context("Stato plugin mancante")?;
-                ensure!(
-                    effect["toggle_available"] == true,
-                    "Il plugin non espone un bypass audio"
-                );
-                if let Some(id) = effect["enable_parameter"].as_str() {
-                    let index = id.parse()?;
-                    api!(
-                        self,
-                        "carla_set_parameter_value",
-                        unsafe extern "C" fn(*mut c_void, u32, u32, f32),
-                        slot,
-                        index,
-                        if enabled { 1. } else { 0. }
-                    );
-                } else {
-                    let id = effect["id"].as_str().unwrap();
-                    let wet = self.internal(slot, -3)?;
-                    if !enabled && wet > 0. {
-                        self.wet.insert(id.into(), wet as f64);
-                    }
-                    let wet = if enabled {
-                        self.wet.get(id).copied().unwrap_or(1.) as f32
-                    } else {
-                        0.
-                    };
-                    api!(
-                        self,
-                        "carla_set_drywet",
-                        unsafe extern "C" fn(*mut c_void, u32, f32),
-                        slot,
-                        wet
-                    );
+                let field = match op {
+                    "toggle" => "enabled",
+                    "bypass" => "bypassed",
+                    _ => "active",
+                };
+                let wanted = !effect[field].as_bool().context("Stato plugin mancante")?;
+                if op != "active" {
+                    self.set_bypass(effect, slot, wanted == (op == "bypass"))?;
                 }
-                if enabled {
+                if op == "active" || (op == "toggle" && wanted) {
                     api!(
                         self,
                         "carla_set_active",
                         unsafe extern "C" fn(*mut c_void, u32, bool),
                         slot,
-                        true
+                        wanted
                     );
                 }
                 let deadline = Instant::now() + Duration::from_secs(1);
                 loop {
                     let read = self.snapshot()?;
-                    if read["enabled"] == enabled {
+                    if read["effects"][self.selected][field] == wanted {
                         self.save(&self.root.join("session.carxp"))?;
                         return Ok(read);
                     }

@@ -157,6 +157,7 @@ impl Selection {
                 "save",
                 "patch_previous",
                 "effect_previous",
+                "effect_active",
                 "patch_next",
             ]
             .contains(&text)
@@ -413,7 +414,8 @@ pub fn command_label(action: &str) -> &str {
         "editor:patch-previous" => "Patch precedente",
         "editor:effect-next" => "Effetto successivo",
         "editor:effect-previous" => "Effetto precedente",
-        "editor:toggle" => "On/Off",
+        "editor:toggle" | "editor:active" => "On/Off",
+        "editor:bypass" => "Bypass",
         "editor:channel-next" => "Ingresso successivo",
         _ => action,
     }

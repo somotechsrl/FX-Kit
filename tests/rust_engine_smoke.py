@@ -540,6 +540,21 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
         wait(lambda: not state()['effects']['busy'] and not state()['effects']['state']['effects'][0]['enabled'])
         command('effect',command={'op':'toggle','slot':0,'patch':1})
         wait(lambda: not state()['effects']['busy'] and state()['effects']['state']['effects'][0]['enabled'])
+        # C on the pedal: bypass, and On/Off when held.
+        context = state()['selected']
+        command('context', context='editor')
+        def shown():
+            effects = state()['effects']
+            effect = effects['state']['effects'][0]
+            return not effects['busy'] and (effect['active'], effect['bypassed'])
+        assert shown()==(True, False), state()['effects']
+        for held, expected, notice in ((False, (True, True), 'Effetto · Bypass'), (True, (False, True), 'Effetto · On/Off'),
+                                       (True, (True, True), 'Effetto · On/Off'), (False, (True, False), 'Effetto · Bypass')):
+            command('chocolate', context='editor', letter='C', held=held)
+            assert state()['status']==notice, state()['status']
+            wait(lambda: shown()==expected)
+        command('context', context=context)
+        print('PASS: C is bypass and, held, On/Off for a Carla plug-in', flush=True)
         # Phone access: closed until asked, its own token, stage commands only.
         assert request('/api/stage') == {'enabled': False}
         assert request('/api/stage/on', {})['enabled']
