@@ -366,6 +366,59 @@ pub enum Command {
         client: String,
         enabled: bool,
     },
+    /// Request of a DAW and the takes recorded for it.
+    Daw {
+        command: DawCommand,
+    },
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "kebab-case")]
+pub enum DawCommand {
+    Request {
+        request: DawRequest,
+    },
+    Record,
+    Listen,
+    Stop,
+    Select {
+        take: usize,
+    },
+    BaseVolume {
+        db: f64,
+    },
+    /// Delay of the card that JACK does not report, in frames.
+    Adjust {
+        frames: i32,
+    },
+    Cancel,
+}
+/// Bars of a DAW track to be recorded; the tempo may have decimals.
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DawRequest {
+    pub title: String,
+    pub track: String,
+    pub start_bar: u32,
+    pub bars: u32,
+    pub tempo: f64,
+    pub meter: u32,
+    pub count_in: u32,
+}
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DawState {
+    pub request: DawRequest,
+    /// ready, arming, recording, saving or listening.
+    pub phase: String,
+    /// Beats from the first recorded one, negative during the count-in.
+    pub beat: Option<f64>,
+    pub peak_db: Option<f64>,
+    pub base: bool,
+    pub base_db: f64,
+    pub takes: usize,
+    pub selected: usize,
+    /// Delay removed from the last take, as reported by JACK.
+    pub latency_frames: u32,
+    pub adjust_frames: i32,
 }
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -502,6 +555,9 @@ pub struct Snapshot {
     pub connections: Value,
     pub output_levels: Value,
     pub matrix_levels: Value,
+    /// Request of the DAW, when there is one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub daw: Option<DawState>,
 }
 impl Default for Context {
     fn default() -> Self {
@@ -623,7 +679,13 @@ mod tests {
             serde_json::json!({"kind":"master-part","part":3,"enabled":false}),
         )
         .unwrap();
-        assert!(matches!(command, Command::MasterPart { part: 3, enabled: false }));
+        assert!(matches!(
+            command,
+            Command::MasterPart {
+                part: 3,
+                enabled: false
+            }
+        ));
     }
     #[test]
     fn web_scene_fields_are_optional_without_authorizing_deletion() {

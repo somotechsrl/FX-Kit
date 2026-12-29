@@ -9,6 +9,8 @@ pub mod bridges;
 pub mod channels;
 #[cfg(target_os = "macos")]
 mod coreaudio;
+pub mod daw;
+pub mod daw_take;
 pub mod drums;
 pub mod effects;
 pub mod engine;

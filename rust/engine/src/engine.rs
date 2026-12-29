@@ -94,6 +94,9 @@ pub struct Engine {
     tuner_leases: BTreeMap<String, Instant>,
     tuner_samples: Vec<f64>,
     pitch: Option<Pitch>,
+    daw: Option<crate::daw::Session>,
+    /// The last routing pass connected every port of the DAW take.
+    daw_wired: bool,
     routing_candidate: Vec<String>,
     #[cfg(not(target_os = "linux"))]
     pub jack: Option<crate::runtime::ManagedJack>,
@@ -158,6 +161,8 @@ impl Engine {
             tuner_samples: vec![],
             routing_candidate: vec![],
             pitch: None,
+            daw: None,
+            daw_wired: false,
             #[cfg(not(target_os = "linux"))]
             jack: None,
             #[cfg(not(target_os = "linux"))]
@@ -310,6 +315,10 @@ impl Engine {
         self.tuner_leases.clear();
         self.tuner_samples.clear();
         self.pitch = None;
+        // The takes already recorded outlive the engine; a running one ends here.
+        if let Some(daw) = &mut self.daw {
+            daw.stop();
+        }
         self.master_active = false;
         self.master_paused = false;
         let mut errors = vec![];
@@ -622,6 +631,51 @@ impl Engine {
             p.gain(self.drum_gain());
         }
         self.configure_sync()?;
+        Ok(())
+    }
+    fn daw_command(&mut self, command: DawCommand) -> Result<()> {
+        let rate = self.graph.as_ref().context("JACK non disponibile")?.rate();
+        let seconds = self.config.loop_seconds;
+        if let DawCommand::Request { request } = command {
+            ensure!(
+                !self.daw.as_ref().is_some_and(|d| d.plays()),
+                "Ferma la ripresa in corso"
+            );
+            let folder = self
+                .paths
+                .root
+                .join("state/daw")
+                .join(uuid::Uuid::new_v4().simple().to_string());
+            let session = crate::daw::Session::new(request, folder, rate, seconds)?;
+            self.notify(format!("Richiesta dalla DAW · {}", session.request.title));
+            self.daw = Some(session);
+            return Ok(());
+        }
+        // Loops and drums keep their own time: with them running the count would be lost.
+        let playing = self.player.is_some()
+            || self.render_job.is_some()
+            || self.loops.iter().any(|l| matches!(l.state.state, 1..=5 | 10));
+        let daw = self.daw.as_mut().context("Nessuna richiesta dalla DAW")?;
+        match command {
+            DawCommand::Record | DawCommand::Listen if playing => {
+                bail!("Ferma batteria e loop prima di registrare per la DAW")
+            }
+            DawCommand::Record => {
+                daw.record(rate, seconds)?;
+                self.next_route = Instant::now();
+            }
+            DawCommand::Listen => {
+                daw.listen(rate, seconds)?;
+                self.next_route = Instant::now();
+            }
+            DawCommand::Stop => daw.stop(),
+            DawCommand::Select { take } => daw.select(take)?,
+            DawCommand::BaseVolume { db } => daw.base_volume(db)?,
+            DawCommand::Adjust { frames } => daw.adjust(frames)?,
+            DawCommand::Cancel => self.daw = None,
+            DawCommand::Request { .. } => unreachable!(),
+        }
+        self.daw_wired = false;
         Ok(())
     }
     fn looper(&mut self, n: u16) -> Result<&mut Looper> {
@@ -970,6 +1024,11 @@ impl Engine {
                 self.fade = None;
                 self.configure_sync()?;
             }
+        }
+        if let Some(daw) = &mut self.daw
+            && let Some(message) = daw.tick(self.daw_wired)?
+        {
+            self.notify(message);
         }
         self.tuner_leases
             .retain(|_, expiry| *expiry > Instant::now());
@@ -1346,6 +1405,22 @@ impl Engine {
             }
             owned_outputs.extend(out);
         }
+        let mut daw = vec![];
+        if let Some(session) = self.daw.as_ref().filter(|d| d.plays()) {
+            let ins = client_ports(&ports, crate::daw::CLIENT, false);
+            let outs = client_ports(&ports, crate::daw::CLIENT, true);
+            daw.push(outs.clone());
+            add_pairs(&mut wanted, &outs, &mix);
+            if session.wants_input() {
+                // The same signal the loops record: after the effects, without the backing.
+                for channel in &channels {
+                    add_pairs(&mut wanted, channel, &ins);
+                }
+                daw.push(ins.clone());
+            }
+            owned_inputs.extend(ins);
+            owned_outputs.extend(outs);
+        }
         if self.tuner.is_some() {
             let ins = client_ports(&ports, "FXKit_Rust_Tuner", false);
             let input = self
@@ -1369,6 +1444,13 @@ impl Engine {
             &mut owned_outputs,
         )?;
         graph.reconcile(&wanted, &owned_inputs, &owned_outputs)?;
+        self.daw_wired = !daw.is_empty()
+            && daw.iter().all(|ports| {
+                !ports.is_empty()
+                    && ports
+                        .iter()
+                        .all(|p| wanted.iter().any(|(a, b)| a == p || b == p))
+            });
         output.gain(if self.phase == "error" { 0. } else { 1. });
         Ok(())
     }
@@ -1457,6 +1539,7 @@ impl Engine {
                 .clone(),
             engine: json!({"phase":self.phase,"error":self.error,"runtime":"rust"}),
             tuner: json!({"pitch": self.pitch}),
+            daw: self.daw.as_ref().map(crate::daw::Session::view),
             matrix_levels: external.as_ref().map(|s|s.matrix_levels.clone()).unwrap_or_else(||self.matrix.levels()),
             output_levels: external.as_ref().map(|s|s.levels.clone()).unwrap_or_else(||json!({"ready":self.phase=="running","outputs":self.output_stages.iter().map(|(ports,stage)|json!({"ports":ports,"peaks":stage.peaks(),"db":output_db(&self.preferences,ports)})).collect::<Vec<_>>(),"monitor":self.monitor.as_ref().filter(|_|self.preferences.monitor_enabled).map(|m|m.peaks().into_iter().fold(-120f64,f64::max)),"jack":self.graph.as_ref().map(|g|json!({"sample_rate":g.rate(),"buffer_size":g.buffer()}))})),
             connections: json!({"audio_ready":self.phase=="running","audio_cards":self.audio_cards(),"pedal":self.pedals.as_ref().map(|p|p.snapshot()),"pedal_pressed":self.pedals.as_ref().map(|p|p.pressed()),"chocolate_connected":self.pedals.as_ref().is_some_and(|p|p.connected()),"chocolate_programming":self.pedals.as_ref().is_some_and(|p|p.programming()),"pedal_programmable":self.pedals.as_ref().and_then(|p|p.programmable())}),
@@ -2010,6 +2093,7 @@ impl Engine {
                 }
                 return Ok(());
             }
+            Command::Daw { command } => return self.daw_command(command),
             _ => bail!("Adapter Rust per questo comando ancora da completare"),
         };
         self.notify(message);

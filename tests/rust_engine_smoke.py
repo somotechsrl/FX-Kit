@@ -798,6 +798,56 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
         command('bypass',client='TLZoom_Drums',enabled=False)
         command('loop',loop=2,action='clear')
         wait(lambda: state()['loops'][1]['state']==0)
+        # A DAW request: two bars recorded after the effects, without touching the loops.
+        def refused(**kwargs):
+            try:command('daw',command=kwargs)
+            except urllib.error.HTTPError:return True
+        assert refused(op='record') and 'daw' not in state()
+        wanted=dict(title='Blues',track='Chitarra',start_bar=9,bars=2,tempo=240,meter=4,count_in=1)
+        assert refused(op='request',request=dict(wanted,bars=0)) and 'daw' not in state()
+        command('daw',command=dict(op='request',request=wanted))
+        assert state()['daw']['request']==wanted and state()['daw']['phase']=='ready'
+        before=[(l['state'],l['loop_seconds']) for l in state()['loops']]
+        command('drums',action='start')
+        wait(lambda: state()['drums']['activity']=='playing')
+        assert refused(op='record')
+        command('drums',action='stop-now')
+        wait(lambda: state()['drums']['activity']=='stopped')
+        for number in (1,2):
+            command('daw',command=dict(op='record'))
+            wait(lambda: state()['daw']['phase']=='recording' and state()['daw']['beat']<0,seconds=4)
+            assert refused(op='record') and refused(op='select',take=0)
+            wait(lambda: state()['daw']['takes']==number,seconds=8)
+        daw=state()['daw']
+        assert (daw['phase'],daw['selected'],daw['request'])==('ready',1,wanted),daw
+        print('DAW take delay reported by JACK:',daw['latency_frames'],'frames',flush=True)
+        import wave
+        takes=list((root/'kit/state/daw').glob('*/*.wav'))
+        assert len(takes)==2,takes
+        for take in takes:
+            with wave.open(str(take)) as file:
+                assert (file.getframerate(),file.getnframes(),file.getnchannels(),file.getsampwidth())==(48000,96000,2,3)
+                raw=np.frombuffer(file.readframes(96000),dtype=np.uint8).reshape(-1,3)
+            # 24-bit samples, sign extended through the upper bytes of an int32.
+            wide=np.zeros((len(raw),4),dtype=np.uint8);wide[:,1:]=raw
+            audio=(wide.view('<i4')[:,0]/2**31).reshape(-1,2)
+            blocks=audio.reshape(20,-1).std(axis=1)
+            assert blocks.min()>.001,('Silent part in the take',blocks)
+            # The probe repeats one second of noise: a gap or a repeated block breaks it.
+            assert np.abs(audio[:48000]-audio[48000:]).max()<1e-4
+        command('daw',command=dict(op='select',take=0))
+        command('daw',command=dict(op='listen'))
+        wait(lambda: state()['daw']['phase']=='listening' and (state()['daw']['beat'] or 0)>0)
+        wait(lambda: state()['daw']['phase']=='ready',seconds=6)
+        # An interrupted take leaves nothing behind.
+        command('daw',command=dict(op='record'))
+        wait(lambda: state()['daw']['phase']=='recording')
+        command('daw',command=dict(op='stop'))
+        assert state()['daw']['takes']==2 and state()['daw']['phase']=='ready'
+        assert [(l['state'],l['loop_seconds']) for l in state()['loops']]==before
+        command('daw',command=dict(op='cancel'))
+        assert 'daw' not in state() and not list((root/'kit/state/daw').iterdir())
+        print('PASS: DAW takes recorded after the effects, whole bars, loops untouched',flush=True)
         command('drums', action='start')
         wait(lambda: state()['drums']['activity'] == 'playing', seconds=30)
         first = state()['drums']['clock']['fraction']
