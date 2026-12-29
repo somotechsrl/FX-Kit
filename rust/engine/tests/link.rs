@@ -40,8 +40,6 @@ fn a_program_is_linked_hears_and_delivers() {
             let mut body = vec![];
             request.as_reader().read_to_end(&mut body).unwrap();
             let sent: Value = serde_json::from_slice(&body).unwrap_or_default();
-            let ask = json!({"id": 7, "title": "Blues", "track": "Chitarra", "start_bar": 9, "bars": 2,
-                "tempo": 120.0, "meter": 4, "count_in": 1, "base": true});
             let (status, reply) = match url.as_str() {
                 "/fx-kit/device/pair" if sent["code"] == "ABCD-EFGH" => {
                     (200, json!({"token": "fx_secret"}))
@@ -54,33 +52,32 @@ fn a_program_is_linked_hears_and_delivers() {
                     (502, json!({}))
                 }
                 "/fx-kit/device/listen" => match sent["after"].as_u64() {
-                    Some(0) => (200, json!({"after": 5, "commands": [], "request": ask})),
+                    Some(0) => (200, json!({"after": 5, "commands": []})),
                     Some(5) => {
-                        assert_eq!((&sent["request"], &sent["base"]), (&json!(7), &json!(true)));
-                        let orders =
-                            json!([{"op": "delete", "request": 7}, {"op": "record", "request": 7}]);
-                        (200, json!({"after": 6, "commands": orders, "request": ask}))
+                        let orders = json!([{"op": "delete", "import": 7}, {"op": "record", "request": 7},
+                            {"op": "send", "import": 7, "loops": [1, 3], "merged": false}]);
+                        (200, json!({"after": 6, "commands": orders}))
                     }
                     _ => {
                         std::thread::sleep(Duration::from_millis(50));
-                        (200, json!({"after": 6, "commands": [], "request": ask}))
+                        (200, json!({"after": 6, "commands": []}))
                     }
                 },
-                "/fx-kit/device/base" => (200, json!("base")),
                 "/fx-kit/device/state" => {
                     tell.send(sent).unwrap();
                     (204, json!(null))
                 }
-                "/fx-kit/device/take?request=7" => {
+                "/fx-kit/device/loop?import=7&loop=3" => {
                     let mut kept = kept.lock().unwrap();
                     kept.push(body);
                     if kept.len() == 1 {
                         (503, json!({}))
                     } else {
-                        (200, json!({"number": 4}))
+                        (200, json!({"number": 3}))
                     }
                 }
-                "/fx-kit/device/take?request=6" => (410, json!({})),
+                "/fx-kit/device/loop?import=6&loop=0" => (410, json!({})),
+                "/fx-kit/device/loop?import=8&loop=1" => (422, json!({"detail": "Troppo lungo"})),
                 other => panic!("unexpected {other}"),
             };
             let _ = request.respond(
@@ -119,14 +116,14 @@ fn a_program_is_linked_hears_and_delivers() {
             }
         })
         .collect();
-    assert_eq!(orders, [&Order::Record { request: 7 }]);
-    let place = |f: fn(&Event) -> bool| seen.iter().position(f).unwrap();
-    let (asked, base, order) = (
-        place(|e| matches!(e, Event::Request(Some((7, r))) if r.bars == 2)),
-        place(|e| matches!(e, Event::Base(7, _))),
-        place(|e| matches!(e, Event::Order(_))),
+    assert_eq!(
+        orders,
+        [&Order::Send {
+            import: 7,
+            loops: vec![1, 3],
+            merged: false
+        }]
     );
-    assert!(asked < base && base < order, "{seen:?}");
     assert!(link.view().online);
     let file = config.join("fx-kit/intervalsmaster.json");
     #[cfg(unix)]
@@ -139,37 +136,44 @@ fn a_program_is_linked_hears_and_delivers() {
     }
 
     // The same state is not repeated; a change is told.
-    for phase in ["ready", "ready", "recording"] {
-        link.tell(|| json!({"phase": phase, "waiting": link.view().waiting}));
+    for tempo in [98, 98, 120] {
+        link.tell(|| json!({"tempo": tempo, "waiting": link.view().waiting}));
         std::thread::sleep(Duration::from_millis(900));
     }
     let told: Vec<_> = news
         .try_iter()
-        .map(|v| v["phase"].as_str().unwrap().to_owned())
+        .map(|v| v["tempo"].as_i64().unwrap())
         .collect();
-    assert_eq!(told, ["ready", "recording"]);
+    assert_eq!(told, [98, 120]);
 
-    // A take left from before leaves at the next start, and again after a failure.
+    // A loop left from before leaves at the next start, and again after a failure.
     drop(link);
-    let write = |request, take, text: &str| {
+    let write = |import, number, text: &str| {
         std::fs::create_dir_all(state.join("daw-outbox")).unwrap();
-        std::fs::write(outgoing(&state.join("daw-outbox"), request, take), text).unwrap();
+        std::fs::write(outgoing(&state.join("daw-outbox"), import, number), text).unwrap();
     };
-    write(7, 0, "take");
+    write(7, 3, "loop");
     write(6, 0, "late");
+    write(8, 1, "long");
     let mut link = Link::new(&config, &state);
-    let seen = until(&mut link, |e| matches!(e, Event::Sent { .. }));
-    assert!(matches!(
-        seen.last(),
-        Some(Event::Sent {
-            request: 7,
-            take: 0,
-            number: 4
+    let seen = until(&mut link, |e| matches!(e, Event::Lost(_)));
+    // One given up on the site is dropped in silence.
+    let lost: Vec<_> = seen
+        .iter()
+        .filter_map(|e| match e {
+            Event::Lost(reason) => Some(reason.as_str()),
+            _ => None,
         })
-    ));
-    assert!(seen.iter().any(|e| matches!(e, Event::Lost(_))));
-    assert_eq!(*taken.lock().unwrap(), [b"take".to_vec(), b"take".to_vec()]);
+        .collect();
+    assert_eq!(lost, ["Loop rifiutato · Troppo lungo"]);
+    assert_eq!(*taken.lock().unwrap(), [b"loop".to_vec(), b"loop".to_vec()]);
     assert_eq!(link.view().waiting, 0);
+
+    link.reporter()("Disco pieno".into());
+    until(
+        &mut link,
+        |e| matches!(e, Event::Lost(r) if r == "Disco pieno"),
+    );
 
     // Unlinked from the site: the credential disappears here too.
     *gone.lock().unwrap() = true;

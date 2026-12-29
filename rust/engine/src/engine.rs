@@ -94,15 +94,13 @@ pub struct Engine {
     tuner_leases: BTreeMap<String, Instant>,
     tuner_samples: Vec<f64>,
     pitch: Option<Pitch>,
-    daw: Option<crate::daw::Session>,
     link: crate::link::Link,
-    /// Asked by the account while a take was running.
-    daw_next: Option<Option<(i64, DawRequest)>>,
+    /// Loops being saved for the account.
+    parcel: Option<crate::daw::Parcel>,
     /// Why the last order of the account could not be carried out.
     link_message: String,
+    link_import: Option<i64>,
     link_told: Instant,
-    /// The last routing pass connected every port of the DAW take.
-    daw_wired: bool,
     routing_candidate: Vec<String>,
     #[cfg(not(target_os = "linux"))]
     pub jack: Option<crate::runtime::ManagedJack>,
@@ -168,12 +166,11 @@ impl Engine {
             tuner_samples: vec![],
             routing_candidate: vec![],
             pitch: None,
-            daw: None,
             link,
-            daw_next: None,
+            parcel: None,
             link_message: String::new(),
+            link_import: None,
             link_told: Instant::now(),
-            daw_wired: false,
             #[cfg(not(target_os = "linux"))]
             jack: None,
             #[cfg(not(target_os = "linux"))]
@@ -326,10 +323,6 @@ impl Engine {
         self.tuner_leases.clear();
         self.tuner_samples.clear();
         self.pitch = None;
-        // The takes already recorded outlive the engine; a running one ends here.
-        if let Some(daw) = &mut self.daw {
-            daw.stop();
-        }
         self.master_active = false;
         self.master_paused = false;
         let mut errors = vec![];
@@ -644,185 +637,122 @@ impl Engine {
         self.configure_sync()?;
         Ok(())
     }
-    /// A request of the account ends with its link; one made here stays.
-    fn leave_daw(&mut self) {
-        self.daw_next = None;
-        if self.daw.as_ref().is_some_and(|d| d.remote().is_some()) {
-            self.daw = None;
-            self.next_route = Instant::now();
-        }
-    }
-    fn open_request(&mut self, id: i64, request: DawRequest) -> Result<()> {
-        self.daw_command(DawCommand::Request { request })?;
-        let outbox = self.link.folder().to_owned();
-        self.daw = self.daw.take().map(|daw| daw.deliver(id, outbox));
+    fn link_order(&mut self, order: crate::link::Order) -> Result<()> {
+        let crate::link::Order::Send {
+            import,
+            loops,
+            merged,
+        } = order;
+        // The new import replaces the previous one there as well.
+        (self.parcel, self.link_import) = (None, Some(import));
+        ensure!(self.phase == "running", "Avvia il motore");
+        ensure!(!loops.is_empty(), "Loop non valido");
+        self.parcel = Some(crate::daw::Parcel {
+            import,
+            // Taken from the end.
+            missing: loops.into_iter().rev().collect(),
+            parts: vec![],
+            merged,
+            delay_ms: self.preferences.daw_delay_ms,
+        });
         Ok(())
     }
-    fn link_order(&mut self, order: crate::link::Order) -> Result<()> {
-        use crate::link::Order;
-        let (request, command) = match order {
-            Order::Record { request } => (request, DawCommand::Record),
-            Order::Stop { request } => (request, DawCommand::Stop),
-            Order::BaseVolume { request, db } => (request, DawCommand::BaseVolume { db }),
+    /// One loop at a time: pedals and loops are served between two of them.
+    fn parcel_tick(&mut self) -> Result<()> {
+        let Some(mut parcel) = self.parcel.take() else {
+            return Ok(());
         };
-        let open = self.daw.as_ref().and_then(crate::daw::Session::remote);
-        ensure!(open == Some(request), "Richiesta della DAW non più aperta");
-        self.daw_command(command)
+        if let Some(number) = parcel.missing.pop() {
+            let folder = self.loop_audio_plan(number, false)?.folder;
+            let state = &self.looper(number)?.state;
+            let part = crate::daw::Part {
+                number,
+                wav: crate::loop_audio::scratch(&folder, "wav"),
+                db: state.volume_db.unwrap_or(0.),
+                pan: state.pan,
+            };
+            parcel.parts.push(part.clone());
+            self.export_loop_audio(number, &part.wav)
+                .map_err(|e| anyhow::anyhow!("Loop {number} · {e}"))?;
+            self.parcel = Some(parcel);
+            return Ok(());
+        }
+        let (outbox, report) = (self.link.folder().to_owned(), self.link.reporter());
+        std::thread::Builder::new()
+            .name("FX-Kit loops for the DAW".into())
+            .spawn(move || {
+                if let Err(error) = parcel.pack(&outbox) {
+                    report(error.to_string());
+                }
+            })?;
+        Ok(())
     }
     fn link_tick(&mut self) {
         use crate::link::Event;
+        let mut outcomes = vec![];
         for event in self.link.poll() {
-            let outcome = match event {
+            outcomes.push(match event {
                 Event::Linked => {
                     self.notify("IntervalsMaster collegato");
                     Ok(())
                 }
                 Event::Unlinked(reason) => {
-                    self.leave_daw();
+                    self.parcel = None;
                     if let Some(reason) = reason {
                         self.notify(reason);
                     }
                     Ok(())
                 }
-                Event::Request(request) => {
-                    self.daw_next = Some(request);
-                    self.link_message.clear();
-                    self.next_request()
-                }
-                Event::Base(request, file) => {
-                    let rate = self.graph.as_ref().map(|graph| graph.rate());
-                    let loaded = match (&mut self.daw, rate) {
-                        (Some(daw), Some(rate)) if daw.remote() == Some(request) => {
-                            daw.load_base(&file, rate)
-                        }
-                        _ => Ok(()),
-                    };
-                    let _ = std::fs::remove_file(file);
-                    loaded
-                }
                 Event::Order(order) => {
                     self.link_message.clear();
                     self.link_order(order)
                 }
-                Event::Sent {
-                    request,
-                    take,
-                    number,
-                } => {
-                    if let Some(daw) = self.daw.as_mut().filter(|d| d.remote() == Some(request)) {
-                        daw.delivered(take, number);
-                    }
-                    Ok(())
-                }
                 Event::Lost(reason) => Err(anyhow::anyhow!(reason)),
-            };
-            if let Err(error) = outcome {
-                self.link_message = error.to_string();
-                self.notify(self.link_message.clone());
-            }
+            });
         }
-        if self.daw_next.is_some()
-            && let Err(error) = self.next_request()
-        {
+        outcomes.push(self.parcel_tick());
+        for error in outcomes.into_iter().filter_map(Result::err) {
             self.link_message = error.to_string();
+            self.notify(self.link_message.clone());
         }
         if self.link_told.elapsed() >= Duration::from_millis(100) {
             self.link_told = Instant::now();
             self.link.tell(|| self.link_news());
         }
     }
-    /// The next request waits for the end of a running take and for the audio.
-    fn next_request(&mut self) -> Result<()> {
-        if self.daw.as_ref().is_some_and(|d| d.plays()) {
-            return Ok(());
-        }
-        match self.daw_next.take() {
-            Some(Some(next)) if self.graph.is_none() => self.daw_next = Some(Some(next)),
-            Some(Some((id, request))) => {
-                self.leave_daw();
-                self.open_request(id, request)?;
-            }
-            Some(None) => self.leave_daw(),
-            None => {}
-        }
-        Ok(())
-    }
+    /// The music as the DAW needs it: only settings, never the position.
     fn link_news(&self) -> Value {
-        let remote = self.daw.as_ref().filter(|d| d.remote().is_some());
-        let view = remote.map(crate::daw::Session::view);
-        let ready = if self.graph.is_some() {
-            "ready"
-        } else {
-            "stopped"
-        };
+        let level = |db: f64| if db.is_finite() { db.clamp(-120., 24.) } else { -120. };
+        let settings = self.audible.as_ref().unwrap_or(&self.settings);
+        let pattern = self.library.patterns.get(&settings.pattern);
+        let loops: Vec<_> = (1..)
+            .zip(&self.loops)
+            .map(|(number, l)| (number, l, l.busy() || matches!(l.state.state, 1..=3 | 5)))
+            .filter(|(_, l, busy)| *busy || l.state.loop_seconds > 0.)
+            .map(|(number, l, busy)| {
+                json!({
+                    "number": number,
+                    "seconds": if busy { 0. } else { l.state.loop_seconds },
+                    "db": level(l.state.volume_db.unwrap_or(0.)),
+                    "pan": l.state.pan,
+                    "busy": busy,
+                })
+            })
+            .collect();
         json!({
             "version": env!("CARGO_PKG_VERSION"),
-            "phase": view.as_ref().map_or(ready, |v| v.phase.as_str()),
-            "request": remote.and_then(crate::daw::Session::remote),
-            "beat": view.as_ref().and_then(|v| v.beat),
-            "peak_db": view.as_ref().and_then(|v| v.peak_db).filter(|db| db.is_finite()),
-            "base": view.as_ref().is_some_and(|v| v.base),
-            "base_db": view.as_ref().map_or(0., |v| v.base_db),
-            "waiting": self.link.view().waiting,
+            "ready": self.phase == "running",
+            "tempo": self.player.as_ref().map_or(settings.tempo, |p| p.tempo),
+            "meter": pattern.map_or(4, |p| p.meter),
+            "drums": pattern.map(|_| json!({
+                "pattern": settings.pattern, "kit": settings.kit, "bars": settings.bars,
+                "fills": settings.fills, "db": level(settings.db),
+            })),
+            "loops": loops,
+            "waiting": self.link.view().waiting + self.parcel.as_ref().map_or(0, |p| p.missing.len() + p.parts.len()),
+            "import": self.link_import,
             "message": self.link_message,
-            "confirm": remote.and_then(crate::daw::Session::choice)
-                .map(|(take, overwrite)| json!({"take": take, "overwrite": overwrite})),
         })
-    }
-    fn daw_command(&mut self, command: DawCommand) -> Result<()> {
-        let rate = self.graph.as_ref().context("JACK non disponibile")?.rate();
-        let seconds = self.config.loop_seconds;
-        if let DawCommand::Request { request } = command {
-            ensure!(
-                !self.daw.as_ref().is_some_and(|d| d.plays()),
-                "Ferma la ripresa in corso"
-            );
-            let folder = self
-                .paths
-                .root
-                .join("state/daw")
-                .join(uuid::Uuid::new_v4().simple().to_string());
-            let mut session = crate::daw::Session::new(request, folder, rate, seconds)?;
-            // A value edited by hand outside the limits is not worth losing the request.
-            let _ = session.adjust(self.preferences.daw_delay_ms);
-            self.notify(format!("Richiesta dalla DAW · {}", session.request.title));
-            self.daw = Some(session);
-            return Ok(());
-        }
-        if let DawCommand::Adjust { ms } = command {
-            crate::daw::check_delay(ms)?;
-            if let Some(daw) = &mut self.daw {
-                daw.adjust(ms)?;
-            }
-            self.preferences.daw_delay_ms = ms;
-            return self.paths.save_preferences(&self.preferences);
-        }
-        // Loops and drums keep their own time: with them running the count would be lost.
-        let playing = self.player.is_some()
-            || self.render_job.is_some()
-            || self.loops.iter().any(|l| matches!(l.state.state, 1..=5 | 10));
-        let daw = self.daw.as_mut().context("Nessuna richiesta dalla DAW")?;
-        match command {
-            DawCommand::Record | DawCommand::Listen if playing => {
-                bail!("Ferma batteria e loop prima di registrare per la DAW")
-            }
-            DawCommand::Record => {
-                daw.record(rate, seconds)?;
-                self.next_route = Instant::now();
-            }
-            DawCommand::Listen => {
-                daw.listen(rate, seconds)?;
-                self.next_route = Instant::now();
-            }
-            DawCommand::Stop => daw.stop(),
-            DawCommand::Select { take } => daw.select(take)?,
-            DawCommand::BaseVolume { db } => daw.base_volume(db)?,
-            DawCommand::Confirm { overwrite } => daw.confirm(overwrite)?,
-            DawCommand::Cancel => self.daw = None,
-            DawCommand::Request { .. } | DawCommand::Adjust { .. } => unreachable!(),
-        }
-        self.daw_wired = false;
-        Ok(())
     }
     fn looper(&mut self, n: u16) -> Result<&mut Looper> {
         ensure!(n > 0, "Loop non valido");
@@ -1172,11 +1102,6 @@ impl Engine {
             }
         }
         self.link_tick();
-        if let Some(daw) = &mut self.daw
-            && let Some(message) = daw.tick(self.daw_wired)?
-        {
-            self.notify(message);
-        }
         self.tuner_leases
             .retain(|_, expiry| *expiry > Instant::now());
         if self.tuner_leases.is_empty() {
@@ -1552,22 +1477,6 @@ impl Engine {
             }
             owned_outputs.extend(out);
         }
-        let mut daw = vec![];
-        if let Some(session) = self.daw.as_ref().filter(|d| d.plays()) {
-            let ins = client_ports(&ports, crate::daw::CLIENT, false);
-            let outs = client_ports(&ports, crate::daw::CLIENT, true);
-            daw.push(outs.clone());
-            add_pairs(&mut wanted, &outs, &mix);
-            if session.wants_input() {
-                // The same signal the loops record: after the effects, without the backing.
-                for channel in &channels {
-                    add_pairs(&mut wanted, channel, &ins);
-                }
-                daw.push(ins.clone());
-            }
-            owned_inputs.extend(ins);
-            owned_outputs.extend(outs);
-        }
         if self.tuner.is_some() {
             let ins = client_ports(&ports, "FXKit_Rust_Tuner", false);
             let input = self
@@ -1591,13 +1500,6 @@ impl Engine {
             &mut owned_outputs,
         )?;
         graph.reconcile(&wanted, &owned_inputs, &owned_outputs)?;
-        self.daw_wired = !daw.is_empty()
-            && daw.iter().all(|ports| {
-                !ports.is_empty()
-                    && ports
-                        .iter()
-                        .all(|p| wanted.iter().any(|(a, b)| a == p || b == p))
-            });
         output.gain(if self.phase == "error" { 0. } else { 1. });
         Ok(())
     }
@@ -1686,9 +1588,7 @@ impl Engine {
                 .clone(),
             engine: json!({"phase":self.phase,"error":self.error,"runtime":"rust"}),
             tuner: json!({"pitch": self.pitch}),
-            daw: self.daw.as_ref().map(crate::daw::Session::view),
-            daw_delay_ms: self.preferences.daw_delay_ms,
-            link: self.link.view(),
+            link: LinkState { delay_ms: self.preferences.daw_delay_ms, ..self.link.view() },
             matrix_levels: external.as_ref().map(|s|s.matrix_levels.clone()).unwrap_or_else(||self.matrix.levels()),
             output_levels: external.as_ref().map(|s|s.levels.clone()).unwrap_or_else(||json!({"ready":self.phase=="running","outputs":self.output_stages.iter().map(|(ports,stage)|json!({"ports":ports,"peaks":stage.peaks(),"db":output_db(&self.preferences,ports)})).collect::<Vec<_>>(),"monitor":self.monitor.as_ref().filter(|_|self.preferences.monitor_enabled).map(|m|m.peaks().into_iter().fold(-120f64,f64::max)),"jack":self.graph.as_ref().map(|g|json!({"sample_rate":g.rate(),"buffer_size":g.buffer()}))})),
             connections: json!({"audio_ready":self.phase=="running","audio_cards":self.audio_cards(),"pedal":self.pedals.as_ref().map(|p|p.snapshot()),"pedal_pressed":self.pedals.as_ref().map(|p|p.pressed()),"chocolate_connected":self.pedals.as_ref().is_some_and(|p|p.connected()),"chocolate_programming":self.pedals.as_ref().is_some_and(|p|p.programming()),"pedal_programmable":self.pedals.as_ref().and_then(|p|p.programmable())}),
@@ -2242,13 +2142,17 @@ impl Engine {
                 }
                 return Ok(());
             }
-            Command::Daw { command } => return self.daw_command(command),
             Command::Link { command } => match command {
                 LinkCommand::Pair { code, site } => return self.link.pair(&code, site.as_deref()),
                 LinkCommand::Unlink => {
                     self.link.unlink();
-                    self.leave_daw();
+                    self.parcel = None;
                     return Ok(());
+                }
+                LinkCommand::Delay { ms } => {
+                    crate::daw::check_delay(ms)?;
+                    self.preferences.daw_delay_ms = ms;
+                    return self.paths.save_preferences(&self.preferences);
                 }
             },
             _ => bail!("Adapter Rust per questo comando ancora da completare"),

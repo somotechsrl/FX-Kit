@@ -1,355 +1,42 @@
-//! The request received from a DAW and the takes recorded for it. The engine owns the
-//! JACK routing; this session owns the backing, the running take and its files.
-use crate::{
-    daw_take::{Grid, Take},
-    loop_audio::{self, Audio},
-};
-use anyhow::{Context, Result, bail, ensure};
-use fx_kit_core::api::{DawRequest, DawState};
-use std::{
-    path::{Path, PathBuf},
-    time::{Duration, Instant},
-};
+//! The loops which IntervalsMaster imports in its DAW: one file for each, or a
+//! single one which sounds as they do here.
+use crate::loop_audio::{self, Audio};
+use anyhow::{Result, ensure};
+use std::path::{Path, PathBuf};
 
-pub const CLIENT: &str = "FXKit_Rust_DAW";
-/// JACK recomputes the delays shortly after the connections: start once they hold still.
-const SETTLED: Duration = Duration::from_millis(200);
-const WIRING: Duration = Duration::from_secs(3);
-const MAX_DELAY_MS: f64 = 100.;
+pub const MAX_DELAY_MS: f64 = 100.;
+/// What IntervalsMaster accepts for one file.
+const LONGEST: f64 = 120.;
+const RATE: u32 = 48_000;
+/// The number under which a single file with every loop is delivered.
+const MERGED: u16 = 0;
 
-/// A take and the correction it was recorded with, in milliseconds.
-struct Recorded {
-    file: PathBuf,
-    adjust: f64,
+/// The audio of a loop with its volume and position in FX-Kit.
+#[derive(Debug, Clone)]
+pub struct Part {
+    pub number: u16,
+    pub wav: PathBuf,
+    pub db: f64,
+    /// From -100, left, to 100, right.
+    pub pan: f64,
 }
-
-type Saving = (
-    crossbeam_channel::Receiver<Result<PathBuf>>,
-    std::thread::JoinHandle<()>,
-);
-enum Phase {
-    Idle,
-    /// Waiting for the connections and a steady delay.
-    Wiring {
-        since: Instant,
-        steady: Instant,
-        latency: (u32, u32),
-    },
-    Recording,
-    Listening,
+/// An import being prepared: the engine saves one loop at a time.
+#[derive(Debug)]
+pub struct Parcel {
+    pub import: i64,
+    pub missing: Vec<u16>,
+    pub parts: Vec<Part>,
+    pub merged: bool,
+    pub delay_ms: f64,
 }
-pub struct Session {
-    pub request: DawRequest,
-    folder: PathBuf,
-    base: Vec<[f32; 2]>,
-    base_db: f64,
-    /// Delay added by the card and not reported by JACK, in milliseconds.
-    adjust: f64,
-    /// The correction of the take being recorded or saved.
-    applied: f64,
-    take: Option<Take>,
-    phase: Phase,
-    latency: (u32, u32),
-    saving: Option<Saving>,
-    takes: Vec<Recorded>,
-    selected: usize,
-    remote: Option<Remote>,
-}
-/// The account which asked, and what it already received.
-struct Remote {
-    request: i64,
-    outbox: PathBuf,
-    numbers: std::collections::BTreeMap<usize, i64>,
-    confirm: Option<(usize, bool)>,
-}
-impl Session {
-    /// `folder` belongs to this session and is removed with it.
-    pub fn new(request: DawRequest, folder: PathBuf, rate: u32, max_seconds: u32) -> Result<Self> {
-        ensure!(
-            request.title.chars().count() <= 120 && request.track.chars().count() <= 120,
-            "Nome troppo lungo"
-        );
-        grid(&request, rate).check(max_seconds)?;
-        std::fs::create_dir_all(&folder)?;
-        Ok(Self {
-            request,
-            folder,
-            base: vec![],
-            base_db: 0.,
-            adjust: 0.,
-            applied: 0.,
-            take: None,
-            phase: Phase::Idle,
-            latency: (0, 0),
-            saving: None,
-            takes: vec![],
-            selected: 0,
-            remote: None,
-        })
-    }
-    /// Every take is also delivered to the account through this folder.
-    pub fn deliver(mut self, request: i64, outbox: PathBuf) -> Self {
-        self.remote = Some(Remote {
-            request,
-            outbox,
-            numbers: Default::default(),
-            confirm: None,
-        });
-        self
-    }
-    pub fn remote(&self) -> Option<i64> {
-        self.remote.as_ref().map(|r| r.request)
-    }
-    pub fn delivered(&mut self, take: usize, number: i64) {
-        if let Some(remote) = &mut self.remote {
-            remote.numbers.insert(take, number);
-        }
-    }
-    pub fn confirm(&mut self, overwrite: bool) -> Result<()> {
-        ensure!(self.idle(), "Ferma la ripresa in corso");
-        ensure!(!self.takes.is_empty(), "Nessuna ripresa");
-        ensure!(self.remote.is_some(), "Richiesta non collegata alla DAW");
-        let mut chosen = self.selected;
-        if self.takes[chosen].adjust != self.adjust {
-            // The DAW already has this take as it was recorded: what the user
-            // hears now is sent as one more.
-            ensure!(self.takes.len() < 32, "Troppe riprese: annulla o invia");
-            let audio = self.aligned(f64::INFINITY)?;
-            chosen = self.takes.len();
-            self.applied = self.adjust;
-            self.save(audio)?;
-        }
-        if let Some(remote) = &mut self.remote {
-            remote.confirm = Some((chosen, overwrite));
-        }
-        Ok(())
-    }
-    /// The chosen take, once it has arrived there.
-    pub fn choice(&self) -> Option<(i64, bool)> {
-        let remote = self.remote.as_ref()?;
-        let (take, overwrite) = remote.confirm?;
-        Some((*remote.numbers.get(&take)?, overwrite))
-    }
-    /// The mix of the other tracks; any format and rate the loops accept.
-    pub fn load_base(&mut self, file: &Path, rate: u32) -> Result<()> {
-        ensure!(self.take.is_none(), "Ferma la ripresa in corso");
-        let seconds = grid(&self.request, rate).length() as f64 / f64::from(rate);
-        let audio = loop_audio::resample(loop_audio::read(file, seconds + 1.)?, rate)?;
-        self.base = audio.samples.as_chunks().0.to_vec();
-        Ok(())
-    }
-    pub fn base_volume(&mut self, db: f64) -> Result<()> {
-        ensure!((-60. ..=6.).contains(&db), "Volume non valido");
-        self.base_db = db;
-        if let (Some(take), Phase::Wiring { .. } | Phase::Recording) = (&self.take, &self.phase) {
-            take.gain(self.base_gain());
-        }
-        Ok(())
-    }
-    fn base_gain(&self) -> f64 {
-        if self.base_db <= -60. {
-            0.
-        } else {
-            10f64.powf(self.base_db / 20.)
-        }
-    }
-    /// Also moves the takes already recorded, when they are played or sent.
-    pub fn adjust(&mut self, ms: f64) -> Result<()> {
-        check_delay(ms)?;
-        ensure!(self.idle(), "Ferma la ripresa in corso");
-        if ms != self.adjust
-            && let Some(remote) = &mut self.remote
-        {
-            remote.confirm = None;
-        }
-        self.adjust = ms;
-        Ok(())
-    }
-    /// The selected take with the correction in force now.
-    fn aligned(&self, max_seconds: f64) -> Result<Audio> {
-        let take = self.takes.get(self.selected).context("Nessuna ripresa")?;
-        let mut audio = loop_audio::read(&take.file, max_seconds)?;
-        shift(&mut audio, self.adjust - take.adjust);
-        Ok(audio)
-    }
-    pub fn record(&mut self, rate: u32, max_seconds: u32) -> Result<()> {
-        ensure!(self.idle(), "Ripresa già in corso");
-        ensure!(self.takes.len() < 32, "Troppe riprese: annulla o invia");
-        if let Some(remote) = &mut self.remote {
-            remote.confirm = None;
-        }
-        let take = Take::new(
-            CLIENT,
-            grid(&self.request, rate),
-            self.base.clone(),
-            max_seconds,
-        )?;
-        take.gain(self.base_gain());
-        self.take = Some(take);
-        let now = Instant::now();
-        self.phase = Phase::Wiring {
-            since: now,
-            steady: now,
-            latency: (0, 0),
-        };
-        Ok(())
-    }
-    /// Plays the selected take over the backing, through the same outputs.
-    pub fn listen(&mut self, rate: u32, max_seconds: u32) -> Result<()> {
-        ensure!(self.idle(), "Ripresa già in corso");
-        let audio = loop_audio::resample(self.aligned(f64::from(max_seconds))?, rate)?;
-        let mut mix: Vec<[f32; 2]> = audio.samples.as_chunks().0.to_vec();
-        let gain = self.base_gain() as f32;
-        for (out, base) in mix.iter_mut().zip(&self.base) {
-            *out = [out[0] + base[0] * gain, out[1] + base[1] * gain];
-        }
-        let mut grid = grid(&self.request, rate);
-        grid.count_in = 0;
-        self.take = Some(Take::new(CLIENT, grid, mix, max_seconds)?);
-        self.phase = Phase::Listening;
-        Ok(())
-    }
-    /// Stops at once; an incomplete take is not kept.
-    pub fn stop(&mut self) {
-        self.take = None;
-        self.phase = Phase::Idle;
-    }
-    pub fn select(&mut self, take: usize) -> Result<()> {
-        ensure!(take < self.takes.len(), "Ripresa non disponibile");
-        ensure!(self.take.is_none(), "Ferma la ripresa in corso");
-        self.selected = take;
-        Ok(())
-    }
-    pub fn selected(&self) -> Option<&Path> {
-        self.takes.get(self.selected).map(|t| t.file.as_path())
-    }
-    fn idle(&self) -> bool {
-        self.take.is_none() && self.saving.is_none()
-    }
-    /// Whether the performance has to reach the take: not while listening.
-    pub fn wants_input(&self) -> bool {
-        matches!(self.phase, Phase::Wiring { .. } | Phase::Recording)
-    }
-    pub fn plays(&self) -> bool {
-        self.take.is_some()
-    }
-    /// `wired` tells that the last routing pass connected every port of the take.
-    pub fn tick(&mut self, wired: bool) -> Result<Option<String>> {
-        if let Some((result, _)) = &self.saving
-            && let Ok(result) = result.try_recv()
-        {
-            if let Some((_, thread)) = self.saving.take() {
-                let _ = thread.join();
-            }
-            self.takes.push(Recorded {
-                file: result?,
-                adjust: self.applied,
-            });
-            self.selected = self.takes.len() - 1;
-            return Ok(Some(format!("DAW · ripresa {} pronta", self.takes.len())));
-        }
-        let Some(take) = &self.take else {
-            return Ok(None);
-        };
-        if !take.alive() {
-            self.stop();
-            bail!("DAW · JACK interrotto: ripresa annullata");
-        }
-        match &mut self.phase {
-            Phase::Wiring {
-                since,
-                steady,
-                latency,
-            } => {
-                let now = take.latency();
-                if !wired || now != *latency {
-                    *latency = now;
-                    *steady = Instant::now();
-                }
-                if steady.elapsed() >= SETTLED {
-                    self.latency = now;
-                    take.start(frames(self.adjust, take.rate()) as i32)?;
-                    self.applied = self.adjust;
-                    self.phase = Phase::Recording;
-                } else if since.elapsed() >= WIRING {
-                    self.stop();
-                    bail!("DAW · accendi un ingresso e un’uscita prima di registrare");
-                }
-            }
-            Phase::Listening if wired && take.beat() < 0.001 => {
-                // Already started when the position moves; a second start is refused.
-                let _ = take.start(0);
-            }
-            Phase::Listening if take.finished() => self.stop(),
-            Phase::Recording if take.finished() => {
-                let audio = self.take.take().context("Ripresa assente")?.finish()?;
-                self.phase = Phase::Idle;
-                self.save(audio)?;
-            }
-            _ => {}
-        }
-        Ok(None)
-    }
-    /// Files are written away from the engine loop, which also serves pedals and loops.
-    fn save(&mut self, audio: Audio) -> Result<()> {
-        let path = loop_audio::scratch(&self.folder, "wav");
-        let outgoing = self
-            .remote
-            .as_ref()
-            .map(|r| crate::link::outgoing(&r.outbox, r.request, self.takes.len()));
-        let (tx, rx) = crossbeam_channel::bounded(1);
-        let thread = std::thread::Builder::new()
-            .name("FX-Kit DAW take".into())
-            .spawn(move || {
-                let format = loop_audio::FORMATS[0].2;
-                let written = loop_audio::write(&path, &audio, format)
-                    .and_then(|()| outgoing.map_or(Ok(()), |file| send(audio, &file)))
-                    .map(|()| path);
-                let _ = tx.send(written);
-            })?;
-        self.saving = Some((rx, thread));
-        Ok(())
-    }
-    pub fn view(&self) -> DawState {
-        DawState {
-            request: self.request.clone(),
-            phase: match self.phase {
-                _ if self.saving.is_some() => "saving",
-                Phase::Idle => "ready",
-                Phase::Wiring { .. } => "arming",
-                Phase::Recording => "recording",
-                Phase::Listening => "listening",
-            }
-            .into(),
-            beat: self.take.as_ref().map(Take::beat),
-            peak_db: self
-                .take
-                .as_ref()
-                .filter(|_| self.wants_input())
-                .map(Take::peak_db),
-            base: !self.base.is_empty(),
-            base_db: self.base_db,
-            takes: self.takes.len(),
-            selected: self.selected,
-            latency_frames: self.latency.0 + self.latency.1,
-            remote: self.remote.is_some(),
-            delivered: self
-                .remote
-                .as_ref()
-                .is_some_and(|r| r.numbers.contains_key(&self.selected)),
-            confirmed: self.remote.as_ref().is_some_and(|r| r.confirm.is_some()),
-        }
-    }
-}
-impl Drop for Session {
+impl Drop for Parcel {
     fn drop(&mut self) {
-        self.take = None;
-        if let Some((_, thread)) = self.saving.take() {
-            let _ = thread.join();
+        for part in &self.parts {
+            let _ = std::fs::remove_file(&part.wav);
         }
-        let _ = std::fs::remove_dir_all(&self.folder);
     }
 }
+
 pub fn check_delay(ms: f64) -> Result<()> {
     ensure!(
         (-MAX_DELAY_MS..=MAX_DELAY_MS).contains(&ms),
@@ -357,185 +44,213 @@ pub fn check_delay(ms: f64) -> Result<()> {
     );
     Ok(())
 }
-fn frames(ms: f64, rate: u32) -> i64 {
-    (ms * f64::from(rate) / 1000.).round() as i64
-}
-/// Moves the sound earlier by `ms` (later when negative) in the same length; the
-/// edge which stays without sound is faded, so that it does not click.
-fn shift(audio: &mut Audio, ms: f64) {
-    let total = audio.frames();
-    let moved = frames(ms, audio.rate);
-    let by = (moved.unsigned_abs() as usize).min(total);
-    if by == 0 {
-        return;
-    }
-    let kept = total - by;
-    let fade = (audio.rate as usize / 200).min(kept);
-    let gain = |at: usize| (at as f32 + 0.5) / fade as f32;
-    if moved > 0 {
-        audio.samples.copy_within(by * 2.., 0);
-        audio.samples[kept * 2..].fill(0.);
-        for at in 0..fade {
-            let frame = (kept - 1 - at) * 2;
-            audio.samples[frame] *= gain(at);
-            audio.samples[frame + 1] *= gain(at);
+
+impl Parcel {
+    /// Writes the files to be delivered; slow, so never on the engine thread.
+    pub fn pack(self, outbox: &Path) -> Result<()> {
+        std::fs::create_dir_all(outbox)?;
+        let read = |part: &Part| -> Result<Audio> {
+            // One second more, so that a loop too long is refused and not cut.
+            let mut audio = loop_audio::read(&part.wav, LONGEST + 1.)?;
+            ensure!(
+                audio.frames() > 0 && audio.frames() as f64 <= LONGEST * f64::from(audio.rate),
+                "Loop {} · supera i 120 secondi accettati da IntervalsMaster",
+                part.number
+            );
+            earlier(&mut audio, self.delay_ms);
+            loop_audio::resample(audio, RATE)
+        };
+        let send = |number, audio: &Audio| {
+            let file = crate::link::outgoing(outbox, self.import, number);
+            // It appears under its name only when it is complete.
+            let partial = file.with_extension("part");
+            loop_audio::write(&partial, audio, loop_audio::DELIVERY)?;
+            std::fs::rename(partial, file)?;
+            Ok(())
+        };
+        if !self.merged {
+            return self
+                .parts
+                .iter()
+                .try_for_each(|part| send(part.number, &read(part)?));
         }
-    } else {
-        audio.samples.copy_within(..kept * 2, by * 2);
-        audio.samples[..by * 2].fill(0.);
-        for at in 0..fade {
-            let frame = (by + at) * 2;
-            audio.samples[frame] *= gain(at);
-            audio.samples[frame + 1] *= gain(at);
+        let sounds = self.parts.iter().map(read).collect::<Result<Vec<_>>>()?;
+        send(MERGED, &merge(&self.parts, &sounds)?)
+    }
+}
+
+/// Removes a delay from a loop: what comes before its start is its own end.
+fn earlier(audio: &mut Audio, ms: f64) {
+    let frames = audio.frames() as i64;
+    let by = (ms * f64::from(audio.rate) / 1000.).round() as i64;
+    audio
+        .samples
+        .rotate_left(by.rem_euclid(frames) as usize * 2);
+}
+
+/// The frames after which all the loops start again together, when they are few
+/// repetitions of the longest; otherwise the longest one.
+fn span(lengths: &[usize]) -> usize {
+    let longest = lengths.iter().copied().max().unwrap_or(0);
+    // A loop recorded on the beat may differ by a few milliseconds.
+    let whole = |total: usize, length: usize| {
+        let times = (total as f64 / length as f64).round();
+        (total as f64 - times * length as f64).abs() <= times * f64::from(RATE) * 0.005
+    };
+    (1..=4)
+        .map(|times| times * longest)
+        .take_while(|total| *total as f64 <= LONGEST * f64::from(RATE))
+        .find(|total| lengths.iter().all(|length| whole(*total, *length)))
+        .unwrap_or(longest)
+}
+
+/// How much of a channel at `position` (0 left, 1 right) reaches the two sides,
+/// with the law of SooperLooper: 3 dB less in the centre.
+fn sides(position: f64) -> [f32; 2] {
+    let scale = 2. - 4. * 10f64.powf(-3. / 20.);
+    [1. - position, position].map(|side| (side * (scale * side + 1. - scale)) as f32)
+}
+
+fn merge(parts: &[Part], sounds: &[Audio]) -> Result<Audio> {
+    let lengths: Vec<_> = sounds.iter().map(Audio::frames).collect();
+    let total = span(&lengths);
+    ensure!(total > 0, "Il loop è vuoto");
+    let mut samples = vec![0f32; total * 2];
+    for (part, sound) in parts.iter().zip(sounds) {
+        let gain = 10f64.powf(part.db / 20.) as f32;
+        let (first, second) = fx_kit_core::controls::pan_positions(part.pan)?;
+        let (first, second) = (sides(first), sides(second));
+        // Every repetition starts on its beat, whatever the few frames of difference.
+        let length = sound.frames();
+        let times = (total as f64 / length as f64).round().max(1.);
+        let exact = total as f64 / times;
+        let step = if (exact - length as f64).abs() <= f64::from(RATE) * 0.005 {
+            exact
+        } else {
+            length as f64
+        };
+        for (at, frame) in samples.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+            let inside = at - ((at as f64 / step).floor() * step).round() as usize;
+            let Some([a, b]) = sound.samples.as_chunks::<2>().0.get(inside) else {
+                continue;
+            };
+            for side in 0..2 {
+                frame[side] += gain * (a * first[side] + b * second[side]);
+            }
         }
     }
-}
-/// The copy for the DAW appears under its name only when it is complete.
-fn send(audio: Audio, file: &Path) -> Result<()> {
-    std::fs::create_dir_all(file.parent().context("Percorso non valido")?)?;
-    let partial = file.with_extension("part");
-    let audio = loop_audio::resample(audio, 48_000)?;
-    loop_audio::write(&partial, &audio, loop_audio::DELIVERY)?;
-    std::fs::rename(partial, file)?;
-    Ok(())
-}
-fn grid(request: &DawRequest, rate: u32) -> Grid {
-    Grid {
-        rate,
-        tempo: request.tempo,
-        meter: request.meter,
-        bars: request.bars,
-        count_in: request.count_in,
+    let peak = samples.iter().fold(0f32, |peak, v| peak.max(v.abs()));
+    ensure!(peak.is_finite(), "Audio del loop non valido");
+    if peak > 1. {
+        samples.iter_mut().for_each(|v| *v /= peak);
     }
+    Ok(Audio {
+        rate: RATE,
+        samples,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_session_checks_its_request_and_removes_its_folder() {
-        let dir = tempfile::tempdir().unwrap();
-        let request = DawRequest {
-            title: "Blues".into(),
-            track: "Chitarra".into(),
-            start_bar: 9,
-            bars: 8,
-            tempo: 120.,
-            meter: 4,
-            count_in: 1,
-            replaces: false,
-        };
-        let open = |request: DawRequest, name: &str| {
-            Session::new(request, dir.path().join(name), 48_000, 300)
-        };
-        for wrong in [
-            DawRequest {
-                bars: 0,
-                ..request.clone()
-            },
-            DawRequest {
-                tempo: 5.,
-                ..request.clone()
-            },
-            DawRequest {
-                bars: 400,
-                ..request.clone()
-            },
-            DawRequest {
-                title: "x".repeat(121),
-                ..request.clone()
-            },
-        ] {
-            assert!(open(wrong, "refused").is_err());
+    fn tone(frames: usize, level: f32) -> Audio {
+        Audio {
+            rate: RATE,
+            samples: (0..frames)
+                .flat_map(|n| if n == 0 { [1., 1.] } else { [level, level] })
+                .collect(),
         }
-        assert!(!dir.path().join("refused").exists());
-        let mut session = open(request.clone(), "take").unwrap();
-        assert!(session.select(0).is_err() && session.listen(48_000, 300).is_err());
-        assert!(session.base_volume(7.).is_err() && session.adjust(100.5).is_err());
-        session.base_volume(-60.).unwrap();
-        assert_eq!(session.base_gain(), 0.);
-        let view = session.view();
-        assert_eq!(
-            (view.phase.as_str(), view.takes, view.beat),
-            ("ready", 0, None)
-        );
-        assert_eq!(view.request, request);
-        drop(session);
-        assert!(!dir.path().join("take").exists());
     }
+    fn part(number: u16, db: f64, pan: f64) -> Part {
+        Part {
+            number,
+            wav: PathBuf::new(),
+            db,
+            pan,
+        }
+    }
+
     #[test]
-    fn a_correction_moves_the_sound_and_keeps_the_length() {
+    fn a_delay_is_removed_from_a_loop_without_losing_its_end() {
         let ramp = || Audio {
-            rate: 48_000,
+            rate: RATE,
             samples: (0..9_600).flat_map(|n| [n as f32, -(n as f32)]).collect(),
         };
-        let (mut early, mut late, mut same) = (ramp(), ramp(), ramp());
-        shift(&mut early, 10.);
-        shift(&mut late, -10.);
-        shift(&mut same, 0.);
-        assert_eq!(same.samples, ramp().samples);
+        let (mut early, mut late) = (ramp(), ramp());
+        earlier(&mut early, 10.);
+        earlier(&mut late, -10.);
+        assert_eq!(early.samples[..2], [480., -480.]);
+        assert_eq!(early.samples[9_120 * 2..9_120 * 2 + 2], [0., 0.]);
+        assert_eq!(late.samples[..2], [9_120., -9_120.]);
         assert_eq!((early.frames(), late.frames()), (9_600, 9_600));
-        assert_eq!(early.samples[2_000..2_002], [1_480., -1_480.]);
-        assert_eq!(late.samples[2_000..2_002], [520., -520.]);
-        // The edges: silence, then a short fade.
-        assert!(early.samples[9_120 * 2..].iter().all(|v| *v == 0.));
-        assert!(late.samples[..480 * 2].iter().all(|v| *v == 0.));
-        assert!(early.samples[9_119 * 2] < 100.);
-        // A correction longer than the take leaves silence, without failing.
-        let mut short = Audio {
-            rate: 48_000,
-            samples: vec![1.; 200],
-        };
-        shift(&mut short, 100.);
-        assert!(short.samples.iter().all(|v| *v == 0.));
+        // A loop shorter than the correction only turns more than once.
+        let mut short = tone(100, 0.);
+        earlier(&mut short, 100.);
+        assert_eq!(short.samples[..2], [1., 1.]);
+        assert!(check_delay(100.5).is_err() && check_delay(f64::NAN).is_err());
     }
     #[test]
-    fn a_corrected_take_is_sent_as_one_more_before_the_choice() {
+    fn loops_of_different_lengths_meet_at_their_common_end() {
+        assert_eq!(span(&[96_000, 192_000]), 192_000);
+        assert_eq!(span(&[144_000, 192_000]), 576_000);
+        assert_eq!(span(&[96_100, 192_000]), 192_000);
+        assert_eq!(span(&[100_000, 173_111]), 173_111);
+        // Not beyond what the site accepts.
+        assert_eq!(span(&[3_600_000, 2_400_000]), 3_600_000);
+    }
+    #[test]
+    fn a_single_file_keeps_volume_position_and_beats() {
+        let sounds = [tone(48_000, 0.), tone(24_010, 0.)];
+        let mixed = merge(&[part(1, -6., -100.), part(2, 0., 100.)], &sounds).unwrap();
+        assert_eq!(mixed.frames(), 48_000);
+        let at = |frame: usize| [mixed.samples[frame * 2], mixed.samples[frame * 2 + 1]];
+        // Both channels of a loop on one side add up: 2 at the loudest, brought to 1.
+        assert!((at(0)[1] - 1.).abs() < 1e-6 && (at(0)[0] - 0.501_187).abs() < 1e-4);
+        // The second repetition is on its beat and not ten frames late.
+        assert!((at(24_000)[1] - 1.).abs() < 1e-6 && at(24_000)[0] == 0.);
+        assert_eq!(at(24_010), [0., 0.]);
+        // A centred stereo loop stays as it is.
+        let same = merge(&[part(1, 0., 0.)], &[tone(4_800, 0.25)]).unwrap();
+        assert_eq!(same.samples, tone(4_800, 0.25).samples);
+        assert!((sides(0.5)[0] - 0.707_9).abs() < 1e-3);
+    }
+    #[test]
+    fn a_parcel_becomes_files_for_the_site_and_leaves_no_scratch() {
         let dir = tempfile::tempdir().unwrap();
-        let request = DawRequest {
-            tempo: 240.,
-            meter: 4,
-            bars: 1,
-            start_bar: 1,
-            ..Default::default()
-        };
         let outbox = dir.path().join("outbox");
-        let mut session = Session::new(request, dir.path().join("take"), 48_000, 300)
-            .unwrap()
-            .deliver(7, outbox.clone());
-        let settle = |session: &mut Session| {
-            while session.saving.is_some() {
-                session.tick(false).unwrap();
-                std::thread::sleep(Duration::from_millis(2));
+        let parcel = |seconds: usize, merged| {
+            let parts = [1, 4].map(|number| {
+                let wav = dir.path().join(format!("{number}.wav"));
+                let audio = tone(RATE as usize * seconds, 0.1);
+                loop_audio::write(&wav, &audio, loop_audio::FORMATS[0].2).unwrap();
+                Part {
+                    wav,
+                    ..part(number, 0., 0.)
+                }
+            });
+            Parcel {
+                import: 7,
+                missing: vec![],
+                parts: parts.into(),
+                merged,
+                delay_ms: 0.,
             }
         };
-        let click = |samples: &[f32]| samples.iter().position(|v| *v > 0.5).unwrap() / 2;
-        let mut samples = vec![0.; 96_000];
-        samples[20_000] = 0.9;
-        let audio = Audio {
-            rate: 48_000,
-            samples,
+        let sent = || {
+            let mut names: Vec<_> = std::fs::read_dir(&outbox)
+                .unwrap()
+                .map(|e| e.unwrap().file_name().into_string().unwrap())
+                .map(|name| name.rsplit_once('-').unwrap().0.to_owned())
+                .collect();
+            names.sort();
+            names
         };
-        session.save(audio).unwrap();
-        settle(&mut session);
-        session.delivered(0, 1);
-        session.confirm(false).unwrap();
-        assert_eq!(session.choice(), Some((1, false)));
-        // A new correction withdraws the choice, and the file recorded stays as it was.
-        session.adjust(5.).unwrap();
-        assert_eq!(session.choice(), None);
-        assert_eq!(click(&session.aligned(10.).unwrap().samples), 10_000 - 240);
-        session.confirm(true).unwrap();
-        assert_eq!(session.choice(), None);
-        settle(&mut session);
-        assert_eq!((session.takes.len(), session.selected), (2, 1));
-        session.delivered(1, 2);
-        assert_eq!(session.choice(), Some((2, true)));
-        assert_eq!(click(&session.aligned(10.).unwrap().samples), 10_000 - 240);
-        assert_eq!(std::fs::read_dir(&outbox).unwrap().count(), 2);
-        // Choosing it again sends nothing more.
-        session.confirm(true).unwrap();
-        assert!(session.saving.is_none());
+        parcel(1, false).pack(&outbox).unwrap();
+        assert_eq!(sent(), ["7-1", "7-4"]);
+        parcel(1, true).pack(&outbox).unwrap();
+        assert_eq!(sent(), ["7-0", "7-1", "7-4"]);
+        assert!(parcel(121, false).pack(&outbox).is_err());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 }

@@ -687,40 +687,7 @@ button[aria-pressed="true"] {
   font-size: 0.8rem;
   padding-inline: 0.35rem;
 }
-/* Request of the DAW: its size never depends on the request or its state. */
-.daw-band.panel {
-  padding: 0.35rem 0.5rem;
-  gap: 0.35rem;
-  margin-bottom: 0.4rem;
-}
-.daw-band[hidden] { display: none; }
-.daw-request,
-.daw-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  min-width: 0;
-}
-.daw-request { height: var(--dock-heading); }
-.daw-request h2 { margin: 0; font-size: 0.9rem; }
-.daw-request strong {
-  min-width: 0;
-  overflow: auto hidden;
-  white-space: nowrap;
-  scrollbar-width: none;
-}
-.daw-request span { white-space: nowrap; color: var(--muted); font-size: 0.8rem; }
-.daw-request output {
-  flex: 0 0 11rem;
-  margin-left: auto;
-  text-align: right;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.daw-request output[data-phase="recording"] { color: var(--red); }
-.daw-actions { flex-wrap: wrap; align-items: end; }
-.daw-actions label { width: 7rem; }
-.daw-actions button { font-size: 0.8rem; white-space: nowrap; }
+/* The link with IntervalsMaster. */
 .link-dot {
   display: inline-block;
   width: 0.6rem;
@@ -731,14 +698,7 @@ button[aria-pressed="true"] {
 }
 [data-link="on"] .link-dot { background: var(--green); }
 [data-link="wait"] .link-dot { background: var(--yellow); }
-[data-link="request"] .link-dot { background: var(--red); }
 .link-message { height: 3rem; overflow: auto; }
-@media (max-width: 720px) {
-  /* Name and bars take a line each, whatever the request. */
-  .daw-request { height: auto; flex-wrap: wrap; row-gap: 0.1rem; }
-  .daw-request strong { order: 1; flex: 0 0 100%; height: 1.5rem; }
-  .daw-request span { order: 2; flex: 0 0 100%; height: 1.2rem; }
-}
 .loops {
   display: grid;
   /* All loops share one row as wide as the panels above; narrower screens
@@ -2031,7 +1991,7 @@ dialog[open]:has(.routing-matrix) > [data-dialog-part="modal-body"] {
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
 }
-.stage-view :is(h1, #jack-timing, #routing-open, #tuner-open, #cards-open, #phone-open, #link-open, .daw-actions, #credits-open,
+.stage-view :is(h1, #jack-timing, #routing-open, #tuner-open, #cards-open, #phone-open, #link-open, #credits-open,
   #connections, #drum-activity, .help, .drum-fields, #drum-volume, .scene-library, .master-field,
   .master-options, .channel-tabs, .effect-chain, .effect-footer, .loop-audio, .loop .time,
   .loop .pan-dial, .loop .volume-dial, .chocolate-setup, #pedal-device, .chocolate-heading h2) { display: none; }

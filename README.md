@@ -174,9 +174,9 @@ Ogni ingresso acceso nei Routings ha i propri effetti PRE. Il pannello **Ingress
 - Le scene salvano dispositivo, impostazioni e progetto Carla di ogni ingresso; il primo resta nel formato precedente.
 - Ogni ingresso ha un **volume dopo gli effetti PRE**, con indicatore di livello, nel pannello Ingresso e nel suo blocco in Routings.
 
-## Registrare per la DAW di IntervalsMaster
+## Portare i loop nel DAW di IntervalsMaster
 
-**IntervalsMaster**, nell’intestazione, collega FX-Kit al tuo account con il codice mostrato dalla pagina «FX-Kit» del sito. L’audio resta su questo computer: il sito può solo chiedere una registrazione, avviarla, fermarla e regolare il volume della base. Le richieste compaiono nella fascia **DAW** sopra i loop; ogni ripresa viene inviata da sola e, se manca Internet, parte al ritorno. Il ritardo comunicato dalla scheda viene tolto da solo; se riascoltando resta uno scarto, **Ritardo (ms)** lo corregge anche sulle riprese già fatte e resta salvato. Il collegamento si toglie da entrambe le parti. Il collegamento usa `https://intervalsmaster.com`; per un’altra installazione si scrive il suo indirizzo nel campo **Sito** (senza `https` solo su questo computer).
+**IntervalsMaster**, nell’intestazione, collega FX-Kit al tuo account con il codice mostrato dalla pagina «FX-Kit» del sito. Si suona e si registra qui, con la pedaliera; poi la pagina del sito legge BPM, metro, batteria e loop e li importa nel DAW: la batteria come traccia modificabile, i loop su tracce separate oppure uniti in una sola con i volumi e i pan di FX-Kit. Il sito non può suonare, registrare o cambiare impostazioni. Ogni loop può durare al massimo 120 secondi; se manca Internet, l’invio riprende al ritorno. Se nel DAW i loop risultano fuori tempo rispetto alla batteria, **Ritardo (ms)** nella finestra di collegamento li corregge e resta salvato. Il collegamento si toglie da entrambe le parti. Usa `https://intervalsmaster.com`; per un’altra installazione si scrive il suo indirizzo nel campo **Sito** (senza `https` solo su questo computer).
 
 ## Telefono o tablet come telecomando
 

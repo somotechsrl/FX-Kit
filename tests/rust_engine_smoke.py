@@ -737,6 +737,67 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
         wait(lambda: state()['loops'][0]['pan']==-100 and state()['loops'][1]['pan']==100)
         command('bypass',client='TLZoom_Drums',enabled=True)
         command('routing',ports=['RustProbe:phase/capture_1','RustProbe:phase/capture_2'],role='output',enabled=True)
+        def loops_reach_the_site():
+            """A site on this computer asks for the loops, apart and then in a single file."""
+            from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+            import io,wave
+            orders,received,told=[],{},{}
+            class Site(BaseHTTPRequestHandler):
+                def log_message(self,*_):pass
+                def do_POST(self):
+                    body=self.rfile.read(int(self.headers.get('Content-Length') or 0))
+                    action,_,query=self.path.removeprefix('/fx-kit/device/').partition('?')
+                    reply={}
+                    if action=='pair':reply={'token':'qa'}
+                    elif action=='listen':
+                        after=json.loads(body)['after']
+                        if after:time.sleep(.05)
+                        number=max(after,1)
+                        fresh=orders[number-1:] if after else []
+                        reply={'after':number+len(fresh),'commands':fresh}
+                    elif action=='state':told.update(json.loads(body))
+                    elif action=='loop':received[query]=body
+                    data=json.dumps(reply).encode()
+                    self.send_response(200);self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
+            site=ThreadingHTTPServer(('127.0.0.1',0),Site)
+            threading.Thread(target=site.serve_forever,daemon=True).start()
+            before=[(l['state'],l['loop_seconds']) for l in state()['loops']]
+            command('link',command=dict(op='pair',code='ABCD-EFGH',site=f'http://127.0.0.1:{site.server_port}'))
+            wait(lambda: state()['link']['online'] and told.get('loops'))
+            drums=state()['drums']['settings']
+            assert told['ready'] and told['tempo']==drums['tempo'] and told['drums']['pattern']==drums['pattern'],told
+            assert [(l['number'],l['pan'],l['busy']) for l in told['loops']]==[(1,-100,False),(2,100,False)],told
+            try:command('link',command=dict(op='delay',ms=101))
+            except urllib.error.HTTPError:pass
+            else:raise AssertionError('Delay beyond its limits accepted')
+            orders.append(dict(op='send',**{'import':1},loops=[1,2],merged=False))
+            wait(lambda: len(received)==2)
+            command('link',command=dict(op='delay',ms=2.5))
+            assert state()['link']['delay_ms']==2.5
+            assert any(json.loads(p.read_text()).get('daw_delay_ms')==2.5 for p in (root/'config').rglob('device.json'))
+            orders.append(dict(op='send',**{'import':2},loops=[1],merged=False))
+            orders.append(dict(op='send',**{'import':3},loops=[1,2],merged=True))
+            wait(lambda: 'import=3&loop=0' in received)
+            def audio(name):
+                with wave.open(io.BytesIO(received[name])) as file:
+                    assert (file.getframerate(),file.getnchannels(),file.getsampwidth())==(48000,2,2)
+                    return np.frombuffer(file.readframes(file.getnframes()),'<i2').reshape(-1,2)/32768
+            first,second,merged=(audio(name) for name in ('import=1&loop=1','import=1&loop=2','import=3&loop=0'))
+            for sound,(_,seconds) in zip((first,second),before):
+                assert abs(len(sound)-seconds*48000)<=2 and sound.std()>.001,(len(sound),seconds)
+            # The same volumes, on the two sides as the loops play here.
+            shift=round(48000*.0025)
+            for side,sound in enumerate((first,second)):
+                level=10**((state()['loops'][side]['volume_db'] or 0)/20)
+                wanted=np.roll(sound.sum(axis=1),-shift)*level
+                got=merged[:len(wanted),side]
+                scale=np.dot(got,wanted)/np.dot(wanted,wanted)
+                assert .3<scale<=1.001 and np.abs(got-wanted*scale).max()<2e-3,(side,scale)
+            assert [(l['state'],l['loop_seconds']) for l in state()['loops']]==before
+            command('link',command=dict(op='delay',ms=0));command('link',command=dict(op='unlink'))
+            wait(lambda: not state()['link']['linked']);site.shutdown()
+            assert not list((root/'kit/state/loop-audio').iterdir())
+            print('PASS: loops sent to the DAW apart and merged, still untouched here',flush=True)
         def aligned(expected=True):
             count=round(state()['loops'][0]['loop_seconds']*48000)
             for samples in phase_samples:samples.clear()
@@ -796,66 +857,9 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
         command('master',action='stop')
         wait(lambda: all(l['state'] in (0,14) and not l['transport_busy'] for l in state()['loops']))
         command('bypass',client='TLZoom_Drums',enabled=False)
+        loops_reach_the_site()
         command('loop',loop=2,action='clear')
         wait(lambda: state()['loops'][1]['state']==0)
-        # A DAW request: two bars recorded after the effects, without touching the loops.
-        def refused(**kwargs):
-            try:command('daw',command=kwargs)
-            except urllib.error.HTTPError:return True
-        assert refused(op='record') and 'daw' not in state()
-        wanted=dict(title='Blues',track='Chitarra',start_bar=9,bars=2,tempo=240,meter=4,count_in=1,replaces=False)
-        assert refused(op='request',request=dict(wanted,bars=0)) and 'daw' not in state()
-        command('daw',command=dict(op='request',request=wanted))
-        assert state()['daw']['request']==wanted and state()['daw']['phase']=='ready'
-        before=[(l['state'],l['loop_seconds']) for l in state()['loops']]
-        command('drums',action='start')
-        wait(lambda: state()['drums']['activity']=='playing')
-        assert refused(op='record')
-        command('drums',action='stop-now')
-        wait(lambda: state()['drums']['activity']=='stopped')
-        for number in (1,2):
-            command('daw',command=dict(op='record'))
-            wait(lambda: state()['daw']['phase']=='recording' and state()['daw']['beat']<0,seconds=4)
-            assert refused(op='record') and refused(op='select',take=0)
-            wait(lambda: state()['daw']['takes']==number,seconds=8)
-        daw=state()['daw']
-        assert (daw['phase'],daw['selected'],daw['request'])==('ready',1,wanted),daw
-        print('DAW take delay reported by JACK:',daw['latency_frames'],'frames',flush=True)
-        import wave
-        takes=list((root/'kit/state/daw').glob('*/*.wav'))
-        assert len(takes)==2,takes
-        for take in takes:
-            with wave.open(str(take)) as file:
-                assert (file.getframerate(),file.getnframes(),file.getnchannels(),file.getsampwidth())==(48000,96000,2,3)
-                raw=np.frombuffer(file.readframes(96000),dtype=np.uint8).reshape(-1,3)
-            # 24-bit samples, sign extended through the upper bytes of an int32.
-            wide=np.zeros((len(raw),4),dtype=np.uint8);wide[:,1:]=raw
-            audio=(wide.view('<i4')[:,0]/2**31).reshape(-1,2)
-            blocks=audio.reshape(20,-1).std(axis=1)
-            assert blocks.min()>.001,('Silent part in the take',blocks)
-            # The probe repeats one second of noise: a gap or a repeated block breaks it.
-            assert np.abs(audio[:48000]-audio[48000:]).max()<1e-4
-        command('daw',command=dict(op='select',take=0))
-        command('daw',command=dict(op='listen'))
-        wait(lambda: state()['daw']['phase']=='listening' and (state()['daw']['beat'] or 0)>0)
-        wait(lambda: state()['daw']['phase']=='ready',seconds=6)
-        # The delay of the card is kept outside the request, and moves this take when played.
-        assert state()['daw_delay_ms']==0 and refused(op='adjust',ms=101)
-        command('daw',command=dict(op='adjust',ms=2.5))
-        assert state()['daw_delay_ms']==2.5
-        assert any(json.loads(p.read_text()).get('daw_delay_ms')==2.5 for p in (root/'config').rglob('device.json'))
-        command('daw',command=dict(op='listen'))
-        assert refused(op='adjust',ms=0) and state()['daw_delay_ms']==2.5
-        wait(lambda: state()['daw']['phase']=='ready',seconds=6)
-        # An interrupted take leaves nothing behind.
-        command('daw',command=dict(op='record'))
-        wait(lambda: state()['daw']['phase']=='recording')
-        command('daw',command=dict(op='stop'))
-        assert state()['daw']['takes']==2 and state()['daw']['phase']=='ready'
-        assert [(l['state'],l['loop_seconds']) for l in state()['loops']]==before
-        command('daw',command=dict(op='cancel'))
-        assert 'daw' not in state() and not list((root/'kit/state/daw').iterdir())
-        print('PASS: DAW takes recorded after the effects, whole bars, loops untouched',flush=True)
         command('drums', action='start')
         wait(lambda: state()['drums']['activity'] == 'playing', seconds=30)
         first = state()['drums']['clock']['fraction']

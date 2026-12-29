@@ -366,10 +366,6 @@ pub enum Command {
         client: String,
         enabled: bool,
     },
-    /// Request of a DAW and the takes recorded for it.
-    Daw {
-        command: DawCommand,
-    },
     /// Link with an IntervalsMaster account.
     Link {
         command: LinkCommand,
@@ -386,6 +382,10 @@ pub enum LinkCommand {
         site: Option<String>,
     },
     Unlink,
+    /// Delay of the card that JACK does not report, removed from the loops sent.
+    Delay {
+        ms: f64,
+    },
 }
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -397,69 +397,9 @@ pub struct LinkState {
     pub online: bool,
     pub pairing: bool,
     pub error: Option<String>,
-    /// Takes not delivered yet.
+    /// Loops not delivered yet.
     pub waiting: usize,
-}
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "op", rename_all = "kebab-case")]
-pub enum DawCommand {
-    Request {
-        request: DawRequest,
-    },
-    Record,
-    Listen,
-    Stop,
-    Select {
-        take: usize,
-    },
-    BaseVolume {
-        db: f64,
-    },
-    /// Delay of the card that JACK does not report; kept for every request.
-    Adjust {
-        ms: f64,
-    },
-    /// The selected take becomes the block of the DAW.
-    Confirm {
-        overwrite: bool,
-    },
-    Cancel,
-}
-/// Bars of a DAW track to be recorded; the tempo may have decimals.
-#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
-pub struct DawRequest {
-    pub title: String,
-    pub track: String,
-    pub start_bar: u32,
-    pub bars: u32,
-    pub tempo: f64,
-    pub meter: u32,
-    pub count_in: u32,
-    /// The DAW opened this request from a block which a take may replace.
-    #[serde(default)]
-    pub replaces: bool,
-}
-#[derive(Debug, Default, Clone, Serialize, Deserialize)]
-#[serde(default)]
-pub struct DawState {
-    pub request: DawRequest,
-    /// ready, arming, recording, saving or listening.
-    pub phase: String,
-    /// Beats from the first recorded one, negative during the count-in.
-    pub beat: Option<f64>,
-    pub peak_db: Option<f64>,
-    pub base: bool,
-    pub base_db: f64,
-    pub takes: usize,
-    pub selected: usize,
-    /// Delay removed from the last take, as reported by JACK.
-    pub latency_frames: u32,
-    /// The request came from the linked account, which receives the takes.
-    pub remote: bool,
-    /// The selected take has arrived there.
-    pub delivered: bool,
-    /// Chosen, and waiting for the DAW to use it.
-    pub confirmed: bool,
+    pub delay_ms: f64,
 }
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -596,11 +536,6 @@ pub struct Snapshot {
     pub connections: Value,
     pub output_levels: Value,
     pub matrix_levels: Value,
-    /// Request of the DAW, when there is one.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub daw: Option<DawState>,
-    /// Delay of the card that JACK does not report, in milliseconds.
-    pub daw_delay_ms: f64,
     pub link: LinkState,
 }
 impl Default for Context {

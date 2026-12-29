@@ -1,12 +1,9 @@
 //! The link with IntervalsMaster. FX-Kit opens every connection, so no port is
 //! exposed: one thread waits for what the account asks, another tells the
-//! progress and delivers the takes. The engine only exchanges messages with them.
+//! state and delivers the loops. The engine only exchanges messages with them.
 use anyhow::{Context, Result, bail, ensure};
 use crossbeam_channel::{Receiver, Sender, unbounded};
-use fx_kit_core::{
-    api::{DawRequest, LinkState},
-    scenes::atomic_json,
-};
+use fx_kit_core::{api::LinkState, scenes::atomic_json};
 use reqwest::{Url, blocking::Client};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -33,23 +30,19 @@ const HEARTBEAT: Duration = Duration::from_secs(15);
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "op", rename_all = "kebab-case")]
 pub enum Order {
-    Record { request: i64 },
-    Stop { request: i64 },
-    BaseVolume { request: i64, db: f64 },
+    /// The loops wanted in the DAW, in one file each or in a single one.
+    Send {
+        import: i64,
+        loops: Vec<u16>,
+        merged: bool,
+    },
 }
 #[derive(Debug)]
 pub enum Event {
     Linked,
     /// The account or this program ended the link.
     Unlinked(Option<String>),
-    Request(Option<(i64, DawRequest)>),
-    Base(i64, PathBuf),
     Order(Order),
-    Sent {
-        request: i64,
-        take: usize,
-        number: i64,
-    },
     Lost(String),
 }
 #[derive(Clone, Serialize, Deserialize)]
@@ -110,7 +103,7 @@ fn client() -> Result<Client> {
         .build()?)
 }
 
-/// Takes waiting to be delivered, oldest first; they survive a restart.
+/// Loops waiting to be delivered, oldest first; they survive a restart.
 fn waiting(folder: &Path) -> Vec<PathBuf> {
     let mut files: Vec<_> = fs::read_dir(folder)
         .into_iter()
@@ -122,14 +115,14 @@ fn waiting(folder: &Path) -> Vec<PathBuf> {
     files.sort_by_key(|path| parts(path));
     files
 }
-/// Request and position of a waiting take, from its name.
-fn parts(path: &Path) -> Option<(i64, usize)> {
+/// Import and number of a waiting loop, from its name.
+fn parts(path: &Path) -> Option<(i64, u16)> {
     let mut parts = path.file_stem()?.to_str()?.split('-');
     Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
 }
-pub fn outgoing(folder: &Path, request: i64, take: usize) -> PathBuf {
+pub fn outgoing(folder: &Path, import: i64, number: u16) -> PathBuf {
     let unique = uuid::Uuid::new_v4().simple();
-    folder.join(format!("{request}-{take}-{unique}.wav"))
+    folder.join(format!("{import}-{number}-{unique}.wav"))
 }
 
 impl Link {
@@ -149,6 +142,13 @@ impl Link {
             link.open(account);
         }
         link
+    }
+    /// Tells the engine what went wrong while the loops were being prepared.
+    pub fn reporter(&self) -> impl Fn(String) + Send + use<> {
+        let events = self.events.0.clone();
+        move |reason| {
+            let _ = events.send(Event::Lost(reason));
+        }
     }
     pub fn folder(&self) -> &Path {
         &self.folder
@@ -172,6 +172,7 @@ impl Link {
             } else {
                 0
             },
+            ..LinkState::default()
         }
     }
     /// The code is checked in the background: the engine never waits for a network.
@@ -241,7 +242,7 @@ impl Link {
             .spawn(move || worker.hear())
             .and_then(|_| {
                 std::thread::Builder::new()
-                    .name("FX-Kit link takes".into())
+                    .name("FX-Kit link loops".into())
                     .spawn(move || teller.tell())
             });
         match started {
@@ -341,14 +342,6 @@ struct Worker {
 struct Heard {
     after: u64,
     commands: Vec<Value>,
-    request: Option<Asked>,
-}
-#[derive(Deserialize)]
-struct Asked {
-    id: i64,
-    #[serde(flatten)]
-    request: DawRequest,
-    base: bool,
 }
 impl Worker {
     fn stopped(&self) -> bool {
@@ -379,14 +372,14 @@ impl Worker {
     }
     fn hear(self) {
         let Ok(http) = client() else { return };
-        let (mut after, mut known, mut base) = (0u64, None::<i64>, false);
+        let mut after = 0u64;
         let mut wait = Duration::from_secs(1);
         while !self.stopped() {
             let reply = self.account.url("listen").and_then(|url| {
                 Ok(http
                     .post(url)
                     .bearer_auth(&self.account.token)
-                    .json(&json!({"after": after, "request": known, "base": base}))
+                    .json(&json!({ "after": after }))
                     .send()?)
             });
             if self.stopped() {
@@ -406,51 +399,12 @@ impl Worker {
             self.online(true);
             wait = Duration::from_secs(1);
             after = heard.after;
-            let now = heard.request.as_ref().map(|asked| asked.id);
-            if now != known {
-                (known, base) = (now, false);
-                let request = heard.request.as_ref();
-                self.say(Event::Request(request.map(|a| (a.id, a.request.clone()))));
-            }
-            // The backing comes before the order to record over it.
-            if let Some(asked) = heard.request.filter(|asked| asked.base && !base) {
-                match self.backing(&http, asked.id) {
-                    Ok(Some(file)) => self.say(Event::Base(asked.id, file)),
-                    Ok(None) => {}
-                    Err(error) => self.say(Event::Lost(format!("Base non ricevuta: {error}"))),
-                }
-                base = true;
-            }
             for order in heard.commands {
                 if let Ok(order) = serde_json::from_value(order) {
                     self.say(Event::Order(order));
                 }
             }
         }
-    }
-    fn backing(&self, http: &Client, request: i64) -> Result<Option<PathBuf>> {
-        let url = self.account.url("base")?;
-        for attempt in 0..3 {
-            let reply = http
-                .get(url.clone())
-                .bearer_auth(&self.account.token)
-                .timeout(UPLOAD)
-                .send();
-            match reply {
-                Ok(mut reply) if reply.status().is_success() => {
-                    fs::create_dir_all(&self.folder)?;
-                    let path = self.folder.join(format!("base-{request}.part"));
-                    let mut file = fs::File::create(&path)?;
-                    if reply.copy_to(&mut file).is_ok() {
-                        return Ok(Some(path));
-                    }
-                }
-                Ok(reply) if matches!(reply.status().as_u16(), 404 | 410) => return Ok(None),
-                _ => {}
-            }
-            self.pause(Duration::from_secs(1 << attempt));
-        }
-        bail!("connessione interrotta")
     }
     fn tell(self) {
         let Ok(http) = client() else { return };
@@ -486,17 +440,17 @@ impl Worker {
             self.pause(PACE);
         }
     }
-    /// A take leaves the folder only once the site has it, or refuses it for good.
+    /// A loop leaves the folder only once the site has it, or refuses it for good.
     fn deliver(&self, http: &Client) -> Result<()> {
         for path in waiting(&self.folder) {
             if self.stopped() {
                 return Ok(());
             }
-            let Some((request, take)) = parts(&path) else {
+            let Some((import, number)) = parts(&path) else {
                 continue;
             };
-            let mut url = self.account.url("take")?;
-            url.set_query(Some(&format!("request={request}")));
+            let mut url = self.account.url("loop")?;
+            url.set_query(Some(&format!("import={import}&loop={number}")));
             let reply = http
                 .post(url)
                 .bearer_auth(&self.account.token)
@@ -505,25 +459,13 @@ impl Worker {
                 .body(fs::read(&path)?)
                 .send()?;
             match reply.status().as_u16() {
-                200 => {
-                    let number = reply.json::<Value>()?["number"].as_i64();
-                    let number = number.context("Risposta non valida")?;
-                    fs::remove_file(&path)?;
-                    self.say(Event::Sent {
-                        request,
-                        take,
-                        number,
-                    });
-                }
-                410 => {
-                    fs::remove_file(&path)?;
-                    self.say(Event::Lost("La DAW non aspetta più questa ripresa".into()));
-                }
+                // Delivered, or the import was given up in the meantime.
+                200 | 410 => fs::remove_file(&path)?,
                 413 | 422 => {
                     fs::remove_file(&path)?;
                     let reason = reply.json::<Value>().unwrap_or_default();
                     let reason = reason["detail"].as_str().unwrap_or("").to_owned();
-                    self.say(Event::Lost(format!("Ripresa rifiutata. {reason}")));
+                    self.say(Event::Lost(format!("Loop rifiutato · {reason}")));
                 }
                 status => bail!("{status}"),
             }
