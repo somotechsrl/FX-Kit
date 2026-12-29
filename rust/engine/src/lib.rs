@@ -16,6 +16,7 @@ pub mod effects;
 pub mod engine;
 pub mod isolated;
 pub mod jack_audio;
+pub mod link;
 pub mod loop_audio;
 pub mod looper;
 pub mod matrix;

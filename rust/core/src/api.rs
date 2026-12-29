@@ -370,6 +370,30 @@ pub enum Command {
     Daw {
         command: DawCommand,
     },
+    /// Link with an IntervalsMaster account.
+    Link {
+        command: LinkCommand,
+    },
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "kebab-case")]
+pub enum LinkCommand {
+    /// The code shown by IntervalsMaster.
+    Pair {
+        code: String,
+    },
+    Unlink,
+}
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LinkState {
+    pub linked: bool,
+    /// The site answered the last call.
+    pub online: bool,
+    pub pairing: bool,
+    pub error: Option<String>,
+    /// Takes not delivered yet.
+    pub waiting: usize,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "kebab-case")]
@@ -390,6 +414,10 @@ pub enum DawCommand {
     Adjust {
         frames: i32,
     },
+    /// The selected take becomes the block of the DAW.
+    Confirm {
+        overwrite: bool,
+    },
     Cancel,
 }
 /// Bars of a DAW track to be recorded; the tempo may have decimals.
@@ -402,6 +430,9 @@ pub struct DawRequest {
     pub tempo: f64,
     pub meter: u32,
     pub count_in: u32,
+    /// The DAW opened this request from a block which a take may replace.
+    #[serde(default)]
+    pub replaces: bool,
 }
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -419,6 +450,12 @@ pub struct DawState {
     /// Delay removed from the last take, as reported by JACK.
     pub latency_frames: u32,
     pub adjust_frames: i32,
+    /// The request came from the linked account, which receives the takes.
+    pub remote: bool,
+    /// The selected take has arrived there.
+    pub delivered: bool,
+    /// Chosen, and waiting for the DAW to use it.
+    pub confirmed: bool,
 }
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -558,6 +595,7 @@ pub struct Snapshot {
     /// Request of the DAW, when there is one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub daw: Option<DawState>,
+    pub link: LinkState,
 }
 impl Default for Context {
     fn default() -> Self {

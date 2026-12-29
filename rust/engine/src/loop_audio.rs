@@ -39,6 +39,7 @@ const SF_FORMAT_AIFF: c_int = 0x02_0000;
 const SF_FORMAT_FLAC: c_int = 0x17_0000;
 const SF_FORMAT_OGG: c_int = 0x20_0000;
 const SF_FORMAT_MPEG: c_int = 0x23_0000;
+const SF_FORMAT_PCM_16: c_int = 0x0002;
 const SF_FORMAT_PCM_24: c_int = 0x0003;
 const SF_FORMAT_FLOAT: c_int = 0x0006;
 const SF_FORMAT_VORBIS: c_int = 0x0060;
@@ -55,6 +56,8 @@ pub const FORMATS: [(&str, &str, c_int); 6] = [
     ("mp3", "mp3", SF_FORMAT_MPEG | SF_FORMAT_MPEG_LAYER_III),
     ("aiff", "aiff", SF_FORMAT_AIFF | SF_FORMAT_PCM_24),
 ];
+/// The format in which the takes are delivered to the DAW.
+pub const DELIVERY: c_int = SF_FORMAT_WAV | SF_FORMAT_PCM_16;
 pub fn format(id: &str) -> Result<(&'static str, &'static str, c_int)> {
     FORMATS
         .iter()

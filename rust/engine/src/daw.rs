@@ -43,6 +43,14 @@ pub struct Session {
     saving: Option<Saving>,
     takes: Vec<PathBuf>,
     selected: usize,
+    remote: Option<Remote>,
+}
+/// The account which asked, and what it already received.
+struct Remote {
+    request: i64,
+    outbox: PathBuf,
+    numbers: std::collections::BTreeMap<usize, i64>,
+    confirm: Option<(usize, bool)>,
 }
 impl Session {
     /// `folder` belongs to this session and is removed with it.
@@ -65,7 +73,42 @@ impl Session {
             saving: None,
             takes: vec![],
             selected: 0,
+            remote: None,
         })
+    }
+    /// Every take is also delivered to the account through this folder.
+    pub fn deliver(mut self, request: i64, outbox: PathBuf) -> Self {
+        self.remote = Some(Remote {
+            request,
+            outbox,
+            numbers: Default::default(),
+            confirm: None,
+        });
+        self
+    }
+    pub fn remote(&self) -> Option<i64> {
+        self.remote.as_ref().map(|r| r.request)
+    }
+    pub fn delivered(&mut self, take: usize, number: i64) {
+        if let Some(remote) = &mut self.remote {
+            remote.numbers.insert(take, number);
+        }
+    }
+    pub fn confirm(&mut self, overwrite: bool) -> Result<()> {
+        ensure!(self.idle(), "Ferma la ripresa in corso");
+        ensure!(!self.takes.is_empty(), "Nessuna ripresa");
+        let remote = self
+            .remote
+            .as_mut()
+            .context("Richiesta non collegata alla DAW")?;
+        remote.confirm = Some((self.selected, overwrite));
+        Ok(())
+    }
+    /// The chosen take, once it has arrived there.
+    pub fn choice(&self) -> Option<(i64, bool)> {
+        let remote = self.remote.as_ref()?;
+        let (take, overwrite) = remote.confirm?;
+        Some((*remote.numbers.get(&take)?, overwrite))
     }
     /// The mix of the other tracks; any format and rate the loops accept.
     pub fn load_base(&mut self, file: &Path, rate: u32) -> Result<()> {
@@ -99,6 +142,9 @@ impl Session {
     pub fn record(&mut self, rate: u32, max_seconds: u32) -> Result<()> {
         ensure!(self.idle(), "Ripresa già in corso");
         ensure!(self.takes.len() < 32, "Troppe riprese: annulla o invia");
+        if let Some(remote) = &mut self.remote {
+            remote.confirm = None;
+        }
         let take = Take::new(
             CLIENT,
             grid(&self.request, rate),
@@ -211,12 +257,19 @@ impl Session {
     /// Files are written away from the engine loop, which also serves pedals and loops.
     fn save(&mut self, audio: Audio) -> Result<()> {
         let path = loop_audio::scratch(&self.folder, "wav");
+        let outgoing = self
+            .remote
+            .as_ref()
+            .map(|r| crate::link::outgoing(&r.outbox, r.request, self.takes.len()));
         let (tx, rx) = crossbeam_channel::bounded(1);
         let thread = std::thread::Builder::new()
             .name("FX-Kit DAW take".into())
             .spawn(move || {
                 let format = loop_audio::FORMATS[0].2;
-                let _ = tx.send(loop_audio::write(&path, &audio, format).map(|()| path));
+                let written = loop_audio::write(&path, &audio, format)
+                    .and_then(|()| outgoing.map_or(Ok(()), |file| send(audio, &file)))
+                    .map(|()| path);
+                let _ = tx.send(written);
             })?;
         self.saving = Some((rx, thread));
         Ok(())
@@ -244,6 +297,12 @@ impl Session {
             selected: self.selected,
             latency_frames: self.latency.0 + self.latency.1,
             adjust_frames: self.adjust,
+            remote: self.remote.is_some(),
+            delivered: self
+                .remote
+                .as_ref()
+                .is_some_and(|r| r.numbers.contains_key(&self.selected)),
+            confirmed: self.remote.as_ref().is_some_and(|r| r.confirm.is_some()),
         }
     }
 }
@@ -255,6 +314,15 @@ impl Drop for Session {
         }
         let _ = std::fs::remove_dir_all(&self.folder);
     }
+}
+/// The copy for the DAW appears under its name only when it is complete.
+fn send(audio: Audio, file: &Path) -> Result<()> {
+    std::fs::create_dir_all(file.parent().context("Percorso non valido")?)?;
+    let partial = file.with_extension("part");
+    let audio = loop_audio::resample(audio, 48_000)?;
+    loop_audio::write(&partial, &audio, loop_audio::DELIVERY)?;
+    std::fs::rename(partial, file)?;
+    Ok(())
 }
 fn grid(request: &DawRequest, rate: u32) -> Grid {
     Grid {
@@ -281,6 +349,7 @@ mod tests {
             tempo: 120.,
             meter: 4,
             count_in: 1,
+            replaces: false,
         };
         let open = |request: DawRequest, name: &str| {
             Session::new(request, dir.path().join(name), 48_000, 300)

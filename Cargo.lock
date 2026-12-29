@@ -686,6 +686,7 @@ dependencies = [
  "qrcodegen",
  "quick-xml",
  "regex",
+ "reqwest",
  "rtrb",
  "serde",
  "serde_json",

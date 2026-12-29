@@ -174,6 +174,10 @@ Ogni ingresso acceso nei Routings ha i propri effetti PRE. Il pannello **Ingress
 - Le scene salvano dispositivo, impostazioni e progetto Carla di ogni ingresso; il primo resta nel formato precedente.
 - Ogni ingresso ha un **volume dopo gli effetti PRE**, con indicatore di livello, nel pannello Ingresso e nel suo blocco in Routings.
 
+## Registrare per la DAW di IntervalsMaster
+
+**IntervalsMaster**, nell’intestazione, collega FX-Kit al tuo account con il codice mostrato dalla pagina «FX-Kit» del sito. L’audio resta su questo computer: il sito può solo chiedere una registrazione, avviarla, fermarla e regolare il volume della base. Le richieste compaiono nella fascia **DAW** sopra i loop; ogni ripresa viene inviata da sola e, se manca Internet, parte al ritorno. Il collegamento si toglie da entrambe le parti. Per provare un’istanza locale si avvia FX-Kit con `FX_KIT_INTERVALSMASTER=http://127.0.0.1:PORTA`.
+
 ## Telefono o tablet come telecomando
 
 L’accesso Web è l’interfaccia completa e serve a configurare: schede, Routings, effetti, pedaliera, file. L’accesso Telefono serve solo a controllare l’esecuzione e a verificare lo stato.

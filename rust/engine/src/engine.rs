@@ -95,6 +95,12 @@ pub struct Engine {
     tuner_samples: Vec<f64>,
     pitch: Option<Pitch>,
     daw: Option<crate::daw::Session>,
+    link: crate::link::Link,
+    /// Asked by the account while a take was running.
+    daw_next: Option<Option<(i64, DawRequest)>>,
+    /// Why the last order of the account could not be carried out.
+    link_message: String,
+    link_told: Instant,
     /// The last routing pass connected every port of the DAW take.
     daw_wired: bool,
     routing_candidate: Vec<String>,
@@ -113,6 +119,7 @@ impl Engine {
         preferences.normalize(config.pre_channels);
         paths.convert_replaced(&config, &mut preferences)?;
         let selection = Selection::new(config.loops.clone())?;
+        let link = crate::link::Link::new(&paths.config_home, &paths.root.join("state"));
         Ok(Self {
             channels: vec![],
             input_choices: vec![],
@@ -162,6 +169,10 @@ impl Engine {
             routing_candidate: vec![],
             pitch: None,
             daw: None,
+            link,
+            daw_next: None,
+            link_message: String::new(),
+            link_told: Instant::now(),
             daw_wired: false,
             #[cfg(not(target_os = "linux"))]
             jack: None,
@@ -633,6 +644,131 @@ impl Engine {
         self.configure_sync()?;
         Ok(())
     }
+    /// A request of the account ends with its link; one made here stays.
+    fn leave_daw(&mut self) {
+        self.daw_next = None;
+        if self.daw.as_ref().is_some_and(|d| d.remote().is_some()) {
+            self.daw = None;
+            self.next_route = Instant::now();
+        }
+    }
+    fn open_request(&mut self, id: i64, request: DawRequest) -> Result<()> {
+        self.daw_command(DawCommand::Request { request })?;
+        let outbox = self.link.folder().to_owned();
+        self.daw = self.daw.take().map(|daw| daw.deliver(id, outbox));
+        Ok(())
+    }
+    fn link_order(&mut self, order: crate::link::Order) -> Result<()> {
+        use crate::link::Order;
+        let (request, command) = match order {
+            Order::Record { request } => (request, DawCommand::Record),
+            Order::Stop { request } => (request, DawCommand::Stop),
+            Order::BaseVolume { request, db } => (request, DawCommand::BaseVolume { db }),
+        };
+        let open = self.daw.as_ref().and_then(crate::daw::Session::remote);
+        ensure!(open == Some(request), "Richiesta della DAW non più aperta");
+        self.daw_command(command)
+    }
+    fn link_tick(&mut self) {
+        use crate::link::Event;
+        for event in self.link.poll() {
+            let outcome = match event {
+                Event::Linked => {
+                    self.notify("IntervalsMaster collegato");
+                    Ok(())
+                }
+                Event::Unlinked(reason) => {
+                    self.leave_daw();
+                    if let Some(reason) = reason {
+                        self.notify(reason);
+                    }
+                    Ok(())
+                }
+                Event::Request(request) => {
+                    self.daw_next = Some(request);
+                    self.link_message.clear();
+                    self.next_request()
+                }
+                Event::Base(request, file) => {
+                    let rate = self.graph.as_ref().map(|graph| graph.rate());
+                    let loaded = match (&mut self.daw, rate) {
+                        (Some(daw), Some(rate)) if daw.remote() == Some(request) => {
+                            daw.load_base(&file, rate)
+                        }
+                        _ => Ok(()),
+                    };
+                    let _ = std::fs::remove_file(file);
+                    loaded
+                }
+                Event::Order(order) => {
+                    self.link_message.clear();
+                    self.link_order(order)
+                }
+                Event::Sent {
+                    request,
+                    take,
+                    number,
+                } => {
+                    if let Some(daw) = self.daw.as_mut().filter(|d| d.remote() == Some(request)) {
+                        daw.delivered(take, number);
+                    }
+                    Ok(())
+                }
+                Event::Lost(reason) => Err(anyhow::anyhow!(reason)),
+            };
+            if let Err(error) = outcome {
+                self.link_message = error.to_string();
+                self.notify(self.link_message.clone());
+            }
+        }
+        if self.daw_next.is_some()
+            && let Err(error) = self.next_request()
+        {
+            self.link_message = error.to_string();
+        }
+        if self.link_told.elapsed() >= Duration::from_millis(100) {
+            self.link_told = Instant::now();
+            self.link.tell(|| self.link_news());
+        }
+    }
+    /// The next request waits for the end of a running take and for the audio.
+    fn next_request(&mut self) -> Result<()> {
+        if self.daw.as_ref().is_some_and(|d| d.plays()) {
+            return Ok(());
+        }
+        match self.daw_next.take() {
+            Some(Some(next)) if self.graph.is_none() => self.daw_next = Some(Some(next)),
+            Some(Some((id, request))) => {
+                self.leave_daw();
+                self.open_request(id, request)?;
+            }
+            Some(None) => self.leave_daw(),
+            None => {}
+        }
+        Ok(())
+    }
+    fn link_news(&self) -> Value {
+        let remote = self.daw.as_ref().filter(|d| d.remote().is_some());
+        let view = remote.map(crate::daw::Session::view);
+        let ready = if self.graph.is_some() {
+            "ready"
+        } else {
+            "stopped"
+        };
+        json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "phase": view.as_ref().map_or(ready, |v| v.phase.as_str()),
+            "request": remote.and_then(crate::daw::Session::remote),
+            "beat": view.as_ref().and_then(|v| v.beat),
+            "peak_db": view.as_ref().and_then(|v| v.peak_db).filter(|db| db.is_finite()),
+            "base": view.as_ref().is_some_and(|v| v.base),
+            "base_db": view.as_ref().map_or(0., |v| v.base_db),
+            "waiting": self.link.view().waiting,
+            "message": self.link_message,
+            "confirm": remote.and_then(crate::daw::Session::choice)
+                .map(|(take, overwrite)| json!({"take": take, "overwrite": overwrite})),
+        })
+    }
     fn daw_command(&mut self, command: DawCommand) -> Result<()> {
         let rate = self.graph.as_ref().context("JACK non disponibile")?.rate();
         let seconds = self.config.loop_seconds;
@@ -672,6 +808,7 @@ impl Engine {
             DawCommand::Select { take } => daw.select(take)?,
             DawCommand::BaseVolume { db } => daw.base_volume(db)?,
             DawCommand::Adjust { frames } => daw.adjust(frames)?,
+            DawCommand::Confirm { overwrite } => daw.confirm(overwrite)?,
             DawCommand::Cancel => self.daw = None,
             DawCommand::Request { .. } => unreachable!(),
         }
@@ -1025,6 +1162,7 @@ impl Engine {
                 self.configure_sync()?;
             }
         }
+        self.link_tick();
         if let Some(daw) = &mut self.daw
             && let Some(message) = daw.tick(self.daw_wired)?
         {
@@ -1540,6 +1678,7 @@ impl Engine {
             engine: json!({"phase":self.phase,"error":self.error,"runtime":"rust"}),
             tuner: json!({"pitch": self.pitch}),
             daw: self.daw.as_ref().map(crate::daw::Session::view),
+            link: self.link.view(),
             matrix_levels: external.as_ref().map(|s|s.matrix_levels.clone()).unwrap_or_else(||self.matrix.levels()),
             output_levels: external.as_ref().map(|s|s.levels.clone()).unwrap_or_else(||json!({"ready":self.phase=="running","outputs":self.output_stages.iter().map(|(ports,stage)|json!({"ports":ports,"peaks":stage.peaks(),"db":output_db(&self.preferences,ports)})).collect::<Vec<_>>(),"monitor":self.monitor.as_ref().filter(|_|self.preferences.monitor_enabled).map(|m|m.peaks().into_iter().fold(-120f64,f64::max)),"jack":self.graph.as_ref().map(|g|json!({"sample_rate":g.rate(),"buffer_size":g.buffer()}))})),
             connections: json!({"audio_ready":self.phase=="running","audio_cards":self.audio_cards(),"pedal":self.pedals.as_ref().map(|p|p.snapshot()),"pedal_pressed":self.pedals.as_ref().map(|p|p.pressed()),"chocolate_connected":self.pedals.as_ref().is_some_and(|p|p.connected()),"chocolate_programming":self.pedals.as_ref().is_some_and(|p|p.programming()),"pedal_programmable":self.pedals.as_ref().and_then(|p|p.programmable())}),
@@ -2094,6 +2233,14 @@ impl Engine {
                 return Ok(());
             }
             Command::Daw { command } => return self.daw_command(command),
+            Command::Link { command } => match command {
+                LinkCommand::Pair { code } => return self.link.pair(&code),
+                LinkCommand::Unlink => {
+                    self.link.unlink();
+                    self.leave_daw();
+                    return Ok(());
+                }
+            },
             _ => bail!("Adapter Rust per questo comando ancora da completare"),
         };
         self.notify(message);

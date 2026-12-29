@@ -19,6 +19,7 @@ fx-kit-core = { path = "../core" }
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+reqwest.workspace = true
 clap.workspace = true
 jack = "0.13.5"
 tiny_http = "0.12"

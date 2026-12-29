@@ -30,7 +30,7 @@ unit_environment() {
     into=(--setenv=PATH="$PATH" --setenv=FX_KIT_NAMESPACE=fx-kit --setenv=FX_KIT_RUNTIME_VERSION="$version"
           --setenv=GDK_BACKEND="${GDK_BACKEND:-x11}" --setenv=XDG_RUNTIME_DIR="$runtime"
           --setenv=DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$runtime/bus}")
-    for variable in DISPLAY XAUTHORITY WAYLAND_DISPLAY LANG LC_ALL XDG_CONFIG_HOME XDG_DATA_HOME XDG_CURRENT_DESKTOP GTK_THEME FX_KIT_WEB_PORT FX_KIT_LANGUAGE; do
+    for variable in DISPLAY XAUTHORITY WAYLAND_DISPLAY LANG LC_ALL XDG_CONFIG_HOME XDG_DATA_HOME XDG_CURRENT_DESKTOP GTK_THEME FX_KIT_WEB_PORT FX_KIT_LANGUAGE FX_KIT_INTERVALSMASTER; do
         if [[ -n ${!variable:-} ]]; then into+=(--setenv="$variable=${!variable}"); fi
     done
 }

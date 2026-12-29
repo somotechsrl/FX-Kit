@@ -803,7 +803,7 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
             try:command('daw',command=kwargs)
             except urllib.error.HTTPError:return True
         assert refused(op='record') and 'daw' not in state()
-        wanted=dict(title='Blues',track='Chitarra',start_bar=9,bars=2,tempo=240,meter=4,count_in=1)
+        wanted=dict(title='Blues',track='Chitarra',start_bar=9,bars=2,tempo=240,meter=4,count_in=1,replaces=False)
         assert refused(op='request',request=dict(wanted,bars=0)) and 'daw' not in state()
         command('daw',command=dict(op='request',request=wanted))
         assert state()['daw']['request']==wanted and state()['daw']['phase']=='ready'

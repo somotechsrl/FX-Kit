@@ -409,6 +409,10 @@ const helpers = {
     t("Per le pedaliere con più tasti e senza rilascio, A lungo … D lungo assegnano a un tasto libero la funzione lunga della lettera.") + " " +
     t("Programma scrive nel Chocolate USB standard (SINCO, modalità U) il profilo FX-Kit: modo Custom CC, canale 1, A–D = CC80–83 momentanei. Prima di scrivere legge e salva le impostazioni attuali; la prima copia resta come originale. Ogni campo viene verificato con una rilettura. Ripristina riscrive le impostazioni originali. Durante la programmazione i tasti del Chocolate sono ignorati. Chocolate Plus e Bluetooth non sono supportati."),
   ],
+  daw: [
+    "DAW",
+    t("Qui arriva la richiesta aperta nel DAW di IntervalsMaster. Rec conta le battute di anticipo, suona la base e registra esattamente le battute richieste con i tuoi effetti; ogni ripresa viene inviata da sola. Scegli la ripresa, riascoltala e premi Sovrascrivi blocco o Crea Blocco in DAW: la pagina aperta nel browser completa il blocco. Se Internet manca la ripresa resta qui e parte al ritorno. Ferma batteria e loop prima di registrare."),
+  ],
   loopAudio: [
     t("Audio loop"),
     t("Importa ed esporta solo l’audio di un loop, senza scene né impostazioni. Il loop segue il pannello selezionato. Importa accetta WAV, FLAC, OGG, Opus, MP3 e AIFF: l’audio viene convertito alla frequenza di JACK e, con Sync attivo, troncato a battute intere come una registrazione REC Sync (almeno una battuta); se all’ultima battuta mancano pochi istanti viene completata con silenzio. Ferma il loop prima di importare: resta in pausa, pronto per REC/PLAY. Esporta salva il loop nel formato scelto."),
@@ -856,6 +860,83 @@ options($("loop-audio-format"), loopAudioFormats,
 $("loop-audio-format").onchange = () =>
   localStorage.setItem("fx-kit-loop-format", $("loop-audio-format").value);
 $("loop-audio-help").onclick = () => info("loopAudio");
+// The link with IntervalsMaster and the request of its DAW.
+const linkText = (link) => t(!link.linked ? "Non collegato" : !link.online ? "Senza Internet" : "Collegato");
+let lastLink = {};
+function linkContent(link) {
+  const nodes = [make("p", t("Il collegamento permette al tuo account IntervalsMaster di chiedere una registrazione, avviarla, fermarla e ricevere le riprese. File, impostazioni e altri comandi di FX-Kit restano inaccessibili."))];
+  const state = make("p", link.pairing ? t("Verifica del codice…") : link.error ? t(link.error) : linkText(link), "link-message");
+  state.setAttribute("role", "status");
+  state.tabIndex = 0;
+  const actions = make("div", undefined, "actions");
+  if (link.linked) actions.append(button(t("Scollega"), () => command({ kind: "link", command: { op: "unlink" } })));
+  else {
+    const label = make("label", t("Codice mostrato da IntervalsMaster"));
+    const code = make("input");
+    Object.assign(code, { maxLength: 12, autocomplete: "off", placeholder: "XXXX-XXXX", disabled: link.pairing });
+    label.append(code);
+    nodes.push(label);
+    const send = () => code.value.trim() && command({ kind: "link", command: { op: "pair", code: code.value } });
+    code.onkeydown = (event) => { if (event.key === "Enter") send(); };
+    const pair = button(t("Collega"), send);
+    pair.disabled = link.pairing;
+    actions.append(pair);
+  }
+  nodes.push(state, actions);
+  return nodes;
+}
+$("link-open").onclick = () => {
+  showDialog("IntervalsMaster", "link", false, ...linkContent(lastLink));
+  activeDialog.querySelector("input")?.focus();
+};
+$("daw-help").onclick = () => info("daw");
+const daw = (op, values = {}) => command({ kind: "daw", command: { op, ...values } });
+$("daw-record").onclick = () => daw("record");
+$("daw-stop").onclick = () => daw("stop");
+$("daw-listen").onclick = () => daw("listen");
+$("daw-take").onchange = () => daw("select", { take: Number($("daw-take").value) });
+$("daw-base-volume").onchange = () => {
+  if ($("daw-base-volume").reportValidity()) daw("base-volume", { db: Number($("daw-base-volume").value) });
+};
+$("daw-overwrite").onclick = () => daw("confirm", { overwrite: true });
+$("daw-create").onclick = () => daw("confirm", { overwrite: false });
+$("daw-cancel").onclick = () => daw("cancel");
+function dawCount(state) {
+  if (state.confirmed) return t(state.delivered ? "Inviata alla DAW" : "Invio della ripresa…");
+  if (state.phase === "recording" && state.beat !== null) {
+    if (state.beat < 0) return t("Conteggio") + " · " + Math.ceil(-state.beat);
+    const meter = state.request.meter;
+    return "REC · " + (state.request.start_bar + Math.floor(state.beat / meter)) + "." + (Math.floor(state.beat % meter) + 1);
+  }
+  return t({ arming: "Preparazione…", saving: "Salvataggio…", listening: "Ascolto" }[state.phase] || "Pronto");
+}
+function renderLink(data) {
+  const link = data.link || {}, state = data.daw;
+  const changed = JSON.stringify([link.linked, link.online, link.pairing, link.error]);
+  if (changed !== JSON.stringify([lastLink.linked, lastLink.online, lastLink.pairing, lastLink.error])) {
+    lastLink = link;
+    if (modalKind === "link") $("modal-body").replaceChildren(...linkContent(link));
+  }
+  setText($("link-state"), state ? t("Richiesta dalla DAW") : linkText(link));
+  $("link-open").dataset.link = state ? "request" : link.linked ? link.online ? "on" : "wait" : "off";
+  $("daw-band").hidden = !link.linked && !state;
+  const request = state?.request;
+  setText($("daw-name"), request ? [request.title, request.track].filter(Boolean).join(" · ") : t("Nessuna richiesta dal DAW"));
+  setText($("daw-range"), request ? `${t("Battute")} ${request.start_bar}–${request.start_bar + request.bars - 1} · ${Math.round(request.tempo * 100) / 100} BPM · ${request.meter}/4` : "");
+  setText($("daw-count"), state ? dawCount(state) : "");
+  $("daw-count").dataset.phase = state?.phase || "";
+  const free = state?.phase === "ready", takes = state?.takes || 0;
+  options($("daw-take"), Array.from({ length: takes }, (_, i) => [i, `${i + 1} ${t("di")} ${takes}`]));
+  if (takes) $("daw-take").value = String(state.selected);
+  if (document.activeElement !== $("daw-base-volume")) $("daw-base-volume").value = state?.base_db ?? 0;
+  $("daw-base-volume").disabled = !state?.base;
+  $("daw-record").disabled = !free;
+  $("daw-stop").disabled = !["arming", "recording", "listening"].includes(state?.phase);
+  for (const id of ["daw-take", "daw-listen"]) $(id).disabled = !free || !takes;
+  $("daw-create").disabled = !free || !takes || !state.remote || state.confirmed;
+  $("daw-overwrite").disabled = $("daw-create").disabled || !request.replaces;
+  $("daw-cancel").disabled = !state || state.phase === "saving";
+}
 $("chocolate-help").onclick = () => info("chocolateSetup");
 function syncLoopAudio(data) {
   const select = $("loop-audio-target");
@@ -2988,6 +3069,7 @@ async function poll() {
     // Also with the engine off: another card may be what it needs to start.
     audioCards = data.connections?.audio_cards;
     $("cards-open").hidden = !audioCards;
+    if (!panelKind) renderLink(data);
     if (phase !== "running") return;
     renderJackTiming(data.output_levels?.jack);
     if (panelKind) {
