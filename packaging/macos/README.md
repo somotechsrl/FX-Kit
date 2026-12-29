@@ -40,6 +40,8 @@ gli indirizzi dei progetti sono in `SOURCES.txt`.
    `packaging/macos/build-audio.sh <sorgenti> <audio>`.
 3. Sul Mac, compilare il motore con
    `MACOSX_DEPLOYMENT_TARGET=11.0 cargo build --locked --release -p fx-kit-engine`.
+   I test richiedono le librerie del punto 2:
+   `DYLD_LIBRARY_PATH=<audio>/local/lib cargo test --locked -p fx-kit-engine`.
 4. Sul Mac, creare app e pacchetto:
    `packaging/macos/build-pkg.sh <audio> <fx-kit-engine> <payload> <destinazione>`.
 

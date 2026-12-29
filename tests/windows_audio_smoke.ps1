@@ -250,6 +250,33 @@ try {
     Api command @{kind='drums';action='stop'} | Out-Null
     Wait-State {param($s) $s.drums.activity -eq 'stopped'} | Out-Null
     Write-Output 'PASS: arresto della batteria'
+    # A loop above full scale is lowered in the exported file and never folds.
+    $rate = [int](Api state).jack.sample_rate
+    if (-not $rate) { $rate = 48000 }
+    $loud = New-Object IO.MemoryStream
+    $w = New-Object IO.BinaryWriter $loud
+    $w.Write([Text.Encoding]::ASCII.GetBytes('RIFF')); $w.Write([int](36 + $rate * 8)); $w.Write([Text.Encoding]::ASCII.GetBytes('WAVEfmt '))
+    $w.Write([int]16); $w.Write([int16]3); $w.Write([int16]2); $w.Write([int]$rate); $w.Write([int]($rate * 8)); $w.Write([int16]8); $w.Write([int16]32)
+    $w.Write([Text.Encoding]::ASCII.GetBytes('data')); $w.Write([int]($rate * 8))
+    foreach ($n in 0..($rate - 1)) { $v = [single](1.212 * [Math]::Sin(2 * [Math]::PI * 100 * $n / $rate)); $w.Write($v); $w.Write($v) }
+    $w.Flush()
+    Invoke-RestMethod "$($session.origin)/api/loop/audio/2" -Method Post -ContentType 'application/octet-stream' -TimeoutSec 20 `
+        -Headers @{ Authorization = "Bearer $($session.token)" } -Body $loud.ToArray() | Out-Null
+    $deadline = (Get-Date).AddSeconds(15)
+    while ((Api state).loops[1].loop_seconds -lt 0.9 -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200 }
+    $wav = Join-Path $base 'loud.wav'
+    Invoke-WebRequest "$($session.origin)/api/loop/audio/2`?format=wav" -UseBasicParsing -TimeoutSec 20 -Headers @{ Authorization = "Bearer $($session.token)" } -OutFile $wav
+    $bytes = [IO.File]::ReadAllBytes($wav); $at = 12
+    while ([Text.Encoding]::ASCII.GetString($bytes, $at, 4) -ne 'data') { $at += 8 + [BitConverter]::ToInt32($bytes, $at + 4) }
+    $last = $null; $jump = 0.0; $peak = 0.0
+    for ($k = $at + 8; $k + 6 -le $bytes.Length -and $k -lt $at + 8 + 6 * 24000; $k += 6) {
+        $v = [BitConverter]::ToInt32([byte[]](0, $bytes[$k], $bytes[$k + 1], $bytes[$k + 2]), 0) / 2147483648
+        if ($null -ne $last) { $jump = [Math]::Max($jump, [Math]::Abs($v - $last)) }
+        $peak = [Math]::Max($peak, [Math]::Abs($v)); $last = $v
+    }
+    if ($peak -lt 0.95 -or $peak -gt 0.985 -or $jump -gt 0.05) { throw "Loop oltre il fondo scala: picco $peak, salto $jump" }
+    Api command @{kind='loop';loop=2;action='clear'} | Out-Null
+    Write-Output 'PASS: loop oltre il fondo scala esportato senza distorsione'
 
     if ($InputSwitches) { Switch-Input 'senza effetti' }
 

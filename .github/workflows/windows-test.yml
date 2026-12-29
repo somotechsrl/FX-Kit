@@ -104,4 +104,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      # The audio libraries of the package: some tests write and read real files.
+      - run: |
+          python -c "import sys, pathlib; sys.path.insert(0, 'packaging/windows'); import stage; pathlib.Path('native/bin').mkdir(parents=True); stage.native_audio(pathlib.Path('native'))"
+          if ($LASTEXITCODE) { exit 1 }
+          (Get-ChildItem native -Recurse -Filter sndfile.dll).DirectoryName >> $env:GITHUB_PATH
       - run: cargo test --locked -p fx-kit-core -p fx-kit-engine
