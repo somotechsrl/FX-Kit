@@ -50,11 +50,13 @@ impl Parcel {
             loop_audio::resample(audio, RATE)
         };
         let send = |number, audio: &Audio| {
-            let file = crate::link::outgoing(outbox, self.import, number);
             // It appears under its name only when it is complete.
-            let partial = file.with_extension("part");
-            loop_audio::write(&partial, audio, loop_audio::DELIVERY)?;
-            std::fs::rename(partial, file)?;
+            let partial = loop_audio::scratch(outbox, "part");
+            let lowered = loop_audio::write(&partial, audio, loop_audio::DELIVERY)?;
+            std::fs::rename(
+                partial,
+                crate::link::outgoing(outbox, self.import, number, lowered),
+            )?;
             Ok(())
         };
         if !self.merged {
@@ -119,11 +121,6 @@ fn merge(parts: &[Part], sounds: &[Audio]) -> Result<Audio> {
             }
         }
     }
-    let peak = samples.iter().fold(0f32, |peak, v| peak.max(v.abs()));
-    ensure!(peak.is_finite(), "Audio del loop non valido");
-    if peak > 1. {
-        samples.iter_mut().for_each(|v| *v /= peak);
-    }
     Ok(Audio {
         rate: RATE,
         samples,
@@ -166,10 +163,10 @@ mod tests {
         let mixed = merge(&[part(1, -6., -100.), part(2, 0., 100.)], &sounds).unwrap();
         assert_eq!(mixed.frames(), 48_000);
         let at = |frame: usize| [mixed.samples[frame * 2], mixed.samples[frame * 2 + 1]];
-        // Both channels of a loop on one side add up: 2 at the loudest, brought to 1.
-        assert!((at(0)[1] - 1.).abs() < 1e-6 && (at(0)[0] - 0.501_187).abs() < 1e-4);
+        // Both channels of a loop on one side add up: the file is lowered when it is written.
+        assert!((at(0)[1] - 2.).abs() < 1e-6 && (at(0)[0] - 1.002_374).abs() < 1e-4);
         // The second repetition is on its beat and not ten frames late.
-        assert!((at(24_000)[1] - 1.).abs() < 1e-6 && at(24_000)[0] == 0.);
+        assert!((at(24_000)[1] - 2.).abs() < 1e-6 && at(24_000)[0] == 0.);
         assert_eq!(at(24_010), [0., 0.]);
         // A centred stereo loop stays as it is.
         let same = merge(&[part(1, 0., 0.)], &[tone(4_800, 0.25)]).unwrap();
@@ -201,7 +198,7 @@ mod tests {
             let mut names: Vec<_> = std::fs::read_dir(&outbox)
                 .unwrap()
                 .map(|e| e.unwrap().file_name().into_string().unwrap())
-                .map(|name| name.rsplit_once('-').unwrap().0.to_owned())
+                .map(|name| name.split('-').take(2).collect::<Vec<_>>().join("-"))
                 .collect();
             names.sort();
             names

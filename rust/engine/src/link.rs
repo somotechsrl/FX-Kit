@@ -115,14 +115,21 @@ fn waiting(folder: &Path) -> Vec<PathBuf> {
     files.sort_by_key(|path| parts(path));
     files
 }
-/// Import and number of a waiting loop, from its name.
-fn parts(path: &Path) -> Option<(i64, u16)> {
+/// Import, number and hundredths of dB removed from a waiting loop, from its name.
+fn parts(path: &Path) -> Option<(i64, u16, u32)> {
     let mut parts = path.file_stem()?.to_str()?.split('-');
-    Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
+    let (import, number) = (parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
+    let lowered = parts.next()?;
+    // Files of the previous version end here with their unique part.
+    let lowered = parts.next().and_then(|_| lowered.parse().ok());
+    Some((import, number, lowered.unwrap_or(0)))
 }
-pub fn outgoing(folder: &Path, import: i64, number: u16) -> PathBuf {
+pub fn outgoing(folder: &Path, import: i64, number: u16, lowered: f64) -> PathBuf {
     let unique = uuid::Uuid::new_v4().simple();
-    folder.join(format!("{import}-{number}-{unique}.wav"))
+    folder.join(format!(
+        "{import}-{number}-{}-{unique}.wav",
+        (lowered * 100.).round() as u32
+    ))
 }
 
 impl Link {
@@ -445,11 +452,13 @@ impl Worker {
             if self.stopped() {
                 return Ok(());
             }
-            let Some((import, number)) = parts(&path) else {
+            let Some((import, number, lowered)) = parts(&path) else {
                 continue;
             };
             let mut url = self.account.url("loop")?;
-            url.set_query(Some(&format!("import={import}&loop={number}")));
+            url.set_query(Some(&format!(
+                "import={import}&loop={number}&lowered={lowered}"
+            )));
             let reply = http
                 .post(url)
                 .bearer_auth(&self.account.token)

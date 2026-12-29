@@ -67,7 +67,7 @@ fn a_program_is_linked_hears_and_delivers() {
                     tell.send(sent).unwrap();
                     (204, json!(null))
                 }
-                "/fx-kit/device/loop?import=7&loop=3" => {
+                "/fx-kit/device/loop?import=7&loop=3&lowered=185" => {
                     let mut kept = kept.lock().unwrap();
                     kept.push(body);
                     if kept.len() == 1 {
@@ -76,8 +76,10 @@ fn a_program_is_linked_hears_and_delivers() {
                         (200, json!({"number": 3}))
                     }
                 }
-                "/fx-kit/device/loop?import=6&loop=0" => (410, json!({})),
-                "/fx-kit/device/loop?import=8&loop=1" => (422, json!({"detail": "Troppo lungo"})),
+                "/fx-kit/device/loop?import=6&loop=0&lowered=0" => (410, json!({})),
+                "/fx-kit/device/loop?import=8&loop=1&lowered=0" => {
+                    (422, json!({"detail": "Troppo lungo"}))
+                }
                 other => panic!("unexpected {other}"),
             };
             let _ = request.respond(
@@ -148,13 +150,17 @@ fn a_program_is_linked_hears_and_delivers() {
 
     // A loop left from before leaves at the next start, and again after a failure.
     drop(link);
-    let write = |import, number, text: &str| {
+    let write = |import, number, lowered, text: &str| {
         std::fs::create_dir_all(state.join("daw-outbox")).unwrap();
-        std::fs::write(outgoing(&state.join("daw-outbox"), import, number), text).unwrap();
+        std::fs::write(
+            outgoing(&state.join("daw-outbox"), import, number, lowered),
+            text,
+        )
+        .unwrap();
     };
-    write(7, 3, "loop");
-    write(6, 0, "late");
-    write(8, 1, "long");
+    write(7, 3, 1.849, "loop");
+    write(6, 0, 0., "late");
+    write(8, 1, 0., "long");
     let mut link = Link::new(&config, &state);
     let seen = until(&mut link, |e| matches!(e, Event::Lost(_)));
     // One given up on the site is dropped in silence.

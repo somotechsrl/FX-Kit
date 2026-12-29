@@ -756,7 +756,7 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
                         fresh=orders[number-1:] if after else []
                         reply={'after':number+len(fresh),'commands':fresh}
                     elif action=='state':told.update(json.loads(body))
-                    elif action=='loop':received[query]=body
+                    elif action=='loop':received[query.partition('&lowered=')[0]]=body
                     data=json.dumps(reply).encode()
                     self.send_response(200);self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
             site=ThreadingHTTPServer(('127.0.0.1',0),Site)

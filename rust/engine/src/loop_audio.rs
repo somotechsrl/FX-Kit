@@ -46,6 +46,8 @@ const SF_FORMAT_VORBIS: c_int = 0x0060;
 const SF_FORMAT_OPUS: c_int = 0x0064;
 const SF_FORMAT_MPEG_LAYER_III: c_int = 0x0082;
 const SRC_SINC_MEDIUM_QUALITY: c_int = 1;
+/// Peak of a loop which had to be lowered, with room for compressed formats.
+const CEILING: f32 = 0.98;
 
 /// Export formats offered by the UI: id, file extension, libsndfile format.
 pub const FORMATS: [(&str, &str, c_int); 6] = [
@@ -56,7 +58,7 @@ pub const FORMATS: [(&str, &str, c_int); 6] = [
     ("mp3", "mp3", SF_FORMAT_MPEG | SF_FORMAT_MPEG_LAYER_III),
     ("aiff", "aiff", SF_FORMAT_AIFF | SF_FORMAT_PCM_24),
 ];
-/// The format in which the takes are delivered to the DAW.
+/// The format in which the loops are delivered to the DAW.
 pub const DELIVERY: c_int = SF_FORMAT_WAV | SF_FORMAT_PCM_16;
 pub fn format(id: &str) -> Result<(&'static str, &'static str, c_int)> {
     FORMATS
@@ -196,7 +198,10 @@ pub fn read(path: &Path, max_seconds: f64) -> Result<Audio> {
 }
 
 /// Writes stereo samples with a libsndfile format.
-pub fn write(path: &Path, audio: &Audio, format: c_int) -> Result<()> {
+/// Writes a file and tells by how many dB it was lowered. A loop may exceed the
+/// full scale, which only the float format can hold: elsewhere the excess would
+/// turn into the opposite sign, so the whole loop goes down instead.
+pub fn write(path: &Path, audio: &Audio, format: c_int) -> Result<f64> {
     let file = SndFile::new()?;
     let mut info = SfInfo {
         samplerate: audio.rate as c_int,
@@ -206,12 +211,22 @@ pub fn write(path: &Path, audio: &Audio, format: c_int) -> Result<()> {
     };
     let handle = file.open(path, SFM_WRITE, &mut info)?;
     let mut samples = audio.samples.clone();
+    let peak = samples.iter().fold(0f32, |peak, v| peak.max(v.abs()));
+    ensure!(peak.is_finite(), "Audio del loop non valido");
+    let excess = if format & 0xffff != SF_FORMAT_FLOAT && peak > 1. {
+        peak / CEILING
+    } else {
+        1.
+    };
+    if excess > 1. {
+        samples.iter_mut().for_each(|v| *v /= excess);
+    }
     for chunk in samples.chunks_mut(65536 * 2) {
         let frames = chunk.len() / 2;
         let n = handle.frames(b"sf_writef_float\0", chunk, 2, frames)?;
         ensure!(n == frames, "Scrittura audio incompleta");
     }
-    Ok(())
+    Ok(20. * f64::from(excess).log10())
 }
 
 /// Converts stereo samples to another rate.
@@ -309,7 +324,35 @@ pub fn fit_frames(frames: usize, bar: Option<usize>, max: usize) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::fit_frames;
+    use super::*;
+
+    #[test]
+    fn a_loop_beyond_full_scale_is_lowered_and_never_folds() {
+        let dir = tempfile::tempdir().unwrap();
+        let wave = |level: f32| Audio {
+            rate: 48_000,
+            samples: (0..48_000)
+                .flat_map(|n| [(n as f32 * 0.03).sin() * level; 2])
+                .collect(),
+        };
+        let (loud, quiet) = (wave(1.212), wave(0.7));
+        for (id, extension, format) in FORMATS.into_iter().chain([("daw", "wav", DELIVERY)]) {
+            let path = dir.path().join(format!("{id}.{extension}"));
+            let lowered = write(&path, &loud, format).unwrap();
+            assert!((lowered - 1.845).abs() < 0.01, "{id} {lowered}");
+            if !["ogg", "opus", "mp3"].contains(&id) {
+                let gain = 10f64.powf(lowered / 20.) as f32;
+                let back = read(&path, 2.).unwrap();
+                let same = back.samples.iter().zip(&loud.samples);
+                assert!(same.into_iter().all(|(a, b)| (a * gain - b).abs() < 1e-3), "{id}");
+            }
+            assert_eq!(write(&path, &quiet, format).unwrap(), 0.);
+        }
+        // SooperLooper reads the float format, which holds any level.
+        let path = dir.path().join("float.wav");
+        assert_eq!(write(&path, &loud, SF_FORMAT_WAV | SF_FORMAT_FLOAT).unwrap(), 0.);
+        assert_eq!(read(&path, 2.).unwrap().samples, loud.samples);
+    }
 
     #[test]
     fn imports_are_cut_to_whole_bars() {
