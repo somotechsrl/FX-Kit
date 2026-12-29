@@ -88,14 +88,13 @@
           <div class="scene-library">
             <div class="scene-fields">
             <label
-              >Loop salvato<input
+              >Loop salvato<select id="scene-list"></select></label
+            ><label
+              >Nome del loop<input
                 id="scene-name"
-                list="scene-names"
                 maxlength="128"
-                placeholder="Nome del loop"
-                autocomplete="off" /><datalist id="scene-names"></datalist
-            ></label>
-
+                autocomplete="off"
+            /></label>
             </div>
             <div class="actions" id="scene-actions">
               <button data-scene="new">Nuovo</button

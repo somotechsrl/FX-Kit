@@ -810,6 +810,19 @@ function syncCarlaProjects(owner, effects, ...controls) {
   }
 }
 let sceneTransferBusy = false;
+// The list always holds every saved loop; the name is also free for a new save.
+function syncSceneList() {
+  const name = $("scene-name").value.trim();
+  $("scene-list").value = state?.scenes.some((s) => s.name === name) ? name : "";
+}
+function setSceneName(name) {
+  $("scene-name").value = name;
+  syncSceneList();
+}
+$("scene-list").onchange = () => {
+  if ($("scene-list").value) setSceneName($("scene-list").value);
+};
+$("scene-name").oninput = syncSceneList;
 async function transferScene(action, file) {
   if (sceneTransferBusy) return;
   const filename = state?.scenes.find(s => s.name === $("scene-name").value.trim())?.export_name || "master-loop.fxloop";
@@ -975,7 +988,7 @@ $("scene-actions").addEventListener("click", (event) => {
   if (action === "new") {
     confirmDialog(t("Azzerare tutti i loop?"), t("Le registrazioni correnti di tutti i loop verranno cancellate. I loop salvati restano disponibili."), async () => {
       if (await command({ kind: "scene", action, confirmed: true })) {
-        $("scene-name").value = "";
+        setSceneName("");
         closeDialog();
       }
     });
@@ -985,7 +998,7 @@ $("scene-actions").addEventListener("click", (event) => {
   if (action === "delete") {
     confirmDialog(t("Eliminare il loop salvato?"), name, async () => {
       if (await command({ kind: "scene", action, name, confirmed: true })) {
-        $("scene-name").value = "";
+        setSceneName("");
         closeDialog();
       }
     });
@@ -1864,13 +1877,8 @@ function update(data) {
   const sceneList = JSON.stringify(data.scenes);
   if (sceneKey !== sceneList) {
     sceneKey = sceneList;
-    $("scene-names").replaceChildren(
-      ...data.scenes.map((s) => {
-        const option = make("option");
-        option.value = s.name;
-        return option;
-      }),
-    );
+    options($("scene-list"), [["", t("Seleziona un loop salvato")], ...data.scenes.map((s) => [s.name, s.name])]);
+    syncSceneList();
   }
   for (const node of $("scene-actions").children)
     node.disabled = data.scenes_busy || sceneTransferBusy;

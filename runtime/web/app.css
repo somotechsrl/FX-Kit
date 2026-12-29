@@ -301,16 +301,17 @@ button[aria-pressed="true"] {
 }
 .scene-fields {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  max-width: 23rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  max-width: 34rem;
   align-items: end;
   gap: 0.5rem;
 }
 .scene-library label {
   width: auto;
 }
-.scene-library input {
+.scene-library :is(input, select) {
   width: 100%;
+  min-width: 0;
 }
 .actions {
   display: flex;
