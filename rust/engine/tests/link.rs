@@ -91,15 +91,22 @@ fn a_program_is_linked_hears_and_delivers() {
     let dir = tempfile::tempdir().unwrap();
     let (config, state) = (dir.path().join("config"), dir.path().join("state"));
     let mut link = Link::new(&config, &state);
-    assert!(!link.view().linked && link.pair("  ").is_err());
-    link.pair("WRONG").unwrap();
-    assert!(link.pair("ABCD-EFGH").is_err());
+    assert!(!link.view().linked && link.pair("  ", None).is_err());
+    assert_eq!(link.view().site, origin);
+    for bad in ["http://example.com", "ftp://127.0.0.1", "https://"] {
+        assert!(link.pair("WRONG", Some(bad)).is_err(), "{bad}");
+    }
+    assert_eq!(link.view().site, origin);
+    link.pair("WRONG", Some(&format!(" {origin}/fx-kit ")))
+        .unwrap();
+    assert_eq!(link.view().site, origin);
+    assert!(link.pair("ABCD-EFGH", None).is_err());
     while link.view().pairing {
         assert!(link.poll().is_empty());
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(link.view().error.unwrap().starts_with("Codice errato"));
-    link.pair(" ABCD-EFGH ").unwrap();
+    link.pair(" ABCD-EFGH ", None).unwrap();
     let seen = until(&mut link, |e| matches!(e, Event::Order(_)));
     // Only the listed commands exist: the unknown one is dropped.
     let orders: Vec<_> = seen

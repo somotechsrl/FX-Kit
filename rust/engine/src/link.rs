@@ -73,6 +73,8 @@ pub struct Link {
     file: PathBuf,
     folder: PathBuf,
     channel: Option<Channel>,
+    /// Where the next code is sent.
+    site: String,
     pairing: bool,
     error: Option<String>,
     events: (Sender<Event>, Receiver<Event>),
@@ -84,9 +86,20 @@ fn address(site: &str) -> Result<Url> {
     let local = matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"));
     ensure!(
         url.scheme() == "https" || url.scheme() == "http" && local,
-        "Indirizzo non sicuro"
+        "Indirizzo del sito non valido: serve https://"
     );
     Ok(url)
+}
+/// The address as written by a person: the scheme may be missing, a page is dropped.
+fn origin(site: &str) -> Result<String> {
+    let full = if site.contains("://") {
+        site.to_owned()
+    } else {
+        format!("https://{site}")
+    };
+    let url = address(&full)
+        .map_err(|_| anyhow::anyhow!("Indirizzo del sito non valido: serve https://"))?;
+    Ok(url.origin().ascii_serialization())
 }
 fn client() -> Result<Client> {
     // A redirect would carry the credential to another address.
@@ -125,6 +138,7 @@ impl Link {
             file: config.join("fx-kit/intervalsmaster.json"),
             folder: state.join("daw-outbox"),
             channel: None,
+            site: std::env::var(SITE_VARIABLE).unwrap_or_else(|_| SITE.into()),
             pairing: false,
             error: None,
             events: unbounded(),
@@ -141,6 +155,11 @@ impl Link {
     }
     pub fn view(&self) -> LinkState {
         LinkState {
+            site: self
+                .channel
+                .as_ref()
+                .map_or(&self.site, |c| &c.account.site)
+                .clone(),
             linked: self.channel.is_some(),
             online: self
                 .channel
@@ -156,15 +175,19 @@ impl Link {
         }
     }
     /// The code is checked in the background: the engine never waits for a network.
-    pub fn pair(&mut self, code: &str) -> Result<()> {
+    pub fn pair(&mut self, code: &str, site: Option<&str>) -> Result<()> {
         let code = code.trim().to_owned();
         ensure!(
             !code.is_empty() && code.len() <= 40,
             "Scrivi il codice mostrato da IntervalsMaster"
         );
         ensure!(!self.pairing, "Collegamento già in corso");
-        let site = std::env::var(SITE_VARIABLE).unwrap_or_else(|_| SITE.into());
+        let site = match site.map(str::trim).filter(|site| !site.is_empty()) {
+            Some(site) => origin(site)?,
+            None => self.site.clone(),
+        };
         address(&site)?;
+        self.site.clone_from(&site);
         (self.pairing, self.error) = (true, None);
         let done = self.paired.0.clone();
         std::thread::Builder::new()

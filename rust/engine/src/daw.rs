@@ -15,6 +15,13 @@ pub const CLIENT: &str = "FXKit_Rust_DAW";
 /// JACK recomputes the delays shortly after the connections: start once they hold still.
 const SETTLED: Duration = Duration::from_millis(200);
 const WIRING: Duration = Duration::from_secs(3);
+const MAX_DELAY_MS: f64 = 100.;
+
+/// A take and the correction it was recorded with, in milliseconds.
+struct Recorded {
+    file: PathBuf,
+    adjust: f64,
+}
 
 type Saving = (
     crossbeam_channel::Receiver<Result<PathBuf>>,
@@ -36,12 +43,15 @@ pub struct Session {
     folder: PathBuf,
     base: Vec<[f32; 2]>,
     base_db: f64,
-    adjust: i32,
+    /// Delay added by the card and not reported by JACK, in milliseconds.
+    adjust: f64,
+    /// The correction of the take being recorded or saved.
+    applied: f64,
     take: Option<Take>,
     phase: Phase,
     latency: (u32, u32),
     saving: Option<Saving>,
-    takes: Vec<PathBuf>,
+    takes: Vec<Recorded>,
     selected: usize,
     remote: Option<Remote>,
 }
@@ -66,7 +76,8 @@ impl Session {
             folder,
             base: vec![],
             base_db: 0.,
-            adjust: 0,
+            adjust: 0.,
+            applied: 0.,
             take: None,
             phase: Phase::Idle,
             latency: (0, 0),
@@ -97,11 +108,20 @@ impl Session {
     pub fn confirm(&mut self, overwrite: bool) -> Result<()> {
         ensure!(self.idle(), "Ferma la ripresa in corso");
         ensure!(!self.takes.is_empty(), "Nessuna ripresa");
-        let remote = self
-            .remote
-            .as_mut()
-            .context("Richiesta non collegata alla DAW")?;
-        remote.confirm = Some((self.selected, overwrite));
+        ensure!(self.remote.is_some(), "Richiesta non collegata alla DAW");
+        let mut chosen = self.selected;
+        if self.takes[chosen].adjust != self.adjust {
+            // The DAW already has this take as it was recorded: what the user
+            // hears now is sent as one more.
+            ensure!(self.takes.len() < 32, "Troppe riprese: annulla o invia");
+            let audio = self.aligned(f64::INFINITY)?;
+            chosen = self.takes.len();
+            self.applied = self.adjust;
+            self.save(audio)?;
+        }
+        if let Some(remote) = &mut self.remote {
+            remote.confirm = Some((chosen, overwrite));
+        }
         Ok(())
     }
     /// The chosen take, once it has arrived there.
@@ -133,11 +153,24 @@ impl Session {
             10f64.powf(self.base_db / 20.)
         }
     }
-    /// Delay added by the card and not reported by JACK, in frames.
-    pub fn adjust(&mut self, frames: i32) -> Result<()> {
-        ensure!((-4_800..=4_800).contains(&frames), "Correzione non valida");
-        self.adjust = frames;
+    /// Also moves the takes already recorded, when they are played or sent.
+    pub fn adjust(&mut self, ms: f64) -> Result<()> {
+        check_delay(ms)?;
+        ensure!(self.idle(), "Ferma la ripresa in corso");
+        if ms != self.adjust
+            && let Some(remote) = &mut self.remote
+        {
+            remote.confirm = None;
+        }
+        self.adjust = ms;
         Ok(())
+    }
+    /// The selected take with the correction in force now.
+    fn aligned(&self, max_seconds: f64) -> Result<Audio> {
+        let take = self.takes.get(self.selected).context("Nessuna ripresa")?;
+        let mut audio = loop_audio::read(&take.file, max_seconds)?;
+        shift(&mut audio, self.adjust - take.adjust);
+        Ok(audio)
     }
     pub fn record(&mut self, rate: u32, max_seconds: u32) -> Result<()> {
         ensure!(self.idle(), "Ripresa già in corso");
@@ -164,8 +197,7 @@ impl Session {
     /// Plays the selected take over the backing, through the same outputs.
     pub fn listen(&mut self, rate: u32, max_seconds: u32) -> Result<()> {
         ensure!(self.idle(), "Ripresa già in corso");
-        let file = self.takes.get(self.selected).context("Nessuna ripresa")?;
-        let audio = loop_audio::resample(loop_audio::read(file, f64::from(max_seconds))?, rate)?;
+        let audio = loop_audio::resample(self.aligned(f64::from(max_seconds))?, rate)?;
         let mut mix: Vec<[f32; 2]> = audio.samples.as_chunks().0.to_vec();
         let gain = self.base_gain() as f32;
         for (out, base) in mix.iter_mut().zip(&self.base) {
@@ -189,7 +221,7 @@ impl Session {
         Ok(())
     }
     pub fn selected(&self) -> Option<&Path> {
-        self.takes.get(self.selected).map(PathBuf::as_path)
+        self.takes.get(self.selected).map(|t| t.file.as_path())
     }
     fn idle(&self) -> bool {
         self.take.is_none() && self.saving.is_none()
@@ -209,7 +241,10 @@ impl Session {
             if let Some((_, thread)) = self.saving.take() {
                 let _ = thread.join();
             }
-            self.takes.push(result?);
+            self.takes.push(Recorded {
+                file: result?,
+                adjust: self.applied,
+            });
             self.selected = self.takes.len() - 1;
             return Ok(Some(format!("DAW · ripresa {} pronta", self.takes.len())));
         }
@@ -233,7 +268,8 @@ impl Session {
                 }
                 if steady.elapsed() >= SETTLED {
                     self.latency = now;
-                    take.start(self.adjust)?;
+                    take.start(frames(self.adjust, take.rate()) as i32)?;
+                    self.applied = self.adjust;
                     self.phase = Phase::Recording;
                 } else if since.elapsed() >= WIRING {
                     self.stop();
@@ -296,7 +332,6 @@ impl Session {
             takes: self.takes.len(),
             selected: self.selected,
             latency_frames: self.latency.0 + self.latency.1,
-            adjust_frames: self.adjust,
             remote: self.remote.is_some(),
             delivered: self
                 .remote
@@ -313,6 +348,46 @@ impl Drop for Session {
             let _ = thread.join();
         }
         let _ = std::fs::remove_dir_all(&self.folder);
+    }
+}
+pub fn check_delay(ms: f64) -> Result<()> {
+    ensure!(
+        (-MAX_DELAY_MS..=MAX_DELAY_MS).contains(&ms),
+        "Correzione non valida"
+    );
+    Ok(())
+}
+fn frames(ms: f64, rate: u32) -> i64 {
+    (ms * f64::from(rate) / 1000.).round() as i64
+}
+/// Moves the sound earlier by `ms` (later when negative) in the same length; the
+/// edge which stays without sound is faded, so that it does not click.
+fn shift(audio: &mut Audio, ms: f64) {
+    let total = audio.frames();
+    let moved = frames(ms, audio.rate);
+    let by = (moved.unsigned_abs() as usize).min(total);
+    if by == 0 {
+        return;
+    }
+    let kept = total - by;
+    let fade = (audio.rate as usize / 200).min(kept);
+    let gain = |at: usize| (at as f32 + 0.5) / fade as f32;
+    if moved > 0 {
+        audio.samples.copy_within(by * 2.., 0);
+        audio.samples[kept * 2..].fill(0.);
+        for at in 0..fade {
+            let frame = (kept - 1 - at) * 2;
+            audio.samples[frame] *= gain(at);
+            audio.samples[frame + 1] *= gain(at);
+        }
+    } else {
+        audio.samples.copy_within(..kept * 2, by * 2);
+        audio.samples[..by * 2].fill(0.);
+        for at in 0..fade {
+            let frame = (by + at) * 2;
+            audio.samples[frame] *= gain(at);
+            audio.samples[frame + 1] *= gain(at);
+        }
     }
 }
 /// The copy for the DAW appears under its name only when it is complete.
@@ -377,7 +452,7 @@ mod tests {
         assert!(!dir.path().join("refused").exists());
         let mut session = open(request.clone(), "take").unwrap();
         assert!(session.select(0).is_err() && session.listen(48_000, 300).is_err());
-        assert!(session.base_volume(7.).is_err() && session.adjust(5_000).is_err());
+        assert!(session.base_volume(7.).is_err() && session.adjust(100.5).is_err());
         session.base_volume(-60.).unwrap();
         assert_eq!(session.base_gain(), 0.);
         let view = session.view();
@@ -388,5 +463,79 @@ mod tests {
         assert_eq!(view.request, request);
         drop(session);
         assert!(!dir.path().join("take").exists());
+    }
+    #[test]
+    fn a_correction_moves_the_sound_and_keeps_the_length() {
+        let ramp = || Audio {
+            rate: 48_000,
+            samples: (0..9_600).flat_map(|n| [n as f32, -(n as f32)]).collect(),
+        };
+        let (mut early, mut late, mut same) = (ramp(), ramp(), ramp());
+        shift(&mut early, 10.);
+        shift(&mut late, -10.);
+        shift(&mut same, 0.);
+        assert_eq!(same.samples, ramp().samples);
+        assert_eq!((early.frames(), late.frames()), (9_600, 9_600));
+        assert_eq!(early.samples[2_000..2_002], [1_480., -1_480.]);
+        assert_eq!(late.samples[2_000..2_002], [520., -520.]);
+        // The edges: silence, then a short fade.
+        assert!(early.samples[9_120 * 2..].iter().all(|v| *v == 0.));
+        assert!(late.samples[..480 * 2].iter().all(|v| *v == 0.));
+        assert!(early.samples[9_119 * 2] < 100.);
+        // A correction longer than the take leaves silence, without failing.
+        let mut short = Audio {
+            rate: 48_000,
+            samples: vec![1.; 200],
+        };
+        shift(&mut short, 100.);
+        assert!(short.samples.iter().all(|v| *v == 0.));
+    }
+    #[test]
+    fn a_corrected_take_is_sent_as_one_more_before_the_choice() {
+        let dir = tempfile::tempdir().unwrap();
+        let request = DawRequest {
+            tempo: 240.,
+            meter: 4,
+            bars: 1,
+            start_bar: 1,
+            ..Default::default()
+        };
+        let outbox = dir.path().join("outbox");
+        let mut session = Session::new(request, dir.path().join("take"), 48_000, 300)
+            .unwrap()
+            .deliver(7, outbox.clone());
+        let settle = |session: &mut Session| {
+            while session.saving.is_some() {
+                session.tick(false).unwrap();
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        };
+        let click = |samples: &[f32]| samples.iter().position(|v| *v > 0.5).unwrap() / 2;
+        let mut samples = vec![0.; 96_000];
+        samples[20_000] = 0.9;
+        let audio = Audio {
+            rate: 48_000,
+            samples,
+        };
+        session.save(audio).unwrap();
+        settle(&mut session);
+        session.delivered(0, 1);
+        session.confirm(false).unwrap();
+        assert_eq!(session.choice(), Some((1, false)));
+        // A new correction withdraws the choice, and the file recorded stays as it was.
+        session.adjust(5.).unwrap();
+        assert_eq!(session.choice(), None);
+        assert_eq!(click(&session.aligned(10.).unwrap().samples), 10_000 - 240);
+        session.confirm(true).unwrap();
+        assert_eq!(session.choice(), None);
+        settle(&mut session);
+        assert_eq!((session.takes.len(), session.selected), (2, 1));
+        session.delivered(1, 2);
+        assert_eq!(session.choice(), Some((2, true)));
+        assert_eq!(click(&session.aligned(10.).unwrap().samples), 10_000 - 240);
+        assert_eq!(std::fs::read_dir(&outbox).unwrap().count(), 2);
+        // Choosing it again sends nothing more.
+        session.confirm(true).unwrap();
+        assert!(session.saving.is_none());
     }
 }

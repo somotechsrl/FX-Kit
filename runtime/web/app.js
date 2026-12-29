@@ -411,7 +411,10 @@ const helpers = {
   ],
   daw: [
     "DAW",
-    t("Qui arriva la richiesta aperta nel DAW di IntervalsMaster. Rec conta le battute di anticipo, suona la base e registra esattamente le battute richieste con i tuoi effetti; ogni ripresa viene inviata da sola. Scegli la ripresa, riascoltala e premi Sovrascrivi blocco o Crea Blocco in DAW: la pagina aperta nel browser completa il blocco. Se Internet manca la ripresa resta qui e parte al ritorno. Ferma batteria e loop prima di registrare."),
+    () => [
+      make("p", t("Qui arriva la richiesta aperta nel DAW di IntervalsMaster. Rec conta le battute di anticipo, suona la base e registra esattamente le battute richieste con i tuoi effetti; ogni ripresa viene inviata da sola. Scegli la ripresa, riascoltala e premi Sovrascrivi blocco o Crea Blocco in DAW: la pagina aperta nel browser completa il blocco. Se Internet manca la ripresa resta qui e parte al ritorno. Ferma batteria e loop prima di registrare.")),
+      make("p", t("Il ritardo comunicato dalla scheda viene già tolto. Se riascoltando ti senti ancora in ritardo sulla base aumenta Ritardo (ms), se sei in anticipo diminuiscilo, poi premi di nuovo Riascolta. Il valore resta salvato e vale anche per le prossime riprese. Alla conferma la ripresa corretta viene inviata come nuova: sul sito quelle precedenti restano come sono state registrate.")),
+    ],
   ],
   loopAudio: [
     t("Audio loop"),
@@ -865,6 +868,10 @@ const linkText = (link) => t(!link.linked ? "Non collegato" : !link.online ? "Se
 let lastLink = {};
 function linkContent(link) {
   const nodes = [make("p", t("Il collegamento permette al tuo account IntervalsMaster di chiedere una registrazione, avviarla, fermarla e ricevere le riprese. File, impostazioni e altri comandi di FX-Kit restano inaccessibili."))];
+  const siteLabel = make("label", t("Sito")), site = make("input");
+  Object.assign(site, { id: "link-site", type: "url", maxLength: 200, autocomplete: "off", spellcheck: false, value: link.site || "", disabled: link.linked || link.pairing });
+  siteLabel.append(site);
+  nodes.push(siteLabel);
   const state = make("p", link.pairing ? t("Verifica del codice…") : link.error ? t(link.error) : linkText(link), "link-message");
   state.setAttribute("role", "status");
   state.tabIndex = 0;
@@ -873,10 +880,11 @@ function linkContent(link) {
   else {
     const label = make("label", t("Codice mostrato da IntervalsMaster"));
     const code = make("input");
+    code.id = "link-code";
     Object.assign(code, { maxLength: 12, autocomplete: "off", placeholder: "XXXX-XXXX", disabled: link.pairing });
     label.append(code);
     nodes.push(label);
-    const send = () => code.value.trim() && command({ kind: "link", command: { op: "pair", code: code.value } });
+    const send = () => code.value.trim() && command({ kind: "link", command: { op: "pair", code: code.value, site: site.value } });
     code.onkeydown = (event) => { if (event.key === "Enter") send(); };
     const pair = button(t("Collega"), send);
     pair.disabled = link.pairing;
@@ -887,7 +895,7 @@ function linkContent(link) {
 }
 $("link-open").onclick = () => {
   showDialog("IntervalsMaster", "link", false, ...linkContent(lastLink));
-  activeDialog.querySelector("input")?.focus();
+  activeDialog.querySelector("#link-code")?.focus();
 };
 $("daw-help").onclick = () => info("daw");
 const daw = (op, values = {}) => command({ kind: "daw", command: { op, ...values } });
@@ -897,6 +905,9 @@ $("daw-listen").onclick = () => daw("listen");
 $("daw-take").onchange = () => daw("select", { take: Number($("daw-take").value) });
 $("daw-base-volume").onchange = () => {
   if ($("daw-base-volume").reportValidity()) daw("base-volume", { db: Number($("daw-base-volume").value) });
+};
+$("daw-delay").onchange = () => {
+  if ($("daw-delay").reportValidity()) daw("adjust", { ms: Number($("daw-delay").value) });
 };
 $("daw-overwrite").onclick = () => daw("confirm", { overwrite: true });
 $("daw-create").onclick = () => daw("confirm", { overwrite: false });
@@ -912,8 +923,8 @@ function dawCount(state) {
 }
 function renderLink(data) {
   const link = data.link || {}, state = data.daw;
-  const changed = JSON.stringify([link.linked, link.online, link.pairing, link.error]);
-  if (changed !== JSON.stringify([lastLink.linked, lastLink.online, lastLink.pairing, lastLink.error])) {
+  const changed = JSON.stringify([link.linked, link.online, link.pairing, link.error, link.site]);
+  if (changed !== JSON.stringify([lastLink.linked, lastLink.online, lastLink.pairing, lastLink.error, lastLink.site])) {
     lastLink = link;
     if (modalKind === "link") $("modal-body").replaceChildren(...linkContent(link));
   }
@@ -930,6 +941,8 @@ function renderLink(data) {
   if (takes) $("daw-take").value = String(state.selected);
   if (document.activeElement !== $("daw-base-volume")) $("daw-base-volume").value = state?.base_db ?? 0;
   $("daw-base-volume").disabled = !state?.base;
+  if (document.activeElement !== $("daw-delay")) $("daw-delay").value = data.daw_delay_ms ?? 0;
+  $("daw-delay").disabled = data.engine?.phase !== "running" || Boolean(state) && !free;
   $("daw-record").disabled = !free;
   $("daw-stop").disabled = !["arming", "recording", "listening"].includes(state?.phase);
   for (const id of ["daw-take", "daw-listen"]) $(id).disabled = !free || !takes;

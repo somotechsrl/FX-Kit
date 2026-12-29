@@ -839,6 +839,14 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
         command('daw',command=dict(op='listen'))
         wait(lambda: state()['daw']['phase']=='listening' and (state()['daw']['beat'] or 0)>0)
         wait(lambda: state()['daw']['phase']=='ready',seconds=6)
+        # The delay of the card is kept outside the request, and moves this take when played.
+        assert state()['daw_delay_ms']==0 and refused(op='adjust',ms=101)
+        command('daw',command=dict(op='adjust',ms=2.5))
+        assert state()['daw_delay_ms']==2.5
+        assert any(json.loads(p.read_text()).get('daw_delay_ms')==2.5 for p in (root/'config').rglob('device.json'))
+        command('daw',command=dict(op='listen'))
+        assert refused(op='adjust',ms=0) and state()['daw_delay_ms']==2.5
+        wait(lambda: state()['daw']['phase']=='ready',seconds=6)
         # An interrupted take leaves nothing behind.
         command('daw',command=dict(op='record'))
         wait(lambda: state()['daw']['phase']=='recording')

@@ -782,10 +782,20 @@ impl Engine {
                 .root
                 .join("state/daw")
                 .join(uuid::Uuid::new_v4().simple().to_string());
-            let session = crate::daw::Session::new(request, folder, rate, seconds)?;
+            let mut session = crate::daw::Session::new(request, folder, rate, seconds)?;
+            // A value edited by hand outside the limits is not worth losing the request.
+            let _ = session.adjust(self.preferences.daw_delay_ms);
             self.notify(format!("Richiesta dalla DAW · {}", session.request.title));
             self.daw = Some(session);
             return Ok(());
+        }
+        if let DawCommand::Adjust { ms } = command {
+            crate::daw::check_delay(ms)?;
+            if let Some(daw) = &mut self.daw {
+                daw.adjust(ms)?;
+            }
+            self.preferences.daw_delay_ms = ms;
+            return self.paths.save_preferences(&self.preferences);
         }
         // Loops and drums keep their own time: with them running the count would be lost.
         let playing = self.player.is_some()
@@ -807,10 +817,9 @@ impl Engine {
             DawCommand::Stop => daw.stop(),
             DawCommand::Select { take } => daw.select(take)?,
             DawCommand::BaseVolume { db } => daw.base_volume(db)?,
-            DawCommand::Adjust { frames } => daw.adjust(frames)?,
             DawCommand::Confirm { overwrite } => daw.confirm(overwrite)?,
             DawCommand::Cancel => self.daw = None,
-            DawCommand::Request { .. } => unreachable!(),
+            DawCommand::Request { .. } | DawCommand::Adjust { .. } => unreachable!(),
         }
         self.daw_wired = false;
         Ok(())
@@ -1678,6 +1687,7 @@ impl Engine {
             engine: json!({"phase":self.phase,"error":self.error,"runtime":"rust"}),
             tuner: json!({"pitch": self.pitch}),
             daw: self.daw.as_ref().map(crate::daw::Session::view),
+            daw_delay_ms: self.preferences.daw_delay_ms,
             link: self.link.view(),
             matrix_levels: external.as_ref().map(|s|s.matrix_levels.clone()).unwrap_or_else(||self.matrix.levels()),
             output_levels: external.as_ref().map(|s|s.levels.clone()).unwrap_or_else(||json!({"ready":self.phase=="running","outputs":self.output_stages.iter().map(|(ports,stage)|json!({"ports":ports,"peaks":stage.peaks(),"db":output_db(&self.preferences,ports)})).collect::<Vec<_>>(),"monitor":self.monitor.as_ref().filter(|_|self.preferences.monitor_enabled).map(|m|m.peaks().into_iter().fold(-120f64,f64::max)),"jack":self.graph.as_ref().map(|g|json!({"sample_rate":g.rate(),"buffer_size":g.buffer()}))})),
@@ -2234,7 +2244,7 @@ impl Engine {
             }
             Command::Daw { command } => return self.daw_command(command),
             Command::Link { command } => match command {
-                LinkCommand::Pair { code } => return self.link.pair(&code),
+                LinkCommand::Pair { code, site } => return self.link.pair(&code, site.as_deref()),
                 LinkCommand::Unlink => {
                     self.link.unlink();
                     self.leave_daw();

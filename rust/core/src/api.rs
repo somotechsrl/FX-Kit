@@ -381,12 +381,17 @@ pub enum LinkCommand {
     /// The code shown by IntervalsMaster.
     Pair {
         code: String,
+        /// Another address than the public site.
+        #[serde(default)]
+        site: Option<String>,
     },
     Unlink,
 }
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LinkState {
+    /// The site of the link, or the one a new link would use.
+    pub site: String,
     pub linked: bool,
     /// The site answered the last call.
     pub online: bool,
@@ -410,9 +415,9 @@ pub enum DawCommand {
     BaseVolume {
         db: f64,
     },
-    /// Delay of the card that JACK does not report, in frames.
+    /// Delay of the card that JACK does not report; kept for every request.
     Adjust {
-        frames: i32,
+        ms: f64,
     },
     /// The selected take becomes the block of the DAW.
     Confirm {
@@ -449,7 +454,6 @@ pub struct DawState {
     pub selected: usize,
     /// Delay removed from the last take, as reported by JACK.
     pub latency_frames: u32,
-    pub adjust_frames: i32,
     /// The request came from the linked account, which receives the takes.
     pub remote: bool,
     /// The selected take has arrived there.
@@ -595,6 +599,8 @@ pub struct Snapshot {
     /// Request of the DAW, when there is one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub daw: Option<DawState>,
+    /// Delay of the card that JACK does not report, in milliseconds.
+    pub daw_delay_ms: f64,
     pub link: LinkState,
 }
 impl Default for Context {

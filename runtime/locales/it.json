@@ -484,6 +484,8 @@
   "Scollega": "Scollega",
   "Collega": "Collega",
   "Verifica del codice…": "Verifica del codice…",
+  "Sito": "Sito",
+  "Indirizzo del sito non valido: serve https://": "Indirizzo del sito non valido: serve https://",
   "Codice mostrato da IntervalsMaster": "Codice mostrato da IntervalsMaster",
   "Il collegamento permette al tuo account IntervalsMaster di chiedere una registrazione, avviarla, fermarla e ricevere le riprese. File, impostazioni e altri comandi di FX-Kit restano inaccessibili.": "Il collegamento permette al tuo account IntervalsMaster di chiedere una registrazione, avviarla, fermarla e ricevere le riprese. File, impostazioni e altri comandi di FX-Kit restano inaccessibili.",
   "Informazioni DAW": "Informazioni DAW",
@@ -521,5 +523,7 @@
   "Ripresa non disponibile": "Ripresa non disponibile",
   "DAW · JACK interrotto: ripresa annullata": "DAW · JACK interrotto: ripresa annullata",
   "DAW · accendi un ingresso e un’uscita prima di registrare": "DAW · accendi un ingresso e un’uscita prima di registrare",
-  "Ripresa assente": "Ripresa assente"
+  "Ripresa assente": "Ripresa assente",
+  "Ritardo (ms)": "Ritardo (ms)",
+  "Il ritardo comunicato dalla scheda viene già tolto. Se riascoltando ti senti ancora in ritardo sulla base aumenta Ritardo (ms), se sei in anticipo diminuiscilo, poi premi di nuovo Riascolta. Il valore resta salvato e vale anche per le prossime riprese. Alla conferma la ripresa corretta viene inviata come nuova: sul sito quelle precedenti restano come sono state registrate.": "Il ritardo comunicato dalla scheda viene già tolto. Se riascoltando ti senti ancora in ritardo sulla base aumenta Ritardo (ms), se sei in anticipo diminuiscilo, poi premi di nuovo Riascolta. Il valore resta salvato e vale anche per le prossime riprese. Alla conferma la ripresa corretta viene inviata come nuova: sul sito quelle precedenti restano come sono state registrate."
 }

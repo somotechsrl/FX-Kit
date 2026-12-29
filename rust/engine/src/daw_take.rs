@@ -223,6 +223,9 @@ impl Take {
         self.state.playing.store(true, Ordering::Release);
         Ok(())
     }
+    pub fn rate(&self) -> u32 {
+        self.grid.rate
+    }
     pub fn gain(&self, value: f64) {
         if value.is_finite() {
             f32_store(&self.state.gain, value.clamp(0., 2.) as f32);

@@ -176,7 +176,7 @@ Ogni ingresso acceso nei Routings ha i propri effetti PRE. Il pannello **Ingress
 
 ## Registrare per la DAW di IntervalsMaster
 
-**IntervalsMaster**, nell’intestazione, collega FX-Kit al tuo account con il codice mostrato dalla pagina «FX-Kit» del sito. L’audio resta su questo computer: il sito può solo chiedere una registrazione, avviarla, fermarla e regolare il volume della base. Le richieste compaiono nella fascia **DAW** sopra i loop; ogni ripresa viene inviata da sola e, se manca Internet, parte al ritorno. Il collegamento si toglie da entrambe le parti. Per provare un’istanza locale si avvia FX-Kit con `FX_KIT_INTERVALSMASTER=http://127.0.0.1:PORTA`.
+**IntervalsMaster**, nell’intestazione, collega FX-Kit al tuo account con il codice mostrato dalla pagina «FX-Kit» del sito. L’audio resta su questo computer: il sito può solo chiedere una registrazione, avviarla, fermarla e regolare il volume della base. Le richieste compaiono nella fascia **DAW** sopra i loop; ogni ripresa viene inviata da sola e, se manca Internet, parte al ritorno. Il ritardo comunicato dalla scheda viene tolto da solo; se riascoltando resta uno scarto, **Ritardo (ms)** lo corregge anche sulle riprese già fatte e resta salvato. Il collegamento si toglie da entrambe le parti. Il collegamento usa `https://intervalsmaster.com`; per un’altra installazione si scrive il suo indirizzo nel campo **Sito** (senza `https` solo su questo computer).
 
 ## Telefono o tablet come telecomando
 
