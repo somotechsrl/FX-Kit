@@ -172,7 +172,6 @@ impl Link {
             } else {
                 0
             },
-            ..LinkState::default()
         }
     }
     /// The code is checked in the background: the engine never waits for a network.

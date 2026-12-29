@@ -4,7 +4,6 @@ use crate::loop_audio::{self, Audio};
 use anyhow::{Result, ensure};
 use std::path::{Path, PathBuf};
 
-pub const MAX_DELAY_MS: f64 = 100.;
 /// What IntervalsMaster accepts for one file.
 const LONGEST: f64 = 120.;
 const RATE: u32 = 48_000;
@@ -27,7 +26,6 @@ pub struct Parcel {
     pub missing: Vec<u16>,
     pub parts: Vec<Part>,
     pub merged: bool,
-    pub delay_ms: f64,
 }
 impl Drop for Parcel {
     fn drop(&mut self) {
@@ -37,27 +35,18 @@ impl Drop for Parcel {
     }
 }
 
-pub fn check_delay(ms: f64) -> Result<()> {
-    ensure!(
-        (-MAX_DELAY_MS..=MAX_DELAY_MS).contains(&ms),
-        "Correzione non valida"
-    );
-    Ok(())
-}
-
 impl Parcel {
     /// Writes the files to be delivered; slow, so never on the engine thread.
     pub fn pack(self, outbox: &Path) -> Result<()> {
         std::fs::create_dir_all(outbox)?;
         let read = |part: &Part| -> Result<Audio> {
             // One second more, so that a loop too long is refused and not cut.
-            let mut audio = loop_audio::read(&part.wav, LONGEST + 1.)?;
+            let audio = loop_audio::read(&part.wav, LONGEST + 1.)?;
             ensure!(
                 audio.frames() > 0 && audio.frames() as f64 <= LONGEST * f64::from(audio.rate),
                 "Loop {} · supera i 120 secondi accettati da IntervalsMaster",
                 part.number
             );
-            earlier(&mut audio, self.delay_ms);
             loop_audio::resample(audio, RATE)
         };
         let send = |number, audio: &Audio| {
@@ -77,15 +66,6 @@ impl Parcel {
         let sounds = self.parts.iter().map(read).collect::<Result<Vec<_>>>()?;
         send(MERGED, &merge(&self.parts, &sounds)?)
     }
-}
-
-/// Removes a delay from a loop: what comes before its start is its own end.
-fn earlier(audio: &mut Audio, ms: f64) {
-    let frames = audio.frames() as i64;
-    let by = (ms * f64::from(audio.rate) / 1000.).round() as i64;
-    audio
-        .samples
-        .rotate_left(by.rem_euclid(frames) as usize * 2);
 }
 
 /// The frames after which all the loops start again together, when they are few
@@ -172,25 +152,6 @@ mod tests {
     }
 
     #[test]
-    fn a_delay_is_removed_from_a_loop_without_losing_its_end() {
-        let ramp = || Audio {
-            rate: RATE,
-            samples: (0..9_600).flat_map(|n| [n as f32, -(n as f32)]).collect(),
-        };
-        let (mut early, mut late) = (ramp(), ramp());
-        earlier(&mut early, 10.);
-        earlier(&mut late, -10.);
-        assert_eq!(early.samples[..2], [480., -480.]);
-        assert_eq!(early.samples[9_120 * 2..9_120 * 2 + 2], [0., 0.]);
-        assert_eq!(late.samples[..2], [9_120., -9_120.]);
-        assert_eq!((early.frames(), late.frames()), (9_600, 9_600));
-        // A loop shorter than the correction only turns more than once.
-        let mut short = tone(100, 0.);
-        earlier(&mut short, 100.);
-        assert_eq!(short.samples[..2], [1., 1.]);
-        assert!(check_delay(100.5).is_err() && check_delay(f64::NAN).is_err());
-    }
-    #[test]
     fn loops_of_different_lengths_meet_at_their_common_end() {
         assert_eq!(span(&[96_000, 192_000]), 192_000);
         assert_eq!(span(&[144_000, 192_000]), 576_000);
@@ -234,7 +195,6 @@ mod tests {
                 missing: vec![],
                 parts: parts.into(),
                 merged,
-                delay_ms: 0.,
             }
         };
         let sent = || {

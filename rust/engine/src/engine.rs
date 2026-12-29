@@ -653,7 +653,6 @@ impl Engine {
             missing: loops.into_iter().rev().collect(),
             parts: vec![],
             merged,
-            delay_ms: self.preferences.daw_delay_ms,
         });
         Ok(())
     }
@@ -1588,7 +1587,7 @@ impl Engine {
                 .clone(),
             engine: json!({"phase":self.phase,"error":self.error,"runtime":"rust"}),
             tuner: json!({"pitch": self.pitch}),
-            link: LinkState { delay_ms: self.preferences.daw_delay_ms, ..self.link.view() },
+            link: self.link.view(),
             matrix_levels: external.as_ref().map(|s|s.matrix_levels.clone()).unwrap_or_else(||self.matrix.levels()),
             output_levels: external.as_ref().map(|s|s.levels.clone()).unwrap_or_else(||json!({"ready":self.phase=="running","outputs":self.output_stages.iter().map(|(ports,stage)|json!({"ports":ports,"peaks":stage.peaks(),"db":output_db(&self.preferences,ports)})).collect::<Vec<_>>(),"monitor":self.monitor.as_ref().filter(|_|self.preferences.monitor_enabled).map(|m|m.peaks().into_iter().fold(-120f64,f64::max)),"jack":self.graph.as_ref().map(|g|json!({"sample_rate":g.rate(),"buffer_size":g.buffer()}))})),
             connections: json!({"audio_ready":self.phase=="running","audio_cards":self.audio_cards(),"pedal":self.pedals.as_ref().map(|p|p.snapshot()),"pedal_pressed":self.pedals.as_ref().map(|p|p.pressed()),"chocolate_connected":self.pedals.as_ref().is_some_and(|p|p.connected()),"chocolate_programming":self.pedals.as_ref().is_some_and(|p|p.programming()),"pedal_programmable":self.pedals.as_ref().and_then(|p|p.programmable())}),
@@ -2148,11 +2147,6 @@ impl Engine {
                     self.link.unlink();
                     self.parcel = None;
                     return Ok(());
-                }
-                LinkCommand::Delay { ms } => {
-                    crate::daw::check_delay(ms)?;
-                    self.preferences.daw_delay_ms = ms;
-                    return self.paths.save_preferences(&self.preferences);
                 }
             },
             _ => bail!("Adapter Rust per questo comando ancora da completare"),

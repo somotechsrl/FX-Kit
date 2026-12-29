@@ -767,14 +767,8 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
             drums=state()['drums']['settings']
             assert told['ready'] and told['tempo']==drums['tempo'] and told['drums']['pattern']==drums['pattern'],told
             assert [(l['number'],l['pan'],l['busy']) for l in told['loops']]==[(1,-100,False),(2,100,False)],told
-            try:command('link',command=dict(op='delay',ms=101))
-            except urllib.error.HTTPError:pass
-            else:raise AssertionError('Delay beyond its limits accepted')
             orders.append(dict(op='send',**{'import':1},loops=[1,2],merged=False))
             wait(lambda: len(received)==2)
-            command('link',command=dict(op='delay',ms=2.5))
-            assert state()['link']['delay_ms']==2.5
-            assert any(json.loads(p.read_text()).get('daw_delay_ms')==2.5 for p in (root/'config').rglob('device.json'))
             orders.append(dict(op='send',**{'import':2},loops=[1],merged=False))
             orders.append(dict(op='send',**{'import':3},loops=[1,2],merged=True))
             wait(lambda: 'import=3&loop=0' in received)
@@ -786,15 +780,14 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
             for sound,(_,seconds) in zip((first,second),before):
                 assert abs(len(sound)-seconds*48000)<=2 and sound.std()>.001,(len(sound),seconds)
             # The same volumes, on the two sides as the loops play here.
-            shift=round(48000*.0025)
             for side,sound in enumerate((first,second)):
                 level=10**((state()['loops'][side]['volume_db'] or 0)/20)
-                wanted=np.roll(sound.sum(axis=1),-shift)*level
+                wanted=sound.sum(axis=1)*level
                 got=merged[:len(wanted),side]
                 scale=np.dot(got,wanted)/np.dot(wanted,wanted)
                 assert .3<scale<=1.001 and np.abs(got-wanted*scale).max()<2e-3,(side,scale)
             assert [(l['state'],l['loop_seconds']) for l in state()['loops']]==before
-            command('link',command=dict(op='delay',ms=0));command('link',command=dict(op='unlink'))
+            command('link',command=dict(op='unlink'))
             wait(lambda: not state()['link']['linked']);site.shutdown()
             assert not list((root/'kit/state/loop-audio').iterdir())
             print('PASS: loops sent to the DAW apart and merged, still untouched here',flush=True)

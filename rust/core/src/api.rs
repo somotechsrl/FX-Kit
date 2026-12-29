@@ -382,10 +382,6 @@ pub enum LinkCommand {
         site: Option<String>,
     },
     Unlink,
-    /// Delay of the card that JACK does not report, removed from the loops sent.
-    Delay {
-        ms: f64,
-    },
 }
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -399,7 +395,6 @@ pub struct LinkState {
     pub error: Option<String>,
     /// Loops not delivered yet.
     pub waiting: usize,
-    pub delay_ms: f64,
 }
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 #[serde(default)]

@@ -185,8 +185,6 @@ pub struct Preferences {
     /// Plug-ins marked by the user, and those added last (newest first).
     pub favourite_plugins: Vec<String>,
     pub recent_plugins: Vec<String>,
-    /// Delay of the card that JACK does not report, removed from the loops sent to the DAW.
-    pub daw_delay_ms: f64,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }
@@ -210,7 +208,6 @@ impl Default for Preferences {
             matrix_routes: vec![],
             favourite_plugins: vec![],
             recent_plugins: vec![],
-            daw_delay_ms: 0.,
             extra: BTreeMap::new(),
         }
     }

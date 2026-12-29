@@ -581,10 +581,7 @@
   "IntervalsMaster collegato": "IntervalsMaster linked",
   "Stop": "Stop",
   "Volume non valido": "Invalid volume",
-  "Correzione non valida": "Invalid correction",
-  "Ritardo (ms)": "Delay (ms)",
   "Il collegamento mostra al tuo account IntervalsMaster BPM, batteria e loop, e gli permette di ricevere i loop per il DAW. Non può suonare, registrare o cambiare nulla in FX-Kit.": "The link shows BPM, drums and loops to your IntervalsMaster account, and lets it receive the loops for the DAW. It cannot play, record or change anything in FX-Kit.",
-  "Se nel DAW i loop risultano in ritardo sulla batteria aumenta il valore, se sono in anticipo diminuiscilo. Vale per i prossimi invii.": "If the loops sound late against the drums in the DAW, raise the value; if they are early, lower it. It applies to the next imports.",
   "supera i 120 secondi accettati da IntervalsMaster": "exceeds the 120 seconds accepted by IntervalsMaster",
   "Loop rifiutato": "Loop refused"
 }

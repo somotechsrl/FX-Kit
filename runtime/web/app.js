@@ -870,11 +870,6 @@ function linkContent(link) {
   state.tabIndex = 0;
   const actions = make("div", undefined, "actions");
   if (link.linked) {
-    const label = make("label", t("Ritardo (ms)")), delay = make("input");
-    Object.assign(delay, { id: "link-delay", type: "number", min: -100, max: 100, step: 0.5, value: link.delay_ms ?? 0 });
-    delay.onchange = () => delay.reportValidity() && command({ kind: "link", command: { op: "delay", ms: Number(delay.value) } });
-    label.append(delay);
-    nodes.push(label, make("p", t("Se nel DAW i loop risultano in ritardo sulla batteria aumenta il valore, se sono in anticipo diminuiscilo. Vale per i prossimi invii.")));
     actions.append(button(t("Scollega"), () => command({ kind: "link", command: { op: "unlink" } })));
   } else {
     const label = make("label", t("Codice mostrato da IntervalsMaster"));
