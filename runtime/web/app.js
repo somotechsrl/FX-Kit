@@ -209,6 +209,8 @@ function effectGesture(binding) {
     return { ...binding, label: "Bypass", commands: [{ ...binding.commands[0], action: "editor:bypass" }] };
   return action === "editor:active" && !both ? { ...binding, available: false } : binding;
 }
+const gestureKinds = ["Breve", "Lungo", "Doppio"];
+const gestureRow = binding => binding.double ? 2 : binding.held ? 1 : 0;
 function renderChocolate(context) {
   const legend = $("chocolate-legend");
   const gestures = (catalog?.chocolate?.find(item => item.context === context)?.gestures || []).map(effectGesture);
@@ -219,8 +221,11 @@ function renderChocolate(context) {
     legend.dataset.bindings = key;
     // Groups and buttons are kept and updated in place: rebuilding the whole
     // legend on every D made WebKitGTK repaint the bar for a frame.
-    if (legend.children.length !== 4)
-      legend.replaceChildren(...[..."ABCD"].map(letter => {
+    if (!legend.children.length) {
+      const headings = make("div", undefined, "chocolate-rows");
+      headings.setAttribute("aria-hidden", "true"); // Each button includes its row in the accessible name.
+      headings.append(...gestureKinds.map(kind => make("strong", t(kind))));
+      legend.replaceChildren(headings, ...[..."ABCD"].map(letter => {
         const group = make("div", undefined, "chocolate-pedal");
         group.dataset.letter = letter;
         group.setAttribute("role", "group");
@@ -228,8 +233,10 @@ function renderChocolate(context) {
         group.append(make("strong", letter, "chocolate-letter"));
         return group;
       }));
-    for (const group of legend.children) {
-      const bindings = gestures.filter(binding => binding.letter === group.dataset.letter);
+    }
+    for (const group of legend.querySelectorAll(".chocolate-pedal")) {
+      const bindings = gestures.filter(binding => binding.letter === group.dataset.letter)
+        .sort((a, b) => gestureRow(a) - gestureRow(b));
       const controls = [...group.querySelectorAll("button")];
       while (controls.length > bindings.length) controls.pop().remove();
       bindings.forEach((binding, index) => {
@@ -244,20 +251,19 @@ function renderChocolate(context) {
               confirmDialog(t("Cancellare il loop ") + control.context + "?", t("La registrazione corrente verrà cancellata."), execute);
             else execute();
           });
-          control.append(gestureIcon(binding), make("strong"), make("span"));
+          control.append(gestureIcon(binding), make("span"));
           group.append(control);
         }
         control.binding = binding;
         control.context = context;
         control.dataset.pedal = binding.letter.toLowerCase() + (binding.double ? "-double" : binding.held ? "-long" : "-short");
         control.dataset.available = String(binding.available);
-        const kind = t(binding.double ? "Doppio" : binding.held ? "Lungo" : "Breve");
+        const kind = t(gestureKinds[gestureRow(binding)]);
         const gesture = `${binding.letter} · ${kind}`;
         const label = t(binding.available ? binding.label : "Non assegnato");
-        const [icon, strong, span] = control.children;
+        const [icon, span] = control.children;
         const drawn = gestureIcon(binding);
         if (!icon.isEqualNode(drawn)) icon.replaceWith(drawn);
-        setText(strong, kind);
         setText(span, label);
         control.title = `${gesture} · ${label}`;
         control.setAttribute("aria-label", control.title);
