@@ -153,6 +153,9 @@ const functionIcons = {
   next: { line: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M10 8l4 4l-4 4" },
   previous: { line: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M14 8l-4 4l4 4" },
   other: { line: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18", solid: "M12 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4" },
+  // A file going into the tray, or out of it.
+  import: { line: "M12 3v11M7.5 9.5L12 14l4.5-4.5M4 14.5V20h16v-5.5" },
+  export: { line: "M12 14V3M7.5 7.5L12 3l4.5 4.5M4 14.5V20h16v-5.5" },
   none: { line: "M7 12h10" },
 };
 // Icon of each pedal command, by the engine's action names.
@@ -882,6 +885,8 @@ options($("loop-audio-format"), loopAudioFormats,
   localStorage.getItem("fx-kit-loop-format") || "wav");
 $("loop-audio-format").onchange = () =>
   localStorage.setItem("fx-kit-loop-format", $("loop-audio-format").value);
+for (const name of ["import", "export"])
+  $(`loop-audio-${name}`).prepend(lineIcon("button-icon", functionIcons[name]));
 $("loop-audio-help").onclick = () => info("loopAudio");
 // The link with IntervalsMaster.
 const linkText = (link) => t(!link.linked ? "Non collegato" : !link.online ? "Senza Internet" : "Collegato");
