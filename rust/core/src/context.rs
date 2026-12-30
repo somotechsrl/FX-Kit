@@ -300,17 +300,29 @@ pub struct PedalGestures {
     pub last_cc: Option<u8>,
 }
 impl PedalGestures {
-    /// Only mapped switches defer their short action. Cancel pending taps
-    /// when the selected input, plugin or context changes.
+    /// Only mapped switches defer their short action. A pending tap is
+    /// cancelled when the selected input, plugin or context changes, not when
+    /// the double only stops being available for a moment (effects busy).
+    /// Held switches are always kept.
     pub fn configure_doubles(&mut self, scope: String, doubles: BTreeMap<u8, String>) {
-        if self.scope != scope || self.doubles != doubles {
+        if self.scope != scope {
             self.waiting.clear();
             self.doubled.clear();
-            self.pressed
-                .retain(|cc, _| !self.doubles.contains_key(cc) && !doubles.contains_key(cc));
             self.scope = scope;
-            self.doubles = doubles;
         }
+        self.doubles = doubles;
+    }
+    /// The short actions still waiting on the other switches: a new press ends
+    /// their wait, so they run first and on the target they were meant for.
+    pub fn flush_others(&mut self, cc: u8) -> Vec<String> {
+        let ended: Vec<u8> = self.waiting.keys().copied().filter(|c| *c != cc).collect();
+        for other in &ended {
+            self.waiting.remove(other);
+        }
+        ended
+            .iter()
+            .map(|c| ACTIONS[(c - 80) as usize].into())
+            .collect()
     }
     pub fn is_double(&self, letter: &str, now: f64) -> bool {
         self.doubled.iter().any(|(cc, until)| {
@@ -329,18 +341,19 @@ impl PedalGestures {
             self.doubled.remove(&cc);
             self.light(cc, false, now, LIT_MAXIMUM);
             if let Some(deadline) = self.waiting.remove(&cc) {
-                let twice = now <= deadline;
+                // Without its double action the first tap runs and this is a new press.
+                let double = self.doubles.get(&cc).filter(|_| now <= deadline).cloned();
                 self.pressed.insert(
                     cc,
                     Press {
                         at: now,
                         action: action.clone(),
-                        fired: twice,
+                        fired: double.is_some(),
                     },
                 );
-                if twice {
+                if double.is_some() {
                     self.doubled.insert(cc, now + LIT_MINIMUM);
-                    return self.doubles.get(&cc).cloned();
+                    return double;
                 }
                 return Some(ACTIONS[(cc - 80) as usize].into());
             }
@@ -622,4 +635,53 @@ fn assigned_double_is_exclusive_and_does_not_delay_other_keys() {
     g.feed(&[176, 82, 0], 5.05, &holds);
     g.configure_doubles("other".into(), map);
     assert_eq!(g.poll(5.5), None);
+}
+
+#[test]
+fn busy_effects_never_swallow_a_press() {
+    let holds = BTreeMap::from([(82, "active".to_string())]);
+    let map = BTreeMap::from([(82, "exercise".to_string())]);
+    let busy = BTreeMap::new;
+    let start = |doubles| {
+        let mut g = PedalGestures::default();
+        g.configure_doubles("rack".into(), doubles);
+        g
+    };
+    // The effects become busy while a tap waits.
+    let mut g = start(map.clone());
+    g.feed(&[176, 82, 127], 1., &holds);
+    assert_eq!(g.feed(&[176, 82, 0], 1.05, &holds), None);
+    g.configure_doubles("rack".into(), busy());
+    assert_eq!(g.poll(1.4).as_deref(), Some("pause"));
+    // A second tap without its double runs the first one and stays a press.
+    let mut g = start(map.clone());
+    g.feed(&[176, 82, 127], 1., &holds);
+    g.feed(&[176, 82, 0], 1.05, &holds);
+    g.configure_doubles("rack".into(), busy());
+    assert_eq!(
+        g.feed(&[176, 82, 127], 1.1, &holds).as_deref(),
+        Some("pause")
+    );
+    assert_eq!(
+        g.feed(&[176, 82, 0], 1.15, &holds).as_deref(),
+        Some("pause")
+    );
+    // Pressed while busy, also when the command selects another effect.
+    let mut g = start(busy());
+    g.feed(&[176, 82, 127], 1., &holds);
+    g.configure_doubles("next".into(), map.clone());
+    assert_eq!(g.feed(&[176, 82, 0], 1.1, &holds), None);
+    assert_eq!(g.poll(1.4).as_deref(), Some("pause"));
+    let mut g = start(busy());
+    g.feed(&[176, 82, 127], 1., &holds);
+    g.configure_doubles("next".into(), map.clone());
+    assert_eq!(g.poll(1.9).as_deref(), Some("active"));
+    assert_eq!(g.feed(&[176, 82, 0], 2., &holds), None);
+    // Another switch ends the wait, in order and only once.
+    let mut g = start(map);
+    g.feed(&[176, 82, 127], 1., &holds);
+    g.feed(&[176, 82, 0], 1.05, &holds);
+    assert!(g.flush_others(82).is_empty());
+    assert_eq!(g.flush_others(83), ["pause"]);
+    assert_eq!(g.poll(1.4), None);
 }

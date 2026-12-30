@@ -108,6 +108,9 @@ impl Pedals {
                     }
                 } else if self.sources.contains(&source) {
                     for switch in self.map.translate(&raw) {
+                        if let Switch::Edge(cc, true) | Switch::Long(cc) = switch {
+                            actions.extend(self.gestures.flush_others(cc));
+                        }
                         let action = match switch {
                             Switch::Edge(cc, pressed) => self.gestures.feed(
                                 &[0xb0, cc, if pressed { 127 } else { 0 }],

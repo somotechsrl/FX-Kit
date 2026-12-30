@@ -949,6 +949,8 @@ button[data-pedal][aria-pressed="true"] {
 }
 #chocolate-legend button span {
   overflow: auto;
+  /* Room for descenders: the tight lines would clip them and scroll. */
+  padding-block: 0.1rem;
   white-space: nowrap;
 }
 @media (max-width: 1100px) {
@@ -2102,7 +2104,7 @@ dialog[open]:has(.routing-matrix) > [data-dialog-part="modal-body"] {
   .stage-view #chocolate-legend button span { font-size: 1.1rem; }
 }
 
-@media (max-height: 820px), (max-width: 600px) {
+@media (max-height: 760px), (max-width: 600px) {
   .stage-view :is(.chocolate-rows, .chocolate-pedal) { grid-template-rows: 1.2rem repeat(3, minmax(3.35rem, 1fr)); }
   .stage-view #chocolate-legend button { grid-template-rows: auto; gap: 0; }
   .stage-view #chocolate-legend .gesture-icon { display: none; }

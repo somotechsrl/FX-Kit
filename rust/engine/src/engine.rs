@@ -784,13 +784,15 @@ impl Engine {
         let mut doubles = self.selection.double_actions();
         let mut scope = self.selection.selected.key();
         if !doubles.is_empty() {
-            let target = self.pedal_effect();
-            if let Some(effect) = target {
+            // The scope follows the selection alone: a busy or bypassed effect
+            // is still the same target.
+            if let Some(effect) = self.selected_effect() {
                 scope = format!(
                     "{}:{}:{}:{}",
                     scope, self.preferences.selected_channel, effect.slot, effect.id
                 );
             }
+            let target = self.pedal_effect();
             doubles.retain(|_, action| {
                 action
                     .strip_prefix("editor:parameter:")
@@ -2696,13 +2698,16 @@ impl Engine {
                 .is_some_and(|c| &c.view.device == device)
         })
     }
+    fn selected_effect(&self) -> Option<&Effect> {
+        let state = &self.effects()?.view.state;
+        let slot = state.extra.get("effect_slot")?;
+        state.effects.iter().find(|e| e.slot == *slot)
+    }
+    /// The selected effect while it can take a command from the pedal.
     fn pedal_effect(&self) -> Option<&Effect> {
         let view = &self.effects()?.view;
-        let slot = view.state.extra.get("effect_slot")?;
-        view.state
-            .effects
-            .iter()
-            .find(|e| e.slot == *slot && view.state.connected && !view.busy && e.enabled)
+        self.selected_effect()
+            .filter(|e| view.state.connected && !view.busy && e.enabled)
     }
     fn has_switch(effect: &Effect, name: &str) -> bool {
         effect
