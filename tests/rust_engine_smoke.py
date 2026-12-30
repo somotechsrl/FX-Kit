@@ -197,7 +197,7 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
         seed.set_engine_option(ENGINE_OPTION_PROCESS_MODE,ENGINE_PROCESS_MODE_CONTINUOUS_RACK,'')
         assert seed.engine_init('JACK','RustCarlaSeed'),seed.get_last_error()
         exercise = os.environ.get('FX_KIT_QA_PLETTRO') == '1'
-        kind, name, label = ((PLUGIN_LV2,'Plettro','urn:guido-rizzi:plettro') if exercise
+        kind, name, label = ((PLUGIN_LV2,'Plettro','urn:fabsguitarspace:plettro') if exercise
                              else (PLUGIN_INTERNAL,'Test Gain','audiogain_s'))
         assert seed.add_plugin(BINARY_NATIVE,kind,None,name,label,0,None,0),seed.get_last_error()
         seed.set_drywet(0,.37)
