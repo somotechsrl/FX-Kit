@@ -301,6 +301,19 @@ fn category(carla: &str, name: &str) -> &'static str {
     }
 }
 
+/// The library inside a VST3 bundle for Windows, 64 bit first.
+fn windows_module(bundle: &Path) -> Option<PathBuf> {
+    ["x86_64-win", "x86-win"].iter().find_map(|system| {
+        let mut files: Vec<_> = fs::read_dir(bundle.join("Contents").join(system))
+            .ok()?
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|path| path.is_file() && Format::Vst3.accepts(path))
+            .collect();
+        files.sort();
+        files.into_iter().next()
+    })
+}
+
 /// Files or bundles of `format` under `folder`.
 fn find(format: Format, folder: &Path, depth: usize, found: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(folder) else {
@@ -310,7 +323,12 @@ fn find(format: Format, folder: &Path, depth: usize, found: &mut Vec<PathBuf>) {
     entries.sort();
     for path in entries {
         if format.accepts(&path) {
-            found.push(path);
+            // Carla for Windows takes a VST3 file but refuses the bundle around it.
+            if cfg!(windows) && format == Format::Vst3 && path.is_dir() {
+                found.extend(windows_module(&path));
+            } else {
+                found.push(path);
+            }
         } else if depth > 0 && path.is_dir() {
             find(format, &path, depth - 1, found);
         }
@@ -755,8 +773,24 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let bundle = root.path().join("maker/amp.vst3");
         fs::create_dir_all(bundle.join("Contents/x86_64-linux/inner.vst3")).unwrap();
+        let library = bundle.join("Contents/x86_64-win/amp.vst3");
+        fs::create_dir_all(library.parent().unwrap()).unwrap();
+        fs::write(&library, "").unwrap();
         let mut found = vec![];
         find(Format::Vst3, root.path(), FOLDER_DEPTH, &mut found);
-        assert_eq!(found, [bundle]);
+        assert_eq!(found, [if cfg!(windows) { library } else { bundle }]);
+    }
+    #[test]
+    fn windows_bundles_offer_their_library() {
+        let root = tempfile::tempdir().unwrap();
+        let bundle = root.path().join("amp.vst3");
+        let library = |system: &str| bundle.join("Contents").join(system).join("other.vst3");
+        assert_eq!(windows_module(&bundle), None);
+        for system in ["x86-win", "x86_64-win"] {
+            fs::create_dir_all(library(system).parent().unwrap()).unwrap();
+            fs::write(library(system), "").unwrap();
+            fs::write(library(system).with_extension("ico"), "").unwrap();
+            assert_eq!(windows_module(&bundle), Some(library(system)));
+        }
     }
 }
