@@ -31,7 +31,7 @@ if args.plettro:
         parser.error('Expected an LV2 bundle')
     container += ['--mount',f'type=bind,src={bundle},dst=/usr/lib/lv2/Plettro.lv2,readonly','--env','FX_KIT_QA_PLETTRO=1']
 if not args.carla_chain:
-    desktop = args.rust_desktop or args.rust_carla_editor
+    desktop = args.rust_desktop or args.rust_carla_editor or bool(args.plettro)
     subprocess.run([*container, '--init', '--shm-size', '256m', '--user', '0', '--device', '/dev/snd/seq', '--env', 'FX_KIT_QA_RUST_BINARY='+binary, '--env', 'PYTHONPATH=/work/tests', '--env', 'FX_KIT_QA_PRIVATE_IPC=1', '--env', 'FX_KIT_QA_RUST_ISOLATED='+str(int(args.rust_isolated)), '--env','FX_KIT_QA_SYNC_ONLY='+str(int(args.rust_sync)),
                     '--env', 'FX_KIT_QA_RUST_DESKTOP='+str(int(desktop)), '--env', 'FX_KIT_QA_PAN_ONLY='+str(int(args.rust_pan)),
                     '--env', 'FX_KIT_QA_CARLA_EDITOR='+str(int(args.rust_carla_editor)),

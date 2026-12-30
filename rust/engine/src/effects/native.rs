@@ -56,18 +56,8 @@ impl Editor {
     }
     pub fn present(&mut self) -> Result<()> {
         ensure!(self.alive(), "Editor non attivo");
-        // Only windows belonging to our child may be raised. No title-based matches.
-        if let Ok(output) = Command::new("wmctrl").arg("-lp").output() {
-            let pid = self.process.id().to_string();
-            let listing = String::from_utf8_lossy(&output.stdout);
-            for line in listing.lines() {
-                let fields: Vec<_> = line.split_whitespace().collect();
-                if fields.len() >= 3 && fields[2] == pid {
-                    let _ = Command::new("wmctrl").args(["-ia", fields[0]]).status();
-                    break;
-                }
-            }
-        }
+        let child = self.process.id();
+        activate_window(|pid, _| pid == child);
         Ok(())
     }
 }
@@ -102,4 +92,60 @@ pub(super) fn migrate_profile(source: &Path, destination: &Path) -> Result<()> {
     copy_profile(source, staging.path())?;
     std::fs::rename(staging.path(), destination)?;
     Ok(())
+}
+
+fn activate_window(matches: impl Fn(u32, &str) -> bool) -> bool {
+    let Ok(output) = Command::new("wmctrl").arg("-lp").output() else {
+        return false;
+    };
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        let mut fields = line.split_whitespace();
+        let Some(id) = fields.next() else { continue };
+        let Some(pid) = fields.nth(1).and_then(|v| v.parse().ok()) else {
+            continue;
+        };
+        let title = fields.skip(1).collect::<Vec<_>>().join(" ");
+        if matches(pid, &title) {
+            return Command::new("wmctrl")
+                .args(["-ia", id])
+                .status()
+                .is_ok_and(|s| s.success());
+        }
+    }
+    false
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn present_plugin(name: &str) {
+    if std::env::var_os("DISPLAY").is_none() {
+        return;
+    }
+    let title = format!(
+        "{} (GUI)",
+        name.split_whitespace().collect::<Vec<_>>().join(" ")
+    );
+    let host = std::process::id();
+    // Carla maps new bridge windows asynchronously. Never wait on the engine thread.
+    let _ = std::thread::Builder::new()
+        .name("plugin-focus".into())
+        .spawn(move || {
+            for delay in [100, 100, 200, 300, 400] {
+                std::thread::sleep(std::time::Duration::from_millis(delay));
+                if activate_window(|pid, candidate| {
+                    candidate == title
+                        && (pid == host
+                            || std::fs::read_to_string(format!("/proc/{pid}/status")).is_ok_and(
+                                |status| {
+                                    status.lines().any(|line| {
+                                        line.strip_prefix("PPid:")
+                                            .and_then(|v| v.trim().parse().ok())
+                                            == Some(host)
+                                    })
+                                },
+                            ))
+                }) {
+                    break;
+                }
+            }
+        });
 }

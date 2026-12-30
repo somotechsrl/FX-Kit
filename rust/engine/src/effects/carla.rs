@@ -1009,6 +1009,10 @@ impl Host {
                     "Il plugin non ha una GUI nativa"
                 );
                 self.show_plugin_ui(slot as u32)?;
+                #[cfg(target_os = "linux")]
+                if let Some(name) = effect["name"].as_str() {
+                    super::native::present_plugin(name);
+                }
             }
             "native-editor" => {
                 if !self.editor.as_mut().is_some_and(|p| p.alive()) {
