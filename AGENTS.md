@@ -48,3 +48,7 @@
 - Conservare il percorso Linux AMD64 e le release storiche.
 - Il percorso ARM64 è stato eliminato su richiesta dell'utente (14 dicembre 2026), perché troppo pesante: non produrre più bundle ARM64.
 - Raspberry Pi 3 B+ con Raspberry Pi OS a 32 bit (Debian 13 Trixie) e NanoPi NEO H3 (512 MB) con Debian 13 Trixie usano lo stesso bundle ARMHF, con il motore headless condiviso: un unico pacchetto che contiene i profili di entrambe le schede.
+
+# Registro delle attività — scelta del 30 dicembre 2026
+
+- `ATTIVITA.md` resta soltanto in locale, ignorato da Git: non aggiungerlo ai commit e non pubblicarlo. Continuare ad aggiornarlo a fine sessione.
