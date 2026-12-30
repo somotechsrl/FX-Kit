@@ -380,6 +380,7 @@
   "Metodo non supportato": "Unsupported method",
   "Collegamento diretto (matrice JACK)": "Direct link (JACK matrix)",
   "Ingresso": "Input",
+  "Elaborazione ingresso": "Input Processing",
   "Nome canale": "Channel name",
   "Rimuovi canale": "Remove channel",
   "Canali d’ingresso": "Input channels",

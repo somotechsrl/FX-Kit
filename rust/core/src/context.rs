@@ -24,7 +24,7 @@ impl Context {
             Self::Name(n) => match n.as_str() {
                 "drums" => "Batteria",
                 "routing" => "Routings",
-                "editor" => "Ingresso",
+                "editor" => "Elaborazione ingresso",
                 _ => n,
             }
             .into(),

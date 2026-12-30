@@ -11,7 +11,7 @@
     <th>Matrice JACK</th>
   </tr>
   <tr>
-    <td width="33%"><a href="docs/images/main.jpg"><img width="100%" src="docs/images/main.jpg" alt="FX-Kit 3.0.9, finestra principale: batteria, Master Loop Control, pannello Ingresso con ToneLib GFX, sei Loop e barra della pedaliera a gruppi A B C D"></a></td>
+    <td width="33%"><a href="docs/images/main.jpg"><img width="100%" src="docs/images/main.jpg" alt="FX-Kit 3.0.9, finestra principale: batteria, Master Loop Control, pannello Elaborazione ingresso con ToneLib GFX, sei Loop e barra della pedaliera a gruppi A B C D"></a></td>
     <td width="33%"><a href="docs/images/routings.jpg"><img width="100%" src="docs/images/routings.jpg" alt="Routings, schema: entrate, effetti PRE, loop, batteria e uscite con i loro collegamenti"></a></td>
     <td width="33%"><a href="docs/images/grid.jpg"><img width="100%" src="docs/images/grid.jpg" alt="Routings, matrice JACK: coppie stereo unite per impostazione predefinita, con i pulsanti Separa per dividerle in canali singoli"></a></td>
   </tr>
@@ -119,7 +119,7 @@ Carla usa un rack stereo isolato, prima dei loop. **Apri editor** permette di
 aggiungere plugin e modificarne i parametri. B seleziona il plugin, C lo
 attiva o disattiva; la scelta patch non è disponibile per la singola sessione
 Carla. Nei parametri di un plugin compatibile, **Apri GUI** apre la sua finestra
-originale sul desktop. Usa **Carica progetto…** nel pannello Ingresso per sostituire il progetto
+originale sul desktop. Usa **Carica progetto…** nel pannello Elaborazione ingresso per sostituire il progetto
 con un file `.carxp` e **Salva progetto…** per esportare quello corrente.
 La sessione viene salvata e ripristinata automaticamente in
 `state/native-rust/carla/session.carxp` nella cartella dati del kit. Anche chiudendo
@@ -164,7 +164,7 @@ B attiva o disattiva il suo PLAY. La navigazione include tutti gli ingressi fisi
 
 ## Ingressi e effetti PRE
 
-Ogni ingresso acceso nei Routings ha i propri effetti PRE. Il pannello **Ingresso** mostra una scheda per ogni ingresso acceso, intitolata con il nome dell’ingresso (rinominabile, al massimo 24 caratteri), con indicatore di segnale. Suona solo l’ingresso selezionato, gli altri restano muti; la scheda selezionata riceve i comandi del pannello e del Chocolate (A ingresso successivo, A lungo patch successiva, entrambi a rotazione).
+Ogni ingresso acceso nei Routings ha i propri effetti PRE. Il pannello **Elaborazione ingresso** mostra una scheda per ogni ingresso acceso, intitolata con il nome dell’ingresso (rinominabile, al massimo 24 caratteri), con indicatore di segnale. Suona solo l’ingresso selezionato, gli altri restano muti; la scheda selezionata riceve i comandi del pannello e del Chocolate (A ingresso successivo, A lungo patch successiva, entrambi a rotazione).
 
 - **On/Off** spegne gli effetti di Guitarix e Carla: l’ingresso passa diretto e il processore si ferma, conservando il dispositivo. Ogni ingresso usa istanze proprie (client JACK, porte MIDI/RPC e stato in `state/pre-fx/<n>`).
 - **Zoom G Series** e **Pocket Master** hanno una sola istanza: servono un solo ingresso acceso alla volta e nella tendina risultano occupati dall’altro ingresso.
@@ -172,7 +172,7 @@ Ogni ingresso acceso nei Routings ha i propri effetti PRE. Il pannello **Ingress
 - Un ingresso spento conserva le impostazioni e non avvia processori né stadi JACK: nessun consumo di CPU o memoria. Si ricordano fino a 16 ingressi (`pre_channels` nel kit).
 - Una porta fisica appartiene a un solo ingresso acceso: accendere una coppia stereo spegne gli ingressi singoli che la usano; unire due porte già accese separatamente è rifiutato.
 - Le scene salvano dispositivo, impostazioni e progetto Carla di ogni ingresso; il primo resta nel formato precedente.
-- Ogni ingresso ha un **volume dopo gli effetti PRE**, con indicatore di livello, nel pannello Ingresso e nel suo blocco in Routings.
+- Ogni ingresso ha un **volume dopo gli effetti PRE**, con indicatore di livello, nel pannello Elaborazione ingresso e nel suo blocco in Routings.
 
 ## Portare i loop nel DAW di IntervalsMaster
 
