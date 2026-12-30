@@ -199,6 +199,12 @@ function patchSelectionAvailable(deviceProfile, effects) {
 // processors have On/Off alone.
 function effectGesture(binding) {
   const action = binding.commands[0]?.action, both = !!state.effects.state.editable;
+  if (action?.startsWith("editor:parameter:")) {
+    const effect = selectedEffect();
+    const name = action.slice("editor:parameter:".length);
+    const available = !!effect?.enabled && effect.switches?.filter(key => key === name).length === 1;
+    return { ...binding, available, label: name };
+  }
   if (action === "editor:toggle" && both)
     return { ...binding, label: "Bypass", commands: [{ ...binding.commands[0], action: "editor:bypass" }] };
   return action === "editor:active" && !both ? { ...binding, available: false } : binding;
@@ -232,7 +238,7 @@ function renderChocolate(context) {
           control = button(undefined, () => {
             const current = control.binding;
             const execute = async () => {
-              if (await command({ kind: "chocolate", context: control.context, letter: current.letter, held: current.held })) closeDialog();
+              if (await command({ kind: "chocolate", context: control.context, letter: current.letter, held: current.held, double: !!current.double })) closeDialog();
             };
             if (current.commands.some(item => item.action === "clear"))
               confirmDialog(t("Cancellare il loop ") + control.context + "?", t("La registrazione corrente verrà cancellata."), execute);
@@ -243,14 +249,15 @@ function renderChocolate(context) {
         }
         control.binding = binding;
         control.context = context;
-        control.dataset.pedal = binding.letter.toLowerCase() + (binding.held ? "-long" : "-short");
+        control.dataset.pedal = binding.letter.toLowerCase() + (binding.double ? "-double" : binding.held ? "-long" : "-short");
         control.dataset.available = String(binding.available);
-        const gesture = `${binding.letter} · ${t(binding.held ? "Lungo" : "Breve")}`;
+        const kind = t(binding.double ? "Doppio" : binding.held ? "Lungo" : "Breve");
+        const gesture = `${binding.letter} · ${kind}`;
         const label = t(binding.available ? binding.label : "Non assegnato");
         const [icon, strong, span] = control.children;
         const drawn = gestureIcon(binding);
         if (!icon.isEqualNode(drawn)) icon.replaceWith(drawn);
-        setText(strong, t(binding.held ? "Lungo" : "Breve"));
+        setText(strong, kind);
         setText(span, label);
         control.title = `${gesture} · ${label}`;
         control.setAttribute("aria-label", control.title);
@@ -261,7 +268,7 @@ function renderChocolate(context) {
   for (const control of legend.querySelectorAll("button")) {
     const commands = control.binding.commands;
     control.classList.toggle("pedal-pressed", lit.some(item =>
-      item.letter === control.binding.letter && item.held === control.binding.held));
+      item.letter === control.binding.letter && item.held === control.binding.held && !!item.double === !!control.binding.double));
     control.disabled = enginePhase !== "running" || !control.binding.available || commands.some(item => {
       if (typeof item.target === "number" && item.target > 0) {
         const loop = state.loops[item.target - 1];
@@ -405,6 +412,7 @@ const helpers = {
   ],
   chocolateSetup: [
     t("Pedaliera"),
+    t("Doppio: premi due volte entro 250 ms oppure tocca una volta la terza fila. In Elaborazione ingresso, C doppio avvia o ferma Esercizio sul plugin attivo. Solo i tasti con doppio comando attendono la seconda pressione.") + " " +
     t("Il selettore sceglie il dispositivo MIDI usato come pedaliera. Automatica usa il Chocolate con A–D = CC80–83. Con un altro dispositivo, Learn associa A, B, C e D ai suoi tasti: premi Learn accanto alla lettera, poi il tasto sulla pedaliera entro 15 secondi. Sono riconosciuti Control Change, Program Change e note. Il Program Change non segnala il rilascio: per quei tasti è disponibile solo la pressione breve. La mappa è salvata per ogni dispositivo; Mappa predefinita torna a CC80–83.") + " " +
     t("Per le pedaliere con più tasti e senza rilascio, A lungo … D lungo assegnano a un tasto libero la funzione lunga della lettera.") + " " +
     t("Programma scrive nel Chocolate USB standard (SINCO, modalità U) il profilo FX-Kit: modo Custom CC, canale 1, A–D = CC80–83 momentanei. Prima di scrivere legge e salva le impostazioni attuali; la prima copia resta come originale. Ogni campo viene verificato con una rilettura. Ripristina riscrive le impostazioni originali. Durante la programmazione i tasti del Chocolate sono ignorati. Chocolate Plus e Bluetooth non sono supportati."),

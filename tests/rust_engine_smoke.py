@@ -196,7 +196,10 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
         seed=CarlaHostDLL('/usr/lib/carla/libcarla_standalone2.so',False)
         seed.set_engine_option(ENGINE_OPTION_PROCESS_MODE,ENGINE_PROCESS_MODE_CONTINUOUS_RACK,'')
         assert seed.engine_init('JACK','RustCarlaSeed'),seed.get_last_error()
-        assert seed.add_plugin(BINARY_NATIVE,PLUGIN_INTERNAL,None,'Test Gain','audiogain_s',0,None,0),seed.get_last_error()
+        exercise = os.environ.get('FX_KIT_QA_PLETTRO') == '1'
+        kind, name, label = ((PLUGIN_LV2,'Plettro','urn:guido-rizzi:plettro') if exercise
+                             else (PLUGIN_INTERNAL,'Test Gain','audiogain_s'))
+        assert seed.add_plugin(BINARY_NATIVE,kind,None,name,label,0,None,0),seed.get_last_error()
         seed.set_drywet(0,.37)
         project=root/'kit/state/native-rust/carla/session.carxp'
         project.parent.mkdir(parents=True)
@@ -330,6 +333,37 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
         print('PASS: a looper lost before it is ready restarts automatically', flush=True)
         wait(lambda: state()['effects']['state']['connected'],seconds=20)
         assert len(state()['effects']['state']['effects'])==1
+        if exercise:
+            command('context', context='editor')
+            wait(lambda: state()['connections']['chocolate_connected'])
+            target=pedal.application_input(engine.pid,'FX-Kit control')
+            def tap(duration=.04):
+                pedal.send_control(target,82,127,subscribe=False)
+                time.sleep(duration)
+                pedal.send_control(target,82,0,subscribe=False)
+            def effect():
+                return state()['effects']['state']['effects'][0]
+            def running():
+                command('effect',command={'op':'parameters','slot':0,'patch':1})
+                wait(lambda: not state()['effects']['busy'])
+                params=state()['effects']['state']['parameter_editor']['parameters']
+                return next(p['value'] for p in params if p['symbol']=='run')
+            assert 'Esercizio' in effect()['switches'], effect()
+            assert running()==0
+            tap()
+            time.sleep(.08)
+            tap()
+            time.sleep(.45)
+            assert effect()['enabled'] and running()==1, state()['effects']
+            command('chocolate',context='editor',letter='C',held=False,double=True)
+            wait(lambda: not state()['effects']['busy'])
+            assert running()==0
+            tap()
+            wait(lambda: effect()['bypassed'])
+            tap(.92)
+            wait(lambda: not effect()['active'])
+            print('PASS: MIDI double C, virtual double, bypass and active with Plettro',flush=True)
+            return
         if carla_editor_test:
             command('context', context=1)
             assert state()['status']=='Contesto Chocolate · Loop 1'

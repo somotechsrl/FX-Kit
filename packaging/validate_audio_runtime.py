@@ -9,6 +9,7 @@ ENGINE=shlex.split(os.environ.get('FX_KIT_BUILD_ENGINE','sudo -n docker'))
 image=runtime_image()
 parser=argparse.ArgumentParser()
 mode=parser.add_mutually_exclusive_group()
+mode.add_argument('--plettro',type=Path,help='Test Chocolate double taps against the provided Plettro LV2 bundle.')
 mode.add_argument('--rust-desktop',action='store_true',help='Test Rust-owned vendor editors in a private desktop X server.')
 mode.add_argument('--rust-carla-editor',action='store_true',help='Test Carla editor reopening and project import with private JACK and X11.')
 mode.add_argument('--rust-isolated',action='store_true',help='Run the Rust engine and public bridge against two private JACK servers.')
@@ -24,6 +25,11 @@ image=args.image or image
 binary='/opt/fx-kit/bin/fx-kit-engine' if args.packaged else '/work/target/debug/fx-kit-engine'
 container=[*ENGINE,'run','--rm','--network','none','--ipc','private','--env','FX_KIT_RUNTIME_VERSION='+package_version(),
            '--mount',f'type=bind,src={ROOT},dst=/work','--workdir','/work']
+if args.plettro:
+    bundle=args.plettro.resolve()
+    if not (bundle/'manifest.ttl').is_file():
+        parser.error('Expected an LV2 bundle')
+    container += ['--mount',f'type=bind,src={bundle},dst=/usr/lib/lv2/Plettro.lv2,readonly','--env','FX_KIT_QA_PLETTRO=1']
 if not args.carla_chain:
     desktop = args.rust_desktop or args.rust_carla_editor
     subprocess.run([*container, '--init', '--shm-size', '256m', '--user', '0', '--device', '/dev/snd/seq', '--env', 'FX_KIT_QA_RUST_BINARY='+binary, '--env', 'PYTHONPATH=/work/tests', '--env', 'FX_KIT_QA_PRIVATE_IPC=1', '--env', 'FX_KIT_QA_RUST_ISOLATED='+str(int(args.rust_isolated)), '--env','FX_KIT_QA_SYNC_ONLY='+str(int(args.rust_sync)),

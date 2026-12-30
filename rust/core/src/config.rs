@@ -17,6 +17,8 @@ pub struct Config {
     pub chocolate_bindings: Bindings,
     #[serde(default)]
     pub chocolate_hold_bindings: Bindings,
+    #[serde(default)]
+    pub chocolate_double_bindings: Bindings,
 }
 fn prefix() -> String {
     "triple-looper".into()

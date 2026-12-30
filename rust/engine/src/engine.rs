@@ -721,7 +721,13 @@ impl Engine {
     }
     /// The music as the DAW needs it: only settings, never the position.
     fn link_news(&self) -> Value {
-        let level = |db: f64| if db.is_finite() { db.clamp(-120., 24.) } else { -120. };
+        let level = |db: f64| {
+            if db.is_finite() {
+                db.clamp(-120., 24.)
+            } else {
+                -120.
+            }
+        };
         let settings = self.audible.as_ref().unwrap_or(&self.settings);
         let pattern = self.library.patterns.get(&settings.pattern);
         let loops: Vec<_> = (1..)
@@ -775,8 +781,24 @@ impl Engine {
         if self.recover_jack() {
             return Ok(());
         }
+        let mut doubles = self.selection.double_actions();
+        let mut scope = self.selection.selected.key();
+        if !doubles.is_empty() {
+            let target = self.pedal_effect();
+            if let Some(effect) = target {
+                scope = format!(
+                    "{}:{}:{}:{}",
+                    scope, self.preferences.selected_channel, effect.slot, effect.id
+                );
+            }
+            doubles.retain(|_, action| {
+                action
+                    .strip_prefix("editor:parameter:")
+                    .is_none_or(|name| target.is_some_and(|e| Self::has_switch(e, name)))
+            });
+        }
         if let Some(pedals) = &mut self.pedals {
-            match pedals.poll(&self.selection) {
+            match pedals.poll(&self.selection, scope, doubles) {
                 Ok(actions) => {
                     for action in actions {
                         if let Err(e) = self.dispatch(&action) {
@@ -1881,6 +1903,7 @@ impl Engine {
             Command::Chocolate {
                 letter,
                 held,
+                double,
                 context,
             } => {
                 ensure!(
@@ -1891,7 +1914,9 @@ impl Engine {
                     .selection
                     .gesture_bindings()?
                     .into_iter()
-                    .find(|g| g.letter == letter && g.held == held && g.available)
+                    .find(|g| {
+                        g.letter == letter && g.held == held && g.double == double && g.available
+                    })
                     .context("Comando Chocolate non assegnato")?;
                 if let Some(action) = binding.action {
                     self.dispatch(&action)?;
@@ -2319,6 +2344,16 @@ impl Engine {
                             .context("Nessun ingresso acceso")?;
                         self.select_channel(next)?;
                         self.notify(format!("Canale attivo · {}", self.channel_label(next)));
+                    } else if let Some(name) = command.action.strip_prefix("editor:parameter:") {
+                        let effect = self
+                            .pedal_effect()
+                            .filter(|e| Self::has_switch(e, name))
+                            .context("Parametro non disponibile")?;
+                        let request = json!({"op":"toggle-parameter","name":name,"slot":effect.slot,"effect_id":effect.id});
+                        self.effects_mut()
+                            .context("Effetti non disponibili")?
+                            .enqueue(request)?;
+                        self.notify(format!("{name} · On/Off"));
                     } else if let Some(action) = command.action.strip_prefix("editor:") {
                         let effects = self.effects_mut().context("Effetti non disponibili")?;
                         // C is bypass and, held, On/Off where the processor has
@@ -2660,6 +2695,21 @@ impl Engine {
                 .and_then(|r| r.controller.as_ref())
                 .is_some_and(|c| &c.view.device == device)
         })
+    }
+    fn pedal_effect(&self) -> Option<&Effect> {
+        let view = &self.effects()?.view;
+        let slot = view.state.extra.get("effect_slot")?;
+        view.state
+            .effects
+            .iter()
+            .find(|e| e.slot == *slot && view.state.connected && !view.busy && e.enabled)
+    }
+    fn has_switch(effect: &Effect, name: &str) -> bool {
+        effect
+            .extra
+            .get("switches")
+            .and_then(Value::as_array)
+            .is_some_and(|items| items.iter().filter(|v| **v == name).count() == 1)
     }
     fn effects(&self) -> Option<&crate::effects::Controller> {
         let slot = self.controller_slot(self.preferences.selected_channel)?;

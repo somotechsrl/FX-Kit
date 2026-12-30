@@ -54,7 +54,12 @@ impl Pedals {
             programmable: None,
         }
     }
-    pub fn poll(&mut self, selection: &Selection) -> Result<Vec<String>> {
+    pub fn poll(
+        &mut self,
+        selection: &Selection,
+        scope: String,
+        doubles: std::collections::BTreeMap<u8, String>,
+    ) -> Result<Vec<String>> {
         if Instant::now() >= self.next_discovery {
             self.next_discovery = Instant::now() + Duration::from_secs(1);
             if self.midi.is_none() {
@@ -83,6 +88,7 @@ impl Pedals {
                 .map(|(_, label)| *label);
         }
         let now = self.epoch.elapsed().as_secs_f64();
+        self.gestures.configure_doubles(scope, doubles);
         let holds = selection.long_actions();
         let mut actions = vec![];
         let mut replies = vec![];
@@ -201,7 +207,16 @@ impl Pedals {
         self.gestures
             .lit(self.epoch.elapsed().as_secs_f64())
             .into_iter()
-            .map(|(letter, held)| json!({"letter": letter, "held": held}))
+            .map(|(letter, held)| {
+                let mut value = json!({"letter":letter,"held":held});
+                if self
+                    .gestures
+                    .is_double(letter, self.epoch.elapsed().as_secs_f64())
+                {
+                    value["double"] = json!(true);
+                }
+                value
+            })
             .collect()
     }
     pub fn connected(&self) -> bool {

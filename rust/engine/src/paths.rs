@@ -335,6 +335,7 @@ impl Paths {
             "chocolate_contexts",
             "chocolate_bindings",
             "chocolate_hold_bindings",
+            "chocolate_double_bindings",
             "effect_control",
             "direct_pre_monitor",
             "jack_probe",

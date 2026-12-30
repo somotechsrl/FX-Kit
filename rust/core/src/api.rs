@@ -278,6 +278,8 @@ pub enum Command {
     Chocolate {
         letter: String,
         held: bool,
+        #[serde(default)]
+        double: bool,
         context: Context,
     },
     DrumSettings {
@@ -603,6 +605,8 @@ pub struct Gesture {
     pub commands: Vec<crate::context::Command>,
     pub letter: String,
     pub held: bool,
+    #[serde(default)]
+    pub double: bool,
     pub action: Option<String>,
     pub label: String,
     pub available: bool,

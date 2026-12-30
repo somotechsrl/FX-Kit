@@ -721,7 +721,12 @@ impl Host {
                 hints & 0x10 != 0 && self.internal(slot, -3)? <= 0.
             };
             let enabled = active && !bypassed;
-            effects.push(json!({"slot":slot,"id":format!("{label}|{name}"),"name":name,"enabled":enabled,"active":active,"bypassed":bypassed,"toggle_available":enable.is_some()||hints&0x10!=0,"enable_parameter":enable,"has_native_ui":hints&PLUGIN_HAS_CUSTOM_UI!=0,"window_only":window_only}));
+            let switches: Vec<_> = params
+                .iter()
+                .filter(|p| switchable(p))
+                .map(|p| &p["name"])
+                .collect();
+            effects.push(json!({"switches":switches,"slot":slot,"id":format!("{label}|{name}"),"name":name,"enabled":enabled,"active":active,"bypassed":bypassed,"toggle_available":enable.is_some()||hints&0x10!=0,"enable_parameter":enable,"has_native_ui":hints&PLUGIN_HAS_CUSTOM_UI!=0,"window_only":window_only}));
         }
         self.selected = self.selected.min(effects.len().saturating_sub(1));
         let selected = effects.get(self.selected).cloned().unwrap_or(Value::Null);
@@ -933,7 +938,7 @@ impl Host {
                     std::thread::sleep(Duration::from_millis(20));
                 }
             }
-            "parameters" | "set-parameters" | "set-file" => {
+            "parameters" | "set-parameters" | "set-file" | "toggle-parameter" => {
                 let slot = state["effect_slot"]
                     .as_u64()
                     .context("Nessun plugin selezionato")? as u32;
@@ -944,8 +949,24 @@ impl Host {
                     self.save(&self.root.join("session.carxp"))?;
                 }
                 let mut params = self.parameters(slot)?;
-                if op == "set-parameters" {
-                    for (p, value) in parameters::validate(&params, &command["values"])? {
+                if matches!(op, "set-parameters" | "toggle-parameter") {
+                    let values = if op == "toggle-parameter" {
+                        let effect = &state["effects"][self.selected];
+                        ensure!(
+                            effect["active"] == true && effect["bypassed"] == false,
+                            "Plugin non attivo"
+                        );
+                        let mut matches = params
+                            .iter()
+                            .filter(|p| switchable(p) && p["name"] == command["name"]);
+                        let p = matches.next().context("Parametro non disponibile")?;
+                        ensure!(matches.next().is_none(), "Parametro ambiguo");
+                        let key = p["id"].as_str().context("ID parametro mancante")?;
+                        json!({(key): if p["value"].as_f64().unwrap_or(0.)>=0.5 {0.0}else{1.0}})
+                    } else {
+                        command["values"].clone()
+                    };
+                    for (p, value) in parameters::validate(&params, &values)? {
                         let index = p["id"].as_str().unwrap().parse()?;
                         api!(
                             self,
@@ -960,11 +981,14 @@ impl Host {
                     loop {
                         self.idle()?;
                         params = self.parameters(slot)?;
-                        if parameters::verify(&params, &command["values"]).is_ok() {
+                        if parameters::verify(&params, &values).is_ok() {
                             break;
                         }
                         ensure!(Instant::now() < deadline, "Parametro Carla non confermato");
                         std::thread::sleep(Duration::from_millis(20));
+                    }
+                    if op == "toggle-parameter" {
+                        return self.snapshot();
                     }
                     self.save(&self.root.join("session.carxp"))?;
                 }
@@ -1494,4 +1518,8 @@ mod socket_tests {
         assert_ne!(control_socket_name(deep), control_socket_name(other));
         assert_eq!(control_socket_name(deep), control_socket_name(deep));
     }
+}
+
+fn switchable(p: &Value) -> bool {
+    p["readonly"] == false && p["min"].as_f64() == Some(0.) && p["max"].as_f64() == Some(1.)
 }

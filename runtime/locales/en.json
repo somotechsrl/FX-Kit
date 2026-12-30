@@ -1,4 +1,7 @@
 {
+  "Doppio": "Double",
+  "Esercizio": "Exercise",
+  "Doppio: premi due volte entro 250 ms oppure tocca una volta la terza fila. In Elaborazione ingresso, C doppio avvia o ferma Esercizio sul plugin attivo. Solo i tasti con doppio comando attendono la seconda pressione.": "Double: press twice within 250 ms or tap the third row once. Under Input Processing, double C starts or stops Exercise on the active plugin. Only switches with a double action wait for the second tap.",
   "attesa Sync": "waiting for sync",
   "Play: attesa Sync": "Play: waiting for sync",
   "REC: attesa Sync": "REC: waiting for sync",

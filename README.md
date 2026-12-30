@@ -142,7 +142,7 @@ solo da qui.
 ## Chocolate
 
 D breve seleziona la funzione successiva, D lungo la precedente; i due pulsanti mostrano il nome della destinazione. Il titolo di ciascun pannello seleziona lo stesso contesto.
-Tutti i comandi Chocolate sono concentrati nella barra inferiore, con pulsanti distinti per pressione breve e lunga. La barra mostra il contesto selezionato e resta visibile anche durante lo scorrimento. Il tasto premuto sulla pedaliera illumina il riquadro corrispondente: prima Breve, poi Lungo quando scatta la pressione lunga.
+Tutti i comandi Chocolate sono concentrati nella barra inferiore, con tre file A–D per pressione breve, lunga e doppia. La barra mostra il contesto selezionato e resta visibile anche durante lo scorrimento. Il tasto premuto sulla pedaliera illumina il riquadro corrispondente: prima Breve, poi Lungo quando scatta la pressione lunga.
 Il pannello attivo ha la cornice verde acqua e uno sfondo leggermente tinto dello stesso colore.
 
 | Contesto | A | B | C |
@@ -156,6 +156,8 @@ Il pannello attivo ha la cornice verde acqua e uno sfondo leggermente tinto dell
 Il **Fill** (B lungo nella Batteria) suona il fill del groove al posto della battuta successiva e poi il suo crash di atterraggio, senza cambiare la frase.
 
 **Programma** e **Ripristina**, nell’intestazione della barra Chocolate, configurano il Chocolate USB standard (SINCO, modalità U). Programma scrive il profilo FX-Kit: modo Custom CC, canale 1, A–D = CC80–83 momentanei (127 alla pressione, 0 al rilascio). Prima di scrivere legge l’intera area delle impostazioni e la salva in `state/chocolate`; la prima copia resta come `original.json`. Sono scritti solo modo, canale e le quattro coppie CC/latch, ciascuno verificato con una rilettura; in caso di differenza la procedura si ferma. Ripristina riscrive le impostazioni originali. Durante la programmazione i tasti del Chocolate sono ignorati; Chocolate Plus e Bluetooth non sono supportati.
+
+Con Plettro attivo e selezionato in **Elaborazione ingresso**, C doppio avvia o ferma Esercizio. Premi C una seconda volta entro 250 ms dal rilascio, oppure fai un solo clic su **C → Doppio**. C breve conserva il bypass e C lungo On/Off. La finestra di attesa vale soltanto sui tasti con un doppio comando disponibile. Gli altri slot della fila Doppio restano liberi. La configurazione è in `chocolate_double_bindings` e identifica il parametro per nome.
 
 Le pressioni lunghe durano 0,8 secondi. Il circolo del master segue il loop
 registrato più lungo; senza loop usa l'avanzamento della batteria.

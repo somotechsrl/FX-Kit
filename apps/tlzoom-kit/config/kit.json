@@ -39,6 +39,9 @@
       "effect_active": "editor:active"
     }
   },
+  "chocolate_double_bindings": {
+    "editor": { "C": "editor:parameter:Esercizio" }
+  },
   "chocolate_hold_bindings": {
     "routing": {
       "record_play": "undo"

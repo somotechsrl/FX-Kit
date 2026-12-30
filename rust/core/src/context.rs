@@ -90,6 +90,9 @@ impl Selection {
             .collect()
     }
     pub fn dispatch(&mut self, text: &str) -> Result<Vec<Command>> {
+        if text.starts_with("editor:parameter:") && self.selected.key() == "editor" {
+            return Ok(Self::at(self.selected.clone(), text));
+        }
         if text == "next" || text == "previous" {
             let len = self.navigation.len();
             let current = self.navigation.iter().position(|c| *c == self.selected);
@@ -190,9 +193,7 @@ impl Selection {
             if action == "master-stop" || data.get("token").is_some_and(json_truthy) {
                 return Ok(self.all(text));
             }
-            if ["loop-volume", "loop-pan"].contains(&action)
-                && self.selected.is_loop()
-            {
+            if ["loop-volume", "loop-pan"].contains(&action) && self.selected.is_loop() {
                 return Ok(Self::at(self.selected.clone(), text));
             }
         }
@@ -226,6 +227,21 @@ impl Selection {
                 vec![]
             },
         )
+    }
+    pub fn double_actions(&self) -> BTreeMap<u8, String> {
+        let mut result = BTreeMap::new();
+        if let Some(map) = self
+            .config
+            .chocolate_double_bindings
+            .get(&self.selected.key())
+        {
+            for (i, key) in crate::pedal_map::LETTERS.iter().enumerate() {
+                if let Some(action) = map.get(*key) {
+                    result.insert(80 + i as u8, action.clone());
+                }
+            }
+        }
+        result
     }
     pub fn long_actions(&self) -> BTreeMap<u8, String> {
         let mut result = BTreeMap::new();
@@ -277,9 +293,30 @@ struct Lit {
 pub struct PedalGestures {
     pressed: BTreeMap<u8, Press>,
     lit: BTreeMap<u8, Lit>,
+    doubles: BTreeMap<u8, String>,
+    waiting: BTreeMap<u8, f64>,
+    doubled: BTreeMap<u8, f64>,
+    scope: String,
     pub last_cc: Option<u8>,
 }
 impl PedalGestures {
+    /// Only mapped switches defer their short action. Cancel pending taps
+    /// when the selected input, plugin or context changes.
+    pub fn configure_doubles(&mut self, scope: String, doubles: BTreeMap<u8, String>) {
+        if self.scope != scope || self.doubles != doubles {
+            self.waiting.clear();
+            self.doubled.clear();
+            self.pressed
+                .retain(|cc, _| !self.doubles.contains_key(cc) && !doubles.contains_key(cc));
+            self.scope = scope;
+            self.doubles = doubles;
+        }
+    }
+    pub fn is_double(&self, letter: &str, now: f64) -> bool {
+        self.doubled.iter().any(|(cc, until)| {
+            now < *until && crate::pedal_map::LETTERS[(cc - 80) as usize] == letter
+        })
+    }
     pub fn feed(&mut self, raw: &[u8], now: f64, holds: &BTreeMap<u8, String>) -> Option<String> {
         if raw.len() != 3 || raw[0] & 0xf0 != 0xb0 || !(80..=83).contains(&raw[1]) {
             return None;
@@ -289,7 +326,24 @@ impl PedalGestures {
         let action = Self::long_action(cc, holds);
         let down = raw[2] > 0;
         if down && !self.pressed.contains_key(&cc) {
+            self.doubled.remove(&cc);
             self.light(cc, false, now, LIT_MAXIMUM);
+            if let Some(deadline) = self.waiting.remove(&cc) {
+                let twice = now <= deadline;
+                self.pressed.insert(
+                    cc,
+                    Press {
+                        at: now,
+                        action: action.clone(),
+                        fired: twice,
+                    },
+                );
+                if twice {
+                    self.doubled.insert(cc, now + LIT_MINIMUM);
+                    return self.doubles.get(&cc).cloned();
+                }
+                return Some(ACTIONS[(cc - 80) as usize].into());
+            }
         }
         let result = self.edge(cc, down, now, action);
         if !down && let Some(lit) = self.lit.get_mut(&cc) {
@@ -302,6 +356,13 @@ impl PedalGestures {
                 (lit.held, lit.since) = (true, now);
             }
             lit.until = now.max(lit.since + LIT_MINIMUM);
+        }
+        if !down
+            && self.doubles.contains_key(&cc)
+            && result.as_deref() == Some(ACTIONS[(cc - 80) as usize])
+        {
+            self.waiting.insert(cc, now + 0.250);
+            return None;
         }
         result
     }
@@ -324,7 +385,11 @@ impl PedalGestures {
             .collect()
     }
     fn edge(&mut self, cc: u8, down: bool, now: f64, action: Option<String>) -> Option<String> {
-        if ![81, 82].contains(&cc) && action.is_none() && !self.pressed.contains_key(&cc) {
+        if !self.doubles.contains_key(&cc)
+            && ![81, 82].contains(&cc)
+            && action.is_none()
+            && !self.pressed.contains_key(&cc)
+        {
             return down.then(|| ACTIONS[(cc - 80) as usize].into());
         }
         if down {
@@ -363,6 +428,11 @@ impl PedalGestures {
         Self::long_action(cc, holds)
     }
     pub fn poll(&mut self, now: f64) -> Option<String> {
+        if let Some((&cc, _)) = self.waiting.iter().find(|(_, deadline)| now > **deadline) {
+            self.waiting.remove(&cc);
+            self.last_cc = Some(cc);
+            return Some(ACTIONS[(cc - 80) as usize].into());
+        }
         for (cc, press) in &mut self.pressed {
             if !press.fired && press.action.is_some() && now - press.at >= 0.8 {
                 press.fired = true;
@@ -375,6 +445,8 @@ impl PedalGestures {
         None
     }
     pub fn reset(&mut self) {
+        self.waiting.clear();
+        self.doubled.clear();
         self.pressed.clear();
         self.lit.clear();
         self.last_cc = None;
@@ -417,16 +489,19 @@ pub fn command_label(action: &str) -> &str {
         "editor:toggle" | "editor:active" => "On/Off",
         "editor:bypass" => "Bypass",
         "editor:channel-next" => "Ingresso successivo",
-        _ => action,
+        _ => action.strip_prefix("editor:parameter:").unwrap_or(action),
     }
 }
 impl Selection {
     pub fn gesture_bindings(&self) -> Result<Vec<crate::api::Gesture>> {
+        let doubles = self.double_actions();
         let holds = self.long_actions();
         let mut result = Vec::new();
         for (index, letter) in ["A", "B", "C", "D"].iter().enumerate() {
-            for held in [false, true] {
-                let action = if index == 3 {
+            for (held, double) in [(false, false), (true, false), (false, true)] {
+                let action = if double {
+                    doubles.get(&(80 + index as u8)).cloned()
+                } else if index == 3 {
                     Some(if held { "previous" } else { "next" }.to_owned())
                 } else if held {
                     holds.get(&(80 + index as u8)).cloned()
@@ -461,6 +536,7 @@ impl Selection {
                 result.push(crate::api::Gesture {
                     letter: letter.to_string(),
                     held,
+                    double,
                     action,
                     label,
                     available: navigation || !commands.is_empty(),
@@ -513,4 +589,37 @@ mod tests {
         gestures.reset();
         assert!(gestures.lit(9.1).is_empty());
     }
+}
+
+#[test]
+fn assigned_double_is_exclusive_and_does_not_delay_other_keys() {
+    let mut g = PedalGestures::default();
+    let holds = BTreeMap::from([(82, "active".to_string())]);
+    let map = BTreeMap::from([(82, "exercise".to_string())]);
+    g.configure_doubles("rack".into(), map.clone());
+    assert_eq!(
+        g.feed(&[176, 80, 127], 0., &holds).as_deref(),
+        Some("record_play")
+    );
+    for (time, value) in [(1., 127), (1.05, 0)] {
+        assert_eq!(g.feed(&[176, 82, value], time, &holds), None);
+    }
+    assert_eq!(g.poll(1.2), None);
+    assert_eq!(
+        g.feed(&[176, 82, 127], 1.22, &holds).as_deref(),
+        Some("exercise")
+    );
+    assert!(g.is_double("C", 1.24));
+    assert_eq!(g.feed(&[176, 82, 0], 1.26, &holds), None);
+    assert_eq!(g.poll(1.5), None);
+    g.feed(&[176, 82, 127], 2., &holds);
+    assert_eq!(g.feed(&[176, 82, 0], 2.1, &holds), None);
+    assert_eq!(g.poll(2.36).as_deref(), Some("pause"));
+    g.feed(&[176, 82, 127], 3., &holds);
+    assert_eq!(g.poll(3.81).as_deref(), Some("active"));
+    assert_eq!(g.feed(&[176, 82, 0], 4., &holds), None);
+    g.feed(&[176, 82, 127], 5., &holds);
+    g.feed(&[176, 82, 0], 5.05, &holds);
+    g.configure_doubles("other".into(), map);
+    assert_eq!(g.poll(5.5), None);
 }

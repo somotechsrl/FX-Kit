@@ -1,4 +1,7 @@
 {
+  "Doppio": "Doppio",
+  "Esercizio": "Esercizio",
+  "Doppio: premi due volte entro 250 ms oppure tocca una volta la terza fila. In Elaborazione ingresso, C doppio avvia o ferma Esercizio sul plugin attivo. Solo i tasti con doppio comando attendono la seconda pressione.": "Doppio: premi due volte entro 250 ms oppure tocca una volta la terza fila. In Elaborazione ingresso, C doppio avvia o ferma Esercizio sul plugin attivo. Solo i tasti con doppio comando attendono la seconda pressione.",
   "attesa Sync": "attesa Sync",
   "Play: attesa Sync": "Play: attesa Sync",
   "REC: attesa Sync": "REC: attesa Sync",

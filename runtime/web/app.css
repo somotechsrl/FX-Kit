@@ -13,7 +13,7 @@
   --audio-ring-size: 2.5rem;
   --status-height: 2rem;
   --gesture-button-height: 2.65rem;
-  --pedal-group-height: calc(2 * var(--gesture-button-height) + 1.95rem + 2px);
+  --pedal-group-height: calc(3 * var(--gesture-button-height) + 2.2rem + 2px);
   --gesture-grid-height: var(--pedal-group-height);
   /* Heading row of the Chocolate and Audio loop bars, and its controls. */
   --dock-heading: 1.5rem;
@@ -733,6 +733,7 @@ button[aria-pressed="true"] {
 [data-pedal="c-long"] { --pedal-color: #d7a1de; }
 [data-pedal="d-short"] { --pedal-color: #94bfdc; }
 [data-pedal="d-long"] { --pedal-color: #b7c5cf; }
+[data-pedal$="-double"] { --pedal-color: var(--group-color); }
 button[data-pedal] {
   border-color: var(--pedal-color);
   color: var(--pedal-color);
@@ -859,7 +860,7 @@ button[data-pedal][aria-pressed="true"] {
 }
 .chocolate-pedal {
   display: grid;
-  grid-template-rows: 1.2rem repeat(2, var(--gesture-button-height));
+  grid-template-rows: 1.2rem repeat(3, var(--gesture-button-height));
   gap: 0.25rem;
   min-width: 0;
   padding: 0.15rem 0.25rem 0.1rem;
@@ -1924,11 +1925,23 @@ dialog[open]:has(.routing-matrix) > [data-dialog-part="modal-body"] {
   }
 }
 @media (max-width: 600px) {
-  :root {
-    --gesture-button-height: 2.65rem;
-    --gesture-grid-height: calc(2 * var(--pedal-group-height) + 0.35rem);
+  :root { --gesture-button-height: 3.65rem; }
+  .chocolate-pedal { padding-inline: 0.08rem; }
+  body:not(.stage-view) #chocolate-legend button {
+    grid-template: 1rem minmax(0,1fr) / minmax(0,1fr);
+    justify-items: center;
+    text-align: center;
+    padding: 0.1rem;
+    font-size: 0.68rem;
   }
-  #chocolate-legend { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  body:not(.stage-view) #chocolate-legend .gesture-icon { display:none; }
+  body:not(.stage-view) #chocolate-legend button span {
+    white-space: normal;
+    overflow-wrap: normal;
+    font-size: min(0.74rem,2.65vw);
+    line-height: 1.1;
+    max-width: 100%;
+  }
   /* One row for device, Programma, Ripristina, Learn and help: the device
      selector already names the bar. */
   .chocolate-bar .chocolate-heading { gap: 0.4rem; }
@@ -2036,7 +2049,7 @@ dialog[open]:has(.routing-matrix) > [data-dialog-part="modal-body"] {
   scrollbar-gutter: auto;
 }
 .stage-view #chocolate-legend { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.stage-view .chocolate-pedal { grid-template-rows: 1.2rem repeat(2, minmax(0, 1fr)); }
+.stage-view .chocolate-pedal { grid-template-rows: 1.2rem repeat(3, minmax(0, 1fr)); }
 .stage-view #chocolate-legend button {
   height: 100%;
   min-height: 0;
@@ -2047,7 +2060,7 @@ dialog[open]:has(.routing-matrix) > [data-dialog-part="modal-body"] {
   padding: 0.2rem;
 }
 .stage-view #chocolate-legend button strong { grid-area: 2 / 1; font-weight: 400; }
-.stage-view #chocolate-legend button span { grid-area: 3 / 1; max-width: 100%; overflow: visible; overflow-wrap: anywhere; white-space: normal; font-size: 0.8rem; line-height: 1.1; font-weight: 650; }
+.stage-view #chocolate-legend button span { grid-area: 3 / 1; max-width: 100%; overflow: visible; overflow-wrap: normal; white-space: normal; font-size: 0.8rem; line-height: 1.1; font-weight: 650; }
 .stage-view .gesture-icon { grid-area: 1 / 1; width: 2rem; height: 2rem; }
 .stage-view dialog { width: min(26rem, calc(100% - 1rem)); }
 /* Phones: smaller rings leave the names whole, and short screens stay whole. */
@@ -2077,4 +2090,12 @@ dialog[open]:has(.routing-matrix) > [data-dialog-part="modal-body"] {
   .stage-view main .panel { min-height: 5.5rem; padding: 0.5rem 0.8rem; }
   .stage-view main .context-title { font-size: 1.2rem; }
   .stage-view #chocolate-legend button span { font-size: 1.1rem; }
+}
+
+@media (max-height: 820px), (max-width: 600px) {
+  .stage-view .chocolate-pedal { grid-template-rows: 1.2rem repeat(3, minmax(3.35rem, 1fr)); }
+  .stage-view #chocolate-legend button { grid-template-rows: 1rem auto; gap: 0.1rem; }
+  .stage-view #chocolate-legend .gesture-icon { display: none; }
+  .stage-view #chocolate-legend button strong { grid-area: 1 / 1; }
+  .stage-view #chocolate-legend button span { grid-area: 2 / 1; font-size: min(0.8rem, 2.65vw); }
 }
