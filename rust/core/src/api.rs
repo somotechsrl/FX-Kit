@@ -357,6 +357,10 @@ pub enum Command {
     Monitor {
         enabled: bool,
     },
+    /// Volume of the Master Out, before the volume of each output.
+    MasterVolume {
+        db: f64,
+    },
     MonitorVolume {
         db: f64,
     },
@@ -619,6 +623,7 @@ pub struct Routing {
     pub monitor: bool,
     #[serde(default)]
     pub monitor_db: f64,
+    pub master_db: f64,
     pub candidate: Vec<String>,
     pub layout: Value,
     pub matrix: Value,

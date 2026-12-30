@@ -108,7 +108,7 @@ fn plain_label(client: &str, config: &FullConfig) -> Option<String> {
     }
     let name = client.strip_prefix("FXKit_Rust_")?;
     Some(match name {
-        "Output" => "Mix".into(),
+        "Output" => "Master Out".into(),
         n => n.replace('_', " "),
     })
 }
@@ -123,7 +123,7 @@ fn place(name: &str, output: bool, physical: bool) -> (String, u8, String) {
     {
         return (format!("a2j:{device}"), direction, port.to_owned());
     }
-    let outwards = physical || ["system", "PipeWire"].contains(&client);
+    let outwards = routing::outwards(client, physical);
     (
         client.to_owned(),
         if outwards { direction } else { 0 },
@@ -475,7 +475,7 @@ pub fn graph(
             wires.push(json!({
                 "from": a, "to": b, "source": source, "target": target, "d": d,
                 "kind": if !audio { "midi" } else if direct { "direct" } else { "audio" },
-                "db": if nodes[a].client == "FXKit_Rust_Output" { output_db(target) }
+                "db": if nodes[a].client == routing::MASTER { output_db(target) }
                     else { gains.get(&json!([source, target]).to_string()).copied() },
             }));
         }

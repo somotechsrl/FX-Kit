@@ -5,6 +5,40 @@ use crate::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
+/// The mix of loops, drums and monitor, and of what the JACK matrix sends to
+/// it: every output chosen in Routings plays this.
+pub const MASTER: &str = "FXKit_Rust_Output";
+pub const MASTER_LABEL: &str = "Master Out";
+/// Whether the port is an input of the Master Out.
+pub fn master_input(name: &str) -> bool {
+    name.strip_prefix(MASTER)
+        .is_some_and(|port| port.starts_with(":input_"))
+}
+/// Cards and the desktop audio: what they play is not what they capture.
+pub fn outwards(client: &str, physical: bool) -> bool {
+    physical || ["system", "PipeWire"].contains(&client)
+}
+/// A program receiving the Master Out cannot feed it as well: its sound would
+/// go round and round. Fails for any of `sources` that is one of `outputs`.
+pub fn no_return<'a>(
+    ports: &Ports,
+    sources: impl IntoIterator<Item = &'a String>,
+    outputs: &[Vec<String>],
+) -> anyhow::Result<()> {
+    let client = |name: &'a str| crate::routing_labels::split_port(name).0;
+    for source in sources {
+        let name = client(source);
+        anyhow::ensure!(
+            outwards(name, ports.get(source).is_some_and(|p| p.physical))
+                || !outputs
+                    .iter()
+                    .flatten()
+                    .any(|n| crate::routing_labels::split_port(n).0 == name),
+            "Il programma riceve già il Master Out: collegarlo creerebbe un ritorno"
+        );
+    }
+    Ok(())
+}
 pub fn internal(name: &str, config: &FullConfig) -> bool {
     let client = name.split(':').next().unwrap_or("");
     client.starts_with("FXKit_Rust_")
@@ -159,6 +193,9 @@ pub fn pair_candidate(port: &str, sources: &[String]) -> Vec<String> {
     }
 }
 
+fn choices_have(endpoints: &[fx_kit_core::api::Endpoint], name: &str) -> bool {
+    endpoints.iter().any(|e| e.ports.iter().any(|n| n == name))
+}
 /// An input channel in the routing layout: its processor ports, when it has
 /// any, and the input it receives.
 pub struct ChannelNode {
@@ -173,17 +210,18 @@ pub fn layout(
     ports: &Ports,
     endpoints: &[fx_kit_core::api::Endpoint],
     config: &FullConfig,
+    prefs: &Preferences,
     channels: &[ChannelNode],
     monitor: bool,
 ) -> serde_json::Value {
     use serde_json::{Value, json};
     let mut nodes = Vec::<Value>::new();
     let mut membership = BTreeMap::<String, String>::new();
-    let mut rows = [0usize; 4];
+    let mut rows = [0usize; 5];
     let mut add = |id: String, label: String, column: usize, names: Vec<String>, extra: Value| {
         let y = rows[column];
         rows[column] += 1;
-        let mut node = json!({"id":id,"client":names.first().and_then(|n|n.split_once(':')).map(|(c,_)|c).unwrap_or(""),"label":label,"column":column,"order":y,"x":20+column*196,"y":y,"width":154,"height":NODE_HEIGHT,"connected":names.iter().any(|n|ports.get(n).is_some_and(|p|!p.connections.is_empty()))});
+        let mut node = json!({"id":id,"client":names.first().and_then(|n|n.split_once(':')).map(|(c,_)|c).unwrap_or(""),"label":label,"column":column,"order":y,"x":20+column*COLUMN,"y":y,"width":154,"height":NODE_HEIGHT,"connected":names.iter().any(|n|ports.get(n).is_some_and(|p|!p.connections.is_empty()))});
         if let Some(extra) = extra.as_object() {
             for (k, v) in extra {
                 node[k] = v.clone();
@@ -208,7 +246,7 @@ pub fn layout(
         add(
             format!("endpoint-{i}"),
             e.label.clone(),
-            if e.role == "input" { 0 } else { 3 },
+            if e.role == "input" { 0 } else { 4 },
             e.ports.clone(),
             serde_json::to_value(e).unwrap_or_default(),
         );
@@ -250,6 +288,41 @@ pub fn layout(
         );
     }
 
+    let master = ports
+        .keys()
+        .filter(|n| n.split(':').next() == Some(MASTER))
+        .cloned()
+        .collect::<Vec<_>>();
+    // Programs the matrix sends to the Master Out: not inputs to choose, but
+    // part of what is heard.
+    let mut feeds = BTreeMap::<String, Vec<String>>::new();
+    for (name, p) in ports {
+        let client = crate::routing_labels::split_port(name).0;
+        if !p.audio || !p.output || internal(name, config) || choices_have(endpoints, name) {
+            continue;
+        }
+        if p.connections.iter().any(|to| {
+            master_input(to)
+                || to.starts_with("FXKit_Rust_Matrix_")
+                    && ports
+                        .get(&to.replace(":input_", ":output_"))
+                        .is_some_and(|p| p.connections.iter().any(|n| master_input(n)))
+        }) {
+            feeds.entry(client.into()).or_default().push(name.clone());
+        }
+    }
+    for (client, names) in feeds {
+        let label = crate::routing_labels::client_label(&client, prefs);
+        add(format!("feed-{client}"), label, 0, names, json!({"role":"feed"}));
+    }
+    add(
+        "master".into(),
+        MASTER_LABEL.into(),
+        3,
+        master,
+        json!({"client":MASTER,"role":"master"}),
+    );
+
     let mut edges = BTreeSet::<(String, String)>::new();
     // Edges made only of JACK matrix links (plain or through a matrix gain
     // stage): they bypass the FX-Kit mix and are drawn apart.
@@ -272,8 +345,12 @@ pub fn layout(
             if let Some(other) = membership.get(&target) {
                 if other != id {
                     let edge = (id.clone(), other.clone());
-                    // The matrix links device endpoints to each other only.
-                    if only_matrix && id.starts_with("endpoint-") && other.starts_with("endpoint-")
+                    // The matrix links device endpoints to each other and
+                    // devices or programs to the Master Out.
+                    let outside = id.starts_with("endpoint-") || id.starts_with("feed-");
+                    if only_matrix
+                        && outside
+                        && (other.starts_with("endpoint-") || other == "master")
                     {
                         direct.insert(edge.clone());
                     } else {
@@ -345,12 +422,7 @@ pub fn layout(
         node["height"] = json!(NODE_HEIGHT);
     }
     if monitor {
-        // Split PRE-to-output monitoring from the loop path in the display graph.
-        let outputs = nodes
-            .iter()
-            .filter(|n| n["role"] == "output")
-            .filter_map(|n| n["id"].as_str())
-            .collect::<BTreeSet<_>>();
+        // Split PRE-to-master monitoring from the loop path in the display graph.
         let live_sources = nodes
             .iter()
             .filter(|n| n["column"].as_u64().unwrap_or(3) < 2)
@@ -358,7 +430,7 @@ pub fn layout(
             .collect::<BTreeSet<_>>();
         let monitor_edges = edges
             .iter()
-            .filter(|(a, b)| live_sources.contains(a.as_str()) && outputs.contains(b.as_str()))
+            .filter(|(a, b)| live_sources.contains(a.as_str()) && b == "master")
             .filter(|edge| !direct.contains(*edge))
             .cloned()
             .collect::<Vec<_>>();
@@ -368,7 +440,7 @@ pub fn layout(
             edges.insert(("monitor".into(), b));
         }
     }
-    let mut stacks = [0u64; 4];
+    let mut stacks = [0u64; 5];
     for (column, stack) in stacks.iter_mut().enumerate() {
         let mut group = nodes.iter_mut().filter(|n| n["column"] == column);
         for n in &mut group {
@@ -381,7 +453,7 @@ pub fn layout(
     nodes.sort_by_key(|n| (n["column"].as_u64().unwrap(), n["order"].as_u64().unwrap()));
     for node in &mut nodes {
         let col = node["column"].as_u64().unwrap() as usize;
-        node["x"] = json!(20 + col * 196);
+        node["x"] = json!(20 + col * COLUMN);
         node["y"] = json!(position[col]);
         position[col] += node["height"].as_u64().unwrap() + 7;
         let id = node["id"].as_str().unwrap();
@@ -403,7 +475,7 @@ pub fn layout(
     }
     let bypass_y = nodes
         .iter()
-        .filter(|n| matches!(n["column"].as_u64(), Some(1..=2)))
+        .filter(|n| matches!(n["column"].as_u64(), Some(1..=3)))
         .map(|n| n["y"].as_u64().unwrap() + n["height"].as_u64().unwrap())
         .max()
         .unwrap_or(29)
@@ -418,11 +490,9 @@ pub fn layout(
             let from = index[a.as_str()];
             let to = index[b.as_str()];
             let lane = if to["column"].as_u64().unwrap() > from["column"].as_u64().unwrap() + 1 {
-                if a == "monitor" {
-                    json!(from["y"].as_u64().unwrap() + 17)
-                } else {
-                    json!(bypass_y + from["column"].as_u64().unwrap() * 10)
-                }
+                // Its own height for each start, and past the Master Out.
+                let past = u64::from(to["column"] == 4) * 5;
+                json!(bypass_y + from["column"].as_u64().unwrap() * 10 + past)
             } else {
                 Value::Null
             };
@@ -442,7 +512,8 @@ pub fn layout(
         .max()
         .unwrap_or(content + 29)
         .max(29 + 144);
-    json!({"width":782,"height":bottom+14,"nodes":nodes,"edges":lines,"headings":{"0":"ENTRATE","1":"EFFETTI PRE","2":"LOOP / BATTERIA","3":"USCITE"},"column_x":{"0":20,"1":216,"2":412,"3":608}})
+    let x = |column: usize| 20 + column * COLUMN;
+    json!({"width":x(4)+154+20,"height":bottom+14,"nodes":nodes,"edges":lines,"headings":{"0":"ENTRATE","1":"EFFETTI PRE","2":"LOOP / BATTERIA","3":"MIX","4":"USCITE"},"column_x":{"0":x(0),"1":x(1),"2":x(2),"3":x(3),"4":x(4)}})
 }
 
 /// Inputs stored for each slot, with whether they are on; preferences of
@@ -630,6 +701,16 @@ pub fn change(
                     !names.is_empty() && outputs(ports, config).contains(&names),
                     "Uscita non disponibile"
                 );
+                if enabled.unwrap_or(true) {
+                    let feeding = prefs.matrix_routes.iter();
+                    no_return(
+                        ports,
+                        feeding
+                            .filter(|r| master_input(&r.target))
+                            .map(|r| &r.source),
+                        std::slice::from_ref(&names),
+                    )?;
+                }
                 if !prefs.output_selection_set {
                     prefs.direct_outputs = selected_outputs(prefs, ports, config);
                     prefs.output_selection_set = true;
@@ -732,6 +813,8 @@ pub fn change(
 
 /// Height of every box in the routing map: name, buttons and a standard knob.
 const NODE_HEIGHT: u64 = 50;
+/// Distance between the columns of the map.
+const COLUMN: usize = 190;
 pub fn add_pairs(wanted: &mut BTreeSet<(String, String)>, sources: &[String], targets: &[String]) {
     if sources.is_empty() || targets.is_empty() {
         return;
@@ -914,9 +997,9 @@ mod tests {
             input: vec![],
             muted: false,
         }];
-        let before = layout(&ports, &endpoints, &config, &channels, false);
-        let after = layout(&ports, &endpoints, &config, &channels, true);
-        assert_eq!(before["width"], 782);
+        let before = layout(&ports, &endpoints, &config, &prefs, &channels, false);
+        let after = layout(&ports, &endpoints, &config, &prefs, &channels, true);
+        assert_eq!(before["width"], 954);
         let geometry = |view: &serde_json::Value| {
             view["nodes"]
                 .as_array()
@@ -937,7 +1020,7 @@ mod tests {
         assert!(before["edges"].as_array().unwrap().iter().any(|e| {
             e[0] == "source-1" && e[1].as_str().unwrap().starts_with("endpoint-")
         }));
-        for column in 0..4 {
+        for column in 0..5 {
             let group = nodes
                 .iter()
                 .filter(|n| n["column"] == column)
@@ -949,6 +1032,111 @@ mod tests {
                 );
             }
         }
+    }
+    #[test]
+    fn the_master_out_stands_between_the_sources_and_the_outputs() {
+        let config = config();
+        let mut ports = graph();
+        let mut link = |name: &str, output: bool, connections: &[&str]| {
+            let entry = ports.entry(name.into()).or_insert(PortInfo {
+                audio: true,
+                output,
+                physical: false,
+                dummy: false,
+                hidden: false,
+                connections: vec![],
+            });
+            entry.connections = connections.iter().map(|n| n.to_string()).collect();
+        };
+        link("FXKit_Rust_Output:input_1", false, &[]);
+        link(
+            "FXKit_Rust_Output:output_1",
+            true,
+            &["FXKit_Rust_Destination_a:input_1"],
+        );
+        link("FXKit_Rust_Destination_a:input_1", false, &[]);
+        link("FXKit_Rust_Destination_a:output_1", true, &["USB:playback_1"]);
+        link(
+            "TLZoom_Drums:out_1",
+            true,
+            &["FXKit_Rust_Output:input_1"],
+        );
+        // A card straight, a program through the volume of the matrix.
+        link("USB:capture_1", true, &["FXKit_Rust_Output:input_1"]);
+        link("Player:out_1", true, &["FXKit_Rust_Matrix_x:input_1"]);
+        link("FXKit_Rust_Matrix_x:input_1", false, &[]);
+        link(
+            "FXKit_Rust_Matrix_x:output_1",
+            true,
+            &["FXKit_Rust_Output:input_1"],
+        );
+        let prefs = Preferences::default();
+        let endpoints = endpoints(&ports, &prefs, &config);
+        let view = layout(&ports, &endpoints, &config, &prefs, &[], false);
+        let id = |label: &str, column: u64| {
+            let mut nodes = view["nodes"].as_array().unwrap().iter();
+            nodes
+                .find(|n| {
+                    n["column"] == column
+                        && (n["label"] == label || n["ports"][0].as_str() == Some(label))
+                })
+                .unwrap()["id"]
+                .clone()
+        };
+        let direct = |a: serde_json::Value, b: &str| {
+            let mut edges = view["edges"].as_array().unwrap().iter();
+            edges
+                .find(|e| e[0] == a && e[1] == b)
+                .map(|e| e[4].as_bool().unwrap())
+        };
+        let out = id("USB:playback_1", 4);
+        assert_eq!(id(MASTER_LABEL, 3), "master");
+        assert_eq!(direct("source-drums".into(), "master"), Some(false));
+        assert_eq!(direct("master".into(), out.as_str().unwrap()), Some(false));
+        assert_eq!(direct(id("USB:capture_1", 0), "master"), Some(true));
+        assert_eq!(direct(id("Player", 0), "master"), Some(true));
+        // Nothing skips the Master Out here.
+        assert_eq!(direct("source-drums".into(), out.as_str().unwrap()), None);
+    }
+    #[test]
+    fn a_program_that_hears_the_master_cannot_feed_it() {
+        let config = config();
+        let mut ports = graph();
+        let mut port = |name: &str, output: bool| {
+            ports.insert(
+                name.into(),
+                PortInfo {
+                    audio: true,
+                    output,
+                    physical: false,
+                    dummy: false,
+                    hidden: false,
+                    connections: vec![],
+                },
+            );
+        };
+        port("Mix:out 1", true);
+        let mix = vec!["Mix:in 1".to_owned(), "Mix:in 2".to_owned()];
+        let (program, card) = ("Mix:out 1".to_owned(), "USB:capture_1".to_owned());
+        assert!(no_return(&ports, [&program], std::slice::from_ref(&mix)).is_err());
+        // What a card records is not what it plays.
+        let usb = vec!["USB:playback_1".to_owned()];
+        assert!(no_return(&ports, [&card], &[usb, mix.clone()]).is_ok());
+        let mut prefs = Preferences {
+            matrix_routes: vec![crate::paths::MatrixRoute {
+                source: program,
+                target: format!("{MASTER}:input_1"),
+                db: 0.,
+            }],
+            ..Default::default()
+        };
+        let select = |on| fx_kit_core::api::Command::Routing {
+            ports: mix.clone(),
+            role: "output".into(),
+            enabled: Some(on),
+        };
+        assert!(change(&mut prefs, &ports, &config, select(true)).is_err());
+        assert!(change(&mut prefs, &ports, &config, select(false)).is_ok());
     }
     #[test]
     fn pipewire_pair_is_selectable_with_canonical_channel_case() {

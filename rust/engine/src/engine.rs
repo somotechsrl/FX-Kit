@@ -272,7 +272,7 @@ impl Engine {
                     &self.preferences,
                 ));
             }
-            self.output = Some(GainStage::new("FXKit_Rust_Output")?);
+            self.output = Some(GainStage::new(crate::routing::MASTER)?);
             self.monitor = Some(GainStage::new("FXKit_Rust_Monitor")?);
             // Windows JACK registers the looper clients one at a time during startup.
             let initial = if cfg!(windows) {
@@ -1510,6 +1510,8 @@ impl Engine {
             add_pairs(&mut wanted, &input, &ins);
             owned_inputs.extend(ins);
         }
+        // Sent to the Master Out in the JACK matrix.
+        wanted.extend(self.matrix.reaching(&mix));
         owned_inputs.extend(mix);
         let out = output.outputs();
         owned_outputs.extend(out.clone());
@@ -1523,7 +1525,11 @@ impl Engine {
             &mut owned_outputs,
         )?;
         graph.reconcile(&wanted, &owned_inputs, &owned_outputs)?;
-        output.gain(if self.phase == "error" { 0. } else { 1. });
+        output.gain(if self.phase == "error" {
+            0.
+        } else {
+            level_gain(self.preferences.master_db)
+        });
         Ok(())
     }
     pub fn snapshot(&self) -> Result<Snapshot> {
@@ -1613,10 +1619,34 @@ impl Engine {
             tuner: json!({"pitch": self.pitch}),
             link: self.link.view(),
             matrix_levels: external.as_ref().map(|s|s.matrix_levels.clone()).unwrap_or_else(||self.matrix.levels()),
-            output_levels: external.as_ref().map(|s|s.levels.clone()).unwrap_or_else(||json!({"ready":self.phase=="running","outputs":self.output_stages.iter().map(|(ports,stage)|json!({"ports":ports,"peaks":stage.peaks(),"db":output_db(&self.preferences,ports)})).collect::<Vec<_>>(),"monitor":self.monitor.as_ref().filter(|_|self.preferences.monitor_enabled).map(|m|m.peaks().into_iter().fold(-120f64,f64::max)),"jack":self.graph.as_ref().map(|g|json!({"sample_rate":g.rate(),"buffer_size":g.buffer()}))})),
+            output_levels: self.output_levels(external.as_ref()),
             connections: json!({"audio_ready":self.phase=="running","audio_cards":self.audio_cards(),"pedal":self.pedals.as_ref().map(|p|p.snapshot()),"pedal_pressed":self.pedals.as_ref().map(|p|p.pressed()),"chocolate_connected":self.pedals.as_ref().is_some_and(|p|p.connected()),"chocolate_programming":self.pedals.as_ref().is_some_and(|p|p.programming()),"pedal_programmable":self.pedals.as_ref().and_then(|p|p.programmable())}),
             ..Snapshot::default()
         })
+    }
+    /// Meters of the outputs, which belong to the public bridge when JACK is
+    /// isolated, with those of the Master Out and of the monitor.
+    fn output_levels(&self, external: Option<&crate::isolated::Snapshot>) -> Value {
+        let peak = |stage: &GainStage| stage.peaks().into_iter().fold(-120f64, f64::max);
+        let mut levels = external.map_or_else(
+            || {
+                let outputs = self.output_stages.iter().map(|(ports, stage)| {
+                    json!({"ports":ports,"peaks":stage.peaks(),"db":output_db(&self.preferences,ports)})
+                });
+                json!({
+                    "ready": self.phase == "running",
+                    "outputs": outputs.collect::<Vec<_>>(),
+                    "jack": self.graph.as_ref().map(|g| json!({"sample_rate":g.rate(),"buffer_size":g.buffer()})),
+                })
+            },
+            |s| s.levels.clone(),
+        );
+        if levels.is_object() {
+            let monitor = self.monitor.as_ref();
+            levels["master"] = json!(self.output.as_ref().map(peak));
+            levels["monitor"] = json!(monitor.filter(|_| self.preferences.monitor_enabled).map(peak));
+        }
+        levels
     }
     /// JACK ports plus the detected cards whose bridge opens on demand.
     #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
@@ -1724,11 +1754,13 @@ impl Engine {
                 &crate::isolated::project(&ports, &routing),
                 &routing.endpoints,
                 &self.config,
+                &self.preferences,
                 &self.channel_nodes(),
                 self.preferences.monitor_enabled,
             );
             routing.monitor = self.preferences.monitor_enabled;
             routing.monitor_db = self.preferences.monitor_db;
+            routing.master_db = self.preferences.master_db;
             routing.bypassed = self.preferences.bypassed_sources.clone();
             routing.bypass_sources = vec![json!({"client":"TLZoom_Drums","label":"Batteria"})];
             routing.candidate = self.routing_candidate.clone();
@@ -1757,6 +1789,7 @@ impl Engine {
                 &ports,
                 &endpoints,
                 &self.config,
+                &self.preferences,
                 &self.channel_nodes(),
                 self.preferences.monitor_enabled,
             ),
@@ -1767,6 +1800,7 @@ impl Engine {
             endpoints,
             monitor: self.preferences.monitor_enabled,
             monitor_db: self.preferences.monitor_db,
+            master_db: self.preferences.master_db,
             bypass_sources: vec![json!({"client":"TLZoom_Drums","label":"Batteria"})],
         })
     }
@@ -2096,6 +2130,15 @@ impl Engine {
                 self.save_routing()?;
                 "Volume monitor regolato".into()
             }
+            Command::MasterVolume { db } => {
+                ensure!(
+                    db.is_finite() && (-60. ..=6.).contains(&db),
+                    "Volume non valido"
+                );
+                self.preferences.master_db = db;
+                self.save_routing()?;
+                "Volume Master Out regolato".into()
+            }
             Command::Monitor { enabled } => {
                 self.preferences.monitor_enabled = enabled;
                 self.save_routing()?;
@@ -2121,6 +2164,11 @@ impl Engine {
                 let pairs = self.matrix_pairs(pairs)?;
                 let graph = self.graph.as_ref().unwrap();
                 let listed = self.listed_ports(graph.read());
+                if enabled {
+                    let feeding = pairs.iter().filter(|p| crate::routing::master_input(&p.1));
+                    let outputs = selected_outputs(&self.preferences, &listed, &self.config);
+                    crate::routing::no_return(&listed, feeding.map(|p| &p.0), &outputs)?;
+                }
                 let changed = self
                     .matrix
                     .change(graph, &listed, &pairs, Some(enabled), None);
@@ -2193,7 +2241,9 @@ impl Engine {
             .into_iter()
             .map(|pair| {
                 ensure!(pair.len() == 2, "Coppia JACK non valida");
-                for name in &pair {
+                // The Master Out is the only FX-Kit destination of the matrix.
+                let master = crate::routing::master_input(&pair[1]);
+                for name in pair.iter().take(if master { 1 } else { 2 }) {
                     let client = name.split(':').next().unwrap_or("");
                     ensure!(
                         !client.starts_with("FXKit_Rust_")

@@ -250,12 +250,14 @@ pub fn matrix(ports: Ports, config: &FullConfig, prefs: &Preferences) -> Value {
         .filter(|(_, p)| p.hidden)
         .map(|(n, _)| n.clone())
         .collect::<std::collections::BTreeSet<_>>();
+    // Of FX-Kit's own ports only the Master Out takes part, as a destination.
+    let shown = |name: &str| external(name, config) || routing::master_input(name);
     for (name, mut p) in ports {
-        if !p.audio || p.hidden || !external(&name, config) {
+        if !p.audio || p.hidden || !shown(&name) {
             continue;
         }
         p.connections
-            .retain(|n| external(n, config) && !dummy.contains(n));
+            .retain(|n| shown(n) && !dummy.contains(n));
         let (client, port) = split_port(&name);
         let (track, terminal) = port.rsplit_once('/').unwrap_or(("", port));
         let terminal = own_port(client, terminal);
@@ -306,7 +308,12 @@ pub fn matrix(ports: Ports, config: &FullConfig, prefs: &Preferences) -> Value {
             (json!([terminal.replace('_', " "), ""]), Value::Null)
         };
         let mut row = serde_json::to_value(p).expect("port metadata");
-        row["label"] = json!({"client":port_client_label(client,port,prefs),"track":track,"detail":detail,"stereo":stereo});
+        let label = if client == routing::MASTER {
+            routing::MASTER_LABEL.into()
+        } else {
+            port_client_label(client, port, prefs)
+        };
+        row["label"] = json!({"client":label,"track":track,"detail":detail,"stereo":stereo});
         result.insert(name, row);
     }
     Value::Object(result)

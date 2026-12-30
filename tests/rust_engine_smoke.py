@@ -996,10 +996,37 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
         matrix_peaks.clear()
         wait(lambda: len(matrix_peaks)>=10 and max(matrix_peaks[-10:])<1e-5)
         check_new_master()
+        heard=lambda low,high: (peaks.clear(),wait(lambda: len(peaks)>=10 and low<=max(peaks[-10:])<high))
+        if not isolated:
+            # Another source into the Master Out: heard at the output, with the
+            # volume of the link and that of the Master Out.
+            command('routing',ports=['RustProbe:capture'],role='output',enabled=True)
+            command('monitor',enabled=False)
+            heard(0,1e-5)
+            into=[['RustProbe:tone',f'FXKit_Rust_Output:input_{n}'] for n in (1,2)]
+            command('jack-connection',pairs=into,enabled=True)
+            heard(.09,.11)
+            assert request('/api/routing')['matrix']['FXKit_Rust_Output:input_1']['label']['client']=='Master Out'
+            wait(lambda: state()['output_levels']['master']>-21)
+            command('matrix-volume',pairs=into,db=-20)
+            heard(.008,.012)
+            command('master-volume',db=-6)
+            heard(.004,.006)
+            # Another routing pass leaves the link alone.
+            command('output-volume',ports=['RustProbe:capture'],db=6)
+            heard(.008,.012)
+            command('output-volume',ports=['RustProbe:capture'],db=0)
         command('engine-stop')
         wait(lambda: state()['engine']['phase'] == 'stopped')
         command('engine-start')
         wait(lambda: state()['ready'])
+        if not isolated:
+            # Link and volumes come back with the engine.
+            heard(.004,.006)
+            assert request('/api/routing')['master_db']==-6
+            command('master-volume',db=0)
+            command('jack-connection',pairs=into,enabled=False)
+            heard(0,1e-5)
         command('shutdown')
         # This server waits 5 s (--timeout 5000, ten times the default) for each
         # notification to a looper that has just closed: measured up to 26 s in

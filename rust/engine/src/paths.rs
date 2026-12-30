@@ -173,6 +173,8 @@ pub struct Preferences {
     pub monitor_enabled: bool,
     /// Volume of the direct PRE monitor, in dB (-60 silences).
     pub monitor_db: f64,
+    /// Volume of the Master Out, in dB (-60 silences).
+    pub master_db: f64,
     pub output_selection_set: bool,
     pub input_selection_set: bool,
     pub bypassed_sources: Vec<String>,
@@ -198,6 +200,7 @@ impl Default for Preferences {
             input_groups: vec![],
             monitor_enabled: true,
             monitor_db: 0.,
+            master_db: 0.,
             output_selection_set: false,
             input_selection_set: false,
             bypassed_sources: vec![],

@@ -118,6 +118,18 @@ impl Matrix {
             .map(|((source, target), _)| (client(source).to_owned(), client(target).to_owned()))
             .unzip()
     }
+    /// The JACK connections made here that reach `inputs`, through their
+    /// volume when they have one: the routing must not take them for strays.
+    pub fn reaching(&self, inputs: &[String]) -> Vec<Pair> {
+        self.wanted
+            .iter()
+            .filter(|(pair, link)| inputs.contains(&pair.1) && **link != Link::Left)
+            .filter_map(|(pair, _)| match self.stages.get(pair) {
+                Some(stage) => Some((stage.outputs()[0].clone(), pair.1.clone())),
+                None => (self.gains.get(pair).copied().unwrap_or(0.) == 0.).then(|| pair.clone()),
+            })
+            .collect()
+    }
     /// Makes the wanted connections whose ports have appeared, and makes again
     /// those lost outside FX-Kit. Only the matrix itself removes a choice.
     pub fn tick(&mut self, graph: &Graph) -> Result<()> {
@@ -357,6 +369,21 @@ mod tests {
             target: target.into(),
             db,
         }
+    }
+
+    #[test]
+    fn connections_to_the_master_are_known_to_the_routing() {
+        let input = "FXKit_Rust_Output:input_1";
+        let mut matrix = Matrix::restore(&[
+            route("PC:capture_1", input, 0.),
+            // Its volume is not open yet: never connected at full level.
+            route("VLC:out_1", input, -12.),
+            route("PC:capture_1", "TV_out:playback_1", 0.),
+        ]);
+        let pair = ("PC:capture_1".to_owned(), input.to_owned());
+        assert_eq!(matrix.reaching(&[input.into()]), std::slice::from_ref(&pair));
+        matrix.wanted.insert(pair, Link::Left);
+        assert!(matrix.reaching(&[input.into()]).is_empty());
     }
 
     #[test]

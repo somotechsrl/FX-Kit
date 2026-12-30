@@ -432,7 +432,7 @@ const helpers = {
   ],
   routing: [
     "Routings",
-    t("Scegli un ingresso e un’uscita; premi la selezione attiva per disattivarla. Monitor collega il segnale live al mix. Il volume è conservato per ogni destinazione. Le altre applicazioni audio mantengono i propri collegamenti."),
+    t("Scegli un ingresso e un’uscita; premi la selezione attiva per disattivarla. Monitor collega il segnale live al mix. Il volume è conservato per ogni destinazione. Master Out somma loop, batteria, Monitor e ciò che gli colleghi nella Matrice JACK, per esempio l’audio del PC, e lo manda a tutte le uscite accese, col proprio volume. Le altre applicazioni audio mantengono i propri collegamenti."),
   ],
 };
 function notice(text) {
@@ -2269,7 +2269,7 @@ function loopVolumeKnob(number, loop) {
   volume.knob.disabled = !loop?.ready || !Number.isFinite(loop?.volume_db);
   return volume;
 }
-// The volume knob of a box: outputs, each input's PRE, monitor, each loop and drums.
+// The volume knob of a box: outputs, Master Out, each input's PRE, monitor, each loop and drums.
 function routingKnob(node) {
   if (node.role === "output") {
     const endpoint = outputEndpoint(node);
@@ -2292,6 +2292,15 @@ function routingKnob(node) {
     const volume = drumVolumeKnob(state?.drums?.settings?.db ?? -18);
     volume.box.dataset.drumVolume = "";
     volume.knob.dataset.route = "drum-volume";
+    return volume;
+  }
+  if (node.role === "master") {
+    const volume = volumeKnob({
+      db: routes.master_db ?? 0, label: t(node.label), step: 0.1,
+      payload: db => ({ kind: "master-volume", db }),
+    });
+    volume.box.dataset.masterVolume = "";
+    volume.knob.dataset.route = "master-volume";
     return volume;
   }
   if (node.client === "FXKit_Monitor") {
@@ -2328,6 +2337,8 @@ function updateRoutingMeters(levels) {
     meter(box, state?.drums?.output_db ?? -60);
   for (const box of document.querySelectorAll(".routing-canvas [data-monitor-volume]"))
     meter(box, levels?.monitor ?? -60);
+  for (const box of document.querySelectorAll(".routing-canvas [data-master-volume]"))
+    meter(box, levels?.master ?? -60);
   for (const box of document.querySelectorAll(".routing-canvas [data-loop-volume]"))
     meter(box, state?.loops?.[Number(box.dataset.loopVolume) - 1]?.output_db ?? -60);
 }
@@ -2396,7 +2407,7 @@ function routingDiagram(layout) {
   svg.setAttribute("role", "group");
   svg.setAttribute(
     "aria-label",
-    "Flussi audio: ingressi, effetti, loop, batteria e uscite",
+    t("Flussi audio: ingressi, effetti, loop, batteria, Master Out e uscite"),
   );
   canvas.append(svg);
   function placeControl(control, x, y, width) {
@@ -2436,8 +2447,8 @@ function routingDiagram(layout) {
     const from = nodes.get(JSON.stringify(a));
     const to = nodes.get(JSON.stringify(b));
     if (!from || !to) continue;
-    // A direct JACK link (matrix) bypasses the FX-Kit mix: it gets its own
-    // lane below the blocks instead of the output bus or the Monitor.
+    // A link of the JACK matrix gets its own lane below the blocks, to an
+    // output (past the FX-Kit mix) or to the Master Out.
     if (direct) {
       drawWire(from, to, lane ?? layout.height - 12, "direct", t("Collegamento diretto (matrice JACK)"));
       continue;
