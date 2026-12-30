@@ -221,6 +221,16 @@ try {
     Api command @{kind='routing';role='input';ports=@('Audio_Test:capture_1','Audio_Test:capture_2')} | Out-Null
     Api command @{kind='routing';role='output';ports=@('Audio_Test:playback_1','Audio_Test:playback_2');enabled=$true} | Out-Null
     Api command @{kind='monitor';enabled=$false} | Out-Null
+    # The input straight into the Master Out, with the volume of the mix.
+    $master = @(,@('Audio_Test:capture_1','FXKit_Rust_Output:input_1'))
+    Api command @{kind='jack-connection';pairs=$master;enabled=$true} | Out-Null
+    Wait-State {param($s) $s.output_levels.master -gt -40} | Out-Null
+    Api command @{kind='master-volume';db=-60} | Out-Null
+    Wait-State {param($s) $s.output_levels.master -lt -90} | Out-Null
+    Api command @{kind='master-volume';db=0} | Out-Null
+    Api command @{kind='jack-connection';pairs=$master;enabled=$false} | Out-Null
+    Wait-State {param($s) $s.output_levels.master -lt -90} | Out-Null
+    Write-Output 'Master Out: OK'
     $signal.StandardInput.WriteLine('.25')
     $signal.StandardInput.Flush()
     # Connections follow the command: record only once the signal arrives.
