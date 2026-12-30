@@ -11,9 +11,9 @@
     <th>Matrice JACK</th>
   </tr>
   <tr>
-    <td width="33%"><a href="docs/images/main.jpg"><img width="100%" src="docs/images/main.jpg" alt="FX-Kit 3.0.9, finestra principale: batteria, Master Loop Control, pannello Elaborazione ingresso con ToneLib GFX, sei Loop e barra della pedaliera a gruppi A B C D"></a></td>
-    <td width="33%"><a href="docs/images/routings.jpg"><img width="100%" src="docs/images/routings.jpg" alt="Routings, schema: entrate, effetti PRE, loop, batteria e uscite con i loro collegamenti"></a></td>
-    <td width="33%"><a href="docs/images/grid.jpg"><img width="100%" src="docs/images/grid.jpg" alt="Routings, matrice JACK: coppie stereo unite per impostazione predefinita, con i pulsanti Separa per dividerle in canali singoli"></a></td>
+    <td width="33%"><a href="docs/images/main.jpg"><img width="100%" src="docs/images/main.jpg" alt="FX-Kit 5.3.0, finestra principale: batteria, Master Loop Control, Elaborazione ingresso con la catena di Carla, sei Loop, pedaliera A B C D e Audio loop"></a></td>
+    <td width="33%"><a href="docs/images/routings.jpg"><img width="100%" src="docs/images/routings.jpg" alt="Routings, schema: entrate, effetti PRE, loop e batteria, Master Out e uscite; l’audio del PC entra nel Master Out, che va in cuffia e a OBS"></a></td>
+    <td width="33%"><a href="docs/images/grid.jpg"><img width="100%" src="docs/images/grid.jpg" alt="Routings, matrice JACK: l’audio del PC collegato a Master Out, con il volume di ogni collegamento e i pulsanti Separa per dividere le coppie stereo"></a></td>
   </tr>
 </table>
 
@@ -174,6 +174,7 @@ Ogni ingresso acceso nei Routings ha i propri effetti PRE. Il pannello **Elabora
 - Un ingresso spento conserva le impostazioni e non avvia processori né stadi JACK: nessun consumo di CPU o memoria. Si ricordano fino a 16 ingressi (`pre_channels` nel kit).
 - Una porta fisica appartiene a un solo ingresso acceso: accendere una coppia stereo spegne gli ingressi singoli che la usano; unire due porte già accese separatamente è rifiutato.
 - Le scene salvano dispositivo, impostazioni e progetto Carla di ogni ingresso; il primo resta nel formato precedente.
+- **Master Out**, in Routings tra i loop e le uscite, è il mix di tutto ciò che si ascolta, con il proprio volume e indicatore di livello. Nella Matrice JACK riceve anche altre sorgenti, per esempio l’audio del PC; tutte le uscite accese, OBS compreso, ricevono lo stesso mix, ognuna con il suo volume.
 - Ogni ingresso ha un **volume dopo gli effetti PRE**, con indicatore di livello, nel pannello Elaborazione ingresso e nel suo blocco in Routings.
 
 ## Portare i loop nel DAW di IntervalsMaster
