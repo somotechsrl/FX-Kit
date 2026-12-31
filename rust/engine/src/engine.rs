@@ -87,9 +87,6 @@ pub struct Engine {
     /// Shared JACK server being started in the background by the power button.
     #[cfg(target_os = "linux")]
     jack_start: Option<std::thread::JoinHandle<Result<()>>>,
-    /// Next check of the shared JACK server after one of our clients was shut down.
-    #[cfg(target_os = "linux")]
-    jack_check: Instant,
     tuner: Option<Capture>,
     tuner_leases: BTreeMap<String, Instant>,
     tuner_samples: Vec<f64>,
@@ -159,8 +156,6 @@ impl Engine {
             notice: None,
             #[cfg(target_os = "linux")]
             jack_start: None,
-            #[cfg(target_os = "linux")]
-            jack_check: Instant::now(),
             tuner: None,
             tuner_leases: BTreeMap::new(),
             tuner_samples: vec![],
@@ -337,6 +332,7 @@ impl Engine {
         self.output = None;
         self.monitor = None;
         self.graph = None;
+        crate::jack_audio::clients_closed();
         self.phase = "stopped".into();
         if !errors.is_empty() {
             bail!("{}", errors.join("; "));
@@ -451,27 +447,30 @@ impl Engine {
     /// The shared JACK server went away (e.g. stopped from QjackCtl): JACK shut
     /// our clients down. The engine is switched off at once, instead of running
     /// on with dead clients and retrying bridges and loops at every cycle; the
-    /// power button starts it again. A client kicked out while the server still
-    /// answers is left to the usual checks; the server is probed every 2 s at most.
+    /// power button starts it again. When the server still answers (it restarted,
+    /// or it shut one client out) the engine starts again by itself.
     #[cfg(target_os = "linux")]
     fn jack_lost(&mut self) -> bool {
-        let shut_down = self.output.as_ref().is_some_and(|o| !o.alive())
-            || self.channels.iter().flatten().any(|c| !c.stage.alive());
-        if !shut_down || Instant::now() < self.jack_check {
+        if !crate::jack_audio::clients_lost() {
             return false;
         }
-        self.jack_check = Instant::now() + Duration::from_secs(2);
-        if crate::runtime::jack_probe() {
-            return false;
-        }
+        let answers = crate::runtime::jack_probe();
         let _ = self.stop();
+        if answers {
+            match self.start() {
+                Ok(()) => self.notify("JACK riavviato: motore riacceso"),
+                Err(e) => self.notify(format!("Riavvio audio non riuscito: {e}")),
+            }
+            return true;
+        }
         let message = "JACK fermo: motore spento. Avvia JACK da QjackCtl, poi accendi il motore";
         self.error = Some(message.into());
         self.notify(message);
         true
     }
-    /// Restarts JACK and the engine when the audio driver has stopped
-    /// for three seconds (e.g. after the output device was reset).
+    /// Restarts JACK and the engine when the audio driver has stopped for three
+    /// seconds (e.g. after the output device was reset), or at once when JACK
+    /// shut our clients down.
     #[cfg(not(target_os = "linux"))]
     fn recover_jack(&mut self) -> bool {
         let now = Instant::now();
@@ -481,7 +480,7 @@ impl Engine {
             .jack
             .as_ref()
             .is_some_and(crate::runtime::ManagedJack::devices_changed);
-        if !changed {
+        if !changed && !crate::jack_audio::clients_lost() {
             if !self.graph.as_ref().is_some_and(Graph::stalled) {
                 self.audio_stall = None;
                 return false;

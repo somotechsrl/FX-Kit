@@ -18,6 +18,8 @@ pub fn own_executable() -> std::io::Result<std::path::PathBuf> {
     }
     std::env::current_exe()
 }
+#[cfg(windows)]
+pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 pub struct OwnedProcess {
     child: Child,
     #[cfg(windows)]
@@ -75,7 +77,6 @@ impl OwnedProcess {
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             command.creation_flags(CREATE_NO_WINDOW);
         }
         let mut child = command

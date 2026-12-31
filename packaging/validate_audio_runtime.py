@@ -18,6 +18,7 @@ mode.add_argument('--rust-pan',action='store_true',help='Measure Rust loop panni
 mode.add_argument('--rust-engine',action='store_true',help='Test the Rust-owned engine against private JACK and disposable data.')
 mode.add_argument('--carla-chain',action='store_true',help='Edit a Carla chain on private JACK and measure the interruptions.')
 parser.add_argument('--gfx',type=Path,metavar='VST3_BUNDLE',help='With --carla-chain, also play the installed ToneLib GFX in the chain.')
+parser.add_argument('--jack-lost',action='store_true',help='Only end JACK under the engine and start it again.')
 parser.add_argument('--packaged',action='store_true',help='Test the engine executable installed inside the image.')
 parser.add_argument('--image',help='Use a prepared validation image, including a target ARM ABI image.')
 args=parser.parse_args()
@@ -30,7 +31,10 @@ if args.plettro:
     if not (bundle/'manifest.ttl').is_file():
         parser.error('Expected an LV2 bundle')
     container += ['--mount',f'type=bind,src={bundle},dst=/usr/lib/lv2/Plettro.lv2,readonly','--env','FX_KIT_QA_PLETTRO=1']
-if not args.carla_chain:
+if args.jack_lost:
+    subprocess.run([*container,'--init','--shm-size','256m','--user','0','--device','/dev/snd/seq','--env','FX_KIT_QA_RUST_BINARY='+binary,'--env','FX_KIT_RESOURCE_ROOT=/opt/fx-kit',
+                    '--entrypoint','/usr/bin/python3',image,'-u','tests/jack_lost_smoke.py'],check=True,timeout=240)
+elif not args.carla_chain:
     desktop = args.rust_desktop or args.rust_carla_editor or bool(args.plettro)
     subprocess.run([*container, '--init', '--shm-size', '256m', '--user', '0', '--device', '/dev/snd/seq', '--env', 'FX_KIT_QA_RUST_BINARY='+binary, '--env', 'PYTHONPATH=/work/tests', '--env', 'FX_KIT_QA_PRIVATE_IPC=1', '--env', 'FX_KIT_QA_RUST_ISOLATED='+str(int(args.rust_isolated)), '--env','FX_KIT_QA_SYNC_ONLY='+str(int(args.rust_sync)),
                     '--env', 'FX_KIT_QA_RUST_DESKTOP='+str(int(desktop)), '--env', 'FX_KIT_QA_PAN_ONLY='+str(int(args.rust_pan)),

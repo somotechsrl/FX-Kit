@@ -26,13 +26,32 @@ pub fn stop_flag() -> Result<Arc<AtomicBool>> {
     }
     Ok(stop)
 }
-/// Whether a JACK server answers. Safe to call while one is starting.
+/// Whether a JACK server answers. Safe to call while one is starting, and with
+/// lost clients still open: another process asks then.
 pub fn jack_probe() -> bool {
     #[cfg(windows)]
     if !server_listens() {
         return false;
     }
-    jack::Client::new("FXKit_Probe", jack::ClientOptions::NO_START_SERVER).is_ok()
+    if crate::jack_audio::clients_lost() {
+        return probe_apart();
+    }
+    crate::jack_audio::open_client("FXKit_Probe", jack::ClientOptions::NO_START_SERVER).is_ok()
+}
+fn probe_apart() -> bool {
+    use std::process::Stdio;
+    let Ok(program) = crate::processes::own_executable() else {
+        return false;
+    };
+    let mut command = Command::new(program);
+    command.arg("jack-probe").stdin(Stdio::null());
+    command.stdout(Stdio::null()).stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(crate::processes::CREATE_NO_WINDOW);
+    }
+    command.status().is_ok_and(|status| status.success())
 }
 /// The Windows server creates one pipe instance and must be the first to connect
 /// to it; a client arriving before makes it give up. It creates the second
@@ -359,14 +378,13 @@ fn jack_command(
 #[cfg(windows)]
 fn portaudio_list(jack_dir: &std::path::Path) -> Result<Vec<AudioDevice>> {
     use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     // JACK's device-list mode prints the endpoints before exiting. Under its
     // own server name: with the default name it stops at "server already
     // active" while FX-Kit's JACK runs, and the watcher would see nothing.
     let devices = Command::new(jack_dir.join("jackd.exe"))
         .args(["-n", "fxkit-devices", "-d", "portaudio", "-l"])
         .current_dir(jack_dir)
-        .creation_flags(CREATE_NO_WINDOW)
+        .creation_flags(crate::processes::CREATE_NO_WINDOW)
         .output()?;
     let mut list = String::from_utf8_lossy(&devices.stdout).into_owned();
     list += &String::from_utf8_lossy(&devices.stderr);

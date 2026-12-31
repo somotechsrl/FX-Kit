@@ -38,7 +38,7 @@ pub struct Graph {
 }
 impl Graph {
     pub fn new(name: &str) -> Result<Self> {
-        let (client, _) = Client::new(name, ClientOptions::NO_START_SERVER)?;
+        let client = open_client(name, ClientOptions::NO_START_SERVER)?;
         let marker = std::env::var_os("XDG_RUNTIME_DIR")
             .map(std::path::PathBuf::from)
             .is_some_and(|p| p.join("fx-kit/jack-dummy").is_file());
@@ -218,9 +218,27 @@ pub fn peak_max(a: &AtomicU32, value: f32) {
         }
     }
 }
+/// JACK shut one of our clients down. From then on libjack considers its server
+/// gone, and the next client opened in this process frees all the others, which
+/// the engine still holds and would close again.
+static CLIENTS_LOST: AtomicBool = AtomicBool::new(false);
+/// True until the engine has closed its clients (`clients_closed`).
+pub fn clients_lost() -> bool {
+    CLIENTS_LOST.load(Ordering::Acquire)
+}
+/// Every client of the engine is closed: new ones can open.
+pub fn clients_closed() {
+    CLIENTS_LOST.store(false, Ordering::Release);
+}
+/// The only way the engine opens a JACK client.
+pub fn open_client(name: &str, options: ClientOptions) -> Result<Client> {
+    ensure!(!clients_lost(), "JACK non disponibile");
+    Ok(Client::new(name, options)?.0)
+}
 pub struct Alive(pub Arc<AtomicBool>);
 impl jack::NotificationHandler for Alive {
     unsafe fn shutdown(&mut self, _: jack::ClientStatus, _: &str) {
+        CLIENTS_LOST.store(true, Ordering::Release);
         self.0.store(false, Ordering::Relaxed);
     }
 }
@@ -265,7 +283,7 @@ pub struct GainStage {
 }
 impl GainStage {
     pub fn new(name: &str) -> Result<Self> {
-        let (client, _) = Client::new(
+        let client = open_client(
             name,
             ClientOptions::NO_START_SERVER | ClientOptions::USE_EXACT_NAME,
         )?;
@@ -354,7 +372,7 @@ pub struct Capture {
 }
 impl Capture {
     pub fn new(name: &str) -> Result<Self> {
-        let (client, _) = Client::new(
+        let client = open_client(
             name,
             ClientOptions::NO_START_SERVER | ClientOptions::USE_EXACT_NAME,
         )?;

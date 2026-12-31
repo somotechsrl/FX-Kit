@@ -590,7 +590,7 @@ impl Player {
         retrigger_ports: Vec<u16>,
     ) -> Result<Self> {
         ensure!(!phrase.pcm.is_empty(), "Frase vuota");
-        let (client, _) = jack::Client::new(
+        let client = crate::jack_audio::open_client(
             name,
             jack::ClientOptions::NO_START_SERVER | jack::ClientOptions::USE_EXACT_NAME,
         )?;
