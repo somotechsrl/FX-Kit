@@ -1,0 +1,94 @@
+--- a/posix/JackSocketClientChannel.cpp
++++ b/posix/JackSocketClientChannel.cpp
+@@ -23,11 +23,13 @@
+ #include "JackGlobals.h"
+ #include "JackError.h"
+ 
++#include <poll.h>
++
+ namespace Jack
+ {
+ 
+ JackSocketClientChannel::JackSocketClientChannel()
+-    :JackGenericClientChannel(), fThread(this)
++    :JackGenericClientChannel(), fThread(this), fStopping(false), fFinished(false)
+ {
+     fRequest = new JackClientSocket();
+     fNotificationSocket = NULL;
+@@ -106,6 +108,17 @@
+ void JackSocketClientChannel::Stop()
+ {
+     jack_log("JackSocketClientChannel::Stop");
++    // On macOS a thread cancelled inside read() may never notice, and Kill would
++    // wait for it forever. And once nobody reads the socket, the server can fill
++    // it with notifications and block, so it would not answer ClientClose. A
++    // closed socket ends both waits. Kill stays for a client callback that hangs.
++    fStopping = true;
++    if (fNotificationSocket) {
++        fNotificationSocket->Shutdown();
++        for (int ms = 0; !fFinished && ms < 1000; ms++) {
++            JackSleep(1000);
++        }
++    }
+     fThread.Kill();
+ }
+ 
+@@ -135,7 +148,18 @@
+     JackClientNotification event;
+     JackResult res;
+ 
++    struct pollfd wait = { fNotificationSocket->GetFd(), POLLIN, 0 };
++    poll(&wait, 1, -1);
++    if (fStopping) {
++        fFinished = true;
++        return false;
++    }
++
+     if (event.Read(fNotificationSocket) < 0) {
++        if (fStopping) {
++            fFinished = true;
++            return false;
++        }
+         jack_error("JackSocketClientChannel read fail");
+         goto error;
+     }
+@@ -144,6 +168,10 @@
+ 
+     if (event.fSync) {
+         if (res.Write(fNotificationSocket) < 0) {
++            if (fStopping) {
++                fFinished = true;
++                return false;
++            }
+             jack_error("JackSocketClientChannel write fail");
+             goto error;
+         }
+@@ -153,6 +181,7 @@
+ error:
+     fNotificationSocket->Close();
+     fClient->ShutDown(jack_status_t(JackFailure | JackServerError), JACK_SERVER_FAILURE);
++    fFinished = true;
+     return false;
+ }
+ 
+--- a/posix/JackSocketClientChannel.h
++++ b/posix/JackSocketClientChannel.h
+@@ -43,6 +43,8 @@
+         JackClientSocket* fNotificationSocket;      // Socket for server notification
+         JackThread fThread;                         // Thread to execute the event loop
+         JackClient* fClient;
++        volatile bool fStopping;                    // The client itself is closing
++        volatile bool fFinished;                    // The thread reads no more notifications
+ 
+     public:
+ 
+--- a/posix/JackSocket.h
++++ b/posix/JackSocket.h
+@@ -55,6 +55,7 @@
+ 
+         int Connect(const char* dir, const char* name, int which);
+         int Close();
++        void Shutdown() { if (fSocket > 0) shutdown(fSocket, SHUT_RDWR); } // Ends a read or write in another thread
+         int Read(void* data, int len);
+         int Write(void* data, int len);
+         int GetFd()

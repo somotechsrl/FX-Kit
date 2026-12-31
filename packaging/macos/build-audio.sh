@@ -53,6 +53,7 @@ rubberband_single() {
         "$PREFIX" "$PREFIX" > "$PREFIX/lib/pkgconfig/rubberband.pc"
 }
 jack_server() {
+    patch -p1 < "$project/packaging/macos/jack-client-close.patch"
     python3 ./waf configure --prefix="$PREFIX" --celt=no --opus=no --samplerate=no \
         --portaudio=no --db=no --doxygen=no
     python3 ./waf build -j"$jobs"

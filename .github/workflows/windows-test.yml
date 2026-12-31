@@ -55,7 +55,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: Download and verify the MSI
         run: |
-          if (-not $env:VERSION) { $env:VERSION = (Get-Content VERSION -Raw).Trim() }
+          if (-not $env:VERSION) {
+            $env:VERSION = (Get-Content VERSION -Raw).Trim()
+            # A release for another system only: test the latest one, which has the MSI.
+            $names = gh release view "v$env:VERSION" --json assets -q '.assets[].name'
+            if (-not ($names -match 'windows11-x64\.msi$')) { $env:VERSION = (gh release view --json tagName -q .tagName).TrimStart('v') }
+          }
           "VERSION=$env:VERSION" >> $env:GITHUB_ENV
           gh release download "v$env:VERSION" -p '*windows11-x64.msi*' -D msi
           if ($LASTEXITCODE) { exit 1 }

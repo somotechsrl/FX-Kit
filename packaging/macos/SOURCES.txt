@@ -8,7 +8,7 @@ Every program and library in this package is built from source by
 packaging/macos/build-audio.sh. The archives are in the "sources" folder,
 beside this file, with their SHA-256; the FX-Kit patches are in this folder.
 
-  JACK2 1.9.22 (GPL-2.0+ / LGPL-2.1+)         https://github.com/jackaudio/jack2
+  JACK2 1.9.22 (GPL-2.0+ / LGPL-2.1+), one patch https://github.com/jackaudio/jack2
   SooperLooper (GPL-2.0+), with two patches   https://github.com/abarker/sooperlooper-mods
   Carla 2.5.8 (GPL-2.0+), with one patch       https://github.com/falkTX/Carla
   liblo 0.32 (LGPL-2.1+), with one patch      https://github.com/radarsat1/liblo

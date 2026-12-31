@@ -27,6 +27,7 @@ def main():
     stage.mkdir(parents=True, exist_ok=False)
     resources(stage, ("direct", "carla", "pocket", "zoom"), "macos")
     shutil.copy2(ROOT / "packaging/carla-lv2-dry-wet.patch", stage / "licenses")
+    shutil.copy2(ROOT / "packaging/macos/jack-client-close.patch", stage / "licenses")
     sources, texts = stage / "licenses/sources", stage / "licenses/texts"
     sources.mkdir()
     texts.mkdir()
