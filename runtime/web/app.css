@@ -12,14 +12,14 @@
   --control: 1.85rem;
   --audio-ring-size: 2.5rem;
   --status-height: 2rem;
-  --gesture-button-height: 2rem;
+  --gesture-button-height: 1.75rem;
   --pedal-group-height: calc(3 * var(--gesture-button-height) + 2.2rem + 2px);
   --gesture-grid-height: var(--pedal-group-height);
   /* Heading row of the Chocolate and Audio loop bars, and its controls. */
   --dock-heading: 1.5rem;
   --chocolate-height: calc(var(--gesture-grid-height) + var(--dock-heading) + 0.9rem + var(--status-height) + 2px);
   /* Context, gestures and two status lines reserve stable space. */
-  --footer-height: calc(var(--chocolate-height) + 0.85rem);
+  --footer-height: calc(var(--chocolate-height) + 0.5rem);
   font:
     16px/1.4 system-ui,
     sans-serif;
@@ -131,17 +131,20 @@ output {
 }
 .app-header.panel {
   max-width: 1520px;
-  margin: 0.45rem auto;
+  margin: 0.3rem auto;
   width: calc(100% - 1.3rem);
-  padding: 0.45rem 0.55rem;
-  display: grid;
-  gap: 0.35rem;
+  padding: 0.35rem 0.55rem;
+  /* Title, commands and readouts flow together: one row when they fit. */
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 0.35rem 0.4rem;
 }
 .header-title {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.7rem;
+  gap: 0.4rem;
   min-width: 0;
 }
 #app-version {
@@ -163,14 +166,13 @@ output {
 }
 .workspace:focus-visible { outline: 1px solid var(--green); outline-offset: -2px; }
 main {
-  padding-bottom: 0.6rem;
   max-width: 1540px;
   margin: auto;
-  padding: 0 0.65rem 0.6rem;
+  padding: 0 0.65rem 0.2rem;
 }
 .performance {
   display: grid;
-  grid-template-columns: 1.2fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.45rem;
   align-items: stretch;
 }
@@ -192,7 +194,17 @@ main {
   background: color-mix(in srgb, var(--panel) 90%, #65c7bb);
   box-shadow: 0 3px 12px #0002, 0 0 0 1px #65c7bb40;
 }
-.performance .panel-heading { min-height: var(--audio-ring-size); }
+/* Heading row shared with the drum ring and volume, and with the commands of
+   the saved loops; the fields take the whole width below. */
+.performance > .panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: start;
+  align-items: center;
+}
+.performance > .panel > * { grid-column: 1 / -1; }
+.performance > .panel > .panel-heading { grid-area: 1 / 1; min-height: var(--audio-ring-size); }
+.drums > .module-controls { grid-area: 1 / 2; grid-template-columns: repeat(2, var(--audio-ring-size)); }
 .panel-heading {
   display: flex;
   align-items: center;
@@ -254,9 +266,7 @@ table button.help {
   align-items: center;
   gap: 0.4rem;
 }
-/* The volume always closes the row. */
-.module-controls > #drum-volume { grid-column: 3; }
-.master-controls { --module-end-size: max-content; margin-top: auto; align-items: end; }
+.master-controls { --module-end-size: max-content; align-items: end; }
 .master-controls .fade { width:auto; white-space:nowrap; }
 .master-controls .fade input,
 .master-controls .fade button { width:4.25rem; }
@@ -267,7 +277,7 @@ table button.help {
 .master-parts .master-part { flex:0 0 1.75rem; width:1.75rem; min-width:0; padding:0; font-size:0.8rem; }
 /* The parts take a row of their own when the panel is too narrow for one line. */
 .panel.master { container-type: inline-size; }
-@container (max-width: 31rem) {
+@container (max-width: 27rem) {
   .master-controls { grid-template-columns: var(--audio-ring-size) minmax(0, 1fr); }
   .master-controls .master-field { grid-column: 1 / -1; grid-row: 2; }
 }
@@ -293,11 +303,11 @@ button[aria-pressed="true"] {
   border-color: #59cdbc;
   color: #e3fff8;
 }
-.scene-library {
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-  align-items: stretch;
+.scene-library { display: contents; }
+.scene-library > .scene-fields { grid-column: 1 / -1; }
+.scene-library > .actions { grid-area: 1 / 2; }
+@container (max-width: 33rem) {
+  .scene-library > .actions { grid-area: auto / 1 / auto / -1; }
 }
 .scene-fields {
   display: grid;
@@ -321,6 +331,8 @@ button[aria-pressed="true"] {
 .actions button {
   font-size: 0.875rem;
 }
+.scene-library > .actions { gap: 0.3rem; }
+.scene-library > .actions button { padding-inline: 0.45rem; font-size: 0.8rem; }
 .fade {
   width: 100%;
 }
@@ -419,6 +431,8 @@ button[aria-pressed="true"] {
 .effects {
   margin: 0.3rem 0;
 }
+.effects .panel-heading { gap: 0.4rem 0.6rem; }
+#patch-name { margin-left: auto; }
 .effect-chain {
   /* Compact cards sized for three lines of name plus the On/Off button,
      so long plugin names are never cut. */
@@ -582,6 +596,9 @@ button[aria-pressed="true"] {
 }
 /* Input channels: one tab each, all of them always mixed. */
 .channel-tabs {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: var(--control);
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem;
@@ -992,6 +1009,8 @@ button[data-pedal][aria-pressed="true"] {
   white-space: nowrap;
 }
 @media (max-width: 1100px) {
+  /* The labels may take two lines here. */
+  :root { --gesture-button-height: 2rem; }
   body:not(.stage-view) #chocolate-legend button {
     grid-template-columns: minmax(0, 1fr);
     justify-items: center;
@@ -1010,7 +1029,7 @@ button[data-pedal][aria-pressed="true"] {
   scrollbar-gutter: stable;
   flex: 0 0 auto;
   min-height: var(--footer-height);
-  padding: 0.55rem 0.65rem 0.3rem;
+  padding: 0.2rem 0.65rem 0.3rem;
   display: grid;
   grid-template-rows: var(--chocolate-height);
   /* Loop audio transfers sit beside Chocolate, apart from the pedal gestures. */
@@ -1065,42 +1084,46 @@ button[data-pedal][aria-pressed="true"] {
   height: 1.25rem;
   color: #68ddce;
 }
-.status-tools {
-  display: flex;
-  align-items: center;
-  gap: 0.7rem;
-  font-size: 0.875rem;
-  min-width: 0;
-  flex-wrap: wrap;
-  min-height: var(--control);
-}
+.status-tools { display: contents; }
 .status-tools > * { flex-shrink: 0; }
 .status-tools button,
 .status-tools #language {
-  font-size: 0.875rem;
+  padding-left: 0.45rem;
+  font-size: 0.8rem;
 }
+.status-tools button { padding-right: 0.45rem; }
 .status-tools #language {
   width: auto;
   min-width: 0;
 }
-.status-tools #engine-power { width: 11.5rem; }
-.status-tools #beat {
-  min-width: 9ch;
-  font-variant-numeric: tabular-nums;
+.status-tools #engine-power { width: 10.5rem; }
+/* Two short lines, as tall as the buttons beside them. The width of the JACK
+   line is reserved: neither it nor the drum notices ever move the header. */
+.header-readout {
+  min-width: 15.8rem;
+  display: grid;
+  grid-template: repeat(2, calc(var(--control) / 2)) / 1fr auto;
+  align-items: center;
+  column-gap: 0.4rem;
+  margin-left: auto;
+  font-size: 0.78rem;
+  line-height: 1;
+  white-space: nowrap;
 }
-/* Drum notices (Avvio, Errore) keep their place while empty, so that the
-   header never moves or wraps when they come and go. */
-.status-tools #drum-activity {
-  min-width: 9.5rem;
+.header-readout > #jack-timing { grid-column: 1 / -1; }
+.status-tools #beat {
+  /* As wide as "32/32 · 4/4": counting never moves what follows. */
+  min-width: 11.5ch;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 .status-tools #drum-activity:empty,
 #jack-timing:empty {
   visibility: hidden;
 }
 .status-tools #connections {
-  min-width: 8rem;
+  grid-column: 2;
   text-align: right;
-  margin-left: auto;
 }
 #status {
   display: grid;
@@ -1114,14 +1137,13 @@ button[data-pedal][aria-pressed="true"] {
   white-space: pre-wrap;
   font-size: 0.8rem;
   color: #c5d5da;
-  line-height: 1rem;
-  padding: 0;
+  /* Room for the descenders: two lines fit without a scrollbar. */
+  line-height: 0.95rem;
+  padding: 0 0 1px;
 }
 #status:empty { visibility: hidden; }
 #jack-timing {
   min-width: 0;
-  white-space: normal;
-  margin-left: auto;
   text-align: right;
   color: var(--muted);
   font-size: 0.78rem;
@@ -1434,17 +1456,9 @@ dialog::backdrop {
   .status-bar {
     padding-inline: 0.5rem;
   }
-  .status-tools {
-    gap: 0.25rem 0.4rem;
-  }
-  .status-tools #connections {
-    width: 100%;
-    margin: 0;
-    font-size: 0.8rem;
-  }
-  .status-tools #drum-activity {
-    font-size: 0.8rem;
-  }
+  /* The inputs take a row of their own below the title. */
+  .effects .panel-heading { flex-wrap: wrap; }
+  .channel-tabs { order: 1; flex-basis: 100%; }
   .effect-footer label {
     width: calc(50% - 0.25rem);
   }
@@ -1480,9 +1494,6 @@ dialog::backdrop {
   }
   .transport button {
     min-width: 0;
-  }
-  .scene-library {
-    align-items: stretch;
   }
   .scene-library label {
     width: 100%;
@@ -1972,7 +1983,7 @@ dialog[open]:has(.routing-matrix) > [data-dialog-part="modal-body"] {
 @media (max-width: 720px) {
   :root {
     --loop-audio-height: 5.3rem;
-    --footer-height: calc(var(--chocolate-height) + var(--loop-audio-height) + 1.25rem);
+    --footer-height: calc(var(--chocolate-height) + var(--loop-audio-height) + 0.9rem);
   }
   .status-bar {
     grid-template-columns: minmax(0, 1fr);
@@ -2094,14 +2105,13 @@ dialog[open]:has(.routing-matrix) > [data-dialog-part="modal-body"] {
 .stage-view .app-header.panel {
   width: calc(100% - 0.8rem);
   margin: 0.4rem auto;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
+  flex-wrap: nowrap;
 }
-.stage-view :is(h1, #jack-timing, #routing-open, #tuner-open, #cards-open, #phone-open, #link-open, #credits-open,
-  #connections, #drum-activity, .help, .drum-fields, #drum-volume, .scene-library, .master-field,
+.stage-view :is(h1, .header-readout, #routing-open, #tuner-open, #cards-open, #phone-open, #link-open, #credits-open,
+  .help, .drum-fields, #drum-volume, .scene-library, .master-field,
   .master-options, .channel-tabs, .effect-chain, .effect-footer, .loop-audio, .loop .time,
   .loop .pan-dial, .loop .volume-dial, .chocolate-setup, #pedal-device, .chocolate-heading h2) { display: none; }
-.stage-view .status-tools { flex-wrap: nowrap; justify-content: flex-end; gap: 0.4rem; }
+.stage-view .status-tools { display: flex; flex: 1 1 auto; align-items: center; min-width: 0; justify-content: flex-end; gap: 0.4rem; }
 .stage-view .status-tools #engine-power { flex: 0 1 auto; min-width: 0; margin-right: auto; overflow: hidden; }
 /* The phone can only start the engine: nothing to press while it runs. */
 .stage-view .status-tools #engine-power[data-phase="running"] { visibility: hidden; }
@@ -2112,6 +2122,7 @@ dialog[open]:has(.routing-matrix) > [data-dialog-part="modal-body"] {
   position: relative;
   margin: 0;
   padding: 0.3rem 0.45rem;
+  display: flex;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;

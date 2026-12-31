@@ -16,7 +16,6 @@
       <div class="header-title">
         <img src="/icon.png" width="32" height="32" alt="" />
       <h1>FX-Kit <small id="app-version" hidden></small></h1>
-      <output id="jack-timing" title="Durata di un periodo JACK. La latenza audio totale richiede una misura separata."></output>
       </div>
       <div class="status-tools">
         <button id="engine-power" type="button" disabled>Motore · Connessione…</button>
@@ -30,9 +29,9 @@
           <option value="en">English</option>
         </select
         ><button id="credits-open" type="button" data-help="credits">Crediti</button
-        ><span id="drum-activity"></span
         ><strong id="beat">— / —</strong
-        ><span id="connections">FX · —</span>
+        ><span class="header-readout"><span id="drum-activity"></span><span id="connections">FX · —</span
+        ><output id="jack-timing" title="Durata di un periodo JACK. La latenza audio totale richiede una misura separata."></output></span>
       </div>
     </header>
     <main>
@@ -137,9 +136,9 @@
             aria-label="Informazioni ingresso"
           >
             i</button
-          ><span class="spacer"></span><strong id="patch-name">—</strong>
+          ><div class="channel-tabs" id="channel-tabs" role="tablist" aria-label="Ingressi accesi"></div>
+          <strong id="patch-name">—</strong>
         </div>
-        <div class="channel-tabs" id="channel-tabs" role="tablist" aria-label="Ingressi accesi"></div>
         <div class="effect-chain" id="effect-chain"></div>
         <div class="effect-footer">
           <label>Dispositivo<select id="device"></select></label

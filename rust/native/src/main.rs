@@ -351,7 +351,8 @@ fn window(
         .application(app)
         .title("FX-Kit")
         .default_width(args.width)
-        .default_height(860)
+        // The compact panels on a wide window; fit_height adds what is missing.
+        .default_height(730)
         .child(&view)
         .build();
     win.add_css_class("fx-kit-window");

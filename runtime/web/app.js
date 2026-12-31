@@ -669,8 +669,8 @@ function renderChannels(data) {
   if (key !== channelKey) {
     channelKey = key;
     const active = channels.map((channel, index) => [channel, index]).filter(([channel]) => channel.active);
-    if (!active.length) tabs.replaceChildren(make("p", t("Nessun ingresso acceso: accendilo nei Routings."), "muted"));
-    else tabs.replaceChildren(...active.map(([channel, index]) => {
+    // With no input on, the effect chain below says so.
+    tabs.replaceChildren(...active.map(([channel, index]) => {
       const tab = make("div", undefined, "channel-tab" + (index === selected ? " selected" : ""));
       const pick = make("button", undefined, "channel-pick");
       pick.type = "button";
