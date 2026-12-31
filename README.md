@@ -14,7 +14,7 @@
     <th>Telefono</th>
   </tr>
   <tr>
-    <td width="30%"><a href="docs/images/main.jpg"><img width="100%" src="docs/images/main.jpg" alt="FX-Kit 5.3.3, finestra principale: batteria, Master Loop Control, Elaborazione ingresso con due ingressi in colonna e la catena di Carla, sei Loop, pedaliera A B C D e Audio loop"></a></td>
+    <td width="30%"><a href="docs/images/main.jpg"><img width="100%" src="docs/images/main.jpg" alt="FX-Kit 5.3.6, finestra principale: batteria, Master Loop Control, Elaborazione ingresso con due ingressi in colonna e la catena di Carla, sei Loop, pedaliera A B C D e Audio loop"></a></td>
     <td width="29%"><a href="docs/images/routings.jpg"><img width="100%" src="docs/images/routings.jpg" alt="Routings, schema: entrate, effetti PRE, loop e batteria, Master Out e uscite; l’audio del PC entra nel Master Out, che va in cuffia e a OBS"></a></td>
     <td width="29%"><a href="docs/images/grid.jpg"><img width="100%" src="docs/images/grid.jpg" alt="Routings, matrice JACK: l’audio del PC collegato a Master Out, con il volume di ogni collegamento e i pulsanti Separa per dividere le coppie stereo"></a></td>
     <td width="12%"><a href="docs/images/phone.jpg"><img width="100%" src="docs/images/phone.jpg" alt="Vista Telefono: riquadri di batteria, Master, ingresso e sei loop, con i pulsanti A B C D della pedaliera"></a></td>
