@@ -4,6 +4,8 @@
 
 [Scarica FX-Kit](https://github.com/somotechsrl/FX-Kit/releases/latest) · [Manuale (PDF)](docs/manuale-fx-kit.pdf) · [Manual in English (PDF)](docs/fx-kit-manual-en.pdf)
 
+**Mac:** scarica la [5.3.4](https://github.com/somotechsrl/FX-Kit/releases/tag/v5.3.4), che corregge il blocco in chiusura. Per Linux, Windows e Raspberry Pi l’ultima versione è la 5.3.3.
+
 <table>
   <tr>
     <th>Finestra principale</th>
