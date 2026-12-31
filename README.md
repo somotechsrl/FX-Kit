@@ -4,8 +4,6 @@
 
 [Scarica FX-Kit](https://github.com/somotechsrl/FX-Kit/releases/latest) · [Manuale (PDF)](docs/manuale-fx-kit.pdf) · [Manual in English (PDF)](docs/fx-kit-manual-en.pdf)
 
-**Mac, Windows e Raspberry Pi:** scarica la [5.3.5](https://github.com/somotechsrl/FX-Kit/releases/tag/v5.3.5), che corregge l’arresto del motore quando JACK si interrompe. Per Linux l’ultima versione pubblicata è la 5.3.3.
-
 <table>
   <tr>
     <th>Finestra principale</th>
