@@ -148,6 +148,27 @@ function Wait-State([scriptblock]$Condition) {
     throw "Timeout: $($value.status) ($($value.engine.phase)), attesa: $Condition"
 }
 
+# The private server of this test.
+function Start-Jack {
+    $process = Start-Process @jackArgs
+    $deadline = (Get-Date).AddSeconds(25)
+    do {
+        & $enginePath jack-probe | Out-Null
+        if ($LASTEXITCODE -eq 0) { return $process }
+        if ($process.HasExited) { throw 'JACK si e arrestato' }
+        Start-Sleep -Milliseconds 250
+    } while ((Get-Date) -lt $deadline)
+    throw 'JACK non pronto'
+}
+
+function Stop-Jack {
+    $server = [regex]::Escape($env:JACK_DEFAULT_SERVER)
+    $jackPath = Join-Path $AudioRoot 'jack\jackd.exe'
+    Get-CimInstance Win32_Process -Filter "Name = 'jackd.exe'" |
+        Where-Object { $_.ExecutablePath -ieq $jackPath -and $_.CommandLine -match "\s-n\s+$server\s" } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+}
+
 try {
     $enginePath = Join-Path $Bundle 'bin\fx-kit-engine.exe'
     & $enginePath self-test --resources $Bundle
@@ -166,16 +187,8 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Il server JACK di prova non risponde' }
     } else {
         if ($LASTEXITCODE -eq 0) { throw 'Usa una VM di collaudo con JACK fermo' }
-        $jack = Start-Process @jackArgs
-        $deadline = (Get-Date).AddSeconds(25)
-        do {
-            & $enginePath jack-probe
-            if ($LASTEXITCODE -eq 0) { break }
-            if ($jack.HasExited) { throw 'JACK si e arrestato' }
-            Start-Sleep -Milliseconds 250
-        } while ((Get-Date) -lt $deadline)
+        $jack = Start-Jack
     }
-    if ($LASTEXITCODE -ne 0) { throw 'JACK non pronto' }
 
     $info = New-Object Diagnostics.ProcessStartInfo
     $info.FileName = (Resolve-Path $Probe).Path
@@ -379,6 +392,21 @@ public static class FxKitPluginWindow {
         }
         Write-Output 'PASS: due aperture e chiusure della finestra VST3 ToneLib GFX con rack attivo'
     }
+
+    # JACK ends under the engine: it must survive, switch off and play again.
+    if ($jack) {
+        foreach ($round in 1..2) {
+            Stop-Jack
+            $null = $jack.WaitForExit(10000)
+            $state = Wait-State {param($s) $s.engine.phase -eq 'stopped'}
+            if (-not $state.engine.error) { throw 'Motivo dello spegnimento assente' }
+            $jack = Start-Jack
+            Api command @{kind='engine-start'} | Out-Null
+            Wait-State {param($s) $s.ready -and $s.loops.Count -eq $instances} | Out-Null
+            if ($engine.HasExited) { throw 'Motore terminato' }
+        }
+        Write-Output 'PASS: JACK interrotto due volte, motore riacceso'
+    }
 } catch {
     $ErrorActionPreference = 'Continue'
     Write-Output "Errore: $_ $($_.InvocationInfo.PositionMessage) $($_.ScriptStackTrace)"
@@ -402,11 +430,7 @@ public static class FxKitPluginWindow {
         }
     }
     if ($jack) {
-        $server = [regex]::Escape($env:JACK_DEFAULT_SERVER)
-        $jackPath = Join-Path $AudioRoot 'jack\jackd.exe'
-        Get-CimInstance Win32_Process -Filter "Name = 'jackd.exe'" |
-            Where-Object { $_.ExecutablePath -ieq $jackPath -and $_.CommandLine -match "\s-n\s+$server\s" } |
-            ForEach-Object { Stop-Process -Id $_.ProcessId -ErrorAction SilentlyContinue }
+        Stop-Jack
     }
     Write-Output "Log: $base"
 }
