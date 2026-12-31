@@ -91,9 +91,10 @@ const make = (tag, text, cls) => {
   if (cls) node.className = cls;
   return node;
 };
-const button = (text, fn, cls) => {
+const button = (text, fn, cls, icon) => {
   const node = make("button", text, cls);
   node.type = "button";
+  if (icon) node.dataset.icon = icon;
   node.addEventListener("click", fn);
   return node;
 };
@@ -157,7 +158,30 @@ const functionIcons = {
   import: { line: "M12 3v11M7.5 9.5L12 14l4.5-4.5M4 14.5V20h16v-5.5" },
   export: { line: "M12 14V3M7.5 7.5L12 3l4.5 4.5M4 14.5V20h16v-5.5" },
   none: { line: "M7 12h10" },
+  // Tuning fork.
+  tuner: { line: "M7.5 3v6.5a4.5 4.5 0 0 0 9 0V3M12 14v7" },
+  card: { line: "M4 9.5h3.5L13 5v14l-5.5-4.5H4zM16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11" },
+  phone: { line: "M7 2.5h10v19H7zM10.5 18.5h3" },
+  info: { line: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 11v5.5", solid: "M12 6.8a.9.9 0 1 0 0 1.8a.9.9 0 1 0 0-1.8" },
+  new: { line: "M6 3h8l5 5v13H6zM14 3v5h5M12.5 11.5v6M9.5 14.5h6" },
+  open: { line: "M3 19V5h6l2 2.5h8V10M3 19l3-9h16l-3 9z" },
+  window: { line: "M3 4.5h18v15H3zM3 9h18" },
+  add: { line: "M12 4v16M4 12h16" },
+  close: { line: "M5.5 5.5l13 13M18.5 5.5l-13 13" },
+  confirm: { line: "M4 12.5l5.5 5.5L20 6.5" },
+  link: { line: "M10 14a4 4 0 0 0 5.7 0l3.6-3.6a4 4 0 0 0-5.7-5.7L12 6.3M14 10a4 4 0 0 0-5.7 0l-3.6 3.6a4 4 0 0 0 5.7 5.7l1.6-1.6" },
+  // Settings written to the pedalboard.
+  program: { line: "M12 3v9M8 8.5l4 4l4-4M4 15.5h16v5H4z" },
+  learn: { line: "M12 5a7 7 0 1 0 0 14a7 7 0 1 0 0-14M12 2v5M12 17v5M2 12h5M17 12h5" },
+  matrix: { line: "M4 4h16v16H4zM4 9.3h16M4 14.7h16M9.3 4v16M14.7 4v16" },
 };
+// Buttons name their icon in data-icon and the style sheet draws it before the
+// text, in its colour: texts and translations change without touching it.
+for (const [name, { line = "", solid = "" }] of Object.entries(functionIcons)) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke="#000" stroke-linecap="round" stroke-linejoin="round">` +
+    `<path d="${line}" fill="none" stroke-width="2"/><path d="${solid}" stroke-width="1"/></svg>`;
+  document.styleSheets[0].insertRule(`[data-icon="${name}"] { --icon: url("data:image/svg+xml,${encodeURIComponent(svg)}"); }`);
+}
 // Icon of each pedal command, by the engine's action names.
 const actionIcons = {
   record: "record", record_in_place: "record", record_play: "record-play", restart: "restart",
@@ -417,7 +441,7 @@ const helpers = {
   ],
   effects: [
     t("Elaborazione ingresso"),
-    t("Ogni ingresso acceso nei Routings ha la sua scheda con i propri effetti PRE; suonano tutti insieme e M ne silenzia uno. La scheda selezionata riceve i comandi del pannello e del Chocolate: A passa all’ingresso successivo, A lungo Mute. On/Off spegne gli effetti di Guitarix e Carla: l’ingresso passa diretto senza usare CPU. Zoom G Series e Pocket Master servono un solo ingresso alla volta. Gli ingressi spenti conservano le impostazioni e non consumano CPU né memoria.") + " " + t("Con Carla la catena si compone qui: + aggiunge un plug-in installato sul PC che esegue FX-Kit, il cestino lo rimuove e Annulla rimozione lo riporta con le sue regolazioni. Trascina una scheda per spostarla (con il dito tienila premuta un istante) oppure usa Alt e le frecce. Il primo pulsante accende o spegne il plug-in: spento, la catena resta muta. Il secondo è il bypass: il suono passa senza quell’effetto. La catena si salva da sola.") + " " + t("Seleziona un dispositivo e una patch. Premi il nome di un effetto per i parametri. La barra Chocolate seleziona gli effetti e ne cambia lo stato On/Off; con Carla C breve è Bypass e C lungo On/Off. Le modifiche vengono validate e rilette dal dispositivo. Gli editor originali si aprono sul desktop del PC che esegue FX-Kit. Non vengono inviati comandi di salvataggio dei preset alle pedaliere."),
+    t("Ogni ingresso acceso nei Routings ha la sua scheda con i propri effetti PRE; suonano tutti insieme e M ne silenzia uno. La scheda selezionata riceve i comandi del pannello e del Chocolate: A passa all’ingresso successivo, A lungo Mute. On/Off spegne gli effetti di Guitarix e Carla: l’ingresso passa diretto senza usare CPU. Zoom G Series e Pocket Master servono un solo ingresso alla volta. Gli ingressi spenti conservano le impostazioni e non consumano CPU né memoria.") + " " + t("Con Carla la catena si compone qui: Aggiungi effetto inserisce un plug-in installato sul PC che esegue FX-Kit, il cestino lo rimuove e Annulla rimozione lo riporta con le sue regolazioni. Trascina una scheda per spostarla (con il dito tienila premuta un istante) oppure usa Alt e le frecce. Il primo pulsante accende o spegne il plug-in: spento, la catena resta muta. Il secondo è il bypass: il suono passa senza quell’effetto. La catena si salva da sola.") + " " + t("Seleziona un dispositivo e una patch. Premi il nome di un effetto per i parametri. La barra Chocolate seleziona gli effetti e ne cambia lo stato On/Off; con Carla C breve è Bypass e C lungo On/Off. Le modifiche vengono validate e rilette dal dispositivo. Gli editor originali si aprono sul desktop del PC che esegue FX-Kit. Non vengono inviati comandi di salvataggio dei preset alle pedaliere."),
   ],
   loop: [
     "Loop",
@@ -890,8 +914,6 @@ options($("loop-audio-format"), loopAudioFormats,
   localStorage.getItem("fx-kit-loop-format") || "wav");
 $("loop-audio-format").onchange = () =>
   localStorage.setItem("fx-kit-loop-format", $("loop-audio-format").value);
-for (const name of ["import", "export"])
-  $(`loop-audio-${name}`).prepend(lineIcon("button-icon", functionIcons[name]));
 $("loop-audio-help").onclick = () => info("loopAudio");
 // The link with IntervalsMaster.
 const linkText = (link) => t(!link.linked ? "Non collegato" : !link.online ? "Senza Internet" : "Collegato");
@@ -907,7 +929,7 @@ function linkContent(link) {
   state.tabIndex = 0;
   const actions = make("div", undefined, "actions");
   if (link.linked) {
-    actions.append(button(t("Scollega"), () => command({ kind: "link", command: { op: "unlink" } })));
+    actions.append(button(t("Scollega"), () => command({ kind: "link", command: { op: "unlink" } }), undefined, "close"));
   } else {
     const label = make("label", t("Codice mostrato da IntervalsMaster"));
     const code = make("input");
@@ -917,7 +939,7 @@ function linkContent(link) {
     nodes.push(label);
     const send = () => code.value.trim() && command({ kind: "link", command: { op: "pair", code: code.value, site: site.value } });
     code.onkeydown = (event) => { if (event.key === "Enter") send(); };
-    const pair = button(t("Collega"), send);
+    const pair = button(t("Collega"), send, undefined, "link");
     pair.disabled = link.pairing;
     actions.append(pair);
   }
@@ -935,7 +957,8 @@ function renderLink(data) {
     if (modalKind === "link") $("modal-body").replaceChildren(...linkContent(link));
   }
   lastLink = link;
-  setText($("link-state"), linkText(link));
+  setText($("link-state"), " · " + linkText(link));
+  $("link-open").title = linkText(link);
   $("link-open").dataset.link = link.linked ? link.online ? "on" : "wait" : "off";
 }
 $("chocolate-help").onclick = () => info("chocolateSetup");
@@ -1062,7 +1085,7 @@ function renderPedalLearn(pedal) {
     const learning = pedal.learning === key;
     const row = make("tr");
     const action = button(learning ? t("Annulla") : "Learn", () =>
-      command({ kind: "pedal-learn", letter: learning ? "" : key }));
+      command({ kind: "pedal-learn", letter: learning ? "" : key }), undefined, learning ? "close" : "learn");
     pressed(action, learning);
     const long = index < 4
       ? (binding?.hold ? t("Sì") : pedal.map[index + 4] ? t("Tasto dedicato") : binding ? t("No") : "—")
@@ -1075,7 +1098,7 @@ function renderPedalLearn(pedal) {
   });
   table.append(rows);
   const actions = make("div", undefined, "actions");
-  const reset = button(t("Mappa predefinita"), () => command({ kind: "pedal-reset" }));
+  const reset = button(t("Mappa predefinita"), () => command({ kind: "pedal-reset" }), undefined, "restart");
   reset.disabled = pedal.default_map;
   actions.append(reset);
   body.replaceChildren(make("p", (pedal.device || "—")), table, actions);
@@ -1085,7 +1108,7 @@ function confirmDialog(title, text, yes) {
   showDialog(title, "confirm");
   $("modal-body").append(make("p", text, "confirm-text"));
   const row = make("div", undefined, "actions");
-  row.append(button(t("Annulla"), closeDialog), button(t("Conferma"), yes, "stop"));
+  row.append(button(t("Annulla"), closeDialog, undefined, "close"), button(t("Conferma"), yes, "stop", "confirm"));
   $("modal-body").append(row);
 }
 function renderEngine(phase, error) {
@@ -1218,11 +1241,12 @@ function drawEffectLinks(container) {
   const boxes = cards.map(card => ({ x: card.offsetLeft, y: card.offsetTop, width: card.offsetWidth, height: card.offsetHeight }));
   links.replaceChildren(...boxes.slice(1).map((box, index) => linkArrow(boxes[index], box)));
 }
-// From the selected input to the first effect of its chain, while both show.
+// From the selected input to the first effect of its chain, while both show;
+// an empty chain has no arrow.
 function drawInputLink() {
   const links = $("input-link"), chain = $("effect-chain");
   const tab = $("channel-tabs").querySelector(".channel-tab.selected");
-  const first = chain.querySelector(".effect-card, .effect-add");
+  const first = chain.querySelector(".effect-card");
   const origin = links.getBoundingClientRect();
   const box = (node) => {
     const { x, y, width, height } = node.getBoundingClientRect();
@@ -1232,6 +1256,8 @@ function drawInputLink() {
   links.replaceChildren(...(shown ? [linkArrow(box(tab), box(first))] : []));
 }
 $("effect-chain").addEventListener("scroll", drawInputLink, { passive: true });
+// Every redraw of the chain moves its first box, also with one effect; with none the arrow goes.
+new MutationObserver(drawInputLink).observe($("effect-chain"), { childList: true });
 const effectResize = new ResizeObserver(() =>
   document.querySelectorAll(".effect-chain").forEach(drawEffectLinks)
 );
@@ -1257,7 +1283,6 @@ function renderEffects(container, data, emptyText = "") {
         "muted",
       ),
     );
-    if (editable) container.append(addEffectButton());
     return;
   }
   for (const effect of data.effects) {
@@ -1305,7 +1330,6 @@ function renderEffects(container, data, emptyText = "") {
     }
     container.append(card);
   }
-  if (editable) container.append(addEffectButton());
   if (movedEffect !== null) {
     const index = data.effects.findIndex(effect => effect.id === movedEffect);
     movedEffect = null;
@@ -1436,11 +1460,7 @@ function movable(container, card, data, effect) {
     card.addEventListener("touchmove", still, { passive: false });
   });
 }
-function addEffectButton() {
-  const add = button("+", () => pluginDialog(), "effect-add");
-  add.setAttribute("aria-label", t("Aggiungi effetto"));
-  return add;
-}
+$("effect-add").onclick = () => pluginDialog();
 $("effect-undo").onclick = () => command({ kind: "effect", command: { op: "undo-remove" } });
 const pluginCategories = [
   ["amp", "Ampli e casse"], ["distortion", "Distorsione"], ["dynamics", "Dinamica"],
@@ -1648,7 +1668,7 @@ function pluginFileControl(file, context) {
     render(current);
   }
   select.onchange = () => { if (select.value) void choose(select.value); };
-  const importButton = button(t("Importa"), () => { chooser.value = ""; chooser.click(); });
+  const importButton = button(t("Importa"), () => { chooser.value = ""; chooser.click(); }, undefined, "import");
   chooser.onchange = async () => {
     const upload = chooser.files[0];
     if (!upload) return;
@@ -1699,7 +1719,7 @@ function parameterDialog(definition) {
           guiRevision = null;
           nativeGui.disabled = false;
         }
-      }, "plugin-gui")
+      }, "plugin-gui", "window")
     : null;
   const files = (definition.files || []).map(file => pluginFileControl(file, context));
   async function send() {
@@ -1899,6 +1919,8 @@ function update(data) {
     fx.error,
   ]);
   $("effect-undo").hidden = bypassed || fx.state.editable !== true;
+  $("effect-add").hidden = $("effect-undo").hidden;
+  $("effect-add").disabled = !fx.state.connected;
   $("effect-undo").disabled = !fx.state.removed || fx.busy;
   $("effect-undo").title = fx.state.removed || "";
   if (fx.state.recovered && fx.state.recovered !== recoveredPlugin)
@@ -2145,12 +2167,12 @@ $("cards-open").onclick = () => {
   const fields = make("div", undefined, "card-fields");
   fields.append(inputBox, outputBox);
   const actions = make("div", undefined, "actions");
-  actions.append(button(t("Annulla"), closeDialog), button(t("Applica"), async () => {
+  actions.append(button(t("Annulla"), closeDialog, undefined, "close"), button(t("Applica"), async () => {
     const payload = { kind: "audio-cards", input: input.value, output: output.value };
     closeDialog();
     notice(t("Schede audio: applicazione in corso…"));
     await command(payload);
-  }));
+  }, undefined, "confirm"));
   showDialog(t("Schede audio"), "cards", false, fields,
     make("p", t("Le due schede devono avere la stessa frequenza. Applica riavvia l’audio: ferma prima le registrazioni. Se una scheda scelta viene scollegata si usa quella predefinita del sistema finché non torna.")),
     actions);
@@ -2182,7 +2204,7 @@ function phoneContent(access) {
       notice(error.message);
       for (const control of actions.children) control.disabled = false;
     }
-  }));
+  }, undefined, "power"));
   nodes.push(box, address,
     make("p", t("Chi inquadra il codice può suonare con la pedaliera, ma non vede file, collegamenti e impostazioni. Usalo su una rete fidata: il collegamento non è cifrato. Spegnendo l’accesso il codice scade.")),
     actions);
@@ -2997,14 +3019,14 @@ function renderRouting() {
   const previousRoute = document.activeElement?.dataset.route;
   body.replaceChildren();
   const views = make("div", undefined, "routing-views");
-  for (const [view, label] of [["diagram", t("Schema")], ["matrix", t("Matrice JACK")], ["graph", t("Grafo JACK")]]) {
+  for (const [view, label, icon] of [["diagram", t("Schema"), "routing"], ["matrix", t("Matrice JACK"), "matrix"], ["graph", t("Grafo JACK"), "link"]]) {
     const tab = button(label, () => {
       if (routingView === view) return;
       routingView = view;
       renderRouting();
       $("modal-body").querySelector('.routing-views [aria-pressed="true"]')?.focus();
       void refreshRouting();
-    });
+    }, undefined, icon);
     pressed(tab, routingView === view);
     views.append(tab);
   }

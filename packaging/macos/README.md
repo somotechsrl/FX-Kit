@@ -16,7 +16,7 @@ condiviso, JACK2, SooperLooper, Carla, batteria e interfaccia Web. Installa
   usa **Schede audio**. Con due schede diverse JACK le unisce da solo.
 - Pedaliere MIDI, Zoom G Series e Pocket Master usano CoreMIDI.
 - L’effetto **Carla** carica i plug-in per Mac Intel installati nel sistema: LV2,
-  VST2 e VST3 si aggiungono con **+**. Le Audio Unit non compaiono
+  VST2 e VST3 si aggiungono con **Aggiungi effetto**. Le Audio Unit non compaiono
   nell’elenco: si inseriscono con
   [Carla per macOS](https://github.com/falkTX/Carla/releases), si salva il
   progetto `.carxp` e lo si apre in FX-Kit con **Carica progetto…**. Parametri e

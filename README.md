@@ -80,7 +80,7 @@ Le modifiche vengono validate e rilette dal dispositivo. Il controller non invia
 comandi di salvataggio dei preset alle pedaliere.
 
 **Apri editor** apre Guitarix o Carla.
-Con **Carla** la catena si compone nel pannello: **+** apre l’elenco di tutti i
+Con **Carla** la catena si compone nel pannello: **Aggiungi effetto** apre l’elenco di tutti i
 plug-in riconosciuti da Carla sul PC che esegue FX-Kit (LV2, VST2, VST3, LADSPA,
 DSSI, JSFX, SF2/SFZ e quelli interni), con ricerca, categoria, formato, preferiti
 e usati di recente; un clic aggiunge in fondo. Le schede si trascinano con il
@@ -91,7 +91,7 @@ rimozione** riporta l’ultimo plug-in con le sue regolazioni.
 La catena si salva da sola. Se un plug-in ferma Carla mentre viene aggiunto, torna
 la catena precedente.
 ToneLib GFX è un plug-in della catena Carla come gli altri: installalo e attivalo
-con l’installer ufficiale, aggiungilo con **+** e clicca la sua scheda per aprirne
+con l’installer ufficiale, aggiungilo con **Aggiungi effetto** e clicca la sua scheda per aprirne
 la finestra. Gli ingressi e le scene che usavano il vecchio dispositivo «ToneLib
 GFX» passano da soli a una catena Carla con GFX e le stesse impostazioni; la
 catena Carla precedente resta in `session.before-gfx.carxp`.

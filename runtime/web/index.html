@@ -18,17 +18,17 @@
       <h1>FX-Kit <small id="app-version" hidden></small></h1>
       </div>
       <div class="status-tools">
-        <button id="engine-power" type="button" disabled>Motore · Connessione…</button>
-        <button id="routing-open" disabled>Routings</button
-        ><button id="tuner-open" disabled>Tuner</button
-        ><button id="cards-open" type="button" hidden>Schede audio</button
-        ><button id="phone-open" type="button">Telefono</button
-        ><button id="link-open" type="button" data-link="off"><span class="link-dot" aria-hidden="true"></span>IntervalsMaster · <span id="link-state">Non collegato</span></button
+        <button id="engine-power" data-icon="power" type="button" disabled>Motore · Connessione…</button>
+        <button id="routing-open" data-icon="routing" disabled>Routings</button
+        ><button id="tuner-open" data-icon="tuner" disabled>Tuner</button
+        ><button id="cards-open" data-icon="card" type="button" hidden>Schede audio</button
+        ><button id="phone-open" data-icon="phone" type="button">Telefono</button
+        ><button id="link-open" type="button" data-link="off"><span class="link-dot" aria-hidden="true"></span>IntervalsMaster<span id="link-state" class="visually-hidden">Non collegato</span></button
         ><select id="language" aria-label="Lingua">
           <option value="it">Italiano</option>
           <option value="en">English</option>
         </select
-        ><button id="credits-open" type="button" data-help="credits">Crediti</button
+        ><button id="credits-open" data-icon="info" type="button" data-help="credits">Crediti</button
         ><span class="header-status"><strong id="beat">— / —</strong
         ><span class="header-readout"><span id="connections">FX · —</span><span id="drum-activity"></span
         ><output id="jack-timing" title="Durata di un periodo JACK. La latenza audio totale richiede una misura separata."></output></span></span>
@@ -96,12 +96,12 @@
             /></label>
             </div>
             <div class="actions" id="scene-actions">
-              <button data-scene="new">Nuovo</button
-              ><button data-scene="load">Carica</button
-              ><button data-scene="save">Salva</button
-              ><button data-scene="delete">Elimina</button
-              ><button data-scene="import">Importa</button
-              ><button data-scene="export">Esporta</button>
+              <button data-icon="new" data-scene="new">Nuovo</button
+              ><button data-icon="open" data-scene="load">Carica</button
+              ><button data-icon="save" data-scene="save">Salva</button
+              ><button data-icon="clear" data-scene="delete">Elimina</button
+              ><button data-icon="import" data-scene="import">Importa</button
+              ><button data-icon="export" data-scene="export">Esporta</button>
             </div>
             <input id="scene-import" type="file" accept=".fxloop" hidden />
           </div>
@@ -113,7 +113,7 @@
             </div>
             <div class="master-options">
             <label class="fade"
-              >Sync<button id="sync" aria-pressed="false">Off</button></label
+              >Sync<button id="sync" data-icon="sync" aria-pressed="false">Off</button></label
             ><label class="fade"
               >Fade (s)<input
                 id="fade"
@@ -146,14 +146,15 @@
         <div class="effect-footer">
           <label>Dispositivo<select id="device"></select></label
           ><label class="patch-field">Patch<select id="patch"></select></label
-          ><button id="carla-project" type="button" hidden>Carica progetto…</button
-          ><button id="carla-save" type="button" hidden>Salva progetto…</button
-          ><button id="effect-undo" type="button" hidden disabled>Annulla rimozione</button
-          ><button id="patch-save" type="button" hidden>Salva patch</button
-          ><button id="native-editor">Apri editor desktop</button>
+          ><button id="carla-project" data-icon="open" type="button" hidden>Carica progetto…</button
+          ><button id="carla-save" data-icon="save" type="button" hidden>Salva progetto…</button
+          ><button id="effect-undo" data-icon="undo" type="button" hidden disabled>Annulla rimozione</button
+          ><button id="patch-save" data-icon="save" type="button" hidden>Salva patch</button
+          ><button id="native-editor" data-icon="window">Apri editor desktop</button>
+          <button id="effect-add" data-icon="add" type="button" hidden disabled>Aggiungi effetto</button>
           <span class="spacer"></span>
           <label class="channel-name-field">Nome ingresso<input id="channel-name" maxlength="24" autocomplete="off" /></label
-          ><button id="channel-pre" type="button" aria-label="Effetti PRE On/Off">On</button
+          ><button id="channel-pre" data-icon="power" type="button" aria-label="Effetti PRE On/Off">On</button
           ><div id="channel-volume"></div>
         </div>
       </section>
@@ -169,9 +170,9 @@
           <select id="pedal-device" aria-label="Pedaliera MIDI"></select>
           <strong id="chocolate-context"></strong>
           <span id="chocolate-setup" class="chocolate-setup">
-            <button id="chocolate-program" type="button" disabled hidden>Programma</button>
-            <button id="chocolate-restore" type="button" disabled hidden>Ripristina</button>
-            <button id="pedal-learn" type="button" disabled>Learn</button>
+            <button id="chocolate-program" data-icon="program" type="button" disabled hidden>Programma</button>
+            <button id="chocolate-restore" data-icon="restart" type="button" disabled hidden>Ripristina</button>
+            <button id="pedal-learn" data-icon="learn" type="button" disabled>Learn</button>
             <button id="chocolate-help" class="help" type="button" aria-label="Informazioni pedaliera">i</button>
           </span>
         </div>
@@ -188,15 +189,15 @@
         </div>
         <label>Loop <select id="loop-audio-target"></select></label>
         <label>Formato <select id="loop-audio-format"></select></label>
-        <button id="loop-audio-import" class="icon-button" type="button" disabled>Importa loop</button>
-        <button id="loop-audio-export" class="icon-button" type="button" disabled>Esporta loop</button>
+        <button id="loop-audio-import" data-icon="import" class="icon-button" type="button" disabled>Importa loop</button>
+        <button id="loop-audio-export" data-icon="export" class="icon-button" type="button" disabled>Esporta loop</button>
       </section>
       <input id="loop-audio-file" type="file" accept="audio/*,.wav,.flac,.ogg,.oga,.opus,.mp3,.aif,.aiff" hidden />
     </footer>
     <dialog id="modal" aria-labelledby="modal-title">
       <div class="dialog-heading">
         <h2 id="modal-title" data-dialog-part="modal-title"></h2>
-        <button id="modal-close" data-dialog-part="modal-close" aria-label="Chiudi finestra">Chiudi</button>
+        <button id="modal-close" data-icon="close" data-dialog-part="modal-close" aria-label="Chiudi finestra">Chiudi</button>
       </div>
       <div id="modal-body" data-dialog-part="modal-body"></div>
     </dialog>

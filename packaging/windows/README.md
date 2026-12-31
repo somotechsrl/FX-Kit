@@ -25,9 +25,9 @@ avvialo prima di FX-Kit.
   con il programma ufficiale. Alla conferma l'MSI propone di scaricarlo
   automaticamente e lo apre dopo il pulsante Fine. Se il VST3 è già presente,
   salta il download. Il pacchetto di FX-Kit non contiene il software o la
-  licenza ToneLib. Si aggiunge alla catena **Carla** con **+**, come gli
+  licenza ToneLib. Si aggiunge alla catena **Carla** con **Aggiungi effetto**, come gli
   altri plug-in; il suo nome apre la finestra.
-- Seleziona **Carla** negli effetti PRE: **+** elenca i plug-in installati, il
+- Seleziona **Carla** negli effetti PRE: **Aggiungi effetto** elenca i plug-in installati, il
   trascinamento li sposta e **×** li rimuove. Usa **Apri editor desktop** per
   aprire Carla Control. **Carica progetto…** e **Salva progetto…** gestiscono
   i file `.carxp` dall'interfaccia FX-Kit.
