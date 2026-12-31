@@ -206,6 +206,7 @@ try {
         PassThru = $true
     }
     $engine = Start-Process @engineArgs
+    $null = $engine.Handle   # Keeps the exit code readable.
     $deadline = (Get-Date).AddSeconds(30)
     while (-not (Test-Path -LiteralPath $manifest)) {
         if ($engine.HasExited -or (Get-Date) -ge $deadline) { throw 'Manifest del motore mancante' }
@@ -395,7 +396,7 @@ public static class FxKitPluginWindow {
 
     # JACK ends under the engine: it must survive, switch off and play again.
     if ($jack) {
-        foreach ($round in 1..2) {
+        foreach ($round in 1..4) {
             Stop-Jack
             $null = $jack.WaitForExit(10000)
             # Without JACK each loop may use its whole closing time, one after
@@ -414,11 +415,17 @@ public static class FxKitPluginWindow {
             Wait-State {param($s) $s.ready -and $s.loops.Count -eq $instances} | Out-Null
             if ($engine.HasExited) { throw 'Motore terminato' }
         }
-        Write-Output 'PASS: JACK interrotto due volte, motore riacceso'
+        Write-Output 'PASS: JACK interrotto quattro volte, motore riacceso'
     }
 } catch {
     $ErrorActionPreference = 'Continue'
     Write-Output "Errore: $_ $($_.InvocationInfo.PositionMessage) $($_.ScriptStackTrace)"
+    if ($engine -and $engine.HasExited) {
+        Write-Output ('Uscita del motore: 0x{0:X8}' -f $engine.ExitCode)
+        Start-Sleep 3   # Windows writes its report after the end.
+        Get-WinEvent -FilterHashtable @{LogName='Application';ProviderName='Application Error'} -MaxEvents 3 -ErrorAction SilentlyContinue |
+            ForEach-Object { "RAPPORTO $($_.TimeCreated) $($_.Message -replace '\s*\r?\n\s*', ' | ')" }
+    }
     Show-Graph "dopo l'errore"
     Show-Stacks
     Show-Recordings
