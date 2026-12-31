@@ -569,6 +569,8 @@
   "Off: il plug-in è fermo e la catena resta muta. Premi per accendere.": "Off: the plug-in is stopped and the chain stays silent. Press to switch on.",
   "Questo plug-in non offre il bypass.": "This plug-in has no bypass.",
   "Bypass attivo: il suono passa senza questo effetto. Premi per risentirlo.": "Bypass on: the sound passes without this effect. Press to hear it again.",
+  "Apri la finestra del plug-in.": "Open the plug-in window.",
+  "Le finestre dei plug-in non si aprono da questo dispositivo.": "Plug-in windows do not open from this device.",
   "Bypass: il suono passa senza questo effetto.": "Bypass: the sound passes without this effect.",
   "Rimuovi dalla catena": "Remove from the chain",
   "Effetto · Bypass": "Effect · Bypass",

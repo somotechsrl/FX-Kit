@@ -664,10 +664,11 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
                 wait(lambda: '127.0.0.1:19873' in subprocess.run(['wmctrl','-lp'],env=env,capture_output=True,text=True).stdout,seconds=15)
                 assert (editor_home/'.config/guitarix').is_dir()
             guitarix=state()['effects']['state']
-            if guitarix['effects']:
-                effect=guitarix['effects'][0]
-                command('effect',command={'op':'toggle','slot':effect['slot'],'effect_id':effect['id']})
-                wait(lambda: not state()['effects']['busy'] and next(e for e in state()['effects']['state']['effects'] if e['id']==effect['id'])['enabled']!=effect['enabled'])
+            # A new rack is empty: only the amplifier, which stays when it is off.
+            assert [e['id'] for e in guitarix['effects']]==['ampstack'],[e['id'] for e in guitarix['effects']]
+            effect=guitarix['effects'][0]
+            command('effect',command={'op':'toggle','slot':effect['slot'],'effect_id':effect['id']})
+            wait(lambda: not state()['effects']['busy'] and next(e for e in state()['effects']['state']['effects'] if e['id']==effect['id'])['enabled']!=effect['enabled'])
             command('device',device='carla')
             wait(lambda: state()['effects']['device']=='carla' and state()['effects']['state']['connected'])
         catalog = request('/api/catalog')

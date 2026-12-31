@@ -475,8 +475,9 @@ button[aria-pressed="true"] {
   --effect-name-font: 0.78rem;
   --effect-name-lines: 3;
   --effect-toggle-height: 1.45rem;
+  --effect-action-rows: 1;
   --effect-card-height: calc(var(--effect-name-font) * 1.1 * var(--effect-name-lines)
-    + var(--effect-toggle-height) + 0.2rem + 0.2rem + 0.4rem + 0.2rem + 2px);
+    + (var(--effect-toggle-height) + 0.2rem) * var(--effect-action-rows) + 0.2rem + 0.4rem + 0.2rem + 2px);
   --effect-chain-height: calc(var(--effect-card-height) + 0.4rem + 2px);
 }
 .effect-chain {
@@ -552,7 +553,7 @@ button[aria-pressed="true"] {
   font-size: 0.75rem;
 }
 .effect-actions > .toggle { flex: 1 1 auto; }
-/* Carla: power, bypass and remove, all of one size. */
+/* Carla: power, bypass, window and remove, all of one size. */
 .effect-actions > button:has(> .effect-icon) {
   display: grid;
   place-items: center;
@@ -622,6 +623,9 @@ button[aria-pressed="true"] {
   .plugin-table :is(.plugin-maker, .plugin-category) { display: none; }
   .plugin-table .plugin-format { width: 5.2rem; }
   /* Two rows of cards on a phone, so that the next effects show. */
+  /* Narrow cards: the four buttons in two rows, wide enough for a finger. */
+  .effect-chain:has(.effect-gui) { --effect-action-rows: 2; }
+  .effect-actions:has(> .effect-gui) { display: grid; grid-template-columns: 1fr 1fr; }
   .effect-chain { --effect-chain-height: calc(var(--effect-card-height) * 2 + 1.25rem + 0.4rem + 2px); }
 }
 /* Input channels in a column of equal tabs, with an arrow from the selected

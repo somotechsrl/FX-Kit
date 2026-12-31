@@ -4,7 +4,7 @@
 
 [Scarica FX-Kit](https://github.com/somotechsrl/FX-Kit/releases/latest) · [Manuale (PDF)](docs/manuale-fx-kit.pdf) · [Manual in English (PDF)](docs/fx-kit-manual-en.pdf)
 
-**Mac:** scarica la [5.3.5](https://github.com/somotechsrl/FX-Kit/releases/tag/v5.3.5), che corregge il blocco in chiusura e l’arresto del motore quando JACK si interrompe. Per Linux, Windows e Raspberry Pi l’ultima versione pubblicata è la 5.3.3.
+**Mac, Windows e Raspberry Pi:** scarica la [5.3.5](https://github.com/somotechsrl/FX-Kit/releases/tag/v5.3.5), che corregge l’arresto del motore quando JACK si interrompe. Per Linux l’ultima versione pubblicata è la 5.3.3.
 
 <table>
   <tr>
@@ -89,8 +89,9 @@ plug-in riconosciuti da Carla sul PC che esegue FX-Kit (LV2, VST2, VST3, LADSPA,
 DSSI, JSFX, SF2/SFZ e quelli interni), con ricerca, categoria, formato, preferiti
 e usati di recente; un clic aggiunge in fondo. Le schede si trascinano con il
 mouse, con il dito tenendole premute un istante oppure con Alt+frecce.
-Ogni scheda ha tre pulsanti: accensione (un plug-in spento si ferma e la catena
-resta muta), bypass (il suono passa senza quell’effetto) e cestino; **Annulla
+Ogni scheda ha quattro pulsanti: accensione (un plug-in spento si ferma e la catena
+resta muta), bypass (il suono passa senza quell’effetto), finestra
+(apre la GUI del plug-in, se ne ha una) e cestino; **Annulla
 rimozione** riporta l’ultimo plug-in con le sue regolazioni.
 La catena si salva da sola. Se un plug-in ferma Carla mentre viene aggiunto, torna
 la catena precedente.

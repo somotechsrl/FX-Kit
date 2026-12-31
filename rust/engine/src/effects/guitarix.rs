@@ -214,14 +214,21 @@ impl Guitarix {
         if self.state["patch_number"] != number {
             self.selected = 0;
         }
+        // Despite their names these lists hold every module Guitarix has. Its own
+        // window shows those with a box in the rack, and the amplifier, which
+        // has no box to remove.
+        let flag = |v: &Value| v.as_bool().unwrap_or_else(|| v.as_i64().is_some_and(|v| v != 0));
         let mut effects = vec![];
         for key in ["sys.visible_mono_plugins", "sys.visible_stereo_plugins"] {
             for unit in data[key].as_array().context("Catena Guitarix incompleta")? {
                 let id = unit["id"].as_str().context("Modulo Guitarix senza ID")?;
-                if self.plugins.contains_key(id)
+                let shown =
+                    flag(&unit["box_visible"]) || !self.schemas.contains_key(&format!("ui.{id}"));
+                if shown
+                    && self.plugins.contains_key(id)
                     && self.schemas.contains_key(&format!("{id}.on_off"))
                 {
-                    effects.push(json!({"slot":id,"id":id,"name":unit.get("name").unwrap_or(&self.plugins[id]["name"]),"enabled":unit["on_off"].as_bool().unwrap_or_else(||unit["on_off"].as_i64().is_some_and(|v|v!=0))}));
+                    effects.push(json!({"slot":id,"id":id,"name":unit.get("name").unwrap_or(&self.plugins[id]["name"]),"enabled":flag(&unit["on_off"])}));
                 }
             }
         }

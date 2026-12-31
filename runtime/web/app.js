@@ -1318,6 +1318,12 @@ function renderEffects(container, data, emptyText = "") {
         : "Bypass: il suono passa senza questo effetto.", "bypass");
       bypass.disabled = effect.toggle_available === false;
       pressed(bypass, effect.bypassed);
+      // The plug-in's own window opens on the computer of the engine.
+      const gui = action("window", "effect-gui", "Apri GUI", effect.has_native_ui !== true
+        ? "Il plugin non ha una GUI nativa"
+        : catalog.desktop_editors === false ? "Le finestre dei plug-in non si aprono da questo dispositivo."
+        : "Apri la finestra del plug-in.", "plugin-editor");
+      gui.disabled = effect.has_native_ui !== true || catalog.desktop_editors === false;
       action("clear", "effect-remove", "Rimuovi", "Rimuovi dalla catena", "remove-plugin");
       name.setAttribute("aria-keyshortcuts", "Alt+ArrowLeft Alt+ArrowRight");
       movable(container, card, data, effect);
