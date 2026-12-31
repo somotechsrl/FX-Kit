@@ -398,7 +398,16 @@ public static class FxKitPluginWindow {
         foreach ($round in 1..2) {
             Stop-Jack
             $null = $jack.WaitForExit(10000)
-            $state = Wait-State {param($s) $s.engine.phase -eq 'stopped'}
+            # Without JACK each loop may use its whole closing time, one after
+            # the other: the engine answers no request meanwhile.
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            do {
+                if ($engine.HasExited) { throw "Motore terminato: $($engine.ExitCode)" }
+                Start-Sleep -Milliseconds 200
+                $state = try { Api state } catch { $null }
+            } until (($state -and $state.engine.phase -eq 'stopped') -or $clock.Elapsed.TotalSeconds -gt 90)
+            if (-not $state -or $state.engine.phase -ne 'stopped') { throw 'Motore fermo dopo la fine di JACK' }
+            Write-Output "Motore spento $([int]$clock.Elapsed.TotalSeconds) s dopo la fine di JACK"
             if (-not $state.engine.error) { throw 'Motivo dello spegnimento assente' }
             $jack = Start-Jack
             Api command @{kind='engine-start'} | Out-Null
