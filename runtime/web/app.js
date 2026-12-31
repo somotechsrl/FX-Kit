@@ -307,8 +307,12 @@ function renderJackTiming(timing) {
   const output = $("jack-timing");
   const frames = timing?.buffer_size ?? timing?.buffer_frames;
   const rate = timing?.sample_rate;
-  setText(output, !(frames > 0 && rate > 0) ? "" :
-    `JACK · ${frames} frame · ${periodFormat.format(1000 * frames / rate)} ${t("ms/periodo")} · ${periodFormat.format(rate / 1000)} kHz`);
+  const known = frames > 0 && rate > 0;
+  const period = known ? periodFormat.format(1000 * frames / rate) : "";
+  const kilohertz = known ? periodFormat.format(rate / 1000) : "";
+  setText(output, known ? `JACK ${frames} · ${period} ms · ${kilohertz} kHz` : "");
+  output.title = (known ? `${frames} frame · ${period} ${t("ms/periodo")} · ${kilohertz} kHz. ` : "") +
+    t("Durata di un periodo JACK. La latenza audio totale richiede una misura separata.");
 }
 let token =
   location.hash.slice(1) || localStorage.getItem("fx-kit-token") ||
@@ -684,6 +688,7 @@ function renderChannels(data) {
       tab.append(pick);
       return tab;
     }));
+    drawInputLink();
   }
   tabs.querySelectorAll(".channel-tab").forEach((tab) => {
     const index = Number(tab.dataset.channel);
@@ -1182,37 +1187,51 @@ function buildLoops() {
   }
 }
 const effectCards = (container) => [...container.querySelectorAll(".effect-card")];
+// An arrow between two boxes { x, y, width, height }: rightwards when the second
+// one is beside the first, otherwise down to it.
+function linkArrow(from, to) {
+  const beside = from.x + from.width <= to.x;
+  let points;
+  if (beside) {
+    const x1 = from.x + from.width, y2 = to.y + to.height / 2;
+    const center = from.y + from.height / 2;
+    // Boxes level within a few pixels get a straight line.
+    const y1 = Math.abs(center - y2) < 4 ? y2 : center, middle = (x1 + to.x - 7) / 2;
+    points = [[x1, y1], [middle, y1], [middle, y2], [to.x, y2]];
+  } else {
+    const x1 = from.x + from.width / 2, y1 = from.y + from.height;
+    const x2 = to.x + to.width / 2, middle = (y1 + to.y) / 2;
+    points = [[x1, y1], [x1, middle], [x2, middle], [x2, to.y]];
+  }
+  const [x, y] = points.at(-1);
+  const arrow = beside ? [[x - 7, y - 4], [x, y], [x - 7, y + 4]] : [[x - 4, y - 7], [x, y], [x + 4, y - 7]];
+  const link = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  link.setAttribute("d", [points, arrow].map(line => "M" + line.join(" L")).join(" "));
+  return link;
+}
 function drawEffectLinks(container) {
+  if (container.id === "effect-chain") drawInputLink();
   const links = container.querySelector(".effect-links");
   if (!links) return;
   const cards = effectCards(container);
   links.style.height = Math.max(container.clientHeight, ...cards.map(card => card.offsetTop + card.offsetHeight)) + "px";
-  const ns = links.namespaceURI;
-  links.replaceChildren();
-  for (let i = 1; i < cards.length; i++) {
-    const from = cards[i - 1];
-    const to = cards[i];
-    let points;
-    if (from.offsetTop === to.offsetTop) {
-      const y = from.offsetTop + from.offsetHeight / 2;
-      points = [[from.offsetLeft + from.offsetWidth, y], [to.offsetLeft, y]];
-    } else {
-      const x1 = from.offsetLeft + from.offsetWidth / 2;
-      const x2 = to.offsetLeft + to.offsetWidth / 2;
-      const y1 = from.offsetTop + from.offsetHeight;
-      const y2 = to.offsetTop;
-      const middle = (y1 + y2) / 2;
-      points = [[x1, y1], [x1, middle], [x2, middle], [x2, y2]];
-    }
-    const [x, y] = points.at(-1);
-    const arrow = from.offsetTop === to.offsetTop
-      ? [[x - 7, y - 4], [x, y], [x - 7, y + 4]]
-      : [[x - 4, y - 7], [x, y], [x + 4, y - 7]];
-    const link = document.createElementNS(ns, "path");
-    link.setAttribute("d", [points, arrow].map(line => "M" + line.join(" L")).join(" "));
-    links.append(link);
-  }
+  const boxes = cards.map(card => ({ x: card.offsetLeft, y: card.offsetTop, width: card.offsetWidth, height: card.offsetHeight }));
+  links.replaceChildren(...boxes.slice(1).map((box, index) => linkArrow(boxes[index], box)));
 }
+// From the selected input to the first effect of its chain, while both show.
+function drawInputLink() {
+  const links = $("input-link"), chain = $("effect-chain");
+  const tab = $("channel-tabs").querySelector(".channel-tab.selected");
+  const first = chain.querySelector(".effect-card, .effect-add");
+  const origin = links.getBoundingClientRect();
+  const box = (node) => {
+    const { x, y, width, height } = node.getBoundingClientRect();
+    return { x: x - origin.x, y: y - origin.y, width, height };
+  };
+  const shown = tab && first && origin.width && chain.scrollTop < 4;
+  links.replaceChildren(...(shown ? [linkArrow(box(tab), box(first))] : []));
+}
+$("effect-chain").addEventListener("scroll", drawInputLink, { passive: true });
 const effectResize = new ResizeObserver(() =>
   document.querySelectorAll(".effect-chain").forEach(drawEffectLinks)
 );
