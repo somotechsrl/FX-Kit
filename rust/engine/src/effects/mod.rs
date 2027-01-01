@@ -12,6 +12,7 @@ pub mod midi;
 pub mod native;
 pub mod plugin_files;
 pub mod plugins;
+mod relink;
 
 use crate::paths::{Paths, Profile};
 use anyhow::{Result, bail, ensure};

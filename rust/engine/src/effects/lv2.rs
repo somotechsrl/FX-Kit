@@ -199,6 +199,41 @@ fn index_bundle(bundle: &Path) -> HashMap<String, Description> {
     found
 }
 
+/// The LV2 plug-ins of this computer, to check a URI or find it by name.
+pub struct Installed {
+    index: HashMap<String, Description>,
+    /// Plug-in name to URIs, read only when a URI is missing.
+    names: std::cell::OnceCell<HashMap<String, Vec<String>>>,
+}
+pub fn installed(roots: &[PathBuf]) -> Installed {
+    Installed {
+        index: index(roots),
+        names: std::cell::OnceCell::new(),
+    }
+}
+impl Installed {
+    pub fn has(&self, uri: &str) -> bool {
+        self.index.contains_key(uri)
+    }
+    /// The URI of the only plug-in called `name`.
+    pub fn named(&self, name: &str) -> Option<String> {
+        let names = self.names.get_or_init(|| {
+            let mut names: HashMap<String, Vec<String>> = HashMap::new();
+            for (uri, description) in &self.index {
+                let statements = triples(&description.files);
+                if let Some(name) = object(&statements, uri, DOAP_NAME).and_then(literal) {
+                    names.entry(name.into()).or_default().push(uri.clone());
+                }
+            }
+            names
+        });
+        match names.get(name)?.as_slice() {
+            [uri] => Some(uri.clone()),
+            _ => None,
+        }
+    }
+}
+
 /// A plug-in as its bundle describes it.
 pub struct Listed {
     pub uri: String,

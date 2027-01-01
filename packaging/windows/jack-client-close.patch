@@ -1,8 +1,33 @@
-diff --git a/common/JackClient.cpp b/common/JackClient.cpp
-index 74a9dca..2204c7d 100644
---- a/common/JackClient.cpp
-+++ b/common/JackClient.cpp
-@@ -493,6 +493,20 @@ int JackClient::Deactivate()
+--- a/common/JackClient.cpp	2023-02-02 12:04:10.000000000 +0100
++++ b/common/JackClient.cpp	2027-01-01 11:58:34.011368346 +0100
+@@ -20,6 +20,9 @@
+ */
+ 
+ #include "JackSystemDeps.h"
++#ifdef WIN32
++#include "../windows/JackWinClientTurn.h"
++#endif
+ #include "JackGraphManager.h"
+ #include "JackClientControl.h"
+ #include "JackEngineControl.h"
+@@ -113,9 +116,13 @@
+     // Channels is stopped first to avoid receiving notifications while closing
+     fChannel->Stop();  
+     // Then close client
+-    fChannel->ClientClose(GetClientControl()->fRefNum, &result);
+-  
+-    fChannel->Close();
++    {
++#ifdef WIN32
++        JackWinClientTurn turn;
++#endif
++        fChannel->ClientClose(GetClientControl()->fRefNum, &result);
++        fChannel->Close();
++    }
+     assert(JackGlobals::fSynchroMutex);
+     JackGlobals::fSynchroMutex->Lock();
+     fSynchroTable[GetClientControl()->fRefNum].Disconnect();
+@@ -493,6 +500,20 @@
  
      // RT thread is stopped only when needed...
      if (IsRealTime()) {
@@ -23,11 +48,82 @@ index 74a9dca..2204c7d 100644
          fThread.Kill();
      }
      return result;
-diff --git a/windows/JackWinNamedPipeClientChannel.cpp b/windows/JackWinNamedPipeClientChannel.cpp
-index 64c5610..73ec6e5 100644
---- a/windows/JackWinNamedPipeClientChannel.cpp
-+++ b/windows/JackWinNamedPipeClientChannel.cpp
-@@ -28,7 +28,7 @@ namespace Jack
+--- a/common/JackLibAPI.cpp	2023-02-02 12:04:10.000000000 +0100
++++ b/common/JackLibAPI.cpp	2027-01-01 11:57:40.777576797 +0100
+@@ -20,6 +20,9 @@
+ 
+ #include "JackDebugClient.h"
+ #include "JackLibClient.h"
++#ifdef WIN32
++#include "../windows/JackWinClientTurn.h"
++#endif
+ #include "JackChannel.h"
+ #include "JackLibGlobals.h"
+ #include "JackGlobals.h"
+@@ -181,6 +184,9 @@
+     try {
+         assert(JackGlobals::fOpenMutex);
+         JackGlobals::fOpenMutex->Lock();
++#ifdef WIN32
++        JackWinClientTurn turn;
++#endif
+         va_list ap;
+         va_start(ap, status);
+         jack_client_t* res = jack_client_open_aux(ext_client_name, options, status, ap);
+--- a/windows/JackWinClientTurn.h	1970-01-01 01:00:00.000000000 +0100
++++ b/windows/JackWinClientTurn.h	2027-01-01 11:57:40.755576468 +0100
+@@ -0,0 +1,48 @@
++#ifndef __JackWinClientTurn__
++#define __JackWinClientTurn__
++
++#include <windows.h>
++
++namespace Jack
++{
++
++/*
++The Windows server frees the channel of a client that is opening or has just
++closed as soon as another program connects, even while a thread of its own
++still uses it: answers are lost or go to the other program, or the server
++crashes. So the programs that use this library open and close their clients one
++at a time.
++*/
++class JackWinClientTurn
++{
++
++    private:
++
++        HANDLE fMutex;
++        bool fMine;
++
++    public:
++
++        JackWinClientTurn(): fMutex(CreateMutexA(NULL, FALSE, "Local\\jack_client_turn")), fMine(false)
++        {
++            if (fMutex) {
++                // A program that hangs must not stop the others.
++                DWORD res = WaitForSingleObject(fMutex, 10000);
++                fMine = (res == WAIT_OBJECT_0 || res == WAIT_ABANDONED);
++            }
++        }
++
++        ~JackWinClientTurn()
++        {
++            if (fMine) {
++                ReleaseMutex(fMutex);
++            }
++            if (fMutex) {
++                CloseHandle(fMutex);
++            }
++        }
++};
++
++} // end of namespace
++
++#endif
+--- a/windows/JackWinNamedPipeClientChannel.cpp	2023-02-02 12:04:10.000000000 +0100
++++ b/windows/JackWinNamedPipeClientChannel.cpp	2027-01-01 11:58:34.012368361 +0100
+@@ -28,7 +28,7 @@
  {
  
  JackWinNamedPipeClientChannel::JackWinNamedPipeClientChannel()
@@ -36,7 +132,19 @@ index 64c5610..73ec6e5 100644
  {
       fRequest = new JackWinNamedPipeClient();
  }
-@@ -111,7 +111,20 @@ int JackWinNamedPipeClientChannel::Start()
+@@ -88,7 +88,10 @@
+ 
+ void JackWinNamedPipeClientChannel::Close()
+ {
+-    fRequest->Close();
++    if (fRequest->Close() == 0) {
++        // The server ends its side before another client comes.
++        Sleep(10);
++    }
+     fNotificationListenPipe.Close();
+     // Here the thread will correctly stop when the pipe are closed
+     fThread.Stop();
+@@ -111,7 +114,20 @@
  void JackWinNamedPipeClientChannel::Stop()
  {
      jack_log("JackWinNamedPipeClientChannel::Stop");
@@ -58,7 +166,7 @@ index 64c5610..73ec6e5 100644
  }
  
  bool JackWinNamedPipeClientChannel::Init()
-@@ -136,7 +149,14 @@ bool JackWinNamedPipeClientChannel::Execute()
+@@ -136,7 +152,14 @@
      JackClientNotification event;
      JackResult res;
  
@@ -73,7 +181,7 @@ index 64c5610..73ec6e5 100644
          jack_error("JackWinNamedPipeClientChannel read fail");
          goto error;
      }
-@@ -145,6 +165,9 @@ bool JackWinNamedPipeClientChannel::Execute()
+@@ -145,6 +168,9 @@
  
      if (event.fSync) {
          if (res.Write(&fNotificationListenPipe) < 0) {
@@ -83,11 +191,9 @@ index 64c5610..73ec6e5 100644
              jack_error("JackWinNamedPipeClientChannel write fail");
              goto error;
          }
-diff --git a/windows/JackWinNamedPipeClientChannel.h b/windows/JackWinNamedPipeClientChannel.h
-index 298cb5c..f03f1fe 100644
---- a/windows/JackWinNamedPipeClientChannel.h
-+++ b/windows/JackWinNamedPipeClientChannel.h
-@@ -43,6 +43,7 @@ class JackWinNamedPipeClientChannel : public JackGenericClientChannel, public Ja
+--- a/windows/JackWinNamedPipeClientChannel.h	2023-02-02 12:04:10.000000000 +0100
++++ b/windows/JackWinNamedPipeClientChannel.h	2027-01-01 11:57:40.754576453 +0100
+@@ -43,6 +43,7 @@
          JackWinNamedPipeServer fNotificationListenPipe;	// Pipe listener for server notification
          JackThread fThread;                             // Thread to execute the event loop
          JackClient* fClient;
@@ -95,3 +201,26 @@ index 298cb5c..f03f1fe 100644
  
      public:
  
+--- a/windows/JackWinServerLaunch.cpp	2023-02-02 12:04:10.000000000 +0100
++++ b/windows/JackWinServerLaunch.cpp	2027-01-01 11:59:28.683175494 +0100
+@@ -281,15 +281,11 @@
+ 
+ static int server_connect(const char* server_name)
+ {
+-	JackClientChannel channel;
+-	int res = channel.ServerCheck(server_name);
+-	channel.Close();
+-	/*
+-	JackSleep(2000); // Added by JE - 02-01-2009 (gives
+-	                 // the channel some time to close)
+-	                 */
+-    JackSleep(500);
+-	return res;
++	// Look for the server without connecting: the server handles badly a
++	// connection that ends just before another one starts.
++	char name[256];
++	snprintf(name, sizeof(name), "\\\\.\\pipe\\%s_jack_%s_0", jack_server_dir, server_name);
++	return WaitNamedPipeA(name, 2000) ? 0 : -1;
+ }
+ 
+ int try_start_server(jack_varargs_t* va, jack_options_t options, jack_status_t* status)

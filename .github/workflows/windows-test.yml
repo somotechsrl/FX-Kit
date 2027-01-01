@@ -12,7 +12,7 @@ on:
     types: [published]
   push:
     branches: [main]
-    paths: [rust/engine/**, .github/workflows/windows-test.yml, tests/windows_audio_smoke.ps1, tests/jack_signal_probe.c, packaging/windows/*jack-client*]
+    paths: [rust/engine/**, .github/workflows/windows-test.yml, tests/windows_audio_smoke.ps1, tests/jack_signal_probe.c, tests/*open_race*, packaging/windows/*jack-client*]
 permissions:
   contents: read
 jobs:
@@ -92,6 +92,12 @@ jobs:
           git clone -q --depth 1 -b v1.9.22 https://github.com/jackaudio/jack2.git $env:RUNNER_TEMP\jack2
           gcc -O2 -I "$env:RUNNER_TEMP\jack2\common" tests\jack_signal_probe.c "$env:APP\jack\libjack64.dll" -o probe.exe
           if ($LASTEXITCODE) { exit 1 }
+      # The JACK server of Windows fails when two programs open clients together.
+      - name: Programs that open JACK clients together
+        run: |
+          gcc -O2 -I "$env:RUNNER_TEMP\jack2\common" tests\jack_open_race.c "$env:APP\jack\libjack64.dll" -o race.exe
+          if ($LASTEXITCODE) { exit 1 }
+          ./tests/windows_open_race.ps1 -Bundle $env:APP -Race race.exe
       - name: Audio test
         run: ./tests/windows_audio_smoke.ps1 -Bundle $env:APP -Probe probe.exe -InputSwitches 100
       - name: Uninstall

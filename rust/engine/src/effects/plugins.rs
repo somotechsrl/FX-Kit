@@ -335,6 +335,18 @@ fn find(format: Format, folder: &Path, depth: usize, found: &mut Vec<PathBuf>) {
     }
 }
 
+/// Where the file or bundle called `name` is now, in Carla's search order.
+pub fn installed_file(format: Format, name: &str) -> Option<String> {
+    format.roots().iter().find_map(|root| {
+        let mut found = vec![];
+        find(format, root, FOLDER_DEPTH, &mut found);
+        found
+            .iter()
+            .find(|path| path.file_name().is_some_and(|n| n == name))
+            .map(|path| path.to_string_lossy().into_owned())
+    })
+}
+
 /// Newest change and total size of a file or bundle.
 fn stamp(path: &Path) -> (u64, u64) {
     fn visit(path: &Path, depth: usize, newest: &mut u64, size: &mut u64) {

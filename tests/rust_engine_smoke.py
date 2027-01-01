@@ -447,7 +447,9 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
                 try:
                     upload(invalid)
                 except urllib.error.HTTPError as error:
-                    assert error.code == 409, error.read()
+                    reason = error.read().decode()
+                    assert error.code == 409, reason
+                    assert b'missing' not in invalid or 'Imported Gain' in reason, reason
                 else:
                     raise AssertionError('Invalid Carla project accepted')
                 wait(lambda: not state()['effects']['busy'])
@@ -464,6 +466,14 @@ runpy.run_path('/usr/share/carla/carla-control', run_name='__main__')
                 lines = subprocess.check_output(['wmctrl','-lp'], env=env, text=True).splitlines()
                 return {line.split()[0]: line for line in lines}
 
+            # The tuner under an old URI is found again by its name.
+            moved = ui_project.read_bytes().replace(b'plugins/gxtuner#tuner</URI>', b'plugins/old#tuner</URI>')
+            moved = moved.replace(b'FX-Kit Test Tuner', b'GxTuner')
+            assert moved.count(b'old#tuner') == 1
+            assert upload(moved)['ok']
+            wait(lambda: [e['name'] for e in state()['effects']['state']['effects']][1:] == ['GxTuner'])
+            assert b'plugins/gxtuner#tuner</URI>' in project.read_bytes()
+            print('PASS: a plug-in that changed its URI is found again', flush=True)
             assert upload(ui_project.read_bytes())['ok']
             owner = lambda: state()['effects']
             rack = wait(lambda: not (value:=owner())['busy'] and len(value['state']['effects']) == 2 and value)

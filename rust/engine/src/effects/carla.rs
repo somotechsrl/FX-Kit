@@ -799,7 +799,8 @@ impl Host {
         let staged = tempfile::Builder::new()
             .suffix(".carxp")
             .tempfile_in(path.parent().context("Percorso progetto non valido")?)?;
-        fs::write(staged.path(), without_connections(fs::read(path)?))?;
+        let project = super::relink::relink(without_connections(fs::read(path)?));
+        fs::write(staged.path(), project)?;
         ensure!(
             api!(
                 self,
@@ -1056,8 +1057,9 @@ impl Host {
                     .context("Numero plugin mancante")?;
                 let session = self.root.join("session.carxp");
                 self.save(&session)?;
-                let backup = tempfile::tempdir_in(&self.root)?;
-                let previous = backup.path().join("previous.carxp");
+                // In the same folder as the session: Carla looks for the files
+                // of the plug-ins, such as amp models, next to the project.
+                let previous = self.root.join("session.before-import.carxp");
                 fs::copy(&session, &previous)?;
                 fs::copy(
                     session.with_extension("wet-mix.json"),
@@ -1065,10 +1067,19 @@ impl Host {
                 )?;
                 let result = (|| -> Result<()> {
                     self.load(Path::new(path))?;
-                    ensure!(
-                        u64::from(self.count()?) == expected,
-                        "Alcuni plugin del progetto Carla non sono disponibili"
-                    );
+                    if u64::from(self.count()?) != expected {
+                        let mut missing = super::relink::names(&fs::read(path)?);
+                        for effect in self.snapshot()?["effects"].as_array().unwrap() {
+                            if let Some(at) = missing.iter().position(|n| effect["name"] == **n) {
+                                missing.remove(at);
+                            }
+                        }
+                        missing.insert(
+                            0,
+                            "Alcuni plugin del progetto Carla non sono disponibili".into(),
+                        );
+                        bail!("{}", missing.join(" · "));
+                    }
                     self.save(&session)
                 })();
                 if let Err(error) = result {
@@ -1421,8 +1432,8 @@ impl Carla {
         ensure!(self.process.alive(), "Carla si è arrestato");
         let mut socket = UnixStream::connect(&self.socket)?;
         ipc::write_line(&mut socket, serde_json::to_vec(&command)?, SHORT_WAIT)?;
-        let data = ipc::read_line(&mut socket, MESSAGE_LIMIT, timeout)
-            .context("Carla non ha risposto")?;
+        let data =
+            ipc::read_line(&mut socket, MESSAGE_LIMIT, timeout).context("Carla non ha risposto")?;
         let reply: Value = serde_json::from_slice(&data)?;
         if let Some(error) = reply["error"].as_str() {
             bail!("{error}");
