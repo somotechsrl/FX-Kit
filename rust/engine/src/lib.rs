@@ -13,6 +13,7 @@ pub mod daw;
 pub mod drums;
 pub mod effects;
 pub mod engine;
+pub mod ipc;
 pub mod isolated;
 pub mod jack_audio;
 pub mod link;

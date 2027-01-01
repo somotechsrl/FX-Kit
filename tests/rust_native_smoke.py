@@ -28,6 +28,8 @@ with tempfile.TemporaryDirectory(prefix='fx-kit-desktop-') as tmp:
             class Preview(BaseHTTPRequestHandler):
                 def do_GET(self):
                     headers={'Authorization':'Bearer '+session['token']}
+                    # The page must start even when its style sheet arrives late.
+                    if self.path=='/app.css':time.sleep(1)
                     if self.path.startswith('/api/routing'):
                         body=json.dumps(dict(ports={},matrix={},endpoints=[],candidate=[],monitor=False,bypass_sources=[],bypassed=[],matrix_volumes=[],layout=dict(width=948,height=400,nodes=[],edges=[],headings={},column_x={}))).encode();content='application/json'
                     else:

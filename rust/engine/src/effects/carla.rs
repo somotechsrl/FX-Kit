@@ -1,13 +1,15 @@
 //! Carla runs in a separate Rust host process. The application talks over a private Unix socket.
 //! Its C API stays inside that process; plugin failures cannot unwind into the coordinator.
 use super::plugins::{Format, Plugin};
-use crate::{paths::Paths, processes::OwnedProcess};
+use crate::{
+    ipc::{self, UnixListener, UnixStream},
+    paths::Paths,
+    processes::OwnedProcess,
+};
 use anyhow::{Context, Result, bail, ensure};
 use fx_kit_core::{osc, parameters, scenes::atomic_json};
 use libloading::Library;
 use serde_json::{Value, json};
-#[cfg(unix)]
-use std::os::unix::net::{UnixListener, UnixStream};
 use std::{
     collections::BTreeMap,
     ffi::{CStr, CString, c_char, c_void},
@@ -19,9 +21,10 @@ use std::{
     sync::atomic::Ordering,
     time::{Duration, Instant},
 };
-#[cfg(windows)]
-use uds_windows::{UnixListener, UnixStream};
 macro_rules! api {($this:expr,$name:literal,$signature:ty $(,$argument:expr)* $(,)?)=>{{let function=unsafe{$this.library.get::<$signature>(concat!($name,"\0").as_bytes())?};unsafe{function($this.handle $(,$argument)*)}}};}
+/// Longest message to or from the Carla host.
+const MESSAGE_LIMIT: usize = 2 * 1024 * 1024;
+const SHORT_WAIT: Duration = Duration::from_secs(2);
 pub const PROJECT_LIMIT: usize = 4 * 1024 * 1024;
 const PLUGIN_HAS_CUSTOM_UI: u32 = 0x08;
 const PLUGIN_LV2: i32 = 4;
@@ -1234,32 +1237,21 @@ pub fn serve(root: PathBuf, socket: PathBuf, name: String, runtime: Option<PathB
             }
             match listener.accept() {
                 Ok((mut stream, _)) => {
-                    stream.set_read_timeout(Some(Duration::from_secs(2)))?;
-                    stream.set_write_timeout(Some(Duration::from_secs(2)))?;
-                    let mut bytes = Vec::new();
-                    let reply = (|| -> Result<Value> {
-                        for _ in 0..2 * 1024 * 1024 {
-                            let mut byte = [0u8];
-                            ensure!(stream.read(&mut byte)? == 1, "Richiesta Carla incompleta");
-                            if byte[0] == b'\n' {
-                                let value: Option<Value> = serde_json::from_slice(&bytes)?;
-                                if value.as_ref().is_some_and(|v| v["op"] == "quit") {
-                                    stop.store(true, Ordering::Release);
-                                    return Ok(Value::Null);
-                                }
-                                return host.execute(value);
+                    let reply = ipc::read_line(&mut stream, MESSAGE_LIMIT, SHORT_WAIT)
+                        .context("Richiesta Carla incompleta")
+                        .and_then(|line| {
+                            let value: Option<Value> = serde_json::from_slice(&line)?;
+                            if value.as_ref().is_some_and(|v| v["op"] == "quit") {
+                                stop.store(true, Ordering::Release);
+                                return Ok(Value::Null);
                             }
-                            bytes.push(byte[0]);
-                        }
-                        bail!("Richiesta Carla eccessiva")
-                    })();
+                            host.execute(value)
+                        });
                     let value = match reply {
                         Ok(state) => json!({"state":state}),
                         Err(e) => json!({"error":e.to_string()}),
                     };
-                    let mut bytes = serde_json::to_vec(&value)?;
-                    bytes.push(b'\n');
-                    let _ = stream.write_all(&bytes);
+                    let _ = ipc::write_line(&mut stream, serde_json::to_vec(&value)?, SHORT_WAIT);
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
                 Err(e) => return Err(e.into()),
@@ -1317,9 +1309,7 @@ impl Carla {
         let control = socket.clone();
         let process = OwnedProcess::spawn(&mut command, "Carla", &log)?.asked_to_stop(move || {
             let mut socket = UnixStream::connect(&control)?;
-            socket.set_write_timeout(Some(Duration::from_secs(2)))?;
-            socket.write_all(b"{\"op\":\"quit\"}\n")?;
-            Ok(())
+            ipc::write_line(&mut socket, br#"{"op":"quit"}"#.to_vec(), SHORT_WAIT)
         });
         let mut this = Self {
             process,
@@ -1430,13 +1420,9 @@ impl Carla {
     fn request(&mut self, command: Option<Value>, timeout: Duration) -> Result<Value> {
         ensure!(self.process.alive(), "Carla si è arrestato");
         let mut socket = UnixStream::connect(&self.socket)?;
-        socket.set_read_timeout(Some(timeout))?;
-        socket.set_write_timeout(Some(Duration::from_secs(2)))?;
-        let mut bytes = serde_json::to_vec(&command)?;
-        bytes.push(b'\n');
-        socket.write_all(&bytes)?;
-        let mut data = Vec::new();
-        socket.take(2 * 1024 * 1024).read_to_end(&mut data)?;
+        ipc::write_line(&mut socket, serde_json::to_vec(&command)?, SHORT_WAIT)?;
+        let data = ipc::read_line(&mut socket, MESSAGE_LIMIT, timeout)
+            .context("Carla non ha risposto")?;
         let reply: Value = serde_json::from_slice(&data)?;
         if let Some(error) = reply["error"].as_str() {
             bail!("{error}");

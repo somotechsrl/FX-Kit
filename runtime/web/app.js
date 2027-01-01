@@ -177,11 +177,18 @@ const functionIcons = {
 };
 // Buttons name their icon in data-icon and the style sheet draws it before the
 // text, in its colour: texts and translations change without touching it.
-for (const [name, { line = "", solid = "" }] of Object.entries(functionIcons)) {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke="#000" stroke-linecap="round" stroke-linejoin="round">` +
-    `<path d="${line}" fill="none" stroke-width="2"/><path d="${solid}" stroke-width="1"/></svg>`;
-  document.styleSheets[0].insertRule(`[data-icon="${name}"] { --icon: url("data:image/svg+xml,${encodeURIComponent(svg)}"); }`);
+function addIconRules(sheet) {
+  for (const [name, { line = "", solid = "" }] of Object.entries(functionIcons)) {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke="#000" stroke-linecap="round" stroke-linejoin="round">` +
+      `<path d="${line}" fill="none" stroke-width="2"/><path d="${solid}" stroke-width="1"/></svg>`;
+    sheet.insertRule(`[data-icon="${name}"] { --icon: url("data:image/svg+xml,${encodeURIComponent(svg)}"); }`);
+  }
 }
+// This script can run before the style sheet is ready, for instance when the
+// page reloads in another language: the icons wait for it, the page does not.
+const styleLink = document.querySelector('link[rel="stylesheet"]');
+if (styleLink.sheet) addIconRules(styleLink.sheet);
+else styleLink.addEventListener("load", () => addIconRules(styleLink.sheet), { once: true });
 // Icon of each pedal command, by the engine's action names.
 const actionIcons = {
   record: "record", record_in_place: "record", record_play: "record-play", restart: "restart",

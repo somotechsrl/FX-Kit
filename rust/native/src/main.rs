@@ -118,7 +118,7 @@ fn keep_on_monitor(win: &gtk::ApplicationWindow, area: &gtk::gdk::Rectangle, wid
 /// panels fit without scrolling (the input tabs added a row).
 const MAIN_FIT: &str = r#"(() => {
     const area = document.querySelector('.workspace');
-    if (!area || !document.querySelector('#loops .loop') ||
+    if (!area || !document.styleSheets.length || !document.querySelector('#loops .loop') ||
         !document.querySelector('#chocolate-legend button')) return null;
     return String(Math.ceil(area.scrollHeight - area.clientHeight));
 })()"#;
@@ -512,7 +512,7 @@ fn window(
                     const baseline=geometry(); let stable=true;
                     for(const text of ['', 'Pronto', 'Errore: '+ 'molti dettagli '.repeat(400)]) {if(status)status.textContent=text;stable=stable&&geometry()===baseline;}
                     if(status)status.textContent=original;
-                    return JSON.stringify({ready:!!document.querySelector('#chocolate-legend button'),width:innerWidth,overflow:document.documentElement.scrollWidth>innerWidth+1,statusStable:stable,info:[...document.querySelectorAll('button.help')].every(e=>Math.abs(e.getBoundingClientRect().width-e.getBoundingClientRect().height)<1)});
+                    return JSON.stringify({ready:!!(document.styleSheets.length&&document.querySelector('#chocolate-legend button')),width:innerWidth,overflow:document.documentElement.scrollWidth>innerWidth+1,statusStable:stable,info:[...document.querySelectorAll('button.help')].every(e=>Math.abs(e.getBoundingClientRect().width-e.getBoundingClientRect().height)<1)});
                 })()"#,
                 move |result| {
                     let Ok(text) = result else {

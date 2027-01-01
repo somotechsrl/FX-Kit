@@ -46,7 +46,9 @@ function Api([string]$Name, $Data = $null) {
 function Show-Stacks {
     $gdb = Get-Command gdb -ErrorAction SilentlyContinue
     if (-not $gdb -or -not $engine -or $engine.HasExited) { return }
-    $ids = @($engine.Id) + @(Get-Process jackd -ErrorAction SilentlyContinue | ForEach-Object Id)
+    # With every process of the engine, such as the Carla host.
+    $ids = @($engine.Id) + @(Get-Process jackd, $engine.ProcessName -ErrorAction SilentlyContinue |
+        Where-Object Id -ne $engine.Id | ForEach-Object Id)
     # A command file: gdb may be a wrapper that splits quoted arguments.
     $script = Join-Path $base 'stacks.gdb'
     Set-Content -Encoding Ascii $script "set pagination off`ninfo sharedlibrary`nthread apply all bt 24"
@@ -320,8 +322,12 @@ try {
         InFile = $project
         TimeoutSec = 30
     }
-    $reply = Invoke-RestMethod $projectUrl @upload
-    if (-not $reply.ok) { throw 'Ripristino del progetto Carla non riuscito' }
+    # Many times: an answer of the Carla host lost now and then must show up.
+    foreach ($round in 1..60) {
+        $reply = Invoke-RestMethod $projectUrl @upload
+        if (-not $reply.ok) { throw "Ripristino del progetto Carla non riuscito, giro $round" }
+        Wait-State {param($s) -not $s.effects.busy} | Out-Null
+    }
     Write-Output 'PASS: rack PRE Carla e salvataggio/ricaricamento del progetto'
 
     if ($InputSwitches) { Switch-Input 'con Carla' }

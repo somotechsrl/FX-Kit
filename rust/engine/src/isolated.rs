@@ -1,5 +1,6 @@
 //! Public/private JACK bridge supervision with bounded local control IPC.
 use crate::{
+    ipc::{self, UnixListener, UnixStream},
     jack_audio::{GainStage, Graph, Ports},
     matrix::Matrix,
     outputs,
@@ -14,19 +15,14 @@ use fx_kit_core::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-#[cfg(unix)]
-use std::os::unix::net::{UnixListener, UnixStream};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
-    io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
     process::Command,
     sync::atomic::Ordering,
     time::{Duration, Instant},
 };
-#[cfg(windows)]
-use uds_windows::{UnixListener, UnixStream};
 #[derive(Default, Serialize, Deserialize)]
 pub struct Snapshot {
     pub routing: Routing,
@@ -43,13 +39,10 @@ pub fn snapshot(dir: &Path) -> Result<Snapshot> {
 }
 pub fn relay(dir: &Path, command: &Value) -> Result<()> {
     let mut socket = UnixStream::connect(dir.join("routing-rust.sock"))?;
-    socket.set_read_timeout(Some(Duration::from_secs(2)))?;
-    socket.set_write_timeout(Some(Duration::from_secs(2)))?;
-    socket.write_all(&serde_json::to_vec(command)?)?;
-    socket.write_all(b"\n")?;
-    let mut answer = String::new();
-    BufReader::new(socket).take(65536).read_line(&mut answer)?;
-    let result: Value = serde_json::from_str(&answer)?;
+    let limit = Duration::from_secs(2);
+    ipc::write_line(&mut socket, serde_json::to_vec(command)?, limit)?;
+    let answer = ipc::read_line(&mut socket, 65536, limit)?;
+    let result: Value = serde_json::from_slice(&answer)?;
     if let Some(error) = result["error"].as_str() {
         bail!("{error}");
     }
@@ -178,14 +171,10 @@ pub fn public(paths: Paths, dir: PathBuf) -> Result<()> {
                 let Ok((mut socket, _)) = listener.accept() else {
                     break;
                 };
-                socket.set_read_timeout(Some(Duration::from_millis(100)))?;
-                socket.set_write_timeout(Some(Duration::from_millis(100)))?;
+                let limit = Duration::from_millis(100);
                 let answer = (|| -> Result<()> {
-                    let mut line = String::new();
-                    BufReader::new(&mut socket)
-                        .take(65536)
-                        .read_line(&mut line)?;
-                    let command: ApiCommand = serde_json::from_str(&line)?;
+                    let line = ipc::read_line(&mut socket, 65536, limit)?;
+                    let command: ApiCommand = serde_json::from_slice(&line)?;
                     match command {
                         ApiCommand::JackConnection { pairs, enabled } => {
                             let pairs = external_pairs(&pairs, &ports)?;
@@ -206,7 +195,7 @@ pub fn public(paths: Paths, dir: PathBuf) -> Result<()> {
                     Ok(()) => json!({"ok":true}),
                     Err(e) => json!({"error":e.to_string()}),
                 };
-                let _ = writeln!(socket, "{data}");
+                let _ = ipc::write_line(&mut socket, serde_json::to_vec(&data)?, limit);
             }
             let input = routing::channel_input(&prefs, &ports, &config, 0);
             let selected = routing::selected_outputs(&prefs, &ports, &config);

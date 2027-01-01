@@ -67,6 +67,7 @@
   "Carica": "Load",
   "Caricamento loop…": "Loading loop…",
   "Caricamento progetto Carla non riuscito": "Could not load the Carla project",
+  "Carla non ha risposto": "Carla did not answer",
   "Carla non ha confermato On/Off": "Carla did not confirm On/Off",
   "Carla non ha liberato il rack": "Carla did not clear the rack",
   "Carla non offre un bypass Dry/Wet per questo plugin": "Carla does not provide Dry/Wet bypass for this plugin",
